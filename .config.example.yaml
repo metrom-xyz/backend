@@ -1,0 +1,14 @@
+db_connection_string: "postgresql://user:password@127.0.0.1:5432/metrom"
+cdn_endpoint: "http://foo.bar"
+api:
+  host: "127.0.0.1"
+  port: 9080
+chain_configs:
+  # gnosis
+  100:
+    update_interval_seconds: 30
+    epoch_interval_updates: 10
+    subgraphs:
+      blocks: https://thegraph.com/hosted-service/subgraph/metrom-xyz/blocks-gnosis
+      dexes:
+        swapr: https://thegraph.com/hosted-service/subgraph/metrom-xyz/swapr-gnosis
