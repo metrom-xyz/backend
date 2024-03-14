@@ -3,7 +3,7 @@ CREATE TABLE campaigns (
     chain_id INTEGER NOT NULL,
     from_ts TIMESTAMP(0) NOT NULL,
     to_ts TIMESTAMP(0) NOT NULL,
-    dex CHARACTER VARYING(32) NOT NULL,
+    amm CHARACTER VARYING(32) NOT NULL,
     pool BYTEA NOT NULL,
     last_update_block INTEGER,
     last_epoch_block INTEGER,

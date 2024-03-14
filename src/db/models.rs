@@ -1,8 +1,10 @@
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use diesel::prelude::*;
 use ethers::types::{Address, H256};
+
+use crate::subgraph::blocks_client::BlockNumberWithTimestamp;
 
 use super::{schema::campaigns, DbAddress, DbTxHash};
 
@@ -15,7 +17,7 @@ pub struct Campaign {
     pub chain_id: i32,
     pub from_ts: SystemTime,
     pub to_ts: SystemTime,
-    pub dex: String,
+    pub amm: String,
     pub pool: DbAddress,
     pub last_update_block: Option<i32>,
     pub last_epoch_block: Option<i32>,
@@ -29,7 +31,7 @@ impl Campaign {
         chain_id: i32,
         from: SystemTime,
         to: SystemTime,
-        dex: String,
+        amm: String,
         pool: Address,
     ) -> anyhow::Result<Campaign> {
         let campaign = Campaign {
@@ -37,7 +39,7 @@ impl Campaign {
             chain_id: i32::try_from(chain_id).unwrap(), // this should never panic
             from_ts: from,
             to_ts: to,
-            dex,
+            amm,
             pool: DbAddress(pool),
             last_update_block: None,
             last_epoch_block: None,
@@ -125,17 +127,31 @@ impl Campaign {
         Ok(())
     }
 
-    pub fn get_all_active_for_chain_id(
+    pub fn get_all_updatable_for_chain_id(
         connection: &mut PgConnection,
         chain_id: u64,
+        current_block_number_with_timestamp: BlockNumberWithTimestamp,
     ) -> anyhow::Result<Vec<Campaign>> {
         let chain_id = i32::try_from(chain_id).unwrap(); // this should never panic
-        let now = SystemTime::now();
+        let current_block_time =
+            UNIX_EPOCH + Duration::from_secs(current_block_number_with_timestamp.timestamp);
+        let current_block_number: i32 = current_block_number_with_timestamp
+            .number
+            .try_into()
+            .context(format!(
+                "Could not convert {} from u64 to i32",
+                current_block_number_with_timestamp.number
+            ))?;
         Ok(campaigns::table
             .filter(
                 campaigns::dsl::chain_id
                     .eq(chain_id)
-                    .and(campaigns::dsl::from_ts.le(now)),
+                    .and(campaigns::dsl::from_ts.le(current_block_time))
+                    .and(
+                        campaigns::dsl::last_update_block
+                            .is_null()
+                            .or(campaigns::dsl::last_update_block.lt(current_block_number)),
+                    ),
             )
             .select(Campaign::as_select())
             .load(connection)?)

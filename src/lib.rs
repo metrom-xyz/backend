@@ -1,21 +1,23 @@
 pub mod api;
+pub mod chain_handler;
 pub mod commons;
 pub mod db;
-pub mod handler;
 pub mod specification;
+pub mod subgraph;
 
-use std::{env, path::PathBuf, process::exit, sync::Arc};
+use std::{env, path::PathBuf, process::exit, sync::Arc, time::Duration};
 
 use anyhow::Context;
-use carrot_commons::{config::get_config, http_client::HttpClient};
+use carrot_commons::config::get_config;
 use tokio::task::JoinSet;
 use tracing::info_span;
 use tracing_futures::Instrument;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 
 use crate::{
-    commons::{Config, HTTP_TIMEOUT},
-    handler::handle_active_campaigns,
+    chain_handler::handle_chain,
+    commons::{ChainExecutionContext, Config},
+    subgraph::blocks_client::BlocksSubgraphClient,
 };
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 
@@ -84,24 +86,36 @@ pub async fn main() {
         db_connection.run_pending_migrations(MIGRATIONS).unwrap();
     }
 
-    tracing::info!("cdn endpoint: {}", config.cdn_endpoint);
-    let _cdn_http_client = match HttpClient::builder(config.cdn_endpoint, HTTP_TIMEOUT).build() {
-        Ok(cdn_http_client) => Arc::new(cdn_http_client),
-        Err(error) => {
-            tracing::error!("{:#}", error);
-            exit(1);
-        }
-    };
-
     let mut join_set = JoinSet::new();
 
     for (chain_id, chain_config) in config.chain_configs.into_iter() {
         tracing::info!("setting up chain with id {chain_id}");
 
-        join_set.spawn(
-            handle_active_campaigns(chain_id, chain_config.clone(), db_connection_pool.clone())
-                .instrument(info_span!("answerer", chain_id)),
-        );
+        let blocks_subgraph_client =
+            match BlocksSubgraphClient::new(chain_config.subgraphs.blocks.clone()) {
+                Ok(res) => Arc::new(res),
+                Err(err) => {
+                    tracing::error!(
+                        "Failed to create blocks subgraph client for chain id {} with URL {}: {:#}",
+                        chain_id,
+                        err,
+                        chain_config.subgraphs.blocks
+                    );
+                    exit(1);
+                }
+            };
+
+        let chain_context = ChainExecutionContext {
+            db_connection_pool: db_connection_pool.clone(),
+            chain_id,
+            update_interval: Duration::from_secs(chain_config.update_interval_seconds),
+            epoch_interval_updates: chain_config.epoch_interval_updates,
+            blocks_subgraph_client,
+            reorg_offset: chain_config.reorg_offset,
+        };
+
+        join_set
+            .spawn(handle_chain(chain_context).instrument(info_span!("chain-handler", chain_id)));
     }
 
     join_set.spawn(api::serve(config.api).instrument(info_span!("api-server")));

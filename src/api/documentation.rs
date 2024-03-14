@@ -9,7 +9,7 @@ use warp::{
     redirect, Filter, Rejection, Reply,
 };
 
-use super::specifications;
+use super::{super::specification, specifications};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -18,7 +18,8 @@ use super::specifications;
         description = "Metrom API",
         contact(name = "Carrot Labs", email = "tech@carrot-labs.xyz",)
     ),
-    paths(specifications::validate_specification)
+    paths(specifications::validate_specification),
+    components(schemas(specification::Specification))
 )]
 struct ApiDoc;
 

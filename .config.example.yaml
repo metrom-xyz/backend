@@ -9,6 +9,6 @@ chain_configs:
     update_interval_seconds: 30
     epoch_interval_updates: 10
     subgraphs:
-      blocks: https://thegraph.com/hosted-service/subgraph/metrom-xyz/blocks-gnosis
-      dexes:
-        swapr: https://thegraph.com/hosted-service/subgraph/metrom-xyz/swapr-gnosis
+      blocks: https://api.thegraph.com/subgraphs/name/metrom-xyz/blocks-gnosis
+      amms:
+        swapr: https://api.thegraph.com/subgraphs/name/metrom-xyz/swapr-gnosis

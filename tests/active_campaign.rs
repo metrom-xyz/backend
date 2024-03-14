@@ -6,10 +6,13 @@ use crate::commons::context::TestContext;
 use anyhow::Context;
 use diesel::prelude::*;
 use ethers::{abi::Address, types::H256};
-use metrom_backend::db::{
-    models::{self, Campaign},
-    schema::campaigns,
-    DbAddress,
+use metrom_backend::{
+    db::{
+        models::{self, Campaign},
+        schema::campaigns,
+        DbAddress,
+    },
+    subgraph::blocks_client::BlockNumberWithTimestamp,
 };
 
 #[test]
@@ -21,7 +24,7 @@ fn test_to_from_sql_specification() {
         chain_id: 100,
         from_ts: UNIX_EPOCH,
         to_ts: UNIX_EPOCH,
-        dex: "foo".to_owned(),
+        amm: "foo".to_owned(),
         pool: DbAddress(Address::random()),
         last_update_block: None,
         last_epoch_block: None,
@@ -34,14 +37,18 @@ fn test_to_from_sql_specification() {
         campaign.chain_id,
         campaign.from_ts,
         campaign.to_ts,
-        campaign.dex.clone(),
+        campaign.amm.clone(),
         campaign.pool.0,
     )
     .expect("could not save campaign to database");
 
-    let campaigns = models::Campaign::get_all_active_for_chain_id(
+    let campaigns = models::Campaign::get_all_updatable_for_chain_id(
         &mut context.db_connection,
         campaign.chain_id as u64,
+        BlockNumberWithTimestamp {
+            number: 1,
+            timestamp: 1,
+        },
     )
     .expect("could not get campaigns from database");
     assert_eq!(campaigns.len(), 1);
@@ -77,9 +84,13 @@ fn test_epoch_tx_hash_update() {
         .context("could not update epoch tx hash")
         .unwrap();
 
-    let campaigns = models::Campaign::get_all_active_for_chain_id(
+    let campaigns = models::Campaign::get_all_updatable_for_chain_id(
         &mut context.db_connection,
         campaign.chain_id as u64,
+        BlockNumberWithTimestamp {
+            number: 1,
+            timestamp: 1,
+        },
     )
     .expect("could not get campaign from database");
     assert_eq!(campaigns.len(), 1);
@@ -124,9 +135,13 @@ fn test_epoch_tx_hash_update_multiple_campaigns() {
     )
     .expect("could not save campaign 2 to database");
 
-    let campaigns = models::Campaign::get_all_active_for_chain_id(
+    let campaigns = models::Campaign::get_all_updatable_for_chain_id(
         &mut context.db_connection,
         campaign_1.chain_id as u64,
+        BlockNumberWithTimestamp {
+            number: 1,
+            timestamp: 1,
+        },
     )
     .expect("could not get active campaigns from database");
     assert_eq!(campaigns.len(), 2);
@@ -150,9 +165,13 @@ fn test_epoch_tx_hash_update_multiple_campaigns() {
         .context("could not update campaign 1 epoch tx hash")
         .unwrap();
 
-    let campaigns = models::Campaign::get_all_active_for_chain_id(
+    let campaigns = models::Campaign::get_all_updatable_for_chain_id(
         &mut context.db_connection,
         campaign_1.chain_id as u64,
+        BlockNumberWithTimestamp {
+            number: 1,
+            timestamp: 1,
+        },
     )
     .expect("could not get active campaigns from database");
     assert_eq!(campaigns.len(), 2);
@@ -185,7 +204,7 @@ fn test_epoch_tx_hash_deletion() {
         chain_id: 100,
         from_ts: UNIX_EPOCH,
         to_ts: UNIX_EPOCH,
-        dex: "foo".to_owned(),
+        amm: "foo".to_owned(),
         pool: DbAddress(Address::random()),
         last_update_block: None,
         last_epoch_block: None,
@@ -198,9 +217,13 @@ fn test_epoch_tx_hash_deletion() {
         .expect("could not save campaign to database");
 
     // get it back and check that it's the same as the one we actually wanted to save
-    let campaigns = models::Campaign::get_all_active_for_chain_id(
+    let campaigns = models::Campaign::get_all_updatable_for_chain_id(
         &mut context.db_connection,
         campaign.chain_id as u64,
+        BlockNumberWithTimestamp {
+            number: 1,
+            timestamp: 1,
+        },
     )
     .expect("could not get active campaigns from database");
     assert_eq!(campaigns.len(), 1);
@@ -214,9 +237,13 @@ fn test_epoch_tx_hash_deletion() {
     assert!(campaign_from_db.epoch_tx_hash.is_none());
 
     // get it once again from the database and verify that the tx hash is not there anymore
-    let campaigns = models::Campaign::get_all_active_for_chain_id(
+    let campaigns = models::Campaign::get_all_updatable_for_chain_id(
         &mut context.db_connection,
         campaign.chain_id as u64,
+        BlockNumberWithTimestamp {
+            number: 1,
+            timestamp: 1,
+        },
     )
     .expect("could not get active campaigns from database");
     assert_eq!(campaigns.len(), 1);
