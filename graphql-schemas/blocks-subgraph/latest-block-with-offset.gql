@@ -1,6 +1,5 @@
 query LatestBlockWithOffset($reorgOffset: Int!) {
     blocks(orderBy: number, orderDirection: desc, first: $reorgOffset) {
         number
-        timestamp
     }
 }

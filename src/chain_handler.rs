@@ -1,54 +1,56 @@
-use tokio::time::interval;
+mod indexer;
+// mod updater;
 
-use crate::{commons::ChainExecutionContext, db::models::Campaign};
+use std::{sync::Arc, time::Duration};
 
-pub async fn handle_chain(context: ChainExecutionContext) -> anyhow::Result<()> {
-    let mut update_interval = interval(context.update_interval);
+use anyhow::Context;
+use diesel_async::{pg::AsyncPgConnection, pooled_connection::deadpool::Pool};
+use tokio::{task::JoinSet, time::interval};
+use tracing::info_span;
+use tracing_futures::Instrument;
+
+use crate::subgraph::{blocks_client::BlocksSubgraphClient, metrom_client::MetromSubgraphClient};
+
+pub async fn handle_chain(
+    db_connection_pool: Pool<AsyncPgConnection>,
+    chain_id: u32,
+    update_interval_seconds: u32,
+    reorg_offset: u8,
+    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    metrom_subgraph_client: Arc<MetromSubgraphClient>,
+) -> anyhow::Result<()> {
+    let update_interval_duration = Duration::from_secs(update_interval_seconds as u64);
+    let mut update_interval = interval(update_interval_duration);
 
     tracing::info!(
-        "updating active campaigns state every {}s",
-        context.update_interval.as_secs()
+        "Running indexer and updater every {}s",
+        update_interval_duration.as_secs()
     );
 
+    let mut join_set = JoinSet::new();
     loop {
         update_interval.tick().await;
 
-        let block = match context
-            .blocks_subgraph_client
-            .fetch_latest_block_number_with_timestamp(context.reorg_offset)
+        let db_connection = db_connection_pool
+            .get()
             .await
-        {
-            Ok(res) => res,
-            Err(err) => {
-                tracing::error!(
-                    "Could not fetch current block number from blocks subgraph: {err:?}"
-                );
-                continue;
-            }
-        };
+            .context("Could not get new database connection from pool")?;
 
-        let mut db_connection = match context.db_connection_pool.get() {
-            Ok(res) => res,
-            Err(err) => {
-                tracing::error!(
-                    "Could not get new database connection from pool, skipping update cycle: {err:?}"
-                );
-                continue;
-            }
-        };
+        join_set.spawn(
+            indexer::index(
+                db_connection,
+                chain_id,
+                reorg_offset,
+                blocks_subgraph_client.clone(),
+                metrom_subgraph_client.clone(),
+            )
+            .instrument(info_span!("past-indexer", chain_id)),
+        );
 
-        let campaigns = match Campaign::get_all_updatable_for_chain_id(
-            &mut db_connection,
-            context.chain_id,
-            block,
-        ) {
-            Ok(res) => res,
-            Err(err) => {
-                tracing::error!("Could not fetch active campaigns, skipping update cycle: {err:?}");
-                continue;
+        while let Some(join_result) = join_set.join_next().await {
+            if let Err(err) = join_result {
+                tracing::error!("An error happened in a chain handler task: {:?}", err);
             }
-        };
-
-        tracing::info!("active campaigns: {}", campaigns.len());
+        }
     }
 }

@@ -1,0 +1,27 @@
+query NewCampaignsInBlocksRange(
+    $fromBlock: BigInt!
+    $toBlock: BigInt!
+    $pageSize: Int!
+    $lastId: Bytes!
+) {
+    campaigns(
+        first: $pageSize
+        orderBy: id
+        orderDirection: asc
+        where: {
+            id_gt: $lastId
+            transaction_: {
+                blockNumber_gt: $fromBlock
+                blockNumber_lte: $toBlock
+            }
+        }
+    ) {
+        id
+        transaction {
+            blockNumber
+        }
+        from
+        to
+        pool
+    }
+}

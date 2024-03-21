@@ -1,35 +1,51 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    campaigns (address, chain_id) {
+    campaigns (chain_id, address) {
+        chain_id -> Numeric,
         address -> Bytea,
-        chain_id -> Int4,
-        from_ts -> Timestamp,
-        to_ts -> Timestamp,
+        from -> Timestamp,
+        to -> Timestamp,
+        creation_block -> Numeric,
+        update_block -> Nullable<Numeric>,
         #[max_length = 32]
-        amm -> Varchar,
-        pool -> Bytea,
-        last_update_block -> Nullable<Int4>,
-        last_epoch_block -> Nullable<Int4>,
+        amm -> Nullable<Varchar>,
         epoch_tx_hash -> Nullable<Bytea>,
     }
 }
 
 diesel::table! {
-    positions (pool, chain_id, subgraph_id) {
-        pool -> Bytea,
-        chain_id -> Int4,
-        subgraph_id -> Bytea,
+    checkpoints (chain_id) {
+        chain_id -> Numeric,
+        block_number -> Numeric,
+    }
+}
+
+diesel::table! {
+    pool_states (chain_id, campaign_address) {
+        chain_id -> Numeric,
+        campaign_address -> Bytea,
+        address -> Bytea,
+        tick -> Numeric,
+    }
+}
+
+diesel::table! {
+    position_states (chain_id, campaign_address, owner, direct, lower_tick, upper_tick) {
+        chain_id -> Numeric,
+        campaign_address -> Bytea,
+        owner -> Bytea,
         direct -> Bool,
-        lower_tick -> Int4,
-        upper_tick -> Int4,
+        lower_tick -> Numeric,
+        upper_tick -> Numeric,
         liquidity -> Numeric,
-        last_update_block -> Int4,
         weight -> Numeric,
     }
 }
 
 diesel::allow_tables_to_appear_in_same_query!(
     campaigns,
-    positions,
+    checkpoints,
+    pool_states,
+    position_states,
 );

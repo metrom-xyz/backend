@@ -1,31 +1,33 @@
 pub mod models;
 pub mod schema;
 
-use std::{ops::Deref, time::Duration};
+use std::ops::Deref;
 
 use anyhow::Context;
 use diesel::{
     deserialize::{self, FromSql},
-    pg::{Pg, PgConnection, PgValue},
-    prelude::*,
-    r2d2::{ConnectionManager, Pool},
+    pg::{Pg, PgValue},
     serialize::{self, ToSql},
     sql_types::Bytea,
-    AsExpression, Connection, FromSqlRow,
+    AsExpression, FromSqlRow,
+};
+use diesel_async::{
+    pg::AsyncPgConnection,
+    pooled_connection::{deadpool::Pool, AsyncDieselConnectionManager},
+    AsyncConnection, RunQueryDsl,
 };
 use ethers::types::{Address, H256, U256};
 
-pub fn connect(url: &String) -> anyhow::Result<Pool<ConnectionManager<PgConnection>>> {
-    let db_connection_manager = ConnectionManager::<PgConnection>::new(url);
-    match Pool::builder()
-        .connection_timeout(Duration::from_secs(30))
-        .build(db_connection_manager)
-        .context("could not build connection pool to the database")
+pub async fn connect(url: &String) -> anyhow::Result<Pool<AsyncPgConnection>> {
+    let db_connection_manager = AsyncDieselConnectionManager::<AsyncPgConnection>::new(url);
+    match Pool::builder(db_connection_manager)
+        .build()
+        .context("Could not build connection pool to the database")
     {
         Ok(db_connection_pool) => Ok(db_connection_pool),
         Err(error) => {
             let parsed_url = reqwest::Url::parse(url).context(format!(
-                "could not parse database connection string {}",
+                "Could not parse database connection string {}",
                 url
             ))?;
 
@@ -33,7 +35,7 @@ pub fn connect(url: &String) -> anyhow::Result<Pool<ConnectionManager<PgConnecti
             let database = database.as_str();
             let username = parsed_url.username();
             tracing::error!(
-                "error connecting to database {}, trying to create it: {:#}",
+                "Error connecting to database {}, trying to create it: {:?}",
                 database,
                 error
             );
@@ -41,25 +43,31 @@ pub fn connect(url: &String) -> anyhow::Result<Pool<ConnectionManager<PgConnecti
             // connect to "postgres" database
             let mut pg_db_parsed_url = parsed_url.clone();
             pg_db_parsed_url.set_path("postgres");
-            let mut pg_db_connection = PgConnection::establish(pg_db_parsed_url.as_str())
-                .context("could not connect to admin postgres database")?;
+            let mut pg_db_connection = AsyncPgConnection::establish(pg_db_parsed_url.as_str())
+                .await
+                .context("Could not connect to admin postgres database")?;
 
             // create database
             diesel::sql_query(format!("CREATE DATABASE \"{}\";", database))
                 .execute(&mut pg_db_connection)
-                .context(format!("failed to create database {}", database))?;
+                .await
+                .context(format!("Failed to create database {}", database))?;
             diesel::sql_query(format!(
                 "GRANT ALL PRIVILEGES ON DATABASE \"{}\" TO \"{}\";",
                 database, username
             ))
             .execute(&mut pg_db_connection)
+            .await
             .context(format!(
-                "failed to grant privileges on database {} to user {}",
+                "Failed to grant privileges on database {} to user {}",
                 database, username
             ))?;
 
             // the database has been created at this point: use the og url to connect
-            connect(url)
+            let db_connection_manager = AsyncDieselConnectionManager::<AsyncPgConnection>::new(url);
+            Pool::builder(db_connection_manager)
+                .build()
+                .context("Could not build connection pool to the database")
         }
     }
 }
@@ -113,32 +121,5 @@ impl ToSql<Bytea, Pg> for DbTxHash {
     fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
         let value = self.0.as_bytes();
         <&[u8] as ToSql<Bytea, Pg>>::to_sql(&value, &mut out.reborrow())
-    }
-}
-
-#[derive(FromSqlRow, AsExpression, Debug, PartialEq)]
-#[diesel(sql_type = Bytea)]
-pub struct DbU256(pub U256);
-
-impl Deref for DbU256 {
-    type Target = U256;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl FromSql<Bytea, Pg> for DbU256 {
-    fn from_sql(bytes: PgValue) -> deserialize::Result<Self> {
-        let value = <Vec<u8> as FromSql<Bytea, Pg>>::from_sql(bytes)?;
-        Ok(DbU256(U256::from_big_endian(value.as_slice())))
-    }
-}
-
-impl ToSql<Bytea, Pg> for DbU256 {
-    fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
-        let mut value = [0u8; 32];
-        self.0.to_big_endian(&mut value);
-        <&[u8] as ToSql<Bytea, Pg>>::to_sql(&value.as_slice(), &mut out.reborrow())
     }
 }

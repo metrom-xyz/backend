@@ -20,11 +20,6 @@ type BigInt = String;
 )]
 struct LatestBlockWithOffset;
 
-pub struct BlockNumberWithTimestamp {
-    pub number: u64,
-    pub timestamp: u64,
-}
-
 pub struct BlocksSubgraphClient {
     inner: reqwest::Client,
     url: reqwest::Url,
@@ -45,54 +40,49 @@ impl BlocksSubgraphClient {
         })
     }
 
-    pub async fn fetch_latest_block_number_with_timestamp(
-        &self,
-        reorg_offset: u8,
-    ) -> anyhow::Result<BlockNumberWithTimestamp> {
+    pub async fn fetch_latest_block_number(&self, offset: u8) -> anyhow::Result<u64> {
         self.rate_limiter.until_ready().await;
 
         let response = post_graphql::<LatestBlockWithOffset, _>(
             &self.inner,
             self.url.clone(),
             latest_block_with_offset::Variables {
-                reorg_offset: reorg_offset as i64,
+                reorg_offset: offset as i64,
             },
         )
-        .await?;
+        .await
+        .context(format!(
+            "Could not fetch latest block number with offset {}",
+            offset
+        ))?;
 
-        let blocks = response
-            .data
-            .map(|data| data.blocks)
-            .ok_or(anyhow::anyhow!(format!(
-                "Could not extract latest blocks from response"
+        if let Some(errors) = response.errors {
+            Err(anyhow::anyhow!(format!(
+                "Error while fetching latest block number with offset {}: {:?}",
+                offset, errors
             )))?;
+        }
 
-        if blocks.len() != reorg_offset as usize {
+        let raw_blocks = response
+            .data
+            .context(format!(
+                "No data while fetching latest block number with offset {}",
+                offset
+            ))?
+            .blocks;
+
+        if raw_blocks.len() == 0 || raw_blocks.len() != offset as usize {
             Err(anyhow::anyhow!(
-                "Expected {} blocks to be returned from query, but {} received",
-                reorg_offset,
-                blocks.len()
+                "Expected {} blocks to be returned from query, but {} were received",
+                offset,
+                raw_blocks.len()
             ))?;
         }
 
-        let (block_number_string, block_timestamp_string) = blocks
-            .last()
-            .map(|block| (block.number.clone(), block.timestamp.clone()))
-            .ok_or(anyhow::anyhow!(format!(
-                "Could not extract latest block with reorg offset from response"
-            )))?;
+        let number = raw_blocks.last().unwrap().number.clone();
 
-        let block_number = block_number_string.parse::<u64>().context(format!(
-            "Could not parse block number {block_number_string} to u64"
-        ))?;
-
-        let block_timestamp = block_timestamp_string.parse::<u64>().context(format!(
-            "Could not parse block timestamp {block_timestamp_string} to u64"
-        ))?;
-
-        Ok(BlockNumberWithTimestamp {
-            number: block_number,
-            timestamp: block_timestamp,
-        })
+        number
+            .parse::<u64>()
+            .context(format!("Could not parse {} to u64", number))
     }
 }
