@@ -121,12 +121,12 @@ pub async fn index(
                 tracing::debug!(block = %to_block, "Updating chain checkpoint block");
                 insert_into(checkpoints::table)
                     .values((
-                        checkpoints::dsl::chain_id.eq(&chain_id),
-                        checkpoints::dsl::block_number.eq(&to_block),
+                        checkpoints::chain_id.eq(&chain_id),
+                        checkpoints::block_number.eq(&to_block),
                     ))
-                    .on_conflict(checkpoints::dsl::chain_id)
+                    .on_conflict(checkpoints::chain_id)
                     .do_update()
-                    .set(checkpoints::dsl::block_number.eq(&to_block))
+                    .set(checkpoints::block_number.eq(&to_block))
                     .execute(tx_connection)
                     .await?;
 

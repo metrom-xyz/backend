@@ -1,5 +1,6 @@
-mod indexer;
-mod updater;
+mod epoch;
+mod index;
+mod update;
 
 use std::{process::exit, sync::Arc};
 
@@ -19,7 +20,7 @@ use crate::{
     },
 };
 
-use self::{indexer::IndexError, updater::UpdateError};
+use self::{epoch::EpochError, index::IndexError, update::UpdateError};
 
 #[derive(Error, Debug)]
 pub enum ChainTaskError {
@@ -102,7 +103,7 @@ pub async fn watch(
 
         tracing::debug!("Spawning index task");
         join_set.spawn(
-            indexer::index(
+            index::index(
                 db_connection_pool.clone(),
                 chain_id.clone(),
                 latest_valid_block.number.clone(),
@@ -114,9 +115,9 @@ pub async fn watch(
 
         tracing::debug!("Spawning update task");
         join_set.spawn(
-            updater::update(
+            update::update(
                 db_connection_pool.clone(),
-                chain_id,
+                chain_id.clone(),
                 latest_valid_block,
                 blocks_subgraph_client.clone(),
                 amm_subgraph_clients.clone(),
@@ -145,9 +146,14 @@ pub async fn watch(
         tracing::debug!("Checking if next epoch should be processed");
         match should_process_schedule(next_epoch_time, &epoch_schedule, false).await {
             Ok(Some(epoch_time)) => {
-                tracing::debug!("Processing epoch");
                 tracing::debug!(old = %next_epoch_time, new = %epoch_time, "Updating next epoch time");
                 next_epoch_time = epoch_time;
+
+                if let Err(err) = epoch::epoch(db_connection_pool.clone(), chain_id).await {
+                    tracing::error!(error = ?err, "Error while processing epoch");
+                } else {
+                    tracing::debug!("Epoch successfully processed");
+                }
             }
             Ok(None) => {
                 tracing::debug!("Not processing epoch: not enough time has elapsed");

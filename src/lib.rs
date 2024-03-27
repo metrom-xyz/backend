@@ -46,7 +46,7 @@ pub async fn main() {
         .with_ansi(true)
         .finish();
     if let Err(err) = tracing::subscriber::set_global_default(subscriber) {
-        tracing::error!("Error while setting up tracing: {:?}", err);
+        tracing::error!(error = ?err, "Error while setting up tracing");
         exit(1);
     }
 
@@ -61,7 +61,7 @@ pub async fn main() {
     let config: Config = match get_config("metrom-backend", alt_config_path) {
         Ok(config) => config,
         Err(err) => {
-            tracing::error!("Could not read config: {:?}", err);
+            tracing::error!(error = ?err, "Could not read config");
             exit(1);
         }
     };
@@ -70,7 +70,7 @@ pub async fn main() {
     let db_connection_pool = match db::connect(&config.db_connection_string).await {
         Ok(db_connection_pool) => db_connection_pool,
         Err(err) => {
-            tracing::error!("Could not connect to the database: {:?}", err);
+            tracing::error!(error = ?err, "Could not connect to the database");
             exit(1);
         }
     };
@@ -116,10 +116,10 @@ pub async fn main() {
                 Ok(res) => Arc::new(res),
                 Err(err) => {
                     tracing::error!(
-                        "Failed to create blocks subgraph client for chain id {} with URL {}: {:?}",
-                        chain_id.clone(),
-                        chain_config.subgraphs.blocks,
-                        err,
+                        chain_id = %chain_id,
+                        url = chain_config.subgraphs.blocks,
+                        error = ?err,
+                        "Failed to create blocks subgraph client",
                     );
                     exit(1);
                 }

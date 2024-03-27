@@ -4,7 +4,7 @@ use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
 use diesel_async::{
     pg::AsyncPgConnection,
-    pooled_connection::deadpool::{Pool as Deadpool, PoolError},
+    pooled_connection::deadpool::{Pool, PoolError},
     scoped_futures::ScopedFutureExt,
     AsyncConnection, RunQueryDsl,
 };
@@ -13,6 +13,7 @@ use num_bigint::Sign;
 use num_traits::{CheckedSub, Signed};
 use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
+use tracing_futures::Instrument;
 
 use crate::{
     db::{
@@ -47,7 +48,7 @@ pub enum UpdateError {
     fields(to_block = %to_block.number)
 )]
 pub async fn update(
-    db_connection_pool: Deadpool<AsyncPgConnection>,
+    db_connection_pool: Pool<AsyncPgConnection>,
     chain_id: BigUint,
     to_block: BlockNumberAndTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
@@ -96,6 +97,7 @@ pub async fn update(
                     blocks_subgraph_client.clone(),
                     amm_subgraph_clients.clone(),
                 )
+                .in_current_span()
                 .map_err(move |err| UpdateError::ActivateCampaign(campaign_address, err)),
             );
         } else {
@@ -107,6 +109,7 @@ pub async fn update(
                     blocks_subgraph_client.clone(),
                     amm_subgraph_clients.clone(),
                 )
+                .in_current_span()
                 .map_err(move |err| UpdateError::UpdateCampaign(campaign_address, err)),
             );
         }
@@ -117,18 +120,18 @@ pub async fn update(
         match join_result {
             Err(err) => {
                 tracing::error!(
-                    "An error happened while joining a campaign update/activation task: {:?}",
-                    err
+                    error = ?err,
+                    "An error happened while joining a campaign activation/update task"
                 );
             }
             Ok(task_result) => {
                 if let Err(err) = task_result {
                     tracing::error!(
-                        "An error happened in a campaign update/activation task: {:?}",
-                        err
+                        error = ?err,
+                        "An error happened in a campaign activation/update task"
                     );
                 } else {
-                    tracing::debug!("Update tasks finished");
+                    tracing::debug!("Activation/update task finished");
                 }
             }
         };
@@ -165,13 +168,10 @@ pub enum ActivateCampaignError {
 
 #[tracing::instrument(
     skip_all,
-    fields(
-        campaign_address = %campaign.address,
-        pool_address = %campaign.pool_address
-    )
+    fields(campaign_address = %campaign.address)
 )]
 async fn activate_campaign(
-    db_connection_pool: Deadpool<AsyncPgConnection>,
+    db_connection_pool: Pool<AsyncPgConnection>,
     campaign: Campaign,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
@@ -351,13 +351,15 @@ pub enum UpdateCampaignError {
     PositionUpdate(#[from] UpdatePositionError),
     #[error("Could not process tick update event")]
     TickUpdate(#[from] UpdateTickError),
+    #[error("Could not process tick update event")]
+    End(#[from] EndCampaignError),
     #[error("Could not update database")]
     UpdateDbTransaction(#[source] diesel::result::Error),
 }
 
 #[tracing::instrument(skip_all, fields(to_block = %to_block.number, campaign_address = %campaign.address))]
 async fn update_campaign(
-    db_connection_pool: Deadpool<AsyncPgConnection>,
+    db_connection_pool: Pool<AsyncPgConnection>,
     to_block: Arc<BlockNumberAndTime>,
     mut campaign: Campaign,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
@@ -379,21 +381,22 @@ async fn update_campaign(
         .ok_or(UpdateCampaignError::NoUpdateBlock)?;
 
     tracing::debug!("Resolving range to block number");
-    let to_block_number = if Utc::now()
+    let (to_block_number, ended) = if Utc::now()
         .naive_utc()
         .signed_duration_since(campaign.to)
         .num_seconds()
         > 0
     {
         tracing::debug!("Campaign has ended, fetching to block number at campaign to timestamp");
-        blocks_subgraph_client
+        let block_number = blocks_subgraph_client
             .fetch_block_at(campaign.to)
             .await
             .map_err(|err| UpdateCampaignError::FetchBlockAt(campaign.to, err))?
-            .number
+            .number;
+        (block_number, true)
     } else {
         tracing::debug!("Using latest block number");
-        to_block.number.clone()
+        (to_block.number.clone(), false)
     };
     tracing::debug!("Resolved range to block number: {}", to_block_number);
 
@@ -447,6 +450,12 @@ async fn update_campaign(
         }
 
         tracing::debug!("New update processed");
+    }
+
+    if ended {
+        tracing::debug!(block = %to_block_number, "Ending campaign as the end block was reached");
+        end_campaign(&campaign, &mut positions, &to_block_number)
+            .map_err(UpdateCampaignError::End)?;
     }
 
     db_connection
@@ -609,6 +618,42 @@ fn update_tick(
 
     tracing::debug!(new_tick = %update.new_tick, "Updating campaign's pool tick");
     campaign.pool_tick = Some(update.new_tick);
+
+    Ok(())
+}
+
+#[derive(Error, Debug)]
+pub enum EndCampaignError {
+    #[error("No resolved pool tick for supposedly active campaign")]
+    NoPoolTick,
+    #[error("Negative update block range")]
+    NegativeUpdateBlocksRange,
+}
+
+#[tracing::instrument(skip_all, fields(end_block = %end_block))]
+fn end_campaign(
+    campaign: &Campaign,
+    positions: &mut HashMap<Vec<u8>, Position>,
+    end_block: &BigUint,
+) -> Result<(), EndCampaignError> {
+    let pool_tick = campaign
+        .pool_tick
+        .as_ref()
+        .ok_or(EndCampaignError::NoPoolTick)?;
+
+    tracing::debug!(
+        amount = positions.len(),
+        "Updating campaign positions to final state as the campaign ended"
+    );
+    for position in positions.values_mut() {
+        if is_position_in_range(pool_tick, &position.lower_tick, &position.upper_tick) {
+            let blocks_since_last_update = end_block
+                .checked_sub(&position.update_block)
+                .ok_or(EndCampaignError::NegativeUpdateBlocksRange)?;
+            position.weight += position.liquidity.clone() * blocks_since_last_update;
+        }
+        position.update_block = end_block.clone();
+    }
 
     Ok(())
 }
