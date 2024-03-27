@@ -1,24 +1,26 @@
-pub mod chain_handler;
 pub mod commons;
 pub mod db;
 pub mod subgraph;
+pub mod watcher;
 
-use std::{env, path::PathBuf, process::exit, sync::Arc};
+use std::{env, path::PathBuf, process::exit, sync::Arc, time::Duration};
 
 use carrot_commons::config::get_config;
 use diesel::Connection;
+use diesel_async::{async_connection_wrapper::AsyncConnectionWrapper, AsyncPgConnection};
+use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
+use num_bigint::BigUint as NumBigUint;
+use num_traits::FromPrimitive;
+use subgraph::amm_client::AmmSubgraphClient;
 use tokio::task::JoinSet;
-use tracing::info_span;
-use tracing_futures::Instrument;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 
 use crate::{
-    chain_handler::handle_chain,
     commons::Config,
+    db::BigUint,
     subgraph::{blocks_client::BlocksSubgraphClient, metrom_client::MetromSubgraphClient},
+    watcher::watch,
 };
-use diesel_async::{async_connection_wrapper::AsyncConnectionWrapper, pg::AsyncPgConnection};
-use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./migrations");
 
@@ -46,6 +48,7 @@ pub async fn main() {
         exit(1);
     }
 
+    tracing::debug!("Reading config");
     let alt_config_path = if let Some(alt_config_path) = env::var("CONFIG_PATH").ok() {
         let mut path = PathBuf::new();
         path.push(alt_config_path);
@@ -61,6 +64,7 @@ pub async fn main() {
         }
     };
 
+    tracing::debug!("Connecting to database");
     let db_connection_pool = match db::connect(&config.db_connection_string).await {
         Ok(db_connection_pool) => db_connection_pool,
         Err(err) => {
@@ -70,35 +74,48 @@ pub async fn main() {
     };
 
     if let Err(err) = tokio::task::spawn_blocking(move || {
+        tracing::debug!("Getting wrapped, migration-running, database connection");
         let mut async_wrapper: AsyncConnectionWrapper<AsyncPgConnection> =
             match AsyncConnectionWrapper::establish(&config.db_connection_string) {
                 Ok(res) => res,
                 Err(err) => {
-                    tracing::error!(
-                        "Could not get migration-runnable connection to the database: {:?}",
-                        err
-                    );
+                    tracing::error!(error = ?err, "Could not get wrapped database connection necessary to run any pending migrations");
                     exit(1);
                 }
             };
 
+        tracing::debug!("Running pending migrations");
         async_wrapper.run_pending_migrations(MIGRATIONS).unwrap();
     })
     .await
     {
-        tracing::error!("Could not run pending migrations: {:?}", err);
+        tracing::error!(error = ?err, "Could not execute pending migrations");
         exit(1);
-    };
+    }
 
     let mut join_set = JoinSet::new();
     for (chain_id, chain_config) in config.chain_configs.into_iter() {
+        tracing::debug!(chain_id, "Setting up chain watcher");
+
+        let chain_id = match NumBigUint::from_u32(chain_id) {
+            Some(res) => res,
+            None => {
+                tracing::error!(
+                    "Could not convert chain id {} to a big unsigned integer",
+                    chain_id
+                );
+                exit(1)
+            }
+        };
+        let chain_id = BigUint(chain_id);
+
         let blocks_subgraph_client =
             match BlocksSubgraphClient::new(chain_config.subgraphs.blocks.clone()) {
                 Ok(res) => Arc::new(res),
                 Err(err) => {
                     tracing::error!(
                         "Failed to create blocks subgraph client for chain id {} with URL {}: {:?}",
-                        chain_id,
+                        chain_id.clone(),
                         chain_config.subgraphs.blocks,
                         err,
                     );
@@ -106,46 +123,81 @@ pub async fn main() {
                 }
             };
 
-        let metrom_subgraph_client =
-            match MetromSubgraphClient::new(chain_id, chain_config.subgraphs.metrom.clone()) {
-                Ok(res) => Arc::new(res),
-                Err(err) => {
-                    tracing::error!(
-                        "Failed to create Metrom subgraph client for chain id {} with URL {}: {:?}",
-                        chain_id,
-                        chain_config.subgraphs.blocks,
-                        err,
-                    );
-                    exit(1);
-                }
-            };
+        let metrom_subgraph_client = match MetromSubgraphClient::new(
+            chain_id.clone(),
+            chain_config.subgraphs.metrom.clone(),
+        ) {
+            Ok(res) => Arc::new(res),
+            Err(err) => {
+                tracing::error!(
+                    chain_id = %chain_id,
+                    url = chain_config.subgraphs.blocks,
+                    error = ?err,
+                    "Failed to create Metrom subgraph client",
+                );
+                exit(1);
+            }
+        };
 
-        join_set.spawn(
-            handle_chain(
-                db_connection_pool.clone(),
-                chain_id,
-                chain_config.update_interval_seconds,
-                chain_config.reorg_offset,
-                blocks_subgraph_client,
-                metrom_subgraph_client,
-            )
-            .instrument(info_span!("chain-handler", chain_id)),
+        let amm_subgraph_clients = chain_config.subgraphs.amms.into_iter().fold(
+            vec![],
+            |mut clients, (amm, subgraph_url)| {
+                let client = match AmmSubgraphClient::new(
+                    chain_id.clone(),
+                    amm.clone(),
+                    subgraph_url.clone(),
+                ) {
+                    Ok(res) => Arc::new(res),
+                    Err(err) => {
+                        tracing::error!(
+                            amm,
+                            chain_id = %chain_id,
+                            url = subgraph_url,
+                            error = ?err,
+                            "Failed to create AMM subgraph client",
+                        );
+                        exit(1);
+                    }
+                };
+                clients.push(client);
+                clients
+            },
         );
+
+        let update_interval_duration =
+            Duration::from_secs(chain_config.update_interval_seconds as u64);
+
+        let reorg_offset = match NumBigUint::from_u32(chain_config.reorg_offset) {
+            Some(res) => res,
+            None => {
+                tracing::error!(
+                    chain_id = %chain_id,
+                    "Could not convert reorg offset to a big unsigned integer",
+                );
+                exit(1)
+            }
+        };
+        let reorg_offset = BigUint(reorg_offset);
+
+        join_set.spawn(watch(
+            db_connection_pool.clone(),
+            chain_id,
+            update_interval_duration,
+            reorg_offset,
+            blocks_subgraph_client,
+            metrom_subgraph_client,
+            Arc::new(amm_subgraph_clients),
+        ));
     }
 
     // wait forever unless some task stops with an error
     while let Some(join_result) = join_set.join_next().await {
-        match join_result {
-            Ok(result) => {
-                if let Err(error) = result {
-                    tracing::error!("A task unexpectedly stopped with an error: {:?}", error);
-                    exit(1);
-                }
-            }
-            Err(error) => {
-                tracing::error!("An error occurred in a running task: {:?}", error);
-                exit(1);
-            }
+        if let Err(err) = join_result {
+            tracing::error!(
+                error = ?err,
+                "A chain handling task unexpectedly stopped with an error",
+            );
+            exit(1);
         }
     }
 }

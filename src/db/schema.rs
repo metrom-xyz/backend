@@ -6,7 +6,8 @@ diesel::table! {
         address -> Bytea,
         from -> Timestamp,
         to -> Timestamp,
-        creation_block -> Numeric,
+        pool_address -> Bytea,
+        pool_tick -> Nullable<Numeric>,
         update_block -> Nullable<Numeric>,
         #[max_length = 32]
         amm -> Nullable<Varchar>,
@@ -22,30 +23,22 @@ diesel::table! {
 }
 
 diesel::table! {
-    pool_states (chain_id, campaign_address) {
+    positions (chain_id, campaign_address, subgraph_id) {
         chain_id -> Numeric,
         campaign_address -> Bytea,
-        address -> Bytea,
-        tick -> Numeric,
-    }
-}
-
-diesel::table! {
-    position_states (chain_id, campaign_address, owner, direct, lower_tick, upper_tick) {
-        chain_id -> Numeric,
-        campaign_address -> Bytea,
+        subgraph_id -> Bytea,
         owner -> Bytea,
         direct -> Bool,
         lower_tick -> Numeric,
         upper_tick -> Numeric,
         liquidity -> Numeric,
         weight -> Numeric,
+        update_block -> Numeric,
     }
 }
 
 diesel::allow_tables_to_appear_in_same_query!(
     campaigns,
     checkpoints,
-    pool_states,
-    position_states,
+    positions,
 );

@@ -1,0 +1,5 @@
+query PoolId($poolAddress: Bytes!) {
+    pool(id: $poolAddress) {
+        id
+    }
+}

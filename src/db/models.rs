@@ -1,59 +1,52 @@
 use std::time::SystemTime;
 
-use bigdecimal::BigDecimal;
 use diesel::prelude::*;
 
-use crate::db::schema::{campaigns, checkpoints, pool_states, position_states};
+use crate::db::schema::{campaigns, checkpoints, positions};
 
-use super::{DbAddress, DbTxHash};
+use super::{Address, BigInt, BigUint, Bytes32};
 
 #[derive(Insertable, Queryable, Selectable, Debug, PartialEq)]
 #[diesel(table_name = checkpoints)]
+#[diesel(primary_key(chain_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Checkpoint {
-    pub chain_id: BigDecimal,
-    pub block_number: BigDecimal,
+    pub chain_id: BigUint,
+    pub block_number: BigUint,
 }
 
-#[derive(Insertable, Queryable, Selectable, Debug, PartialEq)]
+#[derive(Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
 #[diesel(table_name = campaigns)]
+#[diesel(primary_key(chain_id, address))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Campaign {
-    pub chain_id: BigDecimal,
-    pub address: DbAddress,
+    pub chain_id: BigUint,
+    pub address: Address,
     pub from: SystemTime,
     pub to: SystemTime,
-    pub creation_block: BigDecimal,
-    pub update_block: Option<BigDecimal>,
+    pub pool_address: Address,
+    pub pool_tick: Option<BigInt>,
+    pub update_block: Option<BigUint>,
     pub amm: Option<String>,
-    pub epoch_tx_hash: Option<DbTxHash>,
+    pub epoch_tx_hash: Option<Bytes32>,
 }
 
-#[derive(Insertable, Queryable, Selectable, Debug, PartialEq)]
-#[diesel(table_name = pool_states)]
+#[derive(Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
+#[diesel(table_name = positions)]
+#[diesel(primary_key(chain_id, campaign_address, subgraph_id))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 #[diesel(belongs_to(Campaign))]
-pub struct PoolState {
-    pub chain_id: BigDecimal,
-    pub campaign_address: DbAddress,
-    pub address: DbAddress,
-    pub tick: BigDecimal,
-}
-
-#[derive(Insertable, Queryable, Selectable, Debug, PartialEq)]
-#[diesel(table_name = position_states)]
-#[diesel(treat_none_as_null = true)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-#[diesel(belongs_to(Campaign))]
-pub struct PositionState {
-    pub chain_id: BigDecimal,
-    pub campaign_address: DbAddress,
-    pub owner: DbAddress,
+pub struct Position {
+    pub chain_id: BigUint,
+    pub campaign_address: Address,
+    pub subgraph_id: Vec<u8>,
+    pub owner: Address,
     pub direct: bool,
-    pub lower_tick: BigDecimal,
-    pub upper_tick: BigDecimal,
-    pub liquidity: BigDecimal,
-    pub weight: BigDecimal,
+    pub lower_tick: BigInt,
+    pub upper_tick: BigInt,
+    pub liquidity: BigUint,
+    pub weight: BigUint,
+    pub update_block: BigUint,
 }

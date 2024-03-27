@@ -1,7 +1,8 @@
-query FactoryDeploymentBlockNumber {
+query FactoryDeploymentBlock {
     factories {
         transaction {
             blockNumber
+            timestamp
         }
     }
 }

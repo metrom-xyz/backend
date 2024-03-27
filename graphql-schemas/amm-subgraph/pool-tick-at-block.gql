@@ -1,0 +1,5 @@
+query PoolTickAtBlock($poolAddress: ID!, $blockNumber: Int!) {
+    pool(id: $poolAddress, block: { number: $blockNumber }) {
+        tick
+    }
+}

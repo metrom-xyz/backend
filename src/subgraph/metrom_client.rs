@@ -1,15 +1,11 @@
 use std::{
-    num::NonZeroU32,
+    num::{NonZeroU32, ParseIntError},
     pin::Pin,
-    str::FromStr,
     sync::Arc,
     time::{Duration, UNIX_EPOCH},
 };
 
-use anyhow::Context;
 use async_stream::try_stream;
-use bigdecimal::BigDecimal;
-use ethers::types::Address;
 use futures::Stream;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
@@ -17,32 +13,62 @@ use governor::{
     state::{InMemoryState, NotKeyed},
     Quota, RateLimiter,
 };
-use graphql_client::{reqwest::post_graphql, GraphQLQuery};
+use graphql_client::reqwest::post_graphql;
+use num_bigint::ParseBigIntError;
+use rustc_hex::FromHexError;
+use thiserror::Error;
 
+use super::{
+    blocks_client::BlockNumberAndTime,
+    queries::{
+        factory_deployment_block, new_campaigns_in_blocks_range, FactoryDeploymentBlock,
+        NewCampaignsInBlocksRange,
+    },
+    SubgraphClientError,
+};
 use crate::{
     commons::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    db::{models::Campaign, DbAddress},
+    db::{models::Campaign, Address, BigUint},
 };
 
-type BigInt = String;
-type Bytes = String;
+#[derive(Error, Debug)]
+pub enum FetchFactoryDeploymentBlockError {
+    #[error("Network error")]
+    Network(#[from] reqwest::Error),
+    #[error("Errors in GraphQL response: {0:#?}")]
+    Errors(Vec<graphql_client::Error>),
+    #[error("No data in GraphQL response")]
+    NoData,
+    #[error("Expected 1 factory to be returned, but {0} were received")]
+    InconsistentFactoriesAmount(usize),
+    #[error("Error while parsing string {0} to block number")]
+    ParseNumber(String, #[source] ParseBigIntError),
+    #[error("Error while parsing string {0} to block time")]
+    ParseTime(String, #[source] ParseIntError),
+}
 
-#[derive(GraphQLQuery)]
-#[graphql(
-    schema_path = "graphql-schemas/metrom-subgraph/schema.json",
-    query_path = "graphql-schemas/metrom-subgraph/factory-deployment-block-number.gql"
-)]
-struct FactoryDeploymentBlockNumber;
-
-#[derive(GraphQLQuery)]
-#[graphql(
-    schema_path = "graphql-schemas/metrom-subgraph/schema.json",
-    query_path = "graphql-schemas/metrom-subgraph/new-campaigns-in-blocks-range.gql"
-)]
-struct NewCampaignsInBlocksRange;
+#[derive(Error, Debug)]
+pub enum StreamNewCampaingsInBlocksRangeError {
+    #[error("Network error")]
+    Network(#[from] reqwest::Error),
+    #[error("Errors in GraphQL response: {0:#?}")]
+    Errors(Vec<graphql_client::Error>),
+    #[error("No data in GraphQL response")]
+    NoData,
+    #[error("Error while parsing string {0} to campaign address")]
+    ParseAddress(String, #[source] FromHexError),
+    #[error("Error while parsing string {0} to campaign from")]
+    ParseFrom(String, #[source] ParseIntError),
+    #[error("Error while parsing string {0} to campaign to")]
+    ParseTo(String, #[source] ParseIntError),
+    #[error("Error while parsing string {0} to campaign creation block")]
+    ParseCreationBlock(String, #[source] ParseBigIntError),
+    #[error("Error while parsing string {0} to campaign pool address")]
+    ParsePool(String, #[source] FromHexError),
+}
 
 pub struct MetromSubgraphClient {
-    pub chain_id: u32,
+    pub chain_id: BigUint,
     url: reqwest::Url,
     inner: Arc<reqwest::Client>,
     rate_limiter:
@@ -50,82 +76,99 @@ pub struct MetromSubgraphClient {
 }
 
 impl MetromSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(chain_id: u32, url: U) -> anyhow::Result<Self> {
+    pub fn new<U: reqwest::IntoUrl>(
+        chain_id: BigUint,
+        url: U,
+    ) -> Result<Self, SubgraphClientError> {
         Ok(Self {
             chain_id,
-            url: url
-                .into_url()
-                .context("Could not parse Metrom subgraph URL")?,
             inner: Arc::new(
                 reqwest::Client::builder()
                     .timeout(SUBGRAPH_TIMEOUT)
                     .build()
-                    .context("Could not build inner reqwest client for Metrom subgraph")?,
+                    .map_err(|err| SubgraphClientError::InnerClient(err))?,
             ),
+            url: url
+                .into_url()
+                .map_err(|err| SubgraphClientError::Url(err))?,
             rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(SUBGRAPH_MAX_RPS).unwrap(),
             ))),
         })
     }
 
-    pub async fn fetch_factory_deployment_block_number(&self) -> anyhow::Result<u64> {
+    #[tracing::instrument(skip_all)]
+    pub async fn fetch_factory_deployment_block(
+        &self,
+    ) -> Result<BlockNumberAndTime, FetchFactoryDeploymentBlockError> {
         self.rate_limiter.until_ready().await;
 
-        let response = post_graphql::<FactoryDeploymentBlockNumber, _>(
+        let response = post_graphql::<FactoryDeploymentBlock, _>(
             &self.inner,
             self.url.clone(),
-            factory_deployment_block_number::Variables {},
+            factory_deployment_block::Variables {},
         )
         .await
-        .context("Failed to fetch factory deployment block number")?;
+        .map_err(|err| FetchFactoryDeploymentBlockError::Network(err))?;
 
         if let Some(errors) = response.errors {
-            Err(anyhow::anyhow!(format!(
-                "Error while fetching factory deployment block number: {:?}",
-                errors
-            )))?;
+            Err(FetchFactoryDeploymentBlockError::Errors(errors))?;
         }
 
         let raw_factories = response
             .data
-            .context("No data returned while fetching factory deployment block")?
+            .ok_or(FetchFactoryDeploymentBlockError::NoData)?
             .factories;
         let raw_factories_len = raw_factories.len();
         if raw_factories_len == 0 || raw_factories_len > 1 {
-            Err(anyhow::anyhow!(
-                "Expected 1 factory to be returned from query, but {} were received",
-                raw_factories_len
-            ))?
+            Err(FetchFactoryDeploymentBlockError::InconsistentFactoriesAmount(raw_factories_len))?
         }
 
-        raw_factories
-            .first()
-            .unwrap()
+        let raw_factory = raw_factories.first().unwrap();
+
+        let number = raw_factory
             .transaction
             .block_number
+            .parse::<BigUint>()
+            .map_err(|err| {
+                FetchFactoryDeploymentBlockError::ParseNumber(
+                    raw_factory.transaction.block_number.clone(),
+                    err,
+                )
+            })?;
+
+        let time = raw_factory
+            .transaction
+            .timestamp
+            .clone()
             .parse::<u64>()
-            .context("Could not parse factory creation block number")
+            .map_err(|err| {
+                FetchFactoryDeploymentBlockError::ParseTime(
+                    raw_factory.transaction.timestamp.clone(),
+                    err,
+                )
+            })?;
+        let time = UNIX_EPOCH + Duration::from_secs(time);
+
+        Ok(BlockNumberAndTime { number, time })
     }
 
-    pub fn stream_new_campaigns_in_blocks_range(
-        &self,
-        from_block: u64,
-        to_block: u64,
-    ) -> anyhow::Result<Pin<Box<impl Stream<Item = anyhow::Result<Campaign>>>>> {
-        let rate_limiter = self.rate_limiter.clone();
-        let inner_client = self.inner.clone();
-        let url = self.url.clone();
-        let chain_id: BigDecimal = self.chain_id.into();
+    #[tracing::instrument(skip_all, fields(from_block = %from_block, to_block = %to_block))]
+    pub fn stream_new_campaigns_in_blocks_range<'a>(
+        &'a self,
+        from_block: &'a BigUint,
+        to_block: &'a BigUint,
+    ) -> Pin<Box<impl Stream<Item = Result<Campaign, StreamNewCampaingsInBlocksRangeError>> + 'a>>
+    {
+        Box::pin(try_stream! {
+            let mut last_id = "".to_owned();
 
-        let mut last_id = "".to_owned();
-
-        Ok(Box::pin(try_stream! {
             loop {
-                rate_limiter.until_ready().await;
+                self.rate_limiter.until_ready().await;
 
                 let response = post_graphql::<NewCampaignsInBlocksRange, _>(
-                    &inner_client,
-                    url.clone(),
+                    &self.inner,
+                    self.url.clone(),
                     new_campaigns_in_blocks_range::Variables {
                         from_block: from_block.to_string(),
                         to_block: to_block.to_string(),
@@ -134,44 +177,50 @@ impl MetromSubgraphClient {
                     },
                 )
                     .await
-                    .context(format!(
-                        "Failed to fetch new campaigns from block {} to {}",
-                        from_block,
-                        to_block,
-                    ))?;
+                    .map_err(|err| StreamNewCampaingsInBlocksRangeError::Network(err))?;
 
                 if let Some(errors) = response.errors {
-                    Err(anyhow::anyhow!(format!(
-                        "Error while fetching new campaigns from block {} to {}: {:?}",
-                        from_block,
-                        to_block,
-                        errors
-                    )))?;
+                    Err(StreamNewCampaingsInBlocksRangeError::Errors(errors))?;
                 }
 
-                let raw_campaigns = response.data.context(format!("No data while fetching new campaigns from block {} to {}", from_block, to_block))?.campaigns;
+                let raw_campaigns = response.data.ok_or(StreamNewCampaingsInBlocksRangeError::NoData)?.campaigns;
                 let raw_campaigns_len = raw_campaigns.len();
                 for raw_campaign in raw_campaigns.into_iter() {
                     last_id = raw_campaign.id.clone();
 
-                    let parsed_address = raw_campaign.id.parse::<Address>().context("Could not parse campaign address")?;
+                    let parsed_address = raw_campaign.id.parse::<Address>()
+                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseAddress(
+                            raw_campaign.id,
+                            err
+                        ))?;
 
-                    let parsed_from = raw_campaign.from;
-                    let parsed_from = parsed_from.parse::<u64>().context(format!("Could not parse campaign from timestamp {parsed_from}"))?;
+                    let parsed_from = raw_campaign.from.parse::<u64>()
+                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseFrom(
+                            raw_campaign.from.clone(),
+                            err
+                        ))?;
                     let parsed_from = UNIX_EPOCH + Duration::from_secs(parsed_from);
 
-                    let parsed_to = raw_campaign.to;
-                    let parsed_to = parsed_to.parse::<u64>().context(format!("Could not parse campaign to timestamp {parsed_to}"))?;
+                    let parsed_to = raw_campaign.to.parse::<u64>()
+                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseTo(
+                            raw_campaign.to.clone(),
+                            err
+                        ))?;
                     let parsed_to = UNIX_EPOCH + Duration::from_secs(parsed_to);
 
-                    let parsed_creation_block = BigDecimal::from_str(raw_campaign.transaction.block_number.as_ref()).context("Could not parse campaign creation block")?;
+                    let parsed_pool = raw_campaign.pool.parse::<Address>()
+                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParsePool(
+                            raw_campaign.pool,
+                            err
+                        ))?;
 
                     yield Campaign {
-                        chain_id: chain_id.clone(),
-                        address: DbAddress(parsed_address),
+                        chain_id: self.chain_id.clone(),
+                        address: parsed_address,
                         from: parsed_from,
                         to: parsed_to,
-                        creation_block: parsed_creation_block,
+                        pool_address: parsed_pool,
+                        pool_tick: None,
                         update_block: None,
                         amm: None,
                         epoch_tx_hash: None,
@@ -182,6 +231,6 @@ impl MetromSubgraphClient {
                     break;
                 }
             }
-        }))
+        })
     }
 }

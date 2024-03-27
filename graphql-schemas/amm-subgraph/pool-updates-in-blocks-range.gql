@@ -1,0 +1,31 @@
+query PoolUpdatesInBlocksRange(
+    $fromBlock: Int!
+    $toBlock: Int!
+    $poolAddress: Bytes!
+    $pageSize: Int!
+    $lastId: Bytes!
+) {
+    updates: events(
+        first: $pageSize
+        orderBy: id
+        orderDirection: asc
+        where: {
+            id_gt: $lastId
+            pool: $poolAddress
+            blockNumber_gt: $fromBlock
+            blockNumber_lte: $toBlock
+        }
+    ) {
+        id
+        blockNumber
+        liquidityDelta
+        position {
+            id
+            owner
+            lowerTick
+            upperTick
+            direct
+        }
+        newTick
+    }
+}

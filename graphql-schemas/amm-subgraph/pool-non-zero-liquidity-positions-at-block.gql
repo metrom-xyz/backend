@@ -1,0 +1,19 @@
+query PoolNonZeroLiquidityPositionsAtBlock(
+    $poolAddress: String!
+    $blockNumber: Int!
+    $pageSize: Int!
+    $lastId: Bytes!
+) {
+    positions(
+        block: { number: $blockNumber }
+        first: $pageSize
+        where: { pool: $poolAddress, id_gt: $lastId, liquidity_gt: "0" }
+    ) {
+        id
+        owner
+        lowerTick
+        upperTick
+        liquidity
+        direct
+    }
+}
