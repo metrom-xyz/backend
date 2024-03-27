@@ -1,12 +1,14 @@
 mod indexer;
 mod updater;
 
-use std::{sync::Arc, time::Duration};
+use std::{process::exit, sync::Arc};
 
+use chrono::{NaiveDateTime, Utc};
+use cron::Schedule;
 use diesel_async::{pg::AsyncPgConnection, pooled_connection::deadpool::Pool};
 use futures::TryFutureExt;
 use thiserror::Error;
-use tokio::task::JoinSet;
+use tokio::{task::JoinSet, time::sleep};
 use tracing::Instrument;
 
 use crate::{
@@ -31,23 +33,57 @@ pub enum ChainTaskError {
 pub async fn watch(
     db_connection_pool: Pool<AsyncPgConnection>,
     chain_id: BigUint,
-    update_interval_duration: Duration,
+    update_schedule: Schedule,
+    epoch_schedule: Schedule,
     reorg_offset: BigUint,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
     amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
 ) {
-    let mut update_interval = tokio::time::interval(update_interval_duration);
+    let mut next_update_time = match update_schedule.upcoming(Utc).next() {
+        Some(res) => res.naive_utc(),
+        None => {
+            tracing::error!("Could not get upoming update timestamp");
+            exit(1);
+        }
+    };
+    tracing::debug!(time = %next_update_time, "Next update time resolved");
 
-    tracing::info!(
-        seconds_interval = update_interval_duration.as_secs(),
-        "Running indexer and updater",
-    );
+    let mut next_epoch_time = match epoch_schedule.upcoming(Utc).next() {
+        Some(res) => res.naive_utc(),
+        None => {
+            tracing::error!("Could not get upoming epoch timestamp");
+            exit(1);
+        }
+    };
+    tracing::debug!(time = %next_epoch_time, "Next epoch time resolved");
 
     let mut join_set = JoinSet::new();
     loop {
-        update_interval.tick().await;
+        tracing::debug!("Waiting for next update time");
+        match should_process_schedule(next_update_time, &update_schedule, true).await {
+            Ok(Some(update_time)) => {
+                tracing::debug!(
+                    old = %next_update_time,
+                    new = %update_time,
+                    "Updating next update time"
+                );
+                next_update_time = update_time
+            }
+            Ok(None) => {
+                tracing::warn!(
+                    "No next update time was returned while polling schedule with wait until enabled"
+                );
+                continue;
+            }
+            Err(err) => {
+                tracing::error!(error = ?err, "An error occurred while checking if the next epoch should be processed");
+            }
+        }
 
+        tracing::debug!("Processing update");
+
+        tracing::debug!(reorg_offset = %reorg_offset, "Fetching latest valid block");
         let latest_valid_block = match blocks_subgraph_client
             .fetch_latest_block(&reorg_offset)
             .await
@@ -56,7 +92,7 @@ pub async fn watch(
             Err(err) => {
                 tracing::error!(
                     error = ?err,
-                    "Could not fetch latest block number with reorg offset, skipping chain update cycle"
+                    "Could not fetch latest block number with reorg offset, skipping update cycle"
                 );
                 continue;
             }
@@ -64,6 +100,7 @@ pub async fn watch(
 
         let chain_id = chain_id.clone();
 
+        tracing::debug!("Spawning index task");
         join_set.spawn(
             indexer::index(
                 db_connection_pool.clone(),
@@ -74,6 +111,8 @@ pub async fn watch(
             .in_current_span()
             .map_err(|err| ChainTaskError::Index(err)),
         );
+
+        tracing::debug!("Spawning update task");
         join_set.spawn(
             updater::update(
                 db_connection_pool.clone(),
@@ -86,20 +125,70 @@ pub async fn watch(
             .map_err(|err| ChainTaskError::Update(err)),
         );
 
+        tracing::debug!("Waiting for index and update tasks to finish");
         while let Some(join_result) = join_set.join_next().await {
             match join_result {
                 Err(err) => {
                     tracing::error!(
                         error = ?err,
-                        "An error happened while joining an index/update task"
+                        "An error occurred while joining an index/update task"
                     );
                 }
                 Ok(task_result) => {
                     if let Err(err) = task_result {
-                        tracing::error!(error = ?err, "An error happened in an index/update task");
+                        tracing::error!(error = ?err, "An error occurred in an index/update task");
                     }
                 }
             };
         }
+
+        tracing::debug!("Checking if next epoch should be processed");
+        match should_process_schedule(next_epoch_time, &epoch_schedule, false).await {
+            Ok(Some(epoch_time)) => {
+                tracing::debug!("Processing epoch");
+                tracing::debug!(old = %next_epoch_time, new = %epoch_time, "Updating next epoch time");
+                next_epoch_time = epoch_time;
+            }
+            Ok(None) => {
+                tracing::debug!("Not processing epoch: not enough time has elapsed");
+            }
+            Err(err) => {
+                tracing::error!(error = ?err, "An error occurred while checking if the next epoch should be processed");
+            }
+        }
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum ShouldProcessSchedule {
+    #[error("No upcoming time for given schedule")]
+    NoUpcoming,
+    #[error("Could not convert chrono signed duration to standard library duration")]
+    ConvertDuration(#[from] chrono::OutOfRangeError),
+}
+
+async fn should_process_schedule(
+    next: NaiveDateTime,
+    schedule: &Schedule,
+    wait_until_next: bool,
+) -> Result<Option<NaiveDateTime>, ShouldProcessSchedule> {
+    let next_duration = next.signed_duration_since(Utc::now().naive_utc());
+
+    let scheduled_time = schedule
+        .after(&next.and_utc())
+        .next()
+        .ok_or(ShouldProcessSchedule::NoUpcoming)?
+        .naive_utc();
+
+    if next_duration.num_seconds() < 0 {
+        Ok(Some(scheduled_time))
+    } else if wait_until_next {
+        let duration = next_duration
+            .to_std()
+            .map_err(ShouldProcessSchedule::ConvertDuration)?;
+        sleep(duration).await;
+        Ok(Some(scheduled_time))
+    } else {
+        Ok(None)
     }
 }

@@ -1,9 +1,6 @@
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{SystemTime, SystemTimeError, UNIX_EPOCH},
-};
+use std::{collections::HashMap, sync::Arc};
 
+use chrono::{NaiveDateTime, Utc};
 use diesel::prelude::*;
 use diesel_async::{
     pg::AsyncPgConnection,
@@ -77,7 +74,13 @@ pub async fn update(
         .load(&mut db_connection)
         .await
         .map_err(|err| UpdateError::FetchUpdatableCampaigns(err))?;
-    tracing::info!("{} campaign(s) are in an updatable state", campaigns.len());
+
+    if campaigns.len() > 0 {
+        tracing::info!("{} campaign(s) are in an updatable state", campaigns.len());
+    } else {
+        tracing::debug!("No updatable campaigns found, returning early");
+        return Ok(());
+    }
 
     drop(db_connection);
 
@@ -146,10 +149,8 @@ fn is_position_in_range(
 pub enum ActivateCampaignError {
     #[error("Could not resolve AMM")]
     ResolveAmm(#[from] ResolveAmmError),
-    #[error("Given block timestamp is from before the UNIX epoch")]
-    PastTimestamp(#[source] SystemTimeError),
     #[error("Could not fetch from block at timestamp {0:?}")]
-    FetchFromBlock(SystemTime, #[source] FetchBlockAtError),
+    FetchFromBlock(NaiveDateTime, #[source] FetchBlockAtError),
     #[error("Could not get database connection from pool")]
     DbConnection(#[from] PoolError),
     #[error("Could not stream non zero positions")]
@@ -184,13 +185,8 @@ async fn activate_campaign(
         amm_subgraph_client.amm
     );
 
-    let printable_from_timestamp = campaign
-        .from
-        .duration_since(UNIX_EPOCH)
-        .map_err(|err| ActivateCampaignError::PastTimestamp(err))?
-        .as_secs();
     tracing::debug!(
-        from_timestamp = printable_from_timestamp,
+        from_timestamp = campaign.from.and_utc().timestamp(),
         "Resolving block number at campaign from timestamp"
     );
     let from_block = blocks_subgraph_client
@@ -198,7 +194,7 @@ async fn activate_campaign(
         .await
         .map_err(|err| ActivateCampaignError::FetchFromBlock(campaign.from, err))?;
     tracing::debug!(
-        from_timestamp = printable_from_timestamp,
+        from_timestamp = campaign.from.and_utc().timestamp(),
         "Resolved block number at campaign from timestamp: {}",
         from_block.number
     );
@@ -343,8 +339,8 @@ pub enum UpdateCampaignError {
     NoAmmSubgraphClient(String),
     #[error("No update block for supposedly active campaign")]
     NoUpdateBlock,
-    #[error("Could not fetch block at campaign to timestamp {0:?}")]
-    FetchBlockAt(SystemTime, #[source] FetchBlockAtError),
+    #[error("Could not fetch block at campaign to timestamp {0}")]
+    FetchBlockAt(NaiveDateTime, #[source] FetchBlockAtError),
     #[error("Could not get database connection from pool")]
     DbConnection(#[from] PoolError),
     #[error("Could not fetch positions for campaign {0}")]
@@ -383,7 +379,12 @@ async fn update_campaign(
         .ok_or(UpdateCampaignError::NoUpdateBlock)?;
 
     tracing::debug!("Resolving range to block number");
-    let to_block_number = if campaign.to.duration_since(SystemTime::now()).is_ok() {
+    let to_block_number = if Utc::now()
+        .naive_utc()
+        .signed_duration_since(campaign.to)
+        .num_seconds()
+        > 0
+    {
         tracing::debug!("Campaign has ended, fetching to block number at campaign to timestamp");
         blocks_subgraph_client
             .fetch_block_at(campaign.to)

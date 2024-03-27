@@ -1,14 +1,13 @@
-db_connection_string: "postgresql://user:password@127.0.0.1:5432/metrom"
-cdn_endpoint: "http://foo.bar"
-api:
-  host: "127.0.0.1"
-  port: 9080
+db_connection_string: postgresql://user:password@127.0.0.1:5432/metrom
+cdn_endpoint: http://foo.bar
 chain_configs:
-  # gnosis
-  100:
-    update_interval_seconds: 30
-    epoch_interval_updates: 10
+  # celo alfajores
+  44787:
+    update_schedule: "*/10 * * * * *"
+    epoch_schedule: "*/30 * * * * *"
+    reorg_offset: 10
     subgraphs:
-      blocks: https://api.thegraph.com/subgraphs/name/metrom-xyz/blocks-gnosis
+      metrom: https://api.studio.thegraph.com/query/68570/metrom-celo-alfajores/version/latest
+      blocks: https://api.studio.thegraph.com/query/68570/metrom-blocks-celo-alfajores/version/latest
       amms:
-        swapr: https://api.thegraph.com/subgraphs/name/metrom-xyz/swapr-gnosis
+        uniswap-v3: https://api.studio.thegraph.com/query/68570/metrom-uni-v3-celo-alfajores/version/latest

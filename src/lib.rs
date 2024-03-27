@@ -3,9 +3,10 @@ pub mod db;
 pub mod subgraph;
 pub mod watcher;
 
-use std::{env, path::PathBuf, process::exit, sync::Arc, time::Duration};
+use std::{env, path::PathBuf, process::exit, sync::Arc};
 
 use carrot_commons::config::get_config;
+use cron::Schedule;
 use diesel::Connection;
 use diesel_async::{async_connection_wrapper::AsyncConnectionWrapper, AsyncPgConnection};
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
@@ -38,6 +39,7 @@ pub async fn main() {
 
     let subscriber = FmtSubscriber::builder()
         .json()
+        .with_target(false)
         .with_span_list(true)
         .with_current_span(false)
         .with_env_filter(tracing_env_filter)
@@ -164,8 +166,29 @@ pub async fn main() {
             },
         );
 
-        let update_interval_duration =
-            Duration::from_secs(chain_config.update_interval_seconds as u64);
+        let update_schedule = match chain_config.update_schedule.parse::<Schedule>() {
+            Ok(res) => res,
+            Err(err) => {
+                tracing::error!(
+                    expression = chain_config.update_schedule,
+                    error = ?err,
+                    "Could not parse update schedule cron expression"
+                );
+                exit(1);
+            }
+        };
+
+        let epoch_schedule = match chain_config.epoch_schedule.parse::<Schedule>() {
+            Ok(res) => res,
+            Err(err) => {
+                tracing::error!(
+                    expression = chain_config.update_schedule,
+                    error = ?err,
+                    "Could not parse epoch schedule cron expression"
+                );
+                exit(1);
+            }
+        };
 
         let reorg_offset = match NumBigUint::from_u32(chain_config.reorg_offset) {
             Some(res) => res,
@@ -182,7 +205,8 @@ pub async fn main() {
         join_set.spawn(watch(
             db_connection_pool.clone(),
             chain_id,
-            update_interval_duration,
+            update_schedule,
+            epoch_schedule,
             reorg_offset,
             blocks_subgraph_client,
             metrom_subgraph_client,

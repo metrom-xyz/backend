@@ -1,10 +1,10 @@
-use std::time::SystemTime;
-
+use chrono::NaiveDateTime;
 use diesel::prelude::*;
 
-use crate::db::schema::{campaigns, checkpoints, positions};
-
-use super::{Address, BigInt, BigUint, Bytes32};
+use crate::db::{
+    schema::{campaigns, checkpoints, positions},
+    Address, BigInt, BigUint, Bytes32,
+};
 
 #[derive(Insertable, Queryable, Selectable, Debug, PartialEq)]
 #[diesel(table_name = checkpoints)]
@@ -23,8 +23,8 @@ pub struct Checkpoint {
 pub struct Campaign {
     pub chain_id: BigUint,
     pub address: Address,
-    pub from: SystemTime,
-    pub to: SystemTime,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
     pub pool_address: Address,
     pub pool_tick: Option<BigInt>,
     pub update_block: Option<BigUint>,

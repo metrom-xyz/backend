@@ -1,11 +1,7 @@
-use std::{
-    num::{NonZeroU32, ParseIntError},
-    pin::Pin,
-    sync::Arc,
-    time::{Duration, UNIX_EPOCH},
-};
+use std::{num::NonZeroU32, pin::Pin, sync::Arc};
 
 use async_stream::try_stream;
+use chrono::NaiveDateTime;
 use futures::Stream;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
@@ -44,7 +40,7 @@ pub enum FetchFactoryDeploymentBlockError {
     #[error("Error while parsing string {0} to block number")]
     ParseNumber(String, #[source] ParseBigIntError),
     #[error("Error while parsing string {0} to block time")]
-    ParseTime(String, #[source] ParseIntError),
+    ParseTime(String, #[source] chrono::ParseError),
 }
 
 #[derive(Error, Debug)]
@@ -58,9 +54,9 @@ pub enum StreamNewCampaingsInBlocksRangeError {
     #[error("Error while parsing string {0} to campaign address")]
     ParseAddress(String, #[source] FromHexError),
     #[error("Error while parsing string {0} to campaign from")]
-    ParseFrom(String, #[source] ParseIntError),
+    ParseFrom(String, #[source] chrono::ParseError),
     #[error("Error while parsing string {0} to campaign to")]
-    ParseTo(String, #[source] ParseIntError),
+    ParseTo(String, #[source] chrono::ParseError),
     #[error("Error while parsing string {0} to campaign creation block")]
     ParseCreationBlock(String, #[source] ParseBigIntError),
     #[error("Error while parsing string {0} to campaign pool address")]
@@ -137,18 +133,13 @@ impl MetromSubgraphClient {
                 )
             })?;
 
-        let time = raw_factory
-            .transaction
-            .timestamp
-            .clone()
-            .parse::<u64>()
+        let time = NaiveDateTime::parse_from_str(raw_factory.transaction.timestamp.as_ref(), "%s")
             .map_err(|err| {
                 FetchFactoryDeploymentBlockError::ParseTime(
                     raw_factory.transaction.timestamp.clone(),
                     err,
                 )
             })?;
-        let time = UNIX_EPOCH + Duration::from_secs(time);
 
         Ok(BlockNumberAndTime { number, time })
     }
@@ -194,19 +185,17 @@ impl MetromSubgraphClient {
                             err
                         ))?;
 
-                    let parsed_from = raw_campaign.from.parse::<u64>()
+                    let parsed_from = NaiveDateTime::parse_from_str(raw_campaign.from.as_str(), "%s")
                         .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseFrom(
-                            raw_campaign.from.clone(),
+                            raw_campaign.from,
                             err
                         ))?;
-                    let parsed_from = UNIX_EPOCH + Duration::from_secs(parsed_from);
 
-                    let parsed_to = raw_campaign.to.parse::<u64>()
-                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseTo(
-                            raw_campaign.to.clone(),
+                    let parsed_to = NaiveDateTime::parse_from_str(raw_campaign.to.as_str(), "%s")
+                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseFrom(
+                            raw_campaign.to,
                             err
                         ))?;
-                    let parsed_to = UNIX_EPOCH + Duration::from_secs(parsed_to);
 
                     let parsed_pool = raw_campaign.pool.parse::<Address>()
                         .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParsePool(

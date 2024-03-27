@@ -1,8 +1,6 @@
-use std::{
-    num::{NonZeroU32, ParseIntError, TryFromIntError},
-    time::{Duration, SystemTime, SystemTimeError, UNIX_EPOCH},
-};
+use std::num::NonZeroU32;
 
+use chrono::NaiveDateTime;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
     middleware::NoOpMiddleware,
@@ -40,15 +38,11 @@ pub enum FetchLatestBlockError {
     #[error("Error while parsing string {0} to block number")]
     ParseNumber(String, #[source] ParseBigIntError),
     #[error("Error while parsing string {0} to block time")]
-    ParseTime(String, #[source] ParseIntError),
+    ParseTime(String, #[source] chrono::ParseError),
 }
 
 #[derive(Error, Debug)]
 pub enum FetchBlockAtError {
-    #[error("Given block timestamp is from before the UNIX epoch")]
-    PastTimestamp(#[source] SystemTimeError),
-    #[error("Given block timestamp does not fit into an i64")]
-    InvalidTimestamp(#[source] TryFromIntError),
     #[error("Network error")]
     Network(#[from] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
@@ -60,12 +54,12 @@ pub enum FetchBlockAtError {
     #[error("Error while parsing string {0} to block number")]
     ParseNumber(String, #[source] ParseBigIntError),
     #[error("Error while parsing string {0} to block time")]
-    ParseTime(String, #[source] ParseIntError),
+    ParseTime(String, #[source] chrono::ParseError),
 }
 
 pub struct BlockNumberAndTime {
     pub number: BigUint,
-    pub time: SystemTime,
+    pub time: NaiveDateTime,
 }
 
 pub struct BlocksSubgraphClient {
@@ -128,31 +122,25 @@ impl BlocksSubgraphClient {
 
         let raw_block = raw_blocks.last().unwrap();
 
-        let number = (&raw_block.number)
+        let number = raw_block
+            .number
             .parse::<BigUint>()
             .map_err(|err| FetchLatestBlockError::ParseNumber(raw_block.number.clone(), err))?;
 
-        let time = raw_block
-            .timestamp
-            .parse::<u64>()
-            .map_err(|err| FetchLatestBlockError::ParseTime(raw_block.timestamp.clone(), err))?;
-        let time = UNIX_EPOCH + Duration::from_secs(time);
+        let raw_timestamp = raw_block.timestamp.clone();
+        let time = NaiveDateTime::parse_from_str(&raw_timestamp, "%s")
+            .map_err(|err| FetchLatestBlockError::ParseTime(raw_timestamp, err))?;
 
         Ok(BlockNumberAndTime { number, time })
     }
 
     pub async fn fetch_block_at(
         &self,
-        timestamp: SystemTime,
+        timestamp: NaiveDateTime,
     ) -> Result<BlockNumberAndTime, FetchBlockAtError> {
         self.rate_limiter.until_ready().await;
 
-        let timestamp: i64 = timestamp
-            .duration_since(UNIX_EPOCH)
-            .map_err(|err| FetchBlockAtError::PastTimestamp(err))?
-            .as_secs()
-            .try_into()
-            .map_err(|err| FetchBlockAtError::InvalidTimestamp(err))?;
+        let timestamp: i64 = timestamp.and_utc().timestamp();
 
         let response = post_graphql::<BlockAtTimestamp, _>(
             &self.inner,
@@ -180,11 +168,9 @@ impl BlocksSubgraphClient {
             .parse::<BigUint>()
             .map_err(|err| FetchBlockAtError::ParseNumber(raw_block.number.clone(), err))?;
 
-        let time = raw_block
-            .timestamp
-            .parse::<u64>()
-            .map_err(|err| FetchBlockAtError::ParseTime(raw_block.timestamp.clone(), err))?;
-        let time = UNIX_EPOCH + Duration::from_secs(time);
+        let raw_timestamp = raw_block.timestamp.clone();
+        let time = NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
+            .map_err(|err| FetchBlockAtError::ParseTime(raw_timestamp, err))?;
 
         Ok(BlockNumberAndTime { number, time })
     }

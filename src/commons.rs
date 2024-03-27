@@ -15,8 +15,8 @@ pub struct SubgraphsConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ChainConfig {
-    pub update_interval_seconds: u32,
-    pub epoch_interval_updates: u32,
+    pub update_schedule: String,
+    pub epoch_schedule: String,
     pub reorg_offset: u32,
     pub subgraphs: SubgraphsConfig,
 }
