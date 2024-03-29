@@ -8,7 +8,8 @@ CREATE TABLE rewards (
 
     CONSTRAINT fk_campaign 
         FOREIGN KEY (chain_id, campaign_address)
-            REFERENCES campaigns(chain_id, address),
+            REFERENCES campaigns(chain_id, address)
+                ON DELETE CASCADE,
     CONSTRAINT token_length CHECK(LENGTH(token) = 20),
     CONSTRAINT positive_amount CHECK(amount >= 0)
 );

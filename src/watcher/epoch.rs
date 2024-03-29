@@ -211,7 +211,7 @@ async fn campaign_epoch(
         })
         .collect::<Vec<Leaf>>();
 
-    tracing::debug!("{:?}", leaves);
+    tracing::debug!("{}", serde_json::to_string(&leaves).unwrap());
 
     Ok(())
 }
@@ -243,8 +243,12 @@ fn get_campaign_progress(
     elapsed_seconds: db::BigUint,
     total_duration_seconds: db::BigUint,
 ) -> db::BigUint {
-    let num = elapsed_seconds * MILLION_BIG_UINT.clone();
-    num / total_duration_seconds
+    let progress = elapsed_seconds * MILLION_BIG_UINT.clone() / total_duration_seconds;
+    if progress > MILLION_BIG_UINT.clone() {
+        MILLION_BIG_UINT.clone()
+    } else {
+        progress
+    }
 }
 
 fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: db::BigUint) -> Vec<TokenAmount> {

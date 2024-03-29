@@ -92,7 +92,19 @@ pub async fn connect(connection_string: &String) -> Result<Pool<AsyncPgConnectio
 }
 
 #[derive(
-    Serialize, FromSqlRow, AsExpression, Deref, FromStr, Debug, PartialEq, Eq, Hash, Clone, Copy,
+    Serialize,
+    FromSqlRow,
+    AsExpression,
+    Deref,
+    FromStr,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Clone,
+    Copy,
 )]
 #[diesel(sql_type = Bytea)]
 pub struct Address(pub EthersAddress);
@@ -118,7 +130,6 @@ impl ToSql<Bytea, Pg> for Address {
 }
 
 #[derive(
-    Serialize,
     FromSqlRow,
     AsExpression,
     Deref,
@@ -127,6 +138,8 @@ impl ToSql<Bytea, Pg> for Address {
     Debug,
     PartialEq,
     Eq,
+    PartialOrd,
+    Ord,
     Hash,
     Clone,
     Add,
@@ -144,6 +157,15 @@ pub struct BigUint(pub num_bigint::BigUint);
 impl BigUint {
     pub fn zero() -> Self {
         BigUint(num_bigint::BigUint::zero())
+    }
+}
+
+impl serde::Serialize for BigUint {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.0.to_string())
     }
 }
 

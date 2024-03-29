@@ -1,5 +1,10 @@
 query BlockAtTimestamp($timestamp: Int!) {
-    blocks(first: 1, where: { timestamp_gte: $timestamp }) {
+    blocks(
+        first: 1
+        orderBy: number
+        orderDirection: asc
+        where: { timestamp_gte: $timestamp }
+    ) {
         number
         timestamp
     }
