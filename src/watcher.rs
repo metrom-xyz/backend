@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-use self::{epoch::EpochError, index::IndexError, update::UpdateError};
+use self::{index::IndexError, update::UpdateError};
 
 #[derive(Error, Debug)]
 pub enum ChainTaskError {
@@ -147,13 +147,16 @@ pub async fn watch(
         match should_process_schedule(next_epoch_time, &epoch_schedule, false).await {
             Ok(Some(epoch_time)) => {
                 tracing::debug!(old = %next_epoch_time, new = %epoch_time, "Updating next epoch time");
-                next_epoch_time = epoch_time;
 
-                if let Err(err) = epoch::epoch(db_connection_pool.clone(), chain_id).await {
+                if let Err(err) =
+                    epoch::epoch(db_connection_pool.clone(), chain_id, next_epoch_time).await
+                {
                     tracing::error!(error = ?err, "Error while processing epoch");
                 } else {
                     tracing::debug!("Epoch successfully processed");
                 }
+
+                next_epoch_time = epoch_time;
             }
             Ok(None) => {
                 tracing::debug!("Not processing epoch: not enough time has elapsed");

@@ -37,8 +37,18 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    rewards (chain_id, campaign_address) {
+        chain_id -> Numeric,
+        campaign_address -> Bytea,
+        token -> Bytea,
+        amount -> Numeric,
+    }
+}
+
 diesel::allow_tables_to_appear_in_same_query!(
     campaigns,
     checkpoints,
     positions,
+    rewards,
 );

@@ -17,9 +17,9 @@ use tracing_futures::Instrument;
 
 use crate::{
     db::{
+        self,
         models::{Campaign, Position},
         schema::{campaigns, positions},
-        Address, BigInt, BigUint,
     },
     subgraph::{
         amm_client::{
@@ -38,9 +38,9 @@ pub enum UpdateError {
     #[error("Could not get updatable campaigns from database")]
     FetchUpdatableCampaigns(#[from] diesel::result::Error),
     #[error("Error while activating campaign {0}")]
-    ActivateCampaign(Address, #[source] ActivateCampaignError),
+    ActivateCampaign(db::Address, #[source] ActivateCampaignError),
     #[error("Error while updating campaign {0}")]
-    UpdateCampaign(Address, #[source] UpdateCampaignError),
+    UpdateCampaign(db::Address, #[source] UpdateCampaignError),
 }
 
 #[tracing::instrument(
@@ -49,7 +49,7 @@ pub enum UpdateError {
 )]
 pub async fn update(
     db_connection_pool: Pool<AsyncPgConnection>,
-    chain_id: BigUint,
+    chain_id: db::BigUint,
     to_block: BlockNumberAndTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
@@ -141,9 +141,9 @@ pub async fn update(
 }
 
 fn is_position_in_range(
-    pool_tick: &BigInt,
-    position_lower_tick: &BigInt,
-    position_upper_tick: &BigInt,
+    pool_tick: &db::BigInt,
+    position_lower_tick: &db::BigInt,
+    position_upper_tick: &db::BigInt,
 ) -> bool {
     return position_lower_tick.le(pool_tick) && position_upper_tick.ge(pool_tick);
 }
@@ -285,9 +285,9 @@ async fn activate_campaign(
 #[derive(Error, Debug)]
 pub enum ResolveAmmError {
     #[error("No subgraph client available for pool 0x{0}")]
-    InvalidAmm(Address),
+    InvalidAmm(db::Address),
     #[error("Error while checking AMM ownership of pool {0}")]
-    FetchOwnsPool(Address, #[source] JoinError),
+    FetchOwnsPool(db::Address, #[source] JoinError),
 }
 
 #[tracing::instrument(skip_all)]
@@ -344,7 +344,7 @@ pub enum UpdateCampaignError {
     #[error("Could not get database connection from pool")]
     DbConnection(#[from] PoolError),
     #[error("Could not fetch positions for campaign {0}")]
-    FetchCampaignPositions(Address, #[source] diesel::result::Error),
+    FetchCampaignPositions(db::Address, #[source] diesel::result::Error),
     #[error("Could not get update events")]
     StreamPoolUpdatesInBlocksRange(#[from] StreamPoolUpdatesInBlocksRangeError),
     #[error("Could not process position update event")]
@@ -470,9 +470,16 @@ async fn update_campaign(
                 }
 
                 tracing::debug!("Updating campaign in the database");
-                campaign.update_block = Some(to_block_number);
                 diesel::update(campaigns::table)
-                    .set(&campaign)
+                    .filter(
+                        campaigns::chain_id
+                            .eq(&campaign.chain_id)
+                            .and(campaigns::address.eq(&campaign.address)),
+                    )
+                    .set((
+                        campaigns::pool_tick.eq(&campaign.pool_tick),
+                        campaigns::update_block.eq(Some(to_block_number)),
+                    ))
                     .execute(tx_connection)
                     .await?;
 
@@ -489,13 +496,13 @@ pub enum UpdatePositionError {
     #[error("No resolved pool tick for supposedly active campaign")]
     NoPoolTick,
     #[error("Invalid delta {0}")]
-    InvalidDelta(BigInt),
+    InvalidDelta(db::BigInt),
     #[error("No AMM client available for AMM {0}")]
     NoAmmClient(String),
     #[error("Could not get database connection from pool")]
     DbConnection(#[from] PoolError),
     #[error("Could not fetch positions for campaign {0}")]
-    FetchCampaignPositions(Address, #[source] diesel::result::Error),
+    FetchCampaignPositions(db::Address, #[source] diesel::result::Error),
     #[error("Negative update block range")]
     NegativeUpdateBlocksRange,
     #[error("Tried to burn from non existing position")]
@@ -518,7 +525,7 @@ fn update_position(
     if let Some(updated_position) = positions.get_mut(&update.subgraph_id) {
         tracing::debug!("Updating previously registered position");
 
-        let delta_uint = BigUint(
+        let delta_uint = db::BigUint(
             update
                 .delta
                 .abs()
@@ -530,7 +537,7 @@ fn update_position(
                 updated_position.liquidity += delta_uint;
             }
             Sign::Minus => {
-                updated_position.liquidity = BigUint(
+                updated_position.liquidity = db::BigUint(
                     updated_position
                         .liquidity
                         .checked_sub(&delta_uint)
@@ -550,7 +557,7 @@ fn update_position(
                 .checked_sub(&updated_position.update_block)
                 .ok_or(UpdatePositionError::NegativeUpdateBlocksRange)?;
             updated_position.weight +=
-                updated_position.liquidity.clone() * blocks_since_last_update;
+                updated_position.liquidity.clone() * db::BigUint(blocks_since_last_update);
         }
 
         updated_position.update_block = update.block_number;
@@ -572,7 +579,7 @@ fn update_position(
                 upper_tick: update.upper_tick,
                 liquidity: resolved_delta,
                 direct: update.direct,
-                weight: BigUint::zero(),
+                weight: db::BigUint::zero(),
                 update_block: update.block_number,
             },
         );
@@ -610,7 +617,7 @@ fn update_tick(
                 .block_number
                 .checked_sub(&position.update_block)
                 .ok_or(UpdateTickError::NegativeUpdateBlocksRange)?;
-            position.weight += position.liquidity.clone() * blocks_since_last_update;
+            position.weight += position.liquidity.clone() * db::BigUint(blocks_since_last_update);
         }
 
         position.update_block = update.block_number.clone();
@@ -634,7 +641,7 @@ pub enum EndCampaignError {
 fn end_campaign(
     campaign: &Campaign,
     positions: &mut HashMap<Vec<u8>, Position>,
-    end_block: &BigUint,
+    end_block: &db::BigUint,
 ) -> Result<(), EndCampaignError> {
     let pool_tick = campaign
         .pool_tick
@@ -650,7 +657,7 @@ fn end_campaign(
             let blocks_since_last_update = end_block
                 .checked_sub(&position.update_block)
                 .ok_or(EndCampaignError::NegativeUpdateBlocksRange)?;
-            position.weight += position.liquidity.clone() * blocks_since_last_update;
+            position.weight += position.liquidity.clone() * db::BigUint(blocks_since_last_update);
         }
         position.update_block = end_block.clone();
     }

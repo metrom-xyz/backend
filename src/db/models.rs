@@ -2,51 +2,62 @@ use chrono::NaiveDateTime;
 use diesel::prelude::*;
 
 use crate::db::{
-    schema::{campaigns, checkpoints, positions},
-    Address, BigInt, BigUint, Bytes32,
+    self,
+    schema::{campaigns, checkpoints, positions, rewards},
 };
 
-#[derive(Insertable, Queryable, Selectable, Debug, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, PartialEq)]
 #[diesel(table_name = checkpoints)]
 #[diesel(primary_key(chain_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Checkpoint {
-    pub chain_id: BigUint,
-    pub block_number: BigUint,
+    pub chain_id: db::BigUint,
+    pub block_number: db::BigUint,
 }
 
-#[derive(Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, PartialEq)]
 #[diesel(table_name = campaigns)]
 #[diesel(primary_key(chain_id, address))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Campaign {
-    pub chain_id: BigUint,
-    pub address: Address,
+    pub chain_id: db::BigUint,
+    pub address: db::Address,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub pool_address: Address,
-    pub pool_tick: Option<BigInt>,
-    pub update_block: Option<BigUint>,
+    pub pool_address: db::Address,
+    pub pool_tick: Option<db::BigInt>,
+    pub update_block: Option<db::BigUint>,
     pub amm: Option<String>,
-    pub epoch_tx_hash: Option<Bytes32>,
+    pub epoch_tx_hash: Option<db::Bytes32>,
 }
 
-#[derive(Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
+#[diesel(table_name = rewards)]
+#[diesel(primary_key(chain_id, campaign_address))]
+#[diesel(treat_none_as_null = true)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct Reward {
+    pub chain_id: db::BigUint,
+    pub campaign_address: db::Address,
+    pub token: db::Address,
+    pub amount: db::BigUint,
+}
+
+#[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
 #[diesel(table_name = positions)]
 #[diesel(primary_key(chain_id, campaign_address, subgraph_id))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
-#[diesel(belongs_to(Campaign))]
 pub struct Position {
-    pub chain_id: BigUint,
-    pub campaign_address: Address,
+    pub chain_id: db::BigUint,
+    pub campaign_address: db::Address,
     pub subgraph_id: Vec<u8>,
-    pub owner: Address,
+    pub owner: db::Address,
     pub direct: bool,
-    pub lower_tick: BigInt,
-    pub upper_tick: BigInt,
-    pub liquidity: BigUint,
-    pub weight: BigUint,
-    pub update_block: BigUint,
+    pub lower_tick: db::BigInt,
+    pub upper_tick: db::BigInt,
+    pub liquidity: db::BigUint,
+    pub weight: db::BigUint,
+    pub update_block: db::BigUint,
 }

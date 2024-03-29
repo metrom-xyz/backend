@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::{
     commons::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    db::{models::Position, Address, BigInt, BigUint},
+    db::{self, models::Position},
 };
 
 use super::{
@@ -41,7 +41,7 @@ pub enum FetchOwnsPoolError {
 #[derive(Error, Debug)]
 pub enum FetchPoolTickAtBlockError {
     #[error("Invalid block number {0}")]
-    InvalidBlockNumber(BigUint),
+    InvalidBlockNumber(db::BigUint),
     #[error("Network error")]
     Network(#[from] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
@@ -57,7 +57,7 @@ pub enum FetchPoolTickAtBlockError {
 #[derive(Error, Debug)]
 pub enum StreamPoolNonZeroLiquidityPositionsAtBlockError {
     #[error("Invalid block number {0}")]
-    InvalidBlockNumber(BigUint),
+    InvalidBlockNumber(db::BigUint),
     #[error("Network error")]
     Network(#[from] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
@@ -79,7 +79,7 @@ pub enum StreamPoolNonZeroLiquidityPositionsAtBlockError {
 #[derive(Error, Debug)]
 pub enum StreamPoolUpdatesInBlocksRangeError {
     #[error("Invalid block number {0}")]
-    InvalidBlockNumber(BigUint),
+    InvalidBlockNumber(db::BigUint),
     #[error("Network error")]
     Network(#[from] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
@@ -105,20 +105,20 @@ pub enum StreamPoolUpdatesInBlocksRangeError {
 }
 
 pub struct SubgraphPosition {
-    pub chain_id: BigUint,
+    pub chain_id: db::BigUint,
     pub subgraph_id: Vec<u8>,
-    pub owner: Address,
+    pub owner: db::Address,
     pub direct: bool,
-    pub lower_tick: BigInt,
-    pub upper_tick: BigInt,
-    pub liquidity: BigUint,
+    pub lower_tick: db::BigInt,
+    pub upper_tick: db::BigInt,
+    pub liquidity: db::BigUint,
 }
 
 impl SubgraphPosition {
     pub fn to_insertable_position(
         self,
-        campaign_address: Address,
-        update_block: BigUint,
+        campaign_address: db::Address,
+        update_block: db::BigUint,
     ) -> Position {
         Position {
             chain_id: self.chain_id,
@@ -129,25 +129,25 @@ impl SubgraphPosition {
             lower_tick: self.lower_tick,
             upper_tick: self.upper_tick,
             liquidity: self.liquidity,
-            weight: BigUint::zero(),
+            weight: db::BigUint::zero(),
             update_block,
         }
     }
 }
 
 pub struct PositionUpdate {
-    pub block_number: BigUint,
+    pub block_number: db::BigUint,
     pub subgraph_id: Vec<u8>,
-    pub owner: Address,
-    pub lower_tick: BigInt,
-    pub upper_tick: BigInt,
+    pub owner: db::Address,
+    pub lower_tick: db::BigInt,
+    pub upper_tick: db::BigInt,
     pub direct: bool,
-    pub delta: BigInt,
+    pub delta: db::BigInt,
 }
 
 pub struct TickUpdate {
-    pub block_number: BigUint,
-    pub new_tick: BigInt,
+    pub block_number: db::BigUint,
+    pub new_tick: db::BigInt,
 }
 
 pub enum PoolUpdate {
@@ -156,7 +156,7 @@ pub enum PoolUpdate {
 }
 
 pub struct AmmSubgraphClient {
-    pub chain_id: BigUint,
+    pub chain_id: db::BigUint,
     pub amm: String,
     url: reqwest::Url,
     inner: reqwest::Client,
@@ -165,7 +165,7 @@ pub struct AmmSubgraphClient {
 
 impl AmmSubgraphClient {
     pub fn new<U: reqwest::IntoUrl>(
-        chain_id: BigUint,
+        chain_id: db::BigUint,
         amm: String,
         url: U,
     ) -> Result<Self, SubgraphClientError> {
@@ -185,15 +185,17 @@ impl AmmSubgraphClient {
         })
     }
 
-    pub async fn fetch_owns_pool(&self, address: &Address) -> Result<bool, FetchOwnsPoolError> {
+    pub async fn fetch_owns_pool(
+        &self,
+        pool_address: &db::Address,
+    ) -> Result<bool, FetchOwnsPoolError> {
         self.rate_limiter.until_ready().await;
 
-        let pool_address = address.encode_hex_with_prefix();
         let response = post_graphql::<PoolId, _>(
             &self.inner,
             self.url.clone(),
             pool_id::Variables {
-                pool_address: pool_address.clone(),
+                pool_address: pool_address.encode_hex_with_prefix(),
             },
         )
         .await
@@ -208,12 +210,12 @@ impl AmmSubgraphClient {
         Ok(pool.is_some())
     }
 
-    #[tracing::instrument(skip_all, fields(pool_address = %pool, block_number = %block_number))]
+    #[tracing::instrument(skip_all, fields(pool_address = %pool_address, block_number = %block_number))]
     pub async fn fetch_pool_tick_at_block(
         &self,
-        pool: &Address,
-        block_number: &BigUint,
-    ) -> Result<BigInt, FetchPoolTickAtBlockError> {
+        pool_address: &db::Address,
+        block_number: &db::BigUint,
+    ) -> Result<db::BigInt, FetchPoolTickAtBlockError> {
         self.rate_limiter.until_ready().await;
 
         let block_number =
@@ -223,12 +225,11 @@ impl AmmSubgraphClient {
                     block_number.clone(),
                 ))?;
 
-        let pool_address = pool.encode_hex_with_prefix();
         let response = post_graphql::<PoolTickAtBlock, _>(
             &self.inner,
             self.url.clone(),
             pool_tick_at_block::Variables {
-                pool_address: pool_address.clone(),
+                pool_address: pool_address.encode_hex_with_prefix(),
                 block_number: block_number,
             },
         )
@@ -239,21 +240,22 @@ impl AmmSubgraphClient {
             Err(FetchPoolTickAtBlockError::Errors(errors))?;
         }
 
-        let tick = response
+        let raw_tick = response
             .data
             .ok_or(FetchPoolTickAtBlockError::NoData)?
             .pool
             .ok_or(FetchPoolTickAtBlockError::NoPool)?
             .tick;
 
-        tick.parse::<BigInt>()
-            .map_err(|err| FetchPoolTickAtBlockError::ParseTick(tick, err))
+        raw_tick
+            .parse::<db::BigInt>()
+            .map_err(|err| FetchPoolTickAtBlockError::ParseTick(raw_tick, err))
     }
 
     pub fn stream_pool_non_zero_liquidity_positions_at_block<'a>(
         &'a self,
-        pool: &'a Address,
-        block_number: &'a BigUint,
+        pool: &'a db::Address,
+        block_number: &'a db::BigUint,
     ) -> Pin<
         Box<
             impl Stream<
@@ -311,7 +313,7 @@ impl AmmSubgraphClient {
 
                     let parsed_owner = raw_position
                         .owner
-                        .parse::<Address>()
+                        .parse::<db::Address>()
                         .map_err(|err| StreamPoolNonZeroLiquidityPositionsAtBlockError::ParseOwner(
                             raw_position.owner,
                             err
@@ -320,7 +322,7 @@ impl AmmSubgraphClient {
 
                     let raw_lower_tick = raw_position.lower_tick;
                     let parsed_lower_tick = raw_lower_tick
-                        .parse::<BigInt>()
+                        .parse::<db::BigInt>()
                         .map_err(|err| StreamPoolNonZeroLiquidityPositionsAtBlockError::ParseLowerTick(
                             raw_lower_tick,
                             err
@@ -328,7 +330,7 @@ impl AmmSubgraphClient {
 
                     let raw_upper_tick = raw_position.upper_tick;
                     let parsed_upper_tick = raw_upper_tick
-                        .parse::<BigInt>()
+                        .parse::<db::BigInt>()
                         .map_err(|err| StreamPoolNonZeroLiquidityPositionsAtBlockError::ParseUpperTick(
                             raw_upper_tick,
                             err
@@ -336,7 +338,7 @@ impl AmmSubgraphClient {
 
                     let raw_liquidity = raw_position.liquidity;
                     let parsed_liquidity = raw_liquidity
-                        .parse::<BigUint>()
+                        .parse::<db::BigUint>()
                         .map_err(|err| StreamPoolNonZeroLiquidityPositionsAtBlockError::ParseLiquidity(
                             raw_liquidity,
                             err
@@ -362,9 +364,9 @@ impl AmmSubgraphClient {
 
     pub fn stream_pool_updates_in_blocks_range<'a>(
         &'a self,
-        pool: Address,
-        from_block: BigUint,
-        to_block: BigUint,
+        pool: db::Address,
+        from_block: db::BigUint,
+        to_block: db::BigUint,
     ) -> Pin<Box<impl Stream<Item = Result<PoolUpdate, StreamPoolUpdatesInBlocksRangeError>> + 'a>>
     {
         Box::pin(try_stream! {
@@ -412,7 +414,7 @@ impl AmmSubgraphClient {
 
                     let raw_block_number = raw_update.block_number;
                     let parsed_block_number = raw_block_number
-                        .parse::<BigUint>()
+                        .parse::<db::BigUint>()
                         .map_err(|err| StreamPoolUpdatesInBlocksRangeError::ParseBlockNumber(
                             raw_block_number,
                             err
@@ -420,7 +422,7 @@ impl AmmSubgraphClient {
 
                     if let Some(raw_new_tick) = raw_update.new_tick {
                         let new_tick = raw_new_tick
-                            .parse::<BigInt>()
+                            .parse::<db::BigInt>()
                             .map_err(|err| StreamPoolUpdatesInBlocksRangeError::ParseTick(
                                 raw_new_tick,
                                 err
@@ -439,7 +441,7 @@ impl AmmSubgraphClient {
 
                         let parsed_owner = raw_position
                             .owner
-                            .parse::<Address>()
+                            .parse::<db::Address>()
                             .map_err(|err| StreamPoolUpdatesInBlocksRangeError::ParseOwner(
                                 raw_position.owner,
                                 err
@@ -447,7 +449,7 @@ impl AmmSubgraphClient {
 
                         let raw_lower_tick = raw_position.lower_tick;
                         let parsed_lower_tick = raw_lower_tick
-                            .parse::<BigInt>()
+                            .parse::<db::BigInt>()
                             .map_err(|err| StreamPoolUpdatesInBlocksRangeError::ParseLowerTick(
                                 raw_lower_tick,
                                 err
@@ -455,14 +457,14 @@ impl AmmSubgraphClient {
 
                         let raw_upper_tick = raw_position.upper_tick;
                         let parsed_upper_tick = raw_upper_tick
-                            .parse::<BigInt>()
+                            .parse::<db::BigInt>()
                             .map_err(|err| StreamPoolUpdatesInBlocksRangeError::ParseUpperTick(
                                 raw_upper_tick,
                                 err
                             ))?;
 
                         let parsed_liquidity_delta = raw_liquidity_delta
-                            .parse::<BigInt>()
+                            .parse::<db::BigInt>()
                             .map_err(|err| StreamPoolUpdatesInBlocksRangeError::ParseDelta(
                                 raw_liquidity_delta,
                                 err

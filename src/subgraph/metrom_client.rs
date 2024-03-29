@@ -24,7 +24,10 @@ use super::{
 };
 use crate::{
     commons::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    db::{models::Campaign, Address, BigUint},
+    db::{
+        models::{Campaign, Reward},
+        Address, BigUint,
+    },
 };
 
 #[derive(Error, Debug)]
@@ -51,6 +54,12 @@ pub enum StreamNewCampaingsInBlocksRangeError {
     Errors(Vec<graphql_client::Error>),
     #[error("No data in GraphQL response")]
     NoData,
+    #[error("No rewards for campaign")]
+    NoRewards,
+    #[error("Error while parsing {0} to reward token")]
+    ParseRewardToken(String, #[source] FromHexError),
+    #[error("Error while parsing {0} to reward amount")]
+    ParseRewardAmount(String, #[source] ParseBigIntError),
     #[error("Error while parsing string {0} to campaign address")]
     ParseAddress(String, #[source] FromHexError),
     #[error("Error while parsing string {0} to campaign from")]
@@ -149,8 +158,12 @@ impl MetromSubgraphClient {
         &'a self,
         from_block: &'a BigUint,
         to_block: &'a BigUint,
-    ) -> Pin<Box<impl Stream<Item = Result<Campaign, StreamNewCampaingsInBlocksRangeError>> + 'a>>
-    {
+    ) -> Pin<
+        Box<
+            impl Stream<Item = Result<(Campaign, Vec<Reward>), StreamNewCampaingsInBlocksRangeError>>
+                + 'a,
+        >,
+    > {
         Box::pin(try_stream! {
             let mut last_id = "".to_owned();
 
@@ -179,41 +192,74 @@ impl MetromSubgraphClient {
                 for raw_campaign in raw_campaigns.into_iter() {
                     last_id = raw_campaign.id.clone();
 
+                    if raw_campaign.initialize_event.rewards.is_empty() {
+                        Err(StreamNewCampaingsInBlocksRangeError::NoRewards)?;
+                    }
+
                     let parsed_address = raw_campaign.id.parse::<Address>()
                         .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseAddress(
                             raw_campaign.id,
                             err
                         ))?;
 
-                    let parsed_from = NaiveDateTime::parse_from_str(raw_campaign.from.as_str(), "%s")
+                    let mut rewards = vec![];
+                    for raw_reward in raw_campaign.initialize_event.rewards.iter() {
+                        let raw_token = raw_reward.token.id.clone();
+                        let parsed_token = raw_token
+                            .parse::<Address>()
+                            .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseRewardToken(
+                                raw_token,
+                                err
+                            ))?;
+
+                        let raw_amount = raw_reward.amount.clone();
+                        let parsed_amount = raw_amount
+                            .parse::<BigUint>()
+                            .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseRewardAmount(
+                                raw_amount,
+                                err
+                            ))?;
+
+                        rewards.push(Reward {
+                            chain_id: self.chain_id.clone(),
+                            campaign_address: parsed_address,
+                            token: parsed_token,
+                            amount: parsed_amount
+                        });
+                    }
+
+                    let parsed_from = NaiveDateTime::parse_from_str(raw_campaign.initialize_event.from.as_str(), "%s")
                         .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseFrom(
-                            raw_campaign.from,
+                            raw_campaign.initialize_event.from,
                             err
                         ))?;
 
-                    let parsed_to = NaiveDateTime::parse_from_str(raw_campaign.to.as_str(), "%s")
+                    let parsed_to = NaiveDateTime::parse_from_str(raw_campaign.initialize_event.to.as_str(), "%s")
                         .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseFrom(
-                            raw_campaign.to,
+                            raw_campaign.initialize_event.to,
                             err
                         ))?;
 
-                    let parsed_pool = raw_campaign.pool.parse::<Address>()
+                    let parsed_pool = raw_campaign.initialize_event.pool.parse::<Address>()
                         .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParsePool(
-                            raw_campaign.pool,
+                            raw_campaign.initialize_event.pool,
                             err
                         ))?;
 
-                    yield Campaign {
-                        chain_id: self.chain_id.clone(),
-                        address: parsed_address,
-                        from: parsed_from,
-                        to: parsed_to,
-                        pool_address: parsed_pool,
-                        pool_tick: None,
-                        update_block: None,
-                        amm: None,
-                        epoch_tx_hash: None,
-                    };
+                    yield (
+                        Campaign {
+                            chain_id: self.chain_id.clone(),
+                            address: parsed_address,
+                            from: parsed_from,
+                            to: parsed_to,
+                            pool_address: parsed_pool,
+                            pool_tick: None,
+                            update_block: None,
+                            amm: None,
+                            epoch_tx_hash: None,
+                        },
+                        rewards
+                    );
                 }
 
                 if raw_campaigns_len < SUBGRAPH_PAGE_SIZE as usize {

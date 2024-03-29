@@ -1,18 +1,42 @@
+use std::collections::HashMap;
+
+use chrono::NaiveDateTime;
 use diesel::prelude::*;
 use diesel_async::{
     pg::AsyncPgConnection,
     pooled_connection::deadpool::{Pool, PoolError},
     RunQueryDsl,
 };
+use lazy_static::lazy_static;
+use num_traits::FromPrimitive;
+use serde::Serialize;
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
 use crate::db::{
-    models::{Campaign, Position},
-    schema::{campaigns, positions},
-    BigUint,
+    self,
+    models::{Campaign, Position, Reward},
+    schema::{campaigns, positions, rewards},
+    Address,
 };
+
+lazy_static! {
+    static ref MILLION_BIG_UINT: db::BigUint =
+        db::BigUint(num_bigint::BigUint::from_u64(1_000_000).unwrap());
+}
+
+#[derive(Debug, Serialize)]
+struct TokenAmount {
+    token: Address,
+    amount: db::BigUint,
+}
+
+#[derive(Debug, Serialize)]
+struct Leaf {
+    lp: Address,
+    rewards: Vec<TokenAmount>,
+}
 
 #[derive(Error, Debug)]
 pub enum EpochError {
@@ -24,7 +48,8 @@ pub enum EpochError {
 
 pub async fn epoch(
     db_connection_pool: Pool<AsyncPgConnection>,
-    chain_id: BigUint,
+    chain_id: db::BigUint,
+    epoch_time: NaiveDateTime,
 ) -> Result<(), EpochError> {
     tracing::debug!("Getting database connection from pool");
     let mut db_connection = db_connection_pool
@@ -56,7 +81,9 @@ pub async fn epoch(
 
     let mut join_set = JoinSet::new();
     for campaign in campaigns.into_iter() {
-        join_set.spawn(campaign_epoch(db_connection_pool.clone(), campaign).in_current_span());
+        join_set.spawn(
+            campaign_epoch(db_connection_pool.clone(), campaign, epoch_time).in_current_span(),
+        );
     }
 
     tracing::debug!("Waiting for epoch update tasks to finish");
@@ -85,40 +112,147 @@ pub async fn epoch(
 }
 
 #[derive(Error, Debug)]
-pub enum ProcessCampaignEpochError {
+pub enum CampaignEpochError {
     #[error("Could not get database connection from pool")]
     DbConnection(#[from] PoolError),
-    #[error("Could not get campaigns and positions from the database")]
-    GetPositions(#[from] diesel::result::Error),
+    #[error("Could not get campaign rewards from the database")]
+    GetRewards(#[source] diesel::result::Error),
+    #[error("The campaign has no rewards, this is an inconsistent state")]
+    NoRewards,
+    #[error("Could not get campaign positions from the database")]
+    GetPositions(#[source] diesel::result::Error),
+    #[error("Could not determine total campaign seconds duration")]
+    CampaignDuration(#[source] GetElapsedSecondsError),
+    #[error("Could not determine campaign seconds duration until epoch")]
+    EpochDuration(#[source] GetElapsedSecondsError),
 }
 
 #[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
 async fn campaign_epoch(
     db_connection_pool: Pool<AsyncPgConnection>,
     campaign: Campaign,
-) -> Result<(), ProcessCampaignEpochError> {
+    epoch_time: NaiveDateTime,
+) -> Result<(), CampaignEpochError> {
     tracing::debug!("Getting database connection from pool");
     let mut db_connection = db_connection_pool
         .get()
         .await
-        .map_err(|err| ProcessCampaignEpochError::DbConnection(err))?;
+        .map_err(|err| CampaignEpochError::DbConnection(err))?;
 
-    tracing::debug!("Fetching positions");
+    tracing::debug!("Fetching rewards");
+    let rewards = rewards::table
+        .filter(
+            rewards::chain_id
+                .eq(&campaign.chain_id)
+                .and(rewards::campaign_address.eq(&campaign.address)),
+        )
+        .select(Reward::as_select())
+        .load(&mut db_connection)
+        .await
+        .map_err(CampaignEpochError::GetRewards)?;
+
+    if rewards.is_empty() {
+        Err(CampaignEpochError::NoRewards)?;
+    }
+
+    tracing::debug!("Fetching non-zero weight positions");
     let positions = positions::table
         .filter(
             positions::chain_id
                 .eq(&campaign.chain_id)
-                .and(positions::campaign_address.eq(&campaign.address)),
+                .and(positions::campaign_address.eq(&campaign.address))
+                .and(positions::weight.gt(db::BigUint::zero())),
         )
         .select(Position::as_select())
         .load(&mut db_connection)
         .await
-        .map_err(ProcessCampaignEpochError::GetPositions)?;
+        .map_err(CampaignEpochError::GetPositions)?;
 
     if positions.is_empty() {
-        tracing::debug!("No positions available, returning early");
+        tracing::debug!("No non-zero weight positions available, returning early");
         return Ok(());
     }
 
+    let campaign_seconds = get_elapsed_seconds(campaign.from, campaign.to)
+        .map_err(CampaignEpochError::CampaignDuration)?;
+    let epoch_seconds = get_elapsed_seconds(campaign.from, epoch_time)
+        .map_err(CampaignEpochError::EpochDuration)?;
+    let campaign_progress = get_campaign_progress(epoch_seconds, campaign_seconds);
+    let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress);
+
+    let total_weight = positions
+        .iter()
+        .fold(db::BigUint::zero(), |weight, position| {
+            weight + position.weight.clone()
+        });
+
+    let mut lp_weights: HashMap<Address, db::BigUint> = HashMap::new();
+    for position in positions.iter() {
+        let weight = position.weight.clone() * MILLION_BIG_UINT.clone() / total_weight.clone();
+        if let Some(lp_weight) = lp_weights.get_mut(&position.owner) {
+            *lp_weight += weight;
+        } else {
+            lp_weights.insert(position.owner, weight);
+        }
+    }
+
+    let leaves = lp_weights
+        .into_iter()
+        .map(|(lp, weight)| {
+            let rewards = adjusted_rewards
+                .iter()
+                .map(|adjusted_reward| TokenAmount {
+                    token: adjusted_reward.token,
+                    amount: adjusted_reward.amount.clone() * weight.clone()
+                        / MILLION_BIG_UINT.clone(),
+                })
+                .collect();
+            Leaf { lp, rewards }
+        })
+        .collect::<Vec<Leaf>>();
+
+    tracing::debug!("{:?}", leaves);
+
     Ok(())
+}
+
+#[derive(Error, Debug)]
+pub enum GetElapsedSecondsError {
+    #[error("The duration from the given from to the given to is negative")]
+    Negative,
+    #[error("Could not convert seconds amount to BigUint")]
+    ConvertBigUint,
+}
+
+fn get_elapsed_seconds(
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+) -> Result<db::BigUint, GetElapsedSecondsError> {
+    let duration_seconds = to.signed_duration_since(from).num_seconds();
+    if duration_seconds < 0 {
+        Err(GetElapsedSecondsError::Negative)
+    } else {
+        Ok(db::BigUint(
+            num_bigint::BigUint::from_i64(duration_seconds)
+                .ok_or(GetElapsedSecondsError::ConvertBigUint)?,
+        ))
+    }
+}
+
+fn get_campaign_progress(
+    elapsed_seconds: db::BigUint,
+    total_duration_seconds: db::BigUint,
+) -> db::BigUint {
+    let num = elapsed_seconds * MILLION_BIG_UINT.clone();
+    num / total_duration_seconds
+}
+
+fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: db::BigUint) -> Vec<TokenAmount> {
+    rewards
+        .iter()
+        .map(|reward| TokenAmount {
+            token: reward.token,
+            amount: reward.amount.clone() * campaign_progress.clone() / MILLION_BIG_UINT.clone(),
+        })
+        .collect()
 }

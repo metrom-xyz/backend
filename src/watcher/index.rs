@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use diesel::{insert_into, prelude::*};
+use diesel::prelude::*;
 use diesel_async::{
     pg::AsyncPgConnection,
     pooled_connection::deadpool::{Pool, PoolError},
@@ -13,7 +13,7 @@ use thiserror::Error;
 use crate::{
     db::{
         models::Checkpoint,
-        schema::{campaigns, checkpoints},
+        schema::{campaigns, checkpoints, rewards},
         BigUint,
     },
     subgraph::metrom_client::{
@@ -75,6 +75,8 @@ pub async fn index(
     tracing::debug!("Resolved latest checkpoint block: {}", from_block);
 
     let mut campaigns = vec![];
+    let mut rewards = vec![];
+
     {
         tracing::debug!(
             from_block = %from_block,
@@ -85,7 +87,7 @@ pub async fn index(
             metrom_subgraph_client.stream_new_campaigns_in_blocks_range(&from_block, &to_block);
 
         while let Some(campaign) = stream.next().await {
-            let campaign = campaign.map_err(|err| {
+            let campaign_with_rewards = campaign.map_err(|err| {
                 IndexError::StreamNewCampaignsInBlocksRange(
                     from_block.clone(),
                     to_block.clone(),
@@ -93,10 +95,11 @@ pub async fn index(
                 )
             })?;
             tracing::debug!(
-                address = %campaign.address,
+                address = %campaign_with_rewards.0.address,
                 "New campaign detected",
             );
-            campaigns.push(campaign);
+            campaigns.push(campaign_with_rewards.0);
+            rewards.extend(campaign_with_rewards.1.into_iter());
         }
     }
 
@@ -112,14 +115,19 @@ pub async fn index(
                     amount = campaigns.len(),
                     "Inserting new campaigns into the database"
                 );
-                insert_into(campaigns::table)
+                diesel::insert_into(campaigns::table)
                     .values(&campaigns)
+                    .on_conflict_do_nothing()
+                    .execute(tx_connection)
+                    .await?;
+                diesel::insert_into(rewards::table)
+                    .values(&rewards)
                     .on_conflict_do_nothing()
                     .execute(tx_connection)
                     .await?;
 
                 tracing::debug!(block = %to_block, "Updating chain checkpoint block");
-                insert_into(checkpoints::table)
+                diesel::insert_into(checkpoints::table)
                     .values((
                         checkpoints::chain_id.eq(&chain_id),
                         checkpoints::block_number.eq(&to_block),

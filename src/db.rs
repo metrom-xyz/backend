@@ -4,7 +4,7 @@ pub mod schema;
 use std::fmt::{Debug, Display, Formatter};
 
 use bigdecimal::BigDecimal;
-use derive_more::{Add, AddAssign, Deref, Display, FromStr, Mul, Sub, SubAssign, Sum};
+use derive_more::{Add, AddAssign, Deref, Display, Div, FromStr, Mul, MulAssign, Sub};
 use diesel::{
     deserialize::{self, FromSql},
     pg::{Pg, PgValue},
@@ -24,8 +24,9 @@ use ethers::{
     types::{Address as EthersAddress, H256 as EthersH256},
     utils::hex::ToHexExt,
 };
-use num_bigint::{BigInt as NumBigInt, BigUint as NumBigUint, ToBigInt};
+use num_bigint::ToBigInt;
 use num_traits::Zero;
+use serde::Serialize;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -90,7 +91,9 @@ pub async fn connect(connection_string: &String) -> Result<Pool<AsyncPgConnectio
     Ok(pool)
 }
 
-#[derive(FromSqlRow, AsExpression, Deref, FromStr, Debug, PartialEq, Clone, Copy)]
+#[derive(
+    Serialize, FromSqlRow, AsExpression, Deref, FromStr, Debug, PartialEq, Eq, Hash, Clone, Copy,
+)]
 #[diesel(sql_type = Bytea)]
 pub struct Address(pub EthersAddress);
 
@@ -115,6 +118,7 @@ impl ToSql<Bytea, Pg> for Address {
 }
 
 #[derive(
+    Serialize,
     FromSqlRow,
     AsExpression,
     Deref,
@@ -126,18 +130,20 @@ impl ToSql<Bytea, Pg> for Address {
     Hash,
     Clone,
     Add,
-    Mul,
-    Sum,
     Sub,
+    Mul,
+    Div,
     AddAssign,
-    SubAssign,
+    MulAssign,
 )]
+#[mul(forward)]
+#[div(forward)]
 #[diesel(sql_type = Numeric)]
-pub struct BigUint(pub NumBigUint);
+pub struct BigUint(pub num_bigint::BigUint);
 
 impl BigUint {
     pub fn zero() -> Self {
-        BigUint(NumBigUint::zero())
+        BigUint(num_bigint::BigUint::zero())
     }
 }
 
@@ -183,12 +189,14 @@ impl ToSql<Numeric, Pg> for BigUint {
     PartialEq,
     Clone,
     Add,
+    Sub,
     Mul,
-    Sum,
+    Div,
     AddAssign,
+    MulAssign,
 )]
 #[diesel(sql_type = Numeric)]
-pub struct BigInt(pub NumBigInt);
+pub struct BigInt(pub num_bigint::BigInt);
 
 impl BigInt {
     #[inline]

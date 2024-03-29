@@ -11,7 +11,10 @@ CREATE TABLE positions (
     update_block NUMERIC NOT NULL,
 
     PRIMARY KEY (chain_id, campaign_address, subgraph_id),
-    CONSTRAINT campaign_fk FOREIGN KEY (chain_id, campaign_address) REFERENCES campaigns(chain_id, address) ON DELETE CASCADE,
+
+    CONSTRAINT fk_campaign 
+        FOREIGN KEY (chain_id, campaign_address)
+            REFERENCES campaigns(chain_id, address),
     CONSTRAINT owner_length CHECK(LENGTH(owner) = 20),
     CONSTRAINT valid_ticks CHECK(lower_tick < upper_tick),
     CONSTRAINT positive_liquidity CHECK(liquidity >= 0),
