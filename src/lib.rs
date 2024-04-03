@@ -1,5 +1,6 @@
 pub mod commons;
 pub mod db;
+pub mod s3_client;
 pub mod subgraph;
 pub mod watcher;
 
@@ -19,6 +20,7 @@ use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 use crate::{
     commons::Config,
     db::BigUint,
+    s3_client::S3Client,
     subgraph::{blocks_client::BlocksSubgraphClient, metrom_client::MetromSubgraphClient},
     watcher::watch,
 };
@@ -62,6 +64,15 @@ pub async fn main() {
         Ok(config) => config,
         Err(err) => {
             tracing::error!(error = ?err, "Could not read config");
+            exit(1);
+        }
+    };
+
+    tracing::debug!("Setting up S3 bucket client");
+    let s3_client = match S3Client::new(config.environment, config.s3).await {
+        Ok(client) => Arc::new(client),
+        Err(err) => {
+            tracing::error!(error = ?err,"Could not determine S3 region");
             exit(1);
         }
     };
@@ -204,6 +215,7 @@ pub async fn main() {
 
         join_set.spawn(watch(
             db_connection_pool.clone(),
+            s3_client.clone(),
             chain_id,
             update_schedule,
             epoch_schedule,

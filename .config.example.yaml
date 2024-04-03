@@ -1,5 +1,10 @@
 db_connection_string: postgresql://user:password@127.0.0.1:5432/metrom
-cdn_endpoint: http://foo.bar
+s3:
+  access_key_id: metrom-backend-test-access-key
+  secret_access_key: metrom-backend-test-secret-key
+  endpoint: http://127.0.0.1:9000
+  region: us-east-1
+  bucket: metrom-data
 chain_configs:
   # celo alfajores
   44787:

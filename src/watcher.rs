@@ -14,6 +14,7 @@ use tracing::Instrument;
 
 use crate::{
     db::BigUint,
+    s3_client::S3Client,
     subgraph::{
         amm_client::AmmSubgraphClient, blocks_client::BlocksSubgraphClient,
         metrom_client::MetromSubgraphClient,
@@ -33,6 +34,7 @@ pub enum ChainTaskError {
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
 pub async fn watch(
     db_connection_pool: Pool<AsyncPgConnection>,
+    s3_client: Arc<S3Client>,
     chain_id: BigUint,
     update_schedule: Schedule,
     epoch_schedule: Schedule,
@@ -148,8 +150,13 @@ pub async fn watch(
             Ok(Some(epoch_time)) => {
                 tracing::debug!(old = %next_epoch_time, new = %epoch_time, "Updating next epoch time");
 
-                if let Err(err) =
-                    epoch::epoch(db_connection_pool.clone(), chain_id, next_epoch_time).await
+                if let Err(err) = epoch::epoch(
+                    db_connection_pool.clone(),
+                    s3_client.clone(),
+                    chain_id,
+                    next_epoch_time,
+                )
+                .await
                 {
                     tracing::error!(error = ?err, "Error while processing epoch");
                 } else {

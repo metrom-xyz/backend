@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
@@ -14,11 +14,14 @@ use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
-use crate::db::{
-    self,
-    models::{Campaign, Position, Reward},
-    schema::{campaigns, positions, rewards},
-    Address,
+use crate::{
+    db::{
+        self,
+        models::{Campaign, Position, Reward},
+        schema::{campaigns, positions, rewards},
+        Address,
+    },
+    s3_client::{PutObjectError, S3Client},
 };
 
 lazy_static! {
@@ -48,6 +51,7 @@ pub enum EpochError {
 
 pub async fn epoch(
     db_connection_pool: Pool<AsyncPgConnection>,
+    s3_client: Arc<S3Client>,
     chain_id: db::BigUint,
     epoch_time: NaiveDateTime,
 ) -> Result<(), EpochError> {
@@ -82,7 +86,13 @@ pub async fn epoch(
     let mut join_set = JoinSet::new();
     for campaign in campaigns.into_iter() {
         join_set.spawn(
-            campaign_epoch(db_connection_pool.clone(), campaign, epoch_time).in_current_span(),
+            campaign_epoch(
+                db_connection_pool.clone(),
+                s3_client.clone(),
+                campaign,
+                epoch_time,
+            )
+            .in_current_span(),
         );
     }
 
@@ -125,11 +135,14 @@ pub enum CampaignEpochError {
     CampaignDuration(#[source] GetElapsedSecondsError),
     #[error("Could not determine campaign seconds duration until epoch")]
     EpochDuration(#[source] GetElapsedSecondsError),
+    #[error("Could not upload data to S3 bucket")]
+    S3Upload(#[source] PutObjectError),
 }
 
 #[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
 async fn campaign_epoch(
     db_connection_pool: Pool<AsyncPgConnection>,
+    s3_client: Arc<S3Client>,
     campaign: Campaign,
     epoch_time: NaiveDateTime,
 ) -> Result<(), CampaignEpochError> {
@@ -211,7 +224,15 @@ async fn campaign_epoch(
         })
         .collect::<Vec<Leaf>>();
 
-    tracing::debug!("{}", serde_json::to_string(&leaves).unwrap());
+    s3_client
+        .put_json(
+            format!("{}/{}/data.json", campaign.chain_id, campaign.address),
+            leaves,
+        )
+        .await
+        .map_err(CampaignEpochError::S3Upload)?;
+
+    // TODO: calculate Merkle root and update the smart contract
 
     Ok(())
 }
