@@ -9,6 +9,7 @@ use diesel_async::{
 };
 use ethers::{
     abi::{AbiEncode, Tokenizable},
+    contract::ContractError,
     types::U256,
     utils::keccak256,
 };
@@ -20,52 +21,49 @@ use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
 use crate::{
-    db::{
-        self,
-        models::{Campaign, Position, Reward},
-        schema::{campaigns, positions, rewards},
-    },
+    contracts::metrom_campaigns_batch_updater::Update,
     s3_client::{PutObjectError, S3Client},
+    types::{
+        db_schema::{campaigns, positions, rewards},
+        Address, BigUint, Campaign, Position, Reward, Signer, UpdaterContract,
+    },
 };
 
 const NULL_BYTES32: [u8; 32] = [0; 32];
 
 lazy_static! {
-    static ref MILLION_BIG_UINT: db::BigUint =
-        db::BigUint(num_bigint::BigUint::from_u64(1_000_000).unwrap());
+    static ref MILLION_BIG_UINT: BigUint =
+        BigUint(num_bigint::BigUint::from_u64(1_000_000).unwrap());
 }
 
 #[derive(Debug, Serialize)]
 struct TokenAmount {
-    token: db::Address,
-    amount: db::BigUint,
+    token: Address,
+    amount: BigUint,
 }
 
 #[derive(Debug, Serialize)]
 struct Leaf {
-    pub lp: db::Address,
-    pub token: db::Address,
-    pub amount: db::BigUint,
-}
-
-#[derive(Debug, Serialize)]
-struct CampaignUpdateBundle {
-    pub address: db::Address,
-    pub merkle_root: [u8; 32],
+    pub lp: Address,
+    pub token: Address,
+    pub amount: BigUint,
 }
 
 #[derive(Error, Debug)]
 pub enum EpochError {
     #[error("Could not get database connection from pool")]
-    DbConnection(#[from] PoolError),
+    DbConnection(#[source] PoolError),
     #[error("Could not get campaigns and positions from the database")]
-    GetCampaignsAndPositions(#[from] diesel::result::Error),
+    GetCampaignsAndPositions(#[source] diesel::result::Error),
+    #[error("Could not update the campaigns on-chain")]
+    OnChainUpdate(#[source] ContractError<Signer>),
 }
 
 pub async fn epoch(
     db_connection_pool: Pool<AsyncPgConnection>,
     s3_client: Arc<S3Client>,
-    chain_id: db::BigUint,
+    updater_contract: Arc<UpdaterContract>,
+    chain_id: BigUint,
     epoch_time: NaiveDateTime,
 ) -> Result<(), EpochError> {
     tracing::debug!("Getting database connection from pool");
@@ -109,7 +107,7 @@ pub async fn epoch(
         );
     }
 
-    let mut update_bundles = vec![];
+    let mut updates = vec![];
     tracing::debug!("Waiting for epoch update tasks to finish");
     while let Some(join_result) = join_set.join_next().await {
         match join_result {
@@ -122,7 +120,7 @@ pub async fn epoch(
             Ok(task_result) => {
                 match task_result {
                     Ok(Some(update_bundle)) => {
-                        update_bundles.push(update_bundle);
+                        updates.push(update_bundle);
                     }
                     Err(err) => {
                         tracing::error!(
@@ -137,7 +135,7 @@ pub async fn epoch(
         };
     }
 
-    let update_bundles_len = update_bundles.len();
+    let update_bundles_len = updates.len();
     if update_bundles_len > 0 {
         tracing::debug!(
             amount = update_bundles_len,
@@ -147,7 +145,12 @@ pub async fn epoch(
         tracing::debug!("No campaigns are in a Merkle root updatable state, returning early");
     }
 
-    // TODO: update campaigns merkle root
+    // FIXME: this should probably be automatically retried in case an error happens
+    updater_contract
+        .batch_update(updates)
+        .send()
+        .await
+        .map_err(EpochError::OnChainUpdate)?;
 
     Ok(())
 }
@@ -155,7 +158,7 @@ pub async fn epoch(
 #[derive(Error, Debug)]
 pub enum CampaignEpochError {
     #[error("Could not get database connection from pool")]
-    DbConnection(#[from] PoolError),
+    DbConnection(#[source] PoolError),
     #[error("Could not get campaign rewards from the database")]
     GetRewards(#[source] diesel::result::Error),
     #[error("The campaign has no rewards, this is an inconsistent state")]
@@ -176,7 +179,7 @@ async fn campaign_epoch(
     s3_client: Arc<S3Client>,
     campaign: Campaign,
     epoch_time: NaiveDateTime,
-) -> Result<Option<CampaignUpdateBundle>, CampaignEpochError> {
+) -> Result<Option<Update>, CampaignEpochError> {
     tracing::debug!("Getting database connection from pool");
     let mut db_connection = db_connection_pool
         .get()
@@ -205,7 +208,7 @@ async fn campaign_epoch(
             positions::chain_id
                 .eq(&campaign.chain_id)
                 .and(positions::campaign_address.eq(&campaign.address))
-                .and(positions::weight.gt(db::BigUint::zero())),
+                .and(positions::weight.gt(BigUint::zero())),
         )
         .select(Position::as_select())
         .load(&mut db_connection)
@@ -224,13 +227,11 @@ async fn campaign_epoch(
     let campaign_progress = get_campaign_progress(epoch_seconds, campaign_seconds);
     let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress);
 
-    let total_weight = positions
-        .iter()
-        .fold(db::BigUint::zero(), |weight, position| {
-            weight + position.weight.clone()
-        });
+    let total_weight = positions.iter().fold(BigUint::zero(), |weight, position| {
+        weight + position.weight.clone()
+    });
 
-    let mut lp_weights: HashMap<db::Address, db::BigUint> = HashMap::new();
+    let mut lp_weights: HashMap<Address, BigUint> = HashMap::new();
     for position in positions.iter() {
         let weight = position.weight.clone() * MILLION_BIG_UINT.clone() / total_weight.clone();
         if let Some(lp_weight) = lp_weights.get_mut(&position.owner) {
@@ -263,9 +264,9 @@ async fn campaign_epoch(
         .await
         .map_err(CampaignEpochError::S3Upload)?;
 
-    Ok(get_merkle_root(leaves).map(|root| CampaignUpdateBundle {
-        address: campaign.address,
-        merkle_root: root,
+    Ok(get_merkle_root(leaves).map(|root| Update {
+        campaign: campaign.address.0,
+        tree_root: root,
     }))
 }
 
@@ -280,22 +281,19 @@ pub enum GetElapsedSecondsError {
 fn get_elapsed_seconds(
     from: NaiveDateTime,
     to: NaiveDateTime,
-) -> Result<db::BigUint, GetElapsedSecondsError> {
+) -> Result<BigUint, GetElapsedSecondsError> {
     let duration_seconds = to.signed_duration_since(from).num_seconds();
     if duration_seconds < 0 {
         Err(GetElapsedSecondsError::Negative)
     } else {
-        Ok(db::BigUint(
+        Ok(BigUint(
             num_bigint::BigUint::from_i64(duration_seconds)
                 .ok_or(GetElapsedSecondsError::ConvertBigUint)?,
         ))
     }
 }
 
-fn get_campaign_progress(
-    elapsed_seconds: db::BigUint,
-    total_duration_seconds: db::BigUint,
-) -> db::BigUint {
+fn get_campaign_progress(elapsed_seconds: BigUint, total_duration_seconds: BigUint) -> BigUint {
     let progress = elapsed_seconds * MILLION_BIG_UINT.clone() / total_duration_seconds;
     if progress > MILLION_BIG_UINT.clone() {
         MILLION_BIG_UINT.clone()
@@ -304,7 +302,7 @@ fn get_campaign_progress(
     }
 }
 
-fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: db::BigUint) -> Vec<TokenAmount> {
+fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: BigUint) -> Vec<TokenAmount> {
     rewards
         .iter()
         .map(|reward| TokenAmount {

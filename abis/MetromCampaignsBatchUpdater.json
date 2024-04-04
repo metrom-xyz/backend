@@ -1,0 +1,117 @@
+[
+    {
+        "type": "function",
+        "name": "acceptOwnership",
+        "inputs": [],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "batchUpdate",
+        "inputs": [
+            {
+                "name": "updates",
+                "type": "tuple[]",
+                "internalType": "struct Update[]",
+                "components": [
+                    {
+                        "name": "campaign",
+                        "type": "address",
+                        "internalType": "address"
+                    },
+                    {
+                        "name": "treeRoot",
+                        "type": "bytes32",
+                        "internalType": "bytes32"
+                    }
+                ]
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "owner",
+        "inputs": [],
+        "outputs": [
+            { "name": "", "type": "address", "internalType": "address" }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "pendingOwner",
+        "inputs": [],
+        "outputs": [
+            { "name": "", "type": "address", "internalType": "address" }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "transferOwnership",
+        "inputs": [
+            { "name": "owner", "type": "address", "internalType": "address" }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "updater",
+        "inputs": [],
+        "outputs": [
+            { "name": "", "type": "address", "internalType": "address" }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "event",
+        "name": "AcceptOwnership",
+        "inputs": [],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "BatchUpdate",
+        "inputs": [],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "Initialize",
+        "inputs": [
+            {
+                "name": "owner",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "updater",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "TransferOwnership",
+        "inputs": [
+            {
+                "name": "owner",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            }
+        ],
+        "anonymous": false
+    },
+    { "type": "error", "name": "Forbidden", "inputs": [] },
+    { "type": "error", "name": "InvalidOwner", "inputs": [] },
+    { "type": "error", "name": "InvalidUpdater", "inputs": [] }
+]

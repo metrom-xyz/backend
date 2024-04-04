@@ -11,6 +11,7 @@ chain_configs:
     update_schedule: "*/10 * * * * *"
     epoch_schedule: "*/30 * * * * *"
     reorg_offset: 10
+    rpc_url: https://alfajores-forno.celo-testnet.org
     subgraphs:
       metrom: https://api.studio.thegraph.com/query/68570/metrom-celo-alfajores/version/latest
       blocks: https://api.studio.thegraph.com/query/68570/metrom-blocks-celo-alfajores/version/latest

@@ -1,6 +1,6 @@
-pub mod amm_client;
-pub mod blocks_client;
-pub mod metrom_client;
+mod amm_client;
+mod blocks_client;
+mod metrom_client;
 mod queries;
 
 use thiserror::Error;
@@ -8,7 +8,18 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 pub enum SubgraphClientError {
     #[error("Could not parse URL")]
-    Url(#[from] reqwest::Error),
+    Url(#[source] reqwest::Error),
     #[error("Could not build inner reqwest client from URL")]
     InnerClient(#[source] reqwest::Error),
 }
+
+pub use amm_client::{
+    AmmSubgraphClient, FetchOwnsPoolError, FetchPoolTickAtBlockError,
+    StreamInitialCampaignPositionsAtBlockError, StreamPoolUpdatesInBlocksRangeError,
+};
+
+pub use blocks_client::{BlocksSubgraphClient, FetchBlockAtError, FetchLatestBlockError};
+
+pub use metrom_client::{
+    FetchFactoryDeploymentBlockError, MetromSubgraphClient, StreamNewCampaingsInBlocksRangeError,
+};

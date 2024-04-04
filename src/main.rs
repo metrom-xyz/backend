@@ -1,4 +1,4 @@
 #[tokio::main]
 async fn main() {
-    metrom_backend::main().await;
+    metrom_backend::start().await;
 }

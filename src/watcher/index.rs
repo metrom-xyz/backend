@@ -11,25 +11,24 @@ use futures::StreamExt;
 use thiserror::Error;
 
 use crate::{
-    db::{
-        models::Checkpoint,
-        schema::{campaigns, checkpoints, rewards},
-        BigUint,
-    },
-    subgraph::metrom_client::{
+    subgraph::{
         FetchFactoryDeploymentBlockError, MetromSubgraphClient,
         StreamNewCampaingsInBlocksRangeError,
+    },
+    types::{
+        db_schema::{campaigns, checkpoints, rewards},
+        BigUint, Checkpoint,
     },
 };
 
 #[derive(Error, Debug)]
 pub enum IndexError {
     #[error("Could not get database connection from pool")]
-    DbConnection(#[from] PoolError),
+    DbConnection(#[source] PoolError),
     #[error("Could not get chain checkpoint from the database")]
-    GetCheckpoint(#[from] diesel::result::Error),
+    GetCheckpoint(#[source] diesel::result::Error),
     #[error("Could not fetch factory deployment block")]
-    FetchFactoryDeploymentBlock(#[from] FetchFactoryDeploymentBlockError),
+    FetchFactoryDeploymentBlock(#[source] FetchFactoryDeploymentBlockError),
     #[error("Could not get new campaigns from block {0} to {1}")]
     StreamNewCampaignsInBlocksRange(
         BigUint,

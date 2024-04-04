@@ -10,7 +10,7 @@ use aws_sdk_s3::{
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::commons::{Environment, S3Config};
+use crate::types::{Environment, S3Config};
 
 #[derive(Error, Debug)]
 pub enum NewError {

@@ -1,43 +1,75 @@
-pub mod commons;
-pub mod db;
+pub mod constants;
+pub mod contracts;
 pub mod s3_client;
 pub mod subgraph;
+pub mod types;
 pub mod watcher;
 
-use std::{env, path::PathBuf, process::exit, sync::Arc};
+use std::{collections::HashMap, env, path::PathBuf, process::exit, sync::Arc};
 
-use carrot_commons::config::get_config;
+use carrot_commons::config::{get_config, GetConfigError};
 use cron::Schedule;
-use diesel::Connection;
-use diesel_async::{async_connection_wrapper::AsyncConnectionWrapper, AsyncPgConnection};
+use diesel::{Connection, ConnectionError};
+use diesel_async::{
+    async_connection_wrapper::AsyncConnectionWrapper,
+    pooled_connection::{
+        deadpool::{BuildError, Pool},
+        AsyncDieselConnectionManager,
+    },
+    AsyncConnection, AsyncPgConnection, RunQueryDsl,
+};
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
-use num_bigint::BigUint as NumBigUint;
-use num_traits::FromPrimitive;
-use subgraph::amm_client::AmmSubgraphClient;
-use tokio::task::JoinSet;
-use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
+use ethers::{
+    middleware::SignerMiddleware,
+    providers::{Http, Provider},
+    signers::{LocalWallet, Signer, WalletError},
+};
+use num_traits::ToPrimitive;
+use thiserror::Error;
+use tokio::task::{JoinError, JoinSet};
+use tracing::subscriber::SetGlobalDefaultError;
+use tracing_subscriber::{
+    filter::{FromEnvError, LevelFilter},
+    EnvFilter, FmtSubscriber,
+};
 
 use crate::{
-    commons::Config,
-    db::BigUint,
+    contracts::metrom_campaigns_batch_updater::MetromCampaignsBatchUpdater,
     s3_client::S3Client,
-    subgraph::{blocks_client::BlocksSubgraphClient, metrom_client::MetromSubgraphClient},
+    subgraph::{
+        AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient, SubgraphClientError,
+    },
+    types::{Address, BigUint, ChainConfig, Config, UpdaterContract},
     watcher::watch,
 };
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./migrations");
 
-pub async fn main() {
-    let tracing_env_filter = match EnvFilter::builder()
+macro_rules! unwrap_or_exit_with_message {
+    ($res:expr, $before_exit:expr) => {{
+        let result = $res;
+        if let Err(err) = result {
+            $before_exit(err);
+            std::process::exit(1);
+        } else {
+            result.unwrap()
+        }
+    }};
+}
+
+#[derive(Error, Debug)]
+enum SetupTracingError {
+    #[error("Could not setup env filter")]
+    EnvFilter(#[source] FromEnvError),
+    #[error("Could not setup global default subscriber")]
+    Subscriber(#[source] SetGlobalDefaultError),
+}
+
+fn setup_tracing() -> Result<(), SetupTracingError> {
+    let tracing_env_filter = EnvFilter::builder()
         .with_default_directive(LevelFilter::INFO.into())
         .from_env()
-    {
-        Ok(res) => res,
-        Err(err) => {
-            println!("Could not get tracing level from env: {:?}", err);
-            exit(1);
-        }
-    };
+        .map_err(SetupTracingError::EnvFilter)?;
 
     let subscriber = FmtSubscriber::builder()
         .json()
@@ -47,12 +79,11 @@ pub async fn main() {
         .with_env_filter(tracing_env_filter)
         .with_ansi(true)
         .finish();
-    if let Err(err) = tracing::subscriber::set_global_default(subscriber) {
-        tracing::error!(error = ?err, "Error while setting up tracing");
-        exit(1);
-    }
 
-    tracing::debug!("Reading config");
+    tracing::subscriber::set_global_default(subscriber).map_err(SetupTracingError::Subscriber)
+}
+
+fn read_config() -> Result<Config, GetConfigError> {
     let alt_config_path = if let Some(alt_config_path) = env::var("CONFIG_PATH").ok() {
         let mut path = PathBuf::new();
         path.push(alt_config_path);
@@ -60,180 +91,226 @@ pub async fn main() {
     } else {
         None
     };
-    let config: Config = match get_config("metrom-backend", alt_config_path) {
-        Ok(config) => config,
-        Err(err) => {
-            tracing::error!(error = ?err, "Could not read config");
-            exit(1);
-        }
-    };
+    get_config("metrom-backend", alt_config_path)
+}
 
-    tracing::debug!("Setting up S3 bucket client");
-    let s3_client = match S3Client::new(config.environment, config.s3).await {
-        Ok(client) => Arc::new(client),
-        Err(err) => {
-            tracing::error!(error = ?err,"Could not determine S3 region");
-            exit(1);
-        }
-    };
+#[derive(Error, Debug)]
+pub enum GetDbConnectionPoolError {
+    #[error("Could not parse database connection string")]
+    ParseUrl(#[source] url::ParseError),
+    #[error("Could not connect to admin database")]
+    AdminConnect(#[source] ConnectionError),
+    #[error("Could not create application database")]
+    CreateDatabase(#[source] diesel::result::Error),
+    #[error("Could not grant privileges on application database")]
+    GrantPrivileges(#[source] diesel::result::Error),
+    #[error("Could not build connection pool")]
+    BuildConnectionPool(#[source] BuildError),
+}
 
-    tracing::debug!("Connecting to database");
-    let db_connection_pool = match db::connect(&config.db_connection_string).await {
-        Ok(db_connection_pool) => db_connection_pool,
-        Err(err) => {
-            tracing::error!(error = ?err, "Could not connect to the database");
-            exit(1);
-        }
-    };
+async fn get_db_connection_pool(
+    connection_string: &String,
+) -> Result<Pool<AsyncPgConnection>, GetDbConnectionPoolError> {
+    let pool = Pool::builder(AsyncDieselConnectionManager::<AsyncPgConnection>::new(
+        connection_string,
+    ))
+    .build()
+    .map_err(GetDbConnectionPoolError::BuildConnectionPool)?;
 
-    if let Err(err) = tokio::task::spawn_blocking(move || {
-        tracing::debug!("Getting wrapped, migration-running, database connection");
-        let mut async_wrapper: AsyncConnectionWrapper<AsyncPgConnection> =
-            match AsyncConnectionWrapper::establish(&config.db_connection_string) {
-                Ok(res) => res,
-                Err(err) => {
-                    tracing::error!(error = ?err, "Could not get wrapped database connection necessary to run any pending migrations");
-                    exit(1);
-                }
-            };
+    if let Err(err) = pool.get().await {
+        let parsed_url = connection_string
+            .parse::<reqwest::Url>()
+            .map_err(GetDbConnectionPoolError::ParseUrl)?;
 
-        tracing::debug!("Running pending migrations");
-        async_wrapper.run_pending_migrations(MIGRATIONS).unwrap();
-    })
-    .await
-    {
-        tracing::error!(error = ?err, "Could not execute pending migrations");
-        exit(1);
+        let database = parsed_url.path().chars().skip(1).collect::<String>();
+        let database = database.as_str();
+        let username = parsed_url.username();
+        tracing::debug!(
+            database,
+            error = ?err,
+            "Error connecting to database, trying to create it",
+        );
+
+        // connect to "postgres" database
+        let mut pg_db_parsed_url = parsed_url.clone();
+        pg_db_parsed_url.set_path("postgres");
+        let mut pg_db_connection = AsyncPgConnection::establish(pg_db_parsed_url.as_str())
+            .await
+            .map_err(GetDbConnectionPoolError::AdminConnect)?;
+
+        // create database
+        diesel::sql_query(format!("CREATE DATABASE \"{}\";", database))
+            .execute(&mut pg_db_connection)
+            .await
+            .map_err(|err| GetDbConnectionPoolError::CreateDatabase(err))?;
+
+        // grant privileges
+        diesel::sql_query(format!(
+            "GRANT ALL PRIVILEGES ON DATABASE \"{}\" TO \"{}\";",
+            database, username
+        ))
+        .execute(&mut pg_db_connection)
+        .await
+        .map_err(|err| GetDbConnectionPoolError::GrantPrivileges(err))?;
     }
 
-    let mut join_set = JoinSet::new();
-    for (chain_id, chain_config) in config.chain_configs.into_iter() {
-        tracing::debug!(chain_id, "Setting up chain watcher");
+    Ok(pool)
+}
 
-        let chain_id = match NumBigUint::from_u32(chain_id) {
-            Some(res) => res,
-            None => {
-                tracing::error!(
-                    "Could not convert chain id {} to a big unsigned integer",
-                    chain_id
-                );
-                exit(1)
-            }
-        };
-        let chain_id = BigUint(chain_id);
-
-        let blocks_subgraph_client =
-            match BlocksSubgraphClient::new(chain_config.subgraphs.blocks.clone()) {
-                Ok(res) => Arc::new(res),
-                Err(err) => {
-                    tracing::error!(
-                        chain_id = %chain_id,
-                        url = chain_config.subgraphs.blocks,
-                        error = ?err,
-                        "Failed to create blocks subgraph client",
-                    );
-                    exit(1);
-                }
-            };
-
-        let metrom_subgraph_client = match MetromSubgraphClient::new(
-            chain_id.clone(),
-            chain_config.subgraphs.metrom.clone(),
-        ) {
-            Ok(res) => Arc::new(res),
-            Err(err) => {
-                tracing::error!(
-                    chain_id = %chain_id,
-                    url = chain_config.subgraphs.blocks,
-                    error = ?err,
-                    "Failed to create Metrom subgraph client",
-                );
-                exit(1);
-            }
-        };
-
-        let amm_subgraph_clients = chain_config.subgraphs.amms.into_iter().fold(
-            vec![],
-            |mut clients, (amm, subgraph_url)| {
-                let client = match AmmSubgraphClient::new(
-                    chain_id.clone(),
-                    amm.clone(),
-                    subgraph_url.clone(),
-                ) {
-                    Ok(res) => Arc::new(res),
+async fn run_migrations(db_connection_string: String) -> Result<(), JoinError> {
+    tokio::task::spawn_blocking(move || {
+        tracing::debug!("Getting wrapped, migration-running, database connection");
+            let mut async_wrapper: AsyncConnectionWrapper<AsyncPgConnection> =
+                match AsyncConnectionWrapper::establish(&db_connection_string) {
+                    Ok(res) => res,
                     Err(err) => {
-                        tracing::error!(
-                            amm,
-                            chain_id = %chain_id,
-                            url = subgraph_url,
-                            error = ?err,
-                            "Failed to create AMM subgraph client",
-                        );
+                        tracing::error!(error = ?err, "Could not get wrapped database connection necessary to run any pending migrations");
                         exit(1);
                     }
                 };
-                clients.push(client);
-                clients
-            },
-        );
+            tracing::debug!("Running pending migrations");
+            async_wrapper.run_pending_migrations(MIGRATIONS).unwrap();
+    }).await
+}
 
-        let update_schedule = match chain_config.update_schedule.parse::<Schedule>() {
-            Ok(res) => res,
-            Err(err) => {
-                tracing::error!(
-                    expression = chain_config.update_schedule,
-                    error = ?err,
-                    "Could not parse update schedule cron expression"
-                );
-                exit(1);
-            }
-        };
+#[derive(Error, Debug)]
+pub enum GetUpdaterContractError {
+    #[error("Could not build updater wallet from private key")]
+    UpdaterWallet(#[source] WalletError),
+    #[error("Could not build RPC provider")]
+    Provider(#[source] url::ParseError),
+}
 
-        let epoch_schedule = match chain_config.epoch_schedule.parse::<Schedule>() {
-            Ok(res) => res,
-            Err(err) => {
-                tracing::error!(
-                    expression = chain_config.update_schedule,
-                    error = ?err,
-                    "Could not parse epoch schedule cron expression"
-                );
-                exit(1);
-            }
-        };
+async fn get_updater_contract(
+    chain_id: &BigUint,
+    rpc_url: String,
+    updater_pk: String,
+    address: Address,
+) -> Result<UpdaterContract, GetUpdaterContractError> {
+    let updater_wallet = updater_pk
+        .parse::<LocalWallet>()
+        .map_err(GetUpdaterContractError::UpdaterWallet)?
+        .with_chain_id(chain_id.to_u64().unwrap());
+    let provider =
+        Provider::<Http>::try_from(rpc_url.clone()).map_err(GetUpdaterContractError::Provider)?;
+    let signer = Arc::new(SignerMiddleware::new(provider, updater_wallet));
+    Ok(MetromCampaignsBatchUpdater::new(address.0, signer))
+}
 
-        let reorg_offset = match NumBigUint::from_u32(chain_config.reorg_offset) {
-            Some(res) => res,
-            None => {
-                tracing::error!(
-                    chain_id = %chain_id,
-                    "Could not convert reorg offset to a big unsigned integer",
-                );
-                exit(1)
-            }
-        };
-        let reorg_offset = BigUint(reorg_offset);
+#[derive(Error, Debug)]
+pub enum StartChainWatcherError {
+    #[error("Could not build blocks subgraph client")]
+    BlocksSubgraphClient(#[source] SubgraphClientError),
+    #[error("Could not build Metrom subgraph client")]
+    MetromSubgraphClient(#[source] SubgraphClientError),
+    #[error("Could not build AMM subgraph client")]
+    AmmSubgraphClient(#[source] SubgraphClientError),
+    #[error("Could not parse update schedule")]
+    UpdateSchedule(#[source] cron::error::Error),
+    #[error("Could not parse epoch schedule")]
+    EpochSchedule(#[source] cron::error::Error),
+    #[error("Could not get updater contract")]
+    UpdaterContract(#[source] GetUpdaterContractError),
+}
 
-        join_set.spawn(watch(
+async fn start_chain_watcher(
+    db_connection_pool: Pool<AsyncPgConnection>,
+    s3_client: Arc<S3Client>,
+    chain_id: BigUint,
+    config: ChainConfig,
+) -> Result<(), StartChainWatcherError> {
+    println!("{}", chain_id);
+
+    let blocks_subgraph_client = BlocksSubgraphClient::new(config.subgraphs.blocks)
+        .map(Arc::new)
+        .map_err(StartChainWatcherError::BlocksSubgraphClient)?;
+    let metrom_subgraph_client =
+        MetromSubgraphClient::new(chain_id.clone(), config.subgraphs.metrom)
+            .map(Arc::new)
+            .map_err(StartChainWatcherError::MetromSubgraphClient)?;
+    let mut amm_subgraph_clients = vec![];
+    for (amm, subgraph_url) in config.subgraphs.amms.into_iter() {
+        let client = AmmSubgraphClient::new(chain_id.clone(), amm, subgraph_url)
+            .map(Arc::new)
+            .map_err(StartChainWatcherError::AmmSubgraphClient)?;
+        amm_subgraph_clients.push(client);
+    }
+
+    let update_schedule = config
+        .update_schedule
+        .parse::<Schedule>()
+        .map_err(StartChainWatcherError::UpdateSchedule)?;
+    let epoch_schedule = config
+        .epoch_schedule
+        .parse::<Schedule>()
+        .map_err(StartChainWatcherError::EpochSchedule)?;
+    let updater_contract = get_updater_contract(
+        &chain_id,
+        config.rpc_url,
+        config.updater_private_key,
+        config.batch_updater_contract_address,
+    )
+    .await
+    .map_err(StartChainWatcherError::UpdaterContract)?;
+    watch(
+        db_connection_pool.clone(),
+        s3_client.clone(),
+        Arc::new(updater_contract),
+        chain_id,
+        update_schedule,
+        epoch_schedule,
+        config.reorg_offset,
+        blocks_subgraph_client,
+        metrom_subgraph_client,
+        Arc::new(amm_subgraph_clients),
+    )
+    .await;
+
+    Ok(())
+}
+
+async fn start_chain_watchers(
+    db_connection_pool: Pool<AsyncPgConnection>,
+    s3_client: Arc<S3Client>,
+    configs: HashMap<BigUint, ChainConfig>,
+) {
+    let mut join_set = JoinSet::new();
+    for (chain_id, chain_config) in configs.into_iter() {
+        join_set.spawn(start_chain_watcher(
             db_connection_pool.clone(),
             s3_client.clone(),
             chain_id,
-            update_schedule,
-            epoch_schedule,
-            reorg_offset,
-            blocks_subgraph_client,
-            metrom_subgraph_client,
-            Arc::new(amm_subgraph_clients),
+            chain_config,
         ));
     }
-
-    // wait forever unless some task stops with an error
     while let Some(join_result) = join_set.join_next().await {
-        if let Err(err) = join_result {
-            tracing::error!(
-                error = ?err,
-                "A chain handling task unexpectedly stopped with an error",
-            );
-            exit(1);
-        }
+        tracing::error!(result = ?join_result, "A chain watcher unexpectedly stopped");
+        exit(1);
     }
+}
+
+pub async fn start() {
+    unwrap_or_exit_with_message!(setup_tracing(), |err| println!(
+        "Could not setup tracing: {:?}",
+        err
+    ));
+    let config = unwrap_or_exit_with_message!(
+        read_config(),
+        |err| tracing::error!(error=?err,"Could not read config")
+    );
+    let s3_client = unwrap_or_exit_with_message!(
+        S3Client::new(config.environment, config.s3)
+            .await
+            .map(Arc::new),
+        |err| tracing::error!(error=?err,"Could not get S3 client")
+    );
+    let db_connection_pool = unwrap_or_exit_with_message!(
+        get_db_connection_pool(&config.db_connection_string).await,
+        |err| tracing::error!(error=?err,"Could not get database connection pool")
+    );
+    unwrap_or_exit_with_message!(
+        run_migrations(config.db_connection_string).await,
+        |err| tracing::error!(error = ?err, "Could not execute pending migrations")
+    );
+    start_chain_watchers(db_connection_pool, s3_client, config.chain_configs).await;
 }

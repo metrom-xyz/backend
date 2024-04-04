@@ -13,12 +13,9 @@ use tokio::{task::JoinSet, time::sleep};
 use tracing::Instrument;
 
 use crate::{
-    db::BigUint,
     s3_client::S3Client,
-    subgraph::{
-        amm_client::AmmSubgraphClient, blocks_client::BlocksSubgraphClient,
-        metrom_client::MetromSubgraphClient,
-    },
+    subgraph::{AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient},
+    types::{BigUint, UpdaterContract},
 };
 
 use self::{index::IndexError, update::UpdateError};
@@ -26,15 +23,16 @@ use self::{index::IndexError, update::UpdateError};
 #[derive(Error, Debug)]
 pub enum ChainTaskError {
     #[error("Could not finish the indexing task")]
-    Index(#[from] IndexError),
+    Index(#[source] IndexError),
     #[error("Could not finish the update task")]
-    Update(#[from] UpdateError),
+    Update(#[source] UpdateError),
 }
 
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
 pub async fn watch(
     db_connection_pool: Pool<AsyncPgConnection>,
     s3_client: Arc<S3Client>,
+    updater_contract: Arc<UpdaterContract>,
     chain_id: BigUint,
     update_schedule: Schedule,
     epoch_schedule: Schedule,
@@ -153,6 +151,7 @@ pub async fn watch(
                 if let Err(err) = epoch::epoch(
                     db_connection_pool.clone(),
                     s3_client.clone(),
+                    updater_contract.clone(),
                     chain_id,
                     next_epoch_time,
                 )
@@ -180,7 +179,7 @@ pub enum ShouldProcessSchedule {
     #[error("No upcoming time for given schedule")]
     NoUpcoming,
     #[error("Could not convert chrono signed duration to standard library duration")]
-    ConvertDuration(#[from] chrono::OutOfRangeError),
+    ConvertDuration(#[source] chrono::OutOfRangeError),
 }
 
 async fn should_process_schedule(

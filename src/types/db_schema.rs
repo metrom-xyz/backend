@@ -11,7 +11,6 @@ diesel::table! {
         update_block -> Nullable<Numeric>,
         #[max_length = 32]
         amm -> Nullable<Varchar>,
-        epoch_tx_hash -> Nullable<Bytea>,
     }
 }
 
@@ -46,9 +45,4 @@ diesel::table! {
     }
 }
 
-diesel::allow_tables_to_appear_in_same_query!(
-    campaigns,
-    checkpoints,
-    positions,
-    rewards,
-);
+diesel::allow_tables_to_appear_in_same_query!(campaigns, checkpoints, positions, rewards,);

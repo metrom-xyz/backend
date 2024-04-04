@@ -1,6 +1,7 @@
+use crate::types;
 use graphql_client::GraphQLQuery;
 
-type BigInt = String;
+type BigInt = types::BigInt;
 type Bytes = String;
 
 // AMM subgraph queries

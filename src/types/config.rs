@@ -1,10 +1,7 @@
-use std::{collections::HashMap, time::Duration};
-
 use serde::Deserialize;
+use std::collections::HashMap;
 
-pub const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
-pub const SUBGRAPH_MAX_RPS: u32 = 3;
-pub const SUBGRAPH_PAGE_SIZE: i64 = 100;
+use super::{Address, BigUint};
 
 #[derive(Debug, Deserialize)]
 pub enum Environment {
@@ -50,7 +47,10 @@ pub struct SubgraphsConfig {
 pub struct ChainConfig {
     pub update_schedule: String,
     pub epoch_schedule: String,
-    pub reorg_offset: u32,
+    pub reorg_offset: BigUint,
+    pub rpc_url: String,
+    pub batch_updater_contract_address: Address,
+    pub updater_private_key: String,
     pub subgraphs: SubgraphsConfig,
 }
 
@@ -59,5 +59,5 @@ pub struct Config {
     pub environment: Environment,
     pub s3: S3Config,
     pub db_connection_string: String,
-    pub chain_configs: HashMap<u32, ChainConfig>,
+    pub chain_configs: HashMap<BigUint, ChainConfig>,
 }

@@ -8,7 +8,6 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use num_bigint::ParseBigIntError;
 use num_traits::cast::ToPrimitive;
 use thiserror::Error;
 
@@ -19,8 +18,8 @@ use super::{
     SubgraphClientError,
 };
 use crate::{
-    commons::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
-    db::BigUint,
+    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
+    types::{BigInt, BigUint, BlockNumberAndTime},
 };
 
 #[derive(Error, Debug)]
@@ -28,15 +27,15 @@ pub enum FetchLatestBlockError {
     #[error("Invalid offset {0} given")]
     InvalidOffset(BigUint),
     #[error("Network error")]
-    Network(#[from] reqwest::Error),
+    Network(#[source] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
     Errors(Vec<graphql_client::Error>),
     #[error("No data in GraphQL response")]
     NoData,
     #[error("Expected {0} blocks to be returned, but {1} were received")]
     InconsistentBlocksAmount(BigUint, usize),
-    #[error("Error while parsing string {0} to block number")]
-    ParseNumber(String, #[source] ParseBigIntError),
+    #[error("Error while converting negative value {0} to block number")]
+    NegativeNumber(BigInt),
     #[error("Error while parsing string {0} to block time")]
     ParseTime(String, #[source] chrono::ParseError),
 }
@@ -44,22 +43,17 @@ pub enum FetchLatestBlockError {
 #[derive(Error, Debug)]
 pub enum FetchBlockAtError {
     #[error("Network error")]
-    Network(#[from] reqwest::Error),
+    Network(#[source] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
     Errors(Vec<graphql_client::Error>),
     #[error("No data in GraphQL response")]
     NoData,
     #[error("Expected 1 block to be returned, but {0} were received")]
     MoreThanOneBlock(usize),
-    #[error("Error while parsing string {0} to block number")]
-    ParseNumber(String, #[source] ParseBigIntError),
+    #[error("Error while parsing negative value {0} to block number")]
+    NegativeNumber(BigInt),
     #[error("Error while parsing string {0} to block time")]
     ParseTime(String, #[source] chrono::ParseError),
-}
-
-pub struct BlockNumberAndTime {
-    pub number: BigUint,
-    pub time: NaiveDateTime,
 }
 
 pub struct BlocksSubgraphClient {
@@ -124,10 +118,12 @@ impl BlocksSubgraphClient {
 
         let number = raw_block
             .number
-            .parse::<BigUint>()
-            .map_err(|err| FetchLatestBlockError::ParseNumber(raw_block.number.clone(), err))?;
+            .to_biguint()
+            .ok_or(FetchLatestBlockError::NegativeNumber(
+                raw_block.number.clone(),
+            ))?;
 
-        let raw_timestamp = raw_block.timestamp.clone();
+        let raw_timestamp = raw_block.timestamp.to_string();
         let time = NaiveDateTime::parse_from_str(&raw_timestamp, "%s")
             .map_err(|err| FetchLatestBlockError::ParseTime(raw_timestamp, err))?;
 
@@ -165,10 +161,10 @@ impl BlocksSubgraphClient {
 
         let number = raw_block
             .number
-            .parse::<BigUint>()
-            .map_err(|err| FetchBlockAtError::ParseNumber(raw_block.number.clone(), err))?;
+            .to_biguint()
+            .ok_or(FetchBlockAtError::NegativeNumber(raw_block.number.clone()))?;
 
-        let raw_timestamp = raw_block.timestamp.clone();
+        let raw_timestamp = raw_block.timestamp.to_string();
         let time = NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
             .map_err(|err| FetchBlockAtError::ParseTime(raw_timestamp, err))?;
 
