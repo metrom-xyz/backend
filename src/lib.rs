@@ -5,9 +5,8 @@ pub mod subgraph;
 pub mod types;
 pub mod watcher;
 
-use std::{collections::HashMap, env, path::PathBuf, process::exit, sync::Arc};
+use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit, sync::Arc};
 
-use carrot_commons::config::{get_config, GetConfigError};
 use cron::Schedule;
 use diesel::{Connection, ConnectionError};
 use diesel_async::{
@@ -43,7 +42,7 @@ use crate::{
     watcher::watch,
 };
 
-pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./migrations");
+const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./migrations");
 
 macro_rules! unwrap_or_exit_with_message {
     ($res:expr, $before_exit:expr) => {{
@@ -83,19 +82,32 @@ fn setup_tracing() -> Result<(), SetupTracingError> {
     tracing::subscriber::set_global_default(subscriber).map_err(SetupTracingError::Subscriber)
 }
 
-fn read_config() -> Result<Config, GetConfigError> {
-    let alt_config_path = if let Some(alt_config_path) = env::var("CONFIG_PATH").ok() {
+#[derive(Error, Debug)]
+enum GetConfigError {
+    #[error("Could not get base project dir")]
+    ProjectDir,
+    #[error("Could not open config file")]
+    Open(#[source] io::Error),
+    #[error("Could not deserialize config")]
+    Deserialize(#[source] serde_yaml::Error),
+}
+
+async fn get_config() -> Result<Config, GetConfigError> {
+    let path = if let Some(alt_config_path) = env::var("CONFIG_PATH").ok() {
         let mut path = PathBuf::new();
         path.push(alt_config_path);
-        Some(path)
+        path
     } else {
-        None
+        directories::ProjectDirs::from("xyz", "metrom", "backend")
+            .map(|dirs| PathBuf::from(dirs.config_dir()))
+            .ok_or(GetConfigError::ProjectDir)?
     };
-    get_config("metrom-backend", alt_config_path)
+    let file = File::open(path).map_err(GetConfigError::Open)?;
+    serde_yaml::from_reader(file).map_err(GetConfigError::Deserialize)
 }
 
 #[derive(Error, Debug)]
-pub enum GetDbConnectionPoolError {
+enum GetDbConnectionPoolError {
     #[error("Could not parse database connection string")]
     ParseUrl(#[source] url::ParseError),
     #[error("Could not connect to admin database")]
@@ -174,7 +186,7 @@ async fn run_migrations(db_connection_string: String) -> Result<(), JoinError> {
 }
 
 #[derive(Error, Debug)]
-pub enum GetUpdaterContractError {
+enum GetUpdaterContractError {
     #[error("Could not build updater wallet from private key")]
     UpdaterWallet(#[source] WalletError),
     #[error("Could not build RPC provider")]
@@ -198,7 +210,7 @@ async fn get_updater_contract(
 }
 
 #[derive(Error, Debug)]
-pub enum StartChainWatcherError {
+enum StartChainWatcherError {
     #[error("Could not build blocks subgraph client")]
     BlocksSubgraphClient(#[source] SubgraphClientError),
     #[error("Could not build Metrom subgraph client")]
@@ -295,7 +307,7 @@ pub async fn start() {
         err
     ));
     let config = unwrap_or_exit_with_message!(
-        read_config(),
+        get_config().await,
         |err| tracing::error!(error=?err,"Could not read config")
     );
     let s3_client = unwrap_or_exit_with_message!(
