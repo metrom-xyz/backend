@@ -7,6 +7,11 @@ use diesel_async::{
     pooled_connection::deadpool::{Pool, PoolError},
     RunQueryDsl,
 };
+use ethers::{
+    abi::{AbiEncode, Tokenizable},
+    types::U256,
+    utils::keccak256,
+};
 use lazy_static::lazy_static;
 use num_traits::FromPrimitive;
 use serde::Serialize;
@@ -19,10 +24,11 @@ use crate::{
         self,
         models::{Campaign, Position, Reward},
         schema::{campaigns, positions, rewards},
-        Address,
     },
     s3_client::{PutObjectError, S3Client},
 };
+
+const NULL_BYTES32: [u8; 32] = [0; 32];
 
 lazy_static! {
     static ref MILLION_BIG_UINT: db::BigUint =
@@ -31,14 +37,21 @@ lazy_static! {
 
 #[derive(Debug, Serialize)]
 struct TokenAmount {
-    token: Address,
+    token: db::Address,
     amount: db::BigUint,
 }
 
 #[derive(Debug, Serialize)]
 struct Leaf {
-    lp: Address,
-    rewards: Vec<TokenAmount>,
+    pub lp: db::Address,
+    pub token: db::Address,
+    pub amount: db::BigUint,
+}
+
+#[derive(Debug, Serialize)]
+struct CampaignUpdateBundle {
+    pub address: db::Address,
+    pub merkle_root: [u8; 32],
 }
 
 #[derive(Error, Debug)]
@@ -96,6 +109,7 @@ pub async fn epoch(
         );
     }
 
+    let mut update_bundles = vec![];
     tracing::debug!("Waiting for epoch update tasks to finish");
     while let Some(join_result) = join_set.join_next().await {
         match join_result {
@@ -106,17 +120,34 @@ pub async fn epoch(
                 );
             }
             Ok(task_result) => {
-                if let Err(err) = task_result {
-                    tracing::error!(
-                        error = ?err,
-                        "An error happened in a campaign epoch update task",
-                    );
-                } else {
-                    tracing::debug!("Epoch update task finished");
+                match task_result {
+                    Ok(Some(update_bundle)) => {
+                        update_bundles.push(update_bundle);
+                    }
+                    Err(err) => {
+                        tracing::error!(
+                            error = ?err,
+                            "An error happened in a campaign epoch update task",
+                        );
+                    }
+                    _ => {}
                 }
+                tracing::debug!("Epoch update task finished");
             }
         };
     }
+
+    let update_bundles_len = update_bundles.len();
+    if update_bundles_len > 0 {
+        tracing::debug!(
+            amount = update_bundles_len,
+            "Some campaigns are in an Merkle root updatable state"
+        );
+    } else {
+        tracing::debug!("No campaigns are in a Merkle root updatable state, returning early");
+    }
+
+    // TODO: update campaigns merkle root
 
     Ok(())
 }
@@ -145,7 +176,7 @@ async fn campaign_epoch(
     s3_client: Arc<S3Client>,
     campaign: Campaign,
     epoch_time: NaiveDateTime,
-) -> Result<(), CampaignEpochError> {
+) -> Result<Option<CampaignUpdateBundle>, CampaignEpochError> {
     tracing::debug!("Getting database connection from pool");
     let mut db_connection = db_connection_pool
         .get()
@@ -183,7 +214,7 @@ async fn campaign_epoch(
 
     if positions.is_empty() {
         tracing::debug!("No non-zero weight positions available, returning early");
-        return Ok(());
+        return Ok(None);
     }
 
     let campaign_seconds = get_elapsed_seconds(campaign.from, campaign.to)
@@ -199,7 +230,7 @@ async fn campaign_epoch(
             weight + position.weight.clone()
         });
 
-    let mut lp_weights: HashMap<Address, db::BigUint> = HashMap::new();
+    let mut lp_weights: HashMap<db::Address, db::BigUint> = HashMap::new();
     for position in positions.iter() {
         let weight = position.weight.clone() * MILLION_BIG_UINT.clone() / total_weight.clone();
         if let Some(lp_weight) = lp_weights.get_mut(&position.owner) {
@@ -211,30 +242,31 @@ async fn campaign_epoch(
 
     let leaves = lp_weights
         .into_iter()
-        .map(|(lp, weight)| {
-            let rewards = adjusted_rewards
+        .flat_map(|(lp, weight)| {
+            adjusted_rewards
                 .iter()
-                .map(|adjusted_reward| TokenAmount {
+                .map(|adjusted_reward| Leaf {
+                    lp,
                     token: adjusted_reward.token,
                     amount: adjusted_reward.amount.clone() * weight.clone()
                         / MILLION_BIG_UINT.clone(),
                 })
-                .collect();
-            Leaf { lp, rewards }
+                .collect::<Vec<Leaf>>()
         })
         .collect::<Vec<Leaf>>();
 
     s3_client
         .put_json(
             format!("{}/{}/data.json", campaign.chain_id, campaign.address),
-            leaves,
+            &leaves,
         )
         .await
         .map_err(CampaignEpochError::S3Upload)?;
 
-    // TODO: calculate Merkle root and update the smart contract
-
-    Ok(())
+    Ok(get_merkle_root(leaves).map(|root| CampaignUpdateBundle {
+        address: campaign.address,
+        merkle_root: root,
+    }))
 }
 
 #[derive(Error, Debug)]
@@ -280,4 +312,47 @@ fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: db::BigUint) -
             amount: reward.amount.clone() * campaign_progress.clone() / MILLION_BIG_UINT.clone(),
         })
         .collect()
+}
+
+fn get_merkle_root(leaves: Vec<Leaf>) -> Option<[u8; 32]> {
+    if leaves.is_empty() {
+        None
+    } else {
+        let mut initial_nodes = leaves
+            .into_iter()
+            .map(|leaf| {
+                let encoded = [
+                    leaf.lp.into_token(),
+                    leaf.token.into_token(),
+                    U256::from_big_endian(&leaf.amount.to_bytes_be()).into_token(),
+                ]
+                .encode();
+                keccak256(keccak256(encoded).to_vec())
+            })
+            .collect::<Vec<[u8; 32]>>();
+        initial_nodes.sort();
+        if initial_nodes.len() % 2 != 0 {
+            initial_nodes.push(initial_nodes.last().cloned().unwrap())
+        }
+
+        let initial_nodes_len = initial_nodes.len();
+        let tree_size = initial_nodes_len * 2 - 1;
+        let mut tree = vec![NULL_BYTES32; tree_size - initial_nodes_len];
+
+        for node in initial_nodes.into_iter().rev() {
+            tree.push(node);
+        }
+
+        for i in (0..tree_size - initial_nodes_len - 1).rev() {
+            let a = tree[i * 2 + 2];
+            let b = tree[i * 2 + 1];
+            tree[i] = keccak256(if a < b {
+                [a, b].concat()
+            } else {
+                [b, a].concat()
+            });
+        }
+
+        Some(tree[0])
+    }
 }

@@ -56,7 +56,7 @@ impl S3Client {
     pub async fn put_json<S: Into<String>, J: Serialize>(
         &self,
         key: S,
-        json: J,
+        json: &J,
     ) -> Result<PutObjectOutput, PutObjectError> {
         let key: String = key.into();
         let key = if key.starts_with("/") {
@@ -65,7 +65,7 @@ impl S3Client {
             format!("{}/{}", self.environment.get_s3_prefix(), key)
         };
 
-        let json = serde_json::to_string(&json).map_err(PutObjectError::SerializeJson)?;
+        let json = serde_json::to_string(json).map_err(PutObjectError::SerializeJson)?;
 
         self.inner
             .put_object()
