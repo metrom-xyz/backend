@@ -1,18 +1,18 @@
-mod epoch;
 mod index;
+mod snapshot;
 mod update;
 
 use std::{process::exit, sync::Arc};
 
 use chrono::{NaiveDateTime, Utc};
 use cron::Schedule;
-use diesel_async::{pg::AsyncPgConnection, pooled_connection::deadpool::Pool};
 use futures::TryFutureExt;
 use thiserror::Error;
 use tokio::{task::JoinSet, time::sleep};
 use tracing::Instrument;
 
 use crate::{
+    db::MetromDb,
     s3_client::S3Client,
     subgraph::{AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient},
     types::{BigUint, UpdaterContract},
@@ -29,8 +29,8 @@ pub enum ChainTaskError {
 }
 
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
-pub async fn watch(
-    db_connection_pool: Pool<AsyncPgConnection>,
+pub async fn watch<D: MetromDb>(
+    db: D,
     s3_client: Arc<S3Client>,
     updater_contract: Arc<UpdaterContract>,
     chain_id: BigUint,
@@ -104,7 +104,7 @@ pub async fn watch(
         tracing::debug!("Spawning index task");
         join_set.spawn(
             index::index(
-                db_connection_pool.clone(),
+                db.clone(),
                 chain_id.clone(),
                 latest_valid_block.number.clone(),
                 metrom_subgraph_client.clone(),
@@ -116,7 +116,7 @@ pub async fn watch(
         tracing::debug!("Spawning update task");
         join_set.spawn(
             update::update(
-                db_connection_pool.clone(),
+                db.clone(),
                 chain_id.clone(),
                 latest_valid_block,
                 blocks_subgraph_client.clone(),
@@ -148,8 +148,8 @@ pub async fn watch(
             Ok(Some(epoch_time)) => {
                 tracing::debug!(old = %next_epoch_time, new = %epoch_time, "Updating next epoch time");
 
-                if let Err(err) = epoch::epoch(
-                    db_connection_pool.clone(),
+                if let Err(err) = snapshot::snapshot(
+                    db.clone(),
                     s3_client.clone(),
                     updater_contract.clone(),
                     chain_id,

@@ -1,7 +1,9 @@
 use std::fmt;
 
 use bigdecimal::BigDecimal;
-use derive_more::{Add, AddAssign, Deref, Display, Div, FromStr, Mul, MulAssign, Sub};
+use derive_more::{
+    Add, AddAssign, Deref, Display, Div, DivAssign, FromStr, Mul, MulAssign, Sub, SubAssign,
+};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
@@ -23,15 +25,24 @@ use super::biguint::BigUint;
     Display,
     FromStr,
     Debug,
-    PartialEq,
     Clone,
     Add,
     Sub,
     Mul,
     Div,
     AddAssign,
+    SubAssign,
     MulAssign,
+    DivAssign,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
 )]
+#[mul(forward)]
+#[mul_assign(forward)]
+#[div(forward)]
+#[div_assign(forward)]
 #[diesel(sql_type = Numeric)]
 pub struct BigInt(pub NumBigInt);
 
@@ -204,5 +215,257 @@ impl ToSql<Numeric, Pg> for BigInt {
     fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
         let value = BigDecimal::new(self.0.clone(), 0);
         <BigDecimal as ToSql<Numeric, Pg>>::to_sql(&value, &mut out.reborrow())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_display() {
+        let value_str = "-1234";
+        let value = value_str.parse::<BigInt>().unwrap();
+        assert_eq!(format!("{:#}", value), value_str);
+        assert_eq!(format!("{}", value), value_str);
+    }
+
+    #[test]
+    fn test_serialize_json() {
+        // zero
+        let value = "0";
+        let serialized = serde_json::to_string(&value.parse::<BigInt>().unwrap()).unwrap();
+        assert_eq!(serialized, format!("\"{value}\""));
+
+        // positive
+        let value = "4";
+        let serialized = serde_json::to_string(&value.parse::<BigInt>().unwrap()).unwrap();
+        assert_eq!(serialized, format!("\"{value}\""));
+
+        // negative
+        let value = "-12345";
+        let serialized = serde_json::to_string(&value.parse::<BigInt>().unwrap()).unwrap();
+        assert_eq!(serialized, format!("\"{value}\""));
+    }
+
+    #[test]
+    fn test_deserialize_json() {
+        // missing quotes
+        let value = "1562";
+        let deserialized: BigInt = serde_json::from_str(value).unwrap();
+        assert_eq!(deserialized, value.parse::<BigInt>().unwrap());
+
+        // zero
+        let value = "0";
+        let deserialized: BigInt = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<BigInt>().unwrap());
+
+        // positive
+        let value = "100";
+        let deserialized: BigInt = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<BigInt>().unwrap());
+
+        // negative
+        let value = "-200";
+        let deserialized: BigInt = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<BigInt>().unwrap());
+
+        // invalid characters
+        let value = "foo";
+        assert!(
+            serde_json::from_str::<BigInt>(&format!("\"{value}\"")).is_err_and(|err| err.is_data())
+        );
+    }
+
+    #[test]
+    fn test_eq() {
+        let a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        assert_eq!(a, b);
+
+        let a = "-1".parse::<BigInt>().unwrap();
+        let b = "1".parse::<BigInt>().unwrap();
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn test_ord() {
+        let a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        assert!(a == b);
+        assert!(a >= b);
+        assert!(a <= b);
+        assert!(b >= a);
+        assert!(b <= a);
+
+        let a = "10093478928347492837419802374198234"
+            .parse::<BigInt>()
+            .unwrap();
+        let b = "8231475912834798132741982347109237419823749"
+            .parse::<BigInt>()
+            .unwrap();
+        assert!(a < b);
+        assert!(a <= b);
+
+        let a = "-2341234".parse::<BigInt>().unwrap();
+        let b = "-1212890374081923740198234".parse::<BigInt>().unwrap();
+        assert!(a > b);
+        assert!(a >= b);
+    }
+
+    #[test]
+    fn test_add() {
+        let a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        assert_eq!(a.clone() + b, a);
+
+        let a = "1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        assert_eq!(a + b, "3".parse::<BigInt>().unwrap());
+
+        let a = "-1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        assert_eq!(a + b, "1".parse::<BigInt>().unwrap());
+
+        let a = "-1".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        assert_eq!(a + b, "-4".parse::<BigInt>().unwrap());
+
+        let mut a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        a += b;
+        assert_eq!(a, "0".parse::<BigInt>().unwrap());
+
+        let mut a = "1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        a += b;
+        assert_eq!(a, "3".parse::<BigInt>().unwrap());
+
+        let mut a = "-1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        a += b;
+        assert_eq!(a, "1".parse::<BigInt>().unwrap());
+
+        let mut a = "-1".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        a += b;
+        assert_eq!(a, "-4".parse::<BigInt>().unwrap());
+    }
+
+    #[test]
+    fn test_sub() {
+        let a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        assert_eq!(a.clone() - b, a);
+
+        let a = "1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        assert_eq!(a - b, "-1".parse::<BigInt>().unwrap());
+
+        let a = "-1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        assert_eq!(a - b, "-3".parse::<BigInt>().unwrap());
+
+        let a = "-1".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        assert_eq!(a - b, "2".parse::<BigInt>().unwrap());
+
+        let mut a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        a -= b;
+        assert_eq!(a, "0".parse::<BigInt>().unwrap());
+
+        let mut a = "1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        a -= b;
+        assert_eq!(a, "-1".parse::<BigInt>().unwrap());
+
+        let mut a = "-1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        a -= b;
+        assert_eq!(a, "-3".parse::<BigInt>().unwrap());
+
+        let mut a = "-1".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        a -= b;
+        assert_eq!(a, "2".parse::<BigInt>().unwrap());
+    }
+
+    #[test]
+    fn test_mul() {
+        let a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        assert_eq!(a * b, "0".parse::<BigInt>().unwrap());
+
+        let a = "1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        assert_eq!(a * b, "2".parse::<BigInt>().unwrap());
+
+        let a = "-1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        assert_eq!(a * b, "-2".parse::<BigInt>().unwrap());
+
+        let a = "-1".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        assert_eq!(a * b, "3".parse::<BigInt>().unwrap());
+
+        let mut a = "0".parse::<BigInt>().unwrap();
+        let b = "0".parse::<BigInt>().unwrap();
+        a *= b;
+        assert_eq!(a, "0".parse::<BigInt>().unwrap());
+
+        let mut a = "1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        a *= b;
+        assert_eq!(a, "2".parse::<BigInt>().unwrap());
+
+        let mut a = "-1".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        a *= b;
+        assert_eq!(a, "-2".parse::<BigInt>().unwrap());
+
+        let mut a = "-1".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        a *= b;
+        assert_eq!(a, "3".parse::<BigInt>().unwrap());
+    }
+
+    #[test]
+    fn test_div() {
+        let a = "0".parse::<BigInt>().unwrap();
+        let b = "1".parse::<BigInt>().unwrap();
+        assert_eq!(a.clone() / b, a);
+
+        let a = "2".parse::<BigInt>().unwrap();
+        let b = "1".parse::<BigInt>().unwrap();
+        assert_eq!(a / b, "2".parse::<BigInt>().unwrap());
+
+        let a = "-4".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        assert_eq!(a / b, "-2".parse::<BigInt>().unwrap());
+
+        let a = "-6".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        assert_eq!(a / b, "2".parse::<BigInt>().unwrap());
+
+        let mut a = "0".parse::<BigInt>().unwrap();
+        let b = "1".parse::<BigInt>().unwrap();
+        a /= b;
+        assert_eq!(a, "0".parse::<BigInt>().unwrap());
+
+        let mut a = "2".parse::<BigInt>().unwrap();
+        let b = "1".parse::<BigInt>().unwrap();
+        a /= b;
+        assert_eq!(a, "2".parse::<BigInt>().unwrap());
+
+        let mut a = "-4".parse::<BigInt>().unwrap();
+        let b = "2".parse::<BigInt>().unwrap();
+        a /= b;
+        assert_eq!(a, "-2".parse::<BigInt>().unwrap());
+
+        let mut a = "-6".parse::<BigInt>().unwrap();
+        let b = "-3".parse::<BigInt>().unwrap();
+        a /= b;
+        assert_eq!(a, "2".parse::<BigInt>().unwrap());
     }
 }

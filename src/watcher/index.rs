@@ -1,80 +1,49 @@
 use std::sync::Arc;
 
-use diesel::prelude::*;
-use diesel_async::{
-    pg::AsyncPgConnection,
-    pooled_connection::deadpool::{Pool, PoolError},
-    scoped_futures::ScopedFutureExt,
-    AsyncConnection, RunQueryDsl,
-};
+use diesel_async::pooled_connection::deadpool::PoolError;
 use futures::StreamExt;
 use thiserror::Error;
 
 use crate::{
+    db::{MetromDb, ReadDbError, WriteDbError},
     subgraph::{
         FetchFactoryDeploymentBlockError, MetromSubgraphClient,
         StreamNewCampaingsInBlocksRangeError,
     },
-    types::{
-        db_schema::{campaigns, checkpoints, rewards},
-        BigUint, Checkpoint,
-    },
+    types::BigUint,
 };
 
 #[derive(Error, Debug)]
 pub enum IndexError {
     #[error("Could not get database connection from pool")]
     DbConnection(#[source] PoolError),
-    #[error("Could not get chain checkpoint from the database")]
-    GetCheckpoint(#[source] diesel::result::Error),
-    #[error("Could not fetch factory deployment block")]
-    FetchFactoryDeploymentBlock(#[source] FetchFactoryDeploymentBlockError),
+    #[error("Could not resolve from block")]
+    ResolveFromBlock(#[source] ResolveFromBlockError),
     #[error("Could not get new campaigns from block {0} to {1}")]
     StreamNewCampaignsInBlocksRange(
         BigUint,
         BigUint,
         #[source] StreamNewCampaingsInBlocksRangeError,
     ),
-    #[error("Could not update database")]
-    UpdateDbTransaction(#[source] diesel::result::Error),
+    #[error("Could not advance indexing state in the database")]
+    Advance(#[source] WriteDbError),
 }
 
 #[tracing::instrument(skip_all, fields(to_block = %to_block))]
-pub async fn index(
-    db_connection_pool: Pool<AsyncPgConnection>,
+pub async fn index<D: MetromDb>(
+    db: D,
     chain_id: BigUint,
     to_block: BigUint,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
 ) -> Result<(), IndexError> {
-    tracing::debug!("Getting database connection from pool");
-    let mut db_connection = db_connection_pool
-        .get()
-        .await
-        .map_err(|err| IndexError::DbConnection(err))?;
-
     tracing::debug!("Resolving from block");
-    let checkpoint = checkpoints::table
-        .find(&chain_id)
-        .select(Checkpoint::as_select())
-        .first(&mut db_connection)
+    let from_block = resolve_from_block(db.clone(), &chain_id, &metrom_subgraph_client)
         .await
-        .optional()
-        .map_err(|err| IndexError::GetCheckpoint(err))?;
-    let from_block = if let Some(checkpoint) = checkpoint.as_ref() {
-        tracing::debug!("Checkpoint entity found in the database, taking its block number");
-        checkpoint.block_number.clone()
-    } else {
-        tracing::debug!("No checkpoint entity found in the database, fetching factory's deployment block in target chain");
-        metrom_subgraph_client
-            .fetch_factory_deployment_block()
-            .await
-            .map_err(|err| IndexError::FetchFactoryDeploymentBlock(err))?
-            .number
-    };
+        .map_err(IndexError::ResolveFromBlock)?;
     tracing::debug!("Resolved latest checkpoint block: {}", from_block);
 
-    let mut campaigns = vec![];
-    let mut rewards = vec![];
+    let mut new_campaigns = vec![];
+    let mut new_rewards = vec![];
 
     {
         tracing::debug!(
@@ -97,50 +66,45 @@ pub async fn index(
                 address = %campaign_with_rewards.0.address,
                 "New campaign detected",
             );
-            campaigns.push(campaign_with_rewards.0);
-            rewards.extend(campaign_with_rewards.1.into_iter());
+            new_campaigns.push(campaign_with_rewards.0);
+            new_rewards.extend(campaign_with_rewards.1.into_iter());
         }
     }
 
-    if campaigns.is_empty() {
-        tracing::info!("No new campaigns to insert into the database");
-        return Ok(());
-    }
-
-    db_connection
-        .transaction(|tx_connection| {
-            async move {
-                tracing::info!(
-                    amount = campaigns.len(),
-                    "Inserting new campaigns into the database"
-                );
-                diesel::insert_into(campaigns::table)
-                    .values(&campaigns)
-                    .on_conflict_do_nothing()
-                    .execute(tx_connection)
-                    .await?;
-                diesel::insert_into(rewards::table)
-                    .values(&rewards)
-                    .on_conflict_do_nothing()
-                    .execute(tx_connection)
-                    .await?;
-
-                tracing::debug!(block = %to_block, "Updating chain checkpoint block");
-                diesel::insert_into(checkpoints::table)
-                    .values((
-                        checkpoints::chain_id.eq(&chain_id),
-                        checkpoints::block_number.eq(&to_block),
-                    ))
-                    .on_conflict(checkpoints::chain_id)
-                    .do_update()
-                    .set(checkpoints::block_number.eq(&to_block))
-                    .execute(tx_connection)
-                    .await?;
-
-                diesel::result::QueryResult::Ok(())
-            }
-            .scope_boxed()
-        })
+    db.advance_indexing(&chain_id, &to_block, &new_campaigns, &new_rewards)
         .await
-        .map_err(IndexError::UpdateDbTransaction)
+        .map_err(IndexError::Advance)
+}
+
+#[derive(Error, Debug)]
+pub enum ResolveFromBlockError {
+    #[error("Could not get chain checkpoint from the database")]
+    GetCheckpoint(#[source] ReadDbError),
+    #[error("Could not fetch factory deployment block")]
+    FetchFactoryDeploymentBlock(#[source] FetchFactoryDeploymentBlockError),
+}
+
+pub async fn resolve_from_block<D: MetromDb>(
+    db: D,
+    chain_id: &BigUint,
+    metrom_subgraph_client: &MetromSubgraphClient,
+) -> Result<BigUint, ResolveFromBlockError> {
+    let checkpoint = db
+        .get_chain_checkpoint(chain_id)
+        .await
+        .map_err(ResolveFromBlockError::GetCheckpoint)?;
+
+    let from_block = if let Some(checkpoint) = checkpoint.as_ref() {
+        tracing::debug!("Checkpoint entity found in the database, taking its block number");
+        checkpoint.block_number.clone()
+    } else {
+        tracing::debug!("No checkpoint entity found in the database, fetching factory's deployment block in target chain");
+        metrom_subgraph_client
+            .fetch_factory_deployment_block()
+            .await
+            .map_err(ResolveFromBlockError::FetchFactoryDeploymentBlock)?
+            .number
+    };
+
+    Ok(from_block)
 }

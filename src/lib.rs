@@ -1,5 +1,6 @@
 pub mod constants;
 pub mod contracts;
+pub mod db;
 pub mod s3_client;
 pub mod subgraph;
 pub mod types;
@@ -8,15 +9,9 @@ pub mod watcher;
 use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit, sync::Arc};
 
 use cron::Schedule;
-use diesel::{Connection, ConnectionError};
-use diesel_async::{
-    async_connection_wrapper::AsyncConnectionWrapper,
-    pooled_connection::{
-        deadpool::{BuildError, Pool},
-        AsyncDieselConnectionManager,
-    },
-    AsyncConnection, AsyncPgConnection, RunQueryDsl,
-};
+use db::MetromDb;
+use diesel::Connection;
+use diesel_async::{async_connection_wrapper::AsyncConnectionWrapper, AsyncPgConnection};
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 use ethers::{
     middleware::SignerMiddleware,
@@ -34,6 +29,7 @@ use tracing_subscriber::{
 
 use crate::{
     contracts::metrom_campaigns_batch_updater::MetromCampaignsBatchUpdater,
+    db::Db,
     s3_client::S3Client,
     subgraph::{
         AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient, SubgraphClientError,
@@ -102,71 +98,10 @@ async fn get_config() -> Result<Config, GetConfigError> {
             .map(|dirs| PathBuf::from(dirs.config_dir()))
             .ok_or(GetConfigError::ProjectDir)?
     };
+
     let file = File::open(path).map_err(GetConfigError::Open)?;
+
     serde_yaml::from_reader(file).map_err(GetConfigError::Deserialize)
-}
-
-#[derive(Error, Debug)]
-enum GetDbConnectionPoolError {
-    #[error("Could not parse database connection string")]
-    ParseUrl(#[source] url::ParseError),
-    #[error("Could not connect to admin database")]
-    AdminConnect(#[source] ConnectionError),
-    #[error("Could not create application database")]
-    CreateDatabase(#[source] diesel::result::Error),
-    #[error("Could not grant privileges on application database")]
-    GrantPrivileges(#[source] diesel::result::Error),
-    #[error("Could not build connection pool")]
-    BuildConnectionPool(#[source] BuildError),
-}
-
-async fn get_db_connection_pool(
-    connection_string: &String,
-) -> Result<Pool<AsyncPgConnection>, GetDbConnectionPoolError> {
-    let pool = Pool::builder(AsyncDieselConnectionManager::<AsyncPgConnection>::new(
-        connection_string,
-    ))
-    .build()
-    .map_err(GetDbConnectionPoolError::BuildConnectionPool)?;
-
-    if let Err(err) = pool.get().await {
-        let parsed_url = connection_string
-            .parse::<reqwest::Url>()
-            .map_err(GetDbConnectionPoolError::ParseUrl)?;
-
-        let database = parsed_url.path().chars().skip(1).collect::<String>();
-        let database = database.as_str();
-        let username = parsed_url.username();
-        tracing::debug!(
-            database,
-            error = ?err,
-            "Error connecting to database, trying to create it",
-        );
-
-        // connect to "postgres" database
-        let mut pg_db_parsed_url = parsed_url.clone();
-        pg_db_parsed_url.set_path("postgres");
-        let mut pg_db_connection = AsyncPgConnection::establish(pg_db_parsed_url.as_str())
-            .await
-            .map_err(GetDbConnectionPoolError::AdminConnect)?;
-
-        // create database
-        diesel::sql_query(format!("CREATE DATABASE \"{}\";", database))
-            .execute(&mut pg_db_connection)
-            .await
-            .map_err(|err| GetDbConnectionPoolError::CreateDatabase(err))?;
-
-        // grant privileges
-        diesel::sql_query(format!(
-            "GRANT ALL PRIVILEGES ON DATABASE \"{}\" TO \"{}\";",
-            database, username
-        ))
-        .execute(&mut pg_db_connection)
-        .await
-        .map_err(|err| GetDbConnectionPoolError::GrantPrivileges(err))?;
-    }
-
-    Ok(pool)
 }
 
 async fn run_migrations(db_connection_string: String) -> Result<(), JoinError> {
@@ -203,9 +138,12 @@ async fn get_updater_contract(
         .parse::<LocalWallet>()
         .map_err(GetUpdaterContractError::UpdaterWallet)?
         .with_chain_id(chain_id.to_u64().unwrap());
+
     let provider =
         Provider::<Http>::try_from(rpc_url.clone()).map_err(GetUpdaterContractError::Provider)?;
+
     let signer = Arc::new(SignerMiddleware::new(provider, updater_wallet));
+
     Ok(MetromCampaignsBatchUpdater::new(address.0, signer))
 }
 
@@ -225,21 +163,21 @@ enum StartChainWatcherError {
     UpdaterContract(#[source] GetUpdaterContractError),
 }
 
-async fn start_chain_watcher(
-    db_connection_pool: Pool<AsyncPgConnection>,
+async fn start_chain_watcher<D: MetromDb>(
+    db: D,
     s3_client: Arc<S3Client>,
     chain_id: BigUint,
     config: ChainConfig,
 ) -> Result<(), StartChainWatcherError> {
-    println!("{}", chain_id);
-
     let blocks_subgraph_client = BlocksSubgraphClient::new(config.subgraphs.blocks)
         .map(Arc::new)
         .map_err(StartChainWatcherError::BlocksSubgraphClient)?;
+
     let metrom_subgraph_client =
         MetromSubgraphClient::new(chain_id.clone(), config.subgraphs.metrom)
             .map(Arc::new)
             .map_err(StartChainWatcherError::MetromSubgraphClient)?;
+
     let mut amm_subgraph_clients = vec![];
     for (amm, subgraph_url) in config.subgraphs.amms.into_iter() {
         let client = AmmSubgraphClient::new(chain_id.clone(), amm, subgraph_url)
@@ -252,10 +190,12 @@ async fn start_chain_watcher(
         .update_schedule
         .parse::<Schedule>()
         .map_err(StartChainWatcherError::UpdateSchedule)?;
+
     let epoch_schedule = config
         .epoch_schedule
         .parse::<Schedule>()
         .map_err(StartChainWatcherError::EpochSchedule)?;
+
     let updater_contract = get_updater_contract(
         &chain_id,
         config.rpc_url,
@@ -264,8 +204,9 @@ async fn start_chain_watcher(
     )
     .await
     .map_err(StartChainWatcherError::UpdaterContract)?;
+
     watch(
-        db_connection_pool.clone(),
+        db.clone(),
         s3_client.clone(),
         Arc::new(updater_contract),
         chain_id,
@@ -281,20 +222,22 @@ async fn start_chain_watcher(
     Ok(())
 }
 
-async fn start_chain_watchers(
-    db_connection_pool: Pool<AsyncPgConnection>,
+async fn start_chain_watchers<D: MetromDb>(
+    db: D,
     s3_client: Arc<S3Client>,
     configs: HashMap<BigUint, ChainConfig>,
 ) {
     let mut join_set = JoinSet::new();
     for (chain_id, chain_config) in configs.into_iter() {
+        let cloned_db = db.clone();
         join_set.spawn(start_chain_watcher(
-            db_connection_pool.clone(),
+            cloned_db,
             s3_client.clone(),
             chain_id,
             chain_config,
         ));
     }
+
     while let Some(join_result) = join_set.join_next().await {
         tracing::error!(result = ?join_result, "A chain watcher unexpectedly stopped");
         exit(1);
@@ -316,13 +259,13 @@ pub async fn start() {
             .map(Arc::new),
         |err| tracing::error!(error=?err,"Could not get S3 client")
     );
-    let db_connection_pool = unwrap_or_exit_with_message!(
-        get_db_connection_pool(&config.db_connection_string).await,
+    let db = unwrap_or_exit_with_message!(
+        Db::connect(&config.db_connection_string).await,
         |err| tracing::error!(error=?err,"Could not get database connection pool")
     );
     unwrap_or_exit_with_message!(
         run_migrations(config.db_connection_string).await,
         |err| tracing::error!(error = ?err, "Could not execute pending migrations")
     );
-    start_chain_watchers(db_connection_pool, s3_client, config.chain_configs).await;
+    start_chain_watchers(db, s3_client, config.chain_configs).await;
 }

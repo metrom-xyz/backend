@@ -14,5 +14,5 @@ CREATE TABLE campaigns (
     CONSTRAINT address_length CHECK (LENGTH(address) = 20),
     CONSTRAINT pool_address_length CHECK (LENGTH(pool_address) = 20),
     CONSTRAINT positive_pool_tick CHECK (pool_tick >= 0),
-    CONSTRAINT positive_update_block CHECK (update_block >= 0),
+    CONSTRAINT positive_update_block CHECK (update_block >= 0)
 );

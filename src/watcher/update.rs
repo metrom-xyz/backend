@@ -1,13 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
 use chrono::{NaiveDateTime, Utc};
-use diesel::prelude::*;
-use diesel_async::{
-    pg::AsyncPgConnection,
-    pooled_connection::deadpool::{Pool, PoolError},
-    scoped_futures::ScopedFutureExt,
-    AsyncConnection, RunQueryDsl,
-};
 use futures::{StreamExt, TryFutureExt};
 use num_traits::{CheckedSub, Signed};
 use thiserror::Error;
@@ -15,12 +8,12 @@ use tokio::task::{JoinError, JoinSet};
 use tracing_futures::Instrument;
 
 use crate::{
+    db::{MetromDb, ReadDbError, WriteDbError},
     subgraph::{
         AmmSubgraphClient, BlocksSubgraphClient, FetchBlockAtError, FetchPoolTickAtBlockError,
         StreamInitialCampaignPositionsAtBlockError, StreamPoolUpdatesInBlocksRangeError,
     },
     types::{
-        db_schema::{campaigns, positions},
         Address, BigInt, BigUint, BlockNumberAndTime, Campaign, PoolUpdate, Position,
         PositionUpdate, TickUpdate,
     },
@@ -28,10 +21,8 @@ use crate::{
 
 #[derive(Error, Debug)]
 pub enum UpdateError {
-    #[error("Could not get database connection from pool")]
-    DbConnection(#[source] PoolError),
-    #[error("Could not get updatable campaigns from database")]
-    FetchUpdatableCampaigns(#[source] diesel::result::Error),
+    #[error("Could not get updatable campaigns")]
+    GetUpdatableCampaigns(#[source] ReadDbError),
     #[error("Error while activating campaign {0}")]
     ActivateCampaign(Address, #[source] ActivateCampaignError),
     #[error("Error while updating campaign {0}")]
@@ -42,72 +33,57 @@ pub enum UpdateError {
     skip_all,
     fields(to_block = %to_block.number)
 )]
-pub async fn update(
-    db_connection_pool: Pool<AsyncPgConnection>,
+pub async fn update<D: MetromDb>(
+    db: D,
     chain_id: BigUint,
     to_block: BlockNumberAndTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
 ) -> Result<(), UpdateError> {
-    tracing::debug!("Getting database connection from pool");
-    let mut db_connection = db_connection_pool
-        .get()
-        .await
-        .map_err(|err| UpdateError::DbConnection(err))?;
-
     tracing::debug!("Getting updatable campaigns from the database");
-    let campaigns = campaigns::table
-        .filter(
-            campaigns::chain_id.eq(&chain_id).and(
-                campaigns::from.lt(&to_block.time).and(
-                    campaigns::update_block
-                        .is_null()
-                        .or(campaigns::update_block.lt(&to_block.number)),
-                ),
-            ),
-        )
-        .select(Campaign::as_select())
-        .load(&mut db_connection)
+    let updatable_campaigns = db
+        .get_updatable_campaigns(&chain_id, &to_block.number, &to_block.time)
         .await
-        .map_err(|err| UpdateError::FetchUpdatableCampaigns(err))?;
+        .map_err(UpdateError::GetUpdatableCampaigns)?;
 
-    if campaigns.len() > 0 {
-        tracing::info!("{} campaign(s) are in an updatable state", campaigns.len());
+    if updatable_campaigns.len() > 0 {
+        tracing::info!(
+            "{} campaign(s) are in an updatable state",
+            updatable_campaigns.len()
+        );
     } else {
         tracing::debug!("No updatable campaigns found, returning early");
         return Ok(());
     }
 
-    drop(db_connection);
-
     let to_block = Arc::new(to_block);
     let mut join_set = JoinSet::new();
-    for campaign in campaigns.into_iter() {
-        let campaign_address = campaign.address;
-        if let None = campaign.update_block {
-            tracing::debug!(campaign_address = %campaign_address, "Activating campaign");
+    for updatable_campaign in updatable_campaigns.into_iter() {
+        let updatable_campaign_address = updatable_campaign.address;
+        if let None = updatable_campaign.update_block {
+            tracing::debug!(campaign_address = %updatable_campaign_address, "Activating campaign");
             join_set.spawn(
                 activate_campaign(
-                    db_connection_pool.clone(),
-                    campaign,
+                    db.clone(),
+                    updatable_campaign,
                     blocks_subgraph_client.clone(),
                     amm_subgraph_clients.clone(),
                 )
                 .in_current_span()
-                .map_err(move |err| UpdateError::ActivateCampaign(campaign_address, err)),
+                .map_err(move |err| UpdateError::ActivateCampaign(updatable_campaign_address, err)),
             );
         } else {
-            tracing::debug!(campaign_address = %campaign_address, "Updating campaign");
+            tracing::debug!(campaign_address = %updatable_campaign_address, "Updating campaign");
             join_set.spawn(
                 update_campaign(
-                    db_connection_pool.clone(),
+                    db.clone(),
                     to_block.clone(),
-                    campaign,
+                    updatable_campaign,
                     blocks_subgraph_client.clone(),
                     amm_subgraph_clients.clone(),
                 )
                 .in_current_span()
-                .map_err(move |err| UpdateError::UpdateCampaign(campaign_address, err)),
+                .map_err(move |err| UpdateError::UpdateCampaign(updatable_campaign_address, err)),
             );
         }
     }
@@ -151,24 +127,22 @@ pub enum ActivateCampaignError {
     ResolveAmm(#[source] ResolveAmmError),
     #[error("Could not fetch from block at timestamp {0:?}")]
     FetchFromBlock(NaiveDateTime, #[source] FetchBlockAtError),
-    #[error("Could not get database connection from pool")]
-    DbConnection(#[source] PoolError),
     #[error("Could not stream non zero positions")]
     StreamPoolNonZeroLiquidityPositionsAtBlock(
         #[source] StreamInitialCampaignPositionsAtBlockError,
     ),
     #[error("Could not fetch tick at block")]
     FetchPoolTickAtBlock(#[source] FetchPoolTickAtBlockError),
-    #[error("Could not update database state")]
-    UpdateDbTransaction(#[source] diesel::result::Error),
+    #[error("Could not activate campaign in the database")]
+    Activate(#[source] WriteDbError),
 }
 
 #[tracing::instrument(
     skip_all,
     fields(campaign_address = %campaign.address)
 )]
-async fn activate_campaign(
-    db_connection_pool: Pool<AsyncPgConnection>,
+async fn activate_campaign<D: MetromDb>(
+    db: D,
     campaign: Campaign,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
@@ -235,49 +209,15 @@ async fn activate_campaign(
         }
     }
 
-    tracing::debug!("Getting database connection from pool");
-    let mut db_connection = db_connection_pool
-        .get()
-        .await
-        .map_err(|err| ActivateCampaignError::DbConnection(err))?;
-
-    db_connection
-        .transaction(|tx_connection| {
-            async move {
-                tracing::info!(
-                    amount = positions.len(),
-                    "Inserting new positions into database"
-                );
-                diesel::insert_into(positions::table)
-                    .values(&positions)
-                    .execute(tx_connection)
-                    .await?;
-
-                tracing::debug!(
-                    from_block = %from_block.number,
-                    pool_tick = %pool_tick,
-                    "Updating campaign's update block and pool tick",
-                );
-                diesel::update(campaigns::table)
-                    .filter(
-                        campaigns::chain_id
-                            .eq(&campaign.chain_id)
-                            .and(campaigns::address.eq(&campaign.address)),
-                    )
-                    .set((
-                        campaigns::update_block.eq(Some(&(from_block.number))),
-                        campaigns::pool_tick.eq(Some(pool_tick)),
-                        campaigns::amm.eq(Some(amm_subgraph_client.amm.clone())),
-                    ))
-                    .execute(tx_connection)
-                    .await?;
-
-                diesel::result::QueryResult::Ok(())
-            }
-            .scope_boxed()
-        })
-        .await
-        .map_err(|err| ActivateCampaignError::UpdateDbTransaction(err))
+    db.activate_campaign(
+        &campaign,
+        &from_block.number,
+        &positions,
+        &pool_tick,
+        &amm_subgraph_client.amm,
+    )
+    .await
+    .map_err(ActivateCampaignError::Activate)
 }
 
 #[derive(Error, Debug)]
@@ -337,10 +277,8 @@ pub enum UpdateCampaignError {
     NoUpdateBlock,
     #[error("Could not fetch block at campaign to timestamp {0}")]
     FetchBlockAt(NaiveDateTime, #[source] FetchBlockAtError),
-    #[error("Could not get database connection from pool")]
-    DbConnection(#[source] PoolError),
-    #[error("Could not fetch positions for campaign {0}")]
-    FetchCampaignPositions(Address, #[source] diesel::result::Error),
+    #[error("Could not get positions for campaign")]
+    GetCampaignPositions(#[source] ReadDbError),
     #[error("Could not get update events")]
     StreamPoolUpdatesInBlocksRange(#[source] StreamPoolUpdatesInBlocksRangeError),
     #[error("Could not process position update event")]
@@ -349,13 +287,13 @@ pub enum UpdateCampaignError {
     TickUpdate(#[source] UpdateTickError),
     #[error("Could not process tick update event")]
     End(#[source] FinalizeCampaignError),
-    #[error("Could not update database")]
-    UpdateDbTransaction(#[source] diesel::result::Error),
+    #[error("Could not update the campaign in the database")]
+    Update(#[source] WriteDbError),
 }
 
 #[tracing::instrument(skip_all, fields(to_block = %to_block.number, campaign_address = %campaign.address))]
-async fn update_campaign(
-    db_connection_pool: Pool<AsyncPgConnection>,
+async fn update_campaign<D: MetromDb>(
+    db: D,
     to_block: Arc<BlockNumberAndTime>,
     mut campaign: Campaign,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
@@ -401,29 +339,20 @@ async fn update_campaign(
     };
     tracing::debug!(to_block = %to_block_number, "Resolved range to block number");
 
-    tracing::debug!("Getting database connection");
-    let mut db_connection = db_connection_pool
-        .get()
-        .await
-        .map_err(|err| UpdateCampaignError::DbConnection(err))?;
-
     tracing::debug!("Getting campaign's positions from database");
-    let mut positions = positions::table
-        .filter(
-            positions::chain_id
-                .eq(campaign.chain_id.clone())
-                .and(positions::campaign_address.eq(campaign.address)),
-        )
-        .select(Position::as_select())
-        .load(&mut db_connection)
+    let mut positions_by_subgraph_id = db
+        .get_campaign_positions(&campaign)
         .await
-        .map_err(|err| UpdateCampaignError::FetchCampaignPositions(campaign.address, err))?
+        .map_err(UpdateCampaignError::GetCampaignPositions)?
         .into_iter()
         .fold(HashMap::new(), |mut map, position| {
             map.insert(position.subgraph_id.clone(), position);
             map
         });
-    tracing::debug!(amount = positions.len(), "Position(s) fetched");
+    tracing::debug!(
+        amount = positions_by_subgraph_id.len(),
+        "Position(s) fetched"
+    );
 
     tracing::debug!(
         from_block = %from_block_number,
@@ -441,12 +370,12 @@ async fn update_campaign(
 
         match update {
             PoolUpdate::Position(position_update) => {
-                update_position(&campaign, &mut positions, position_update)
+                update_position(&campaign, &mut positions_by_subgraph_id, position_update)
                     .map_err(UpdateCampaignError::PositionUpdate)?;
                 tracing::debug!("New position update processed");
             }
             PoolUpdate::Tick(tick_update) => {
-                update_tick(&mut campaign, &mut positions, tick_update)
+                update_tick(&mut campaign, &mut positions_by_subgraph_id, tick_update)
                     .map_err(UpdateCampaignError::TickUpdate)?;
                 tracing::debug!("New tick update processed");
             }
@@ -455,48 +384,19 @@ async fn update_campaign(
 
     if ended {
         tracing::debug!(block = %to_block_number, "Finalizing campaign as the end block was reached");
-        finalize_campaign(&campaign, &mut positions, &to_block_number)
+        finalize_campaign(&campaign, &mut positions_by_subgraph_id, &to_block_number)
             .map_err(UpdateCampaignError::End)?;
     }
 
-    db_connection
-        .transaction(move |tx_connection| {
-            async move {
-                tracing::debug!("Updating positions in the database");
-                for position in positions.values() {
-                    diesel::insert_into(positions::table)
-                        .values(position)
-                        .on_conflict((
-                            positions::chain_id,
-                            positions::campaign_address,
-                            positions::subgraph_id,
-                        ))
-                        .do_update()
-                        .set(position)
-                        .execute(tx_connection)
-                        .await?;
-                }
-
-                tracing::debug!("Updating campaign in the database");
-                diesel::update(campaigns::table)
-                    .filter(
-                        campaigns::chain_id
-                            .eq(&campaign.chain_id)
-                            .and(campaigns::address.eq(&campaign.address)),
-                    )
-                    .set((
-                        campaigns::pool_tick.eq(&campaign.pool_tick),
-                        campaigns::update_block.eq(Some(to_block_number)),
-                    ))
-                    .execute(tx_connection)
-                    .await?;
-
-                diesel::result::QueryResult::Ok(())
-            }
-            .scope_boxed()
-        })
-        .await
-        .map_err(UpdateCampaignError::UpdateDbTransaction)
+    db.update_campaign(
+        &campaign,
+        &to_block_number,
+        &positions_by_subgraph_id
+            .into_values()
+            .collect::<Vec<Position>>(),
+    )
+    .await
+    .map_err(UpdateCampaignError::Update)
 }
 
 #[derive(Error, Debug)]
@@ -505,12 +405,6 @@ pub enum UpdatePositionError {
     NoPoolTick,
     #[error("Invalid delta {0}")]
     InvalidDelta(BigInt),
-    #[error("No AMM client available for AMM {0}")]
-    NoAmmClient(String),
-    #[error("Could not get database connection from pool")]
-    DbConnection(#[source] PoolError),
-    #[error("Could not fetch positions for campaign {0}")]
-    FetchCampaignPositions(Address, #[source] diesel::result::Error),
     #[error("Negative update block range")]
     NegativeUpdateBlocksRange,
     #[error("Tried to burn from non existing position")]
@@ -522,7 +416,7 @@ pub enum UpdatePositionError {
 #[tracing::instrument(skip_all, fields(campaign_address = %campaign.address, update_block = %update.block_number))]
 fn update_position(
     campaign: &Campaign,
-    positions: &mut HashMap<Vec<u8>, Position>,
+    positions_by_subgraph_id: &mut HashMap<Vec<u8>, Position>,
     update: PositionUpdate,
 ) -> Result<(), UpdatePositionError> {
     let pool_tick = campaign
@@ -530,7 +424,7 @@ fn update_position(
         .as_ref()
         .ok_or(UpdatePositionError::NoPoolTick)?;
 
-    if let Some(updated_position) = positions.get_mut(&update.subgraph_id) {
+    if let Some(updated_position) = positions_by_subgraph_id.get_mut(&update.subgraph_id) {
         tracing::debug!("Updating previously registered position");
 
         let delta_uint = BigUint(
@@ -573,7 +467,7 @@ fn update_position(
             .ok_or(UpdatePositionError::NegativeBurn)?;
 
         tracing::debug!("Adding new position");
-        positions.insert(
+        positions_by_subgraph_id.insert(
             update.subgraph_id.clone(),
             Position {
                 chain_id: campaign.chain_id.clone(),

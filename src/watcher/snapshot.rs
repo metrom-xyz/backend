@@ -1,12 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
 use chrono::NaiveDateTime;
-use diesel::prelude::*;
-use diesel_async::{
-    pg::AsyncPgConnection,
-    pooled_connection::deadpool::{Pool, PoolError},
-    RunQueryDsl,
-};
 use ethers::{
     abi::{AbiEncode, Tokenizable},
     contract::ContractError,
@@ -22,11 +16,9 @@ use tracing_futures::Instrument;
 
 use crate::{
     contracts::metrom_campaigns_batch_updater::Update,
+    db::{MetromDb, ReadDbError},
     s3_client::{PutObjectError, S3Client},
-    types::{
-        db_schema::{campaigns, positions, rewards},
-        Address, BigUint, Campaign, Position, Reward, Signer, UpdaterContract,
-    },
+    types::{Address, BigUint, Campaign, Reward, Signer, UpdaterContract},
 };
 
 const NULL_BYTES32: [u8; 32] = [0; 32];
@@ -50,71 +42,52 @@ struct Leaf {
 }
 
 #[derive(Error, Debug)]
-pub enum EpochError {
-    #[error("Could not get database connection from pool")]
-    DbConnection(#[source] PoolError),
-    #[error("Could not get campaigns and positions from the database")]
-    GetCampaignsAndPositions(#[source] diesel::result::Error),
-    #[error("Could not update the campaigns on-chain")]
-    OnChainUpdate(#[source] ContractError<Signer>),
+pub enum SnapshotError {
+    #[error("Could not get snapshottable campaigns from the database")]
+    GetSnapshottableCampaigns(#[source] ReadDbError),
+    #[error("Could not batch update the campaigns on-chain")]
+    BatchUpdate(#[source] ContractError<Signer>),
 }
 
-pub async fn epoch(
-    db_connection_pool: Pool<AsyncPgConnection>,
+pub async fn snapshot<D: MetromDb>(
+    db: D,
     s3_client: Arc<S3Client>,
     updater_contract: Arc<UpdaterContract>,
     chain_id: BigUint,
-    epoch_time: NaiveDateTime,
-) -> Result<(), EpochError> {
-    tracing::debug!("Getting database connection from pool");
-    let mut db_connection = db_connection_pool
-        .get()
-        .await
-        .map_err(|err| EpochError::DbConnection(err))?;
-
+    snapshot_time: NaiveDateTime,
+) -> Result<(), SnapshotError> {
     tracing::debug!("Resolving from block");
-    let campaigns = campaigns::table
-        .filter(
-            campaigns::chain_id
-                .eq(chain_id)
-                .and(campaigns::update_block.is_not_null()),
-        )
-        .select(Campaign::as_select())
-        .load(&mut db_connection)
+    let snapshottable_campaigns = db
+        .get_snapshottable_campaigns(&chain_id)
         .await
-        .map_err(|err| EpochError::GetCampaignsAndPositions(err))?;
+        .map_err(SnapshotError::GetSnapshottableCampaigns)?;
 
-    if campaigns.len() > 0 {
+    if snapshottable_campaigns.len() > 0 {
         tracing::info!(
-            "{} campaign(s) are in an epoch updatable state",
-            campaigns.len()
+            "{} campaign(s) are in a snapshottable state",
+            snapshottable_campaigns.len()
         );
     } else {
-        tracing::debug!("No epoch updatable campaigns found, returning early");
+        tracing::debug!("No snapshottable campaigns found, returning early");
         return Ok(());
     }
 
     let mut join_set = JoinSet::new();
-    for campaign in campaigns.into_iter() {
+    for campaign in snapshottable_campaigns.into_iter() {
         join_set.spawn(
-            campaign_epoch(
-                db_connection_pool.clone(),
-                s3_client.clone(),
-                campaign,
-                epoch_time,
-            )
-            .in_current_span(),
+            snapshot_campaign(db.clone(), s3_client.clone(), campaign, snapshot_time)
+                .in_current_span(),
         );
     }
 
     let mut updates = vec![];
-    tracing::debug!("Waiting for epoch update tasks to finish");
+    tracing::debug!("Waiting for snapshotting tasks to finish");
     while let Some(join_result) = join_set.join_next().await {
         match join_result {
             Err(err) => {
                 tracing::error!(
                     error = ?err,
-                    "An error happened while joining a campaign epoch update task",
+                    "An error occurred while joining a campaign snapshotting task",
                 );
             }
             Ok(task_result) => {
@@ -125,12 +98,12 @@ pub async fn epoch(
                     Err(err) => {
                         tracing::error!(
                             error = ?err,
-                            "An error happened in a campaign epoch update task",
+                            "An error occurred in a campaign snapshotting task",
                         );
                     }
                     _ => {}
                 }
-                tracing::debug!("Epoch update task finished");
+                tracing::debug!("Snapshotting task finished");
             }
         };
     }
@@ -150,21 +123,19 @@ pub async fn epoch(
         .batch_update(updates)
         .send()
         .await
-        .map_err(EpochError::OnChainUpdate)?;
+        .map_err(SnapshotError::BatchUpdate)?;
 
     Ok(())
 }
 
 #[derive(Error, Debug)]
-pub enum CampaignEpochError {
-    #[error("Could not get database connection from pool")]
-    DbConnection(#[source] PoolError),
+pub enum SnapshotCampaignError {
     #[error("Could not get campaign rewards from the database")]
-    GetRewards(#[source] diesel::result::Error),
+    GetRewards(#[source] ReadDbError),
     #[error("The campaign has no rewards, this is an inconsistent state")]
     NoRewards,
-    #[error("Could not get campaign positions from the database")]
-    GetPositions(#[source] diesel::result::Error),
+    #[error("Could not get campaign non zero weight positions from the database")]
+    GetNonZeroWeigthPositions(#[source] ReadDbError),
     #[error("Could not determine total campaign seconds duration")]
     CampaignDuration(#[source] GetElapsedSecondsError),
     #[error("Could not determine campaign seconds duration until epoch")]
@@ -174,46 +145,27 @@ pub enum CampaignEpochError {
 }
 
 #[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
-async fn campaign_epoch(
-    db_connection_pool: Pool<AsyncPgConnection>,
+async fn snapshot_campaign<D: MetromDb>(
+    db: D,
     s3_client: Arc<S3Client>,
     campaign: Campaign,
-    epoch_time: NaiveDateTime,
-) -> Result<Option<Update>, CampaignEpochError> {
-    tracing::debug!("Getting database connection from pool");
-    let mut db_connection = db_connection_pool
-        .get()
-        .await
-        .map_err(|err| CampaignEpochError::DbConnection(err))?;
-
+    snapshot_time: NaiveDateTime,
+) -> Result<Option<Update>, SnapshotCampaignError> {
     tracing::debug!("Fetching rewards");
-    let rewards = rewards::table
-        .filter(
-            rewards::chain_id
-                .eq(&campaign.chain_id)
-                .and(rewards::campaign_address.eq(&campaign.address)),
-        )
-        .select(Reward::as_select())
-        .load(&mut db_connection)
+    let rewards = db
+        .get_campaign_rewards(&campaign)
         .await
-        .map_err(CampaignEpochError::GetRewards)?;
+        .map_err(SnapshotCampaignError::GetRewards)?;
 
     if rewards.is_empty() {
-        Err(CampaignEpochError::NoRewards)?;
+        Err(SnapshotCampaignError::NoRewards)?;
     }
 
     tracing::debug!("Fetching non-zero weight positions");
-    let positions = positions::table
-        .filter(
-            positions::chain_id
-                .eq(&campaign.chain_id)
-                .and(positions::campaign_address.eq(&campaign.address))
-                .and(positions::weight.gt(BigUint::zero())),
-        )
-        .select(Position::as_select())
-        .load(&mut db_connection)
+    let positions = db
+        .get_campaign_non_zero_weight_positions(&campaign)
         .await
-        .map_err(CampaignEpochError::GetPositions)?;
+        .map_err(SnapshotCampaignError::GetNonZeroWeigthPositions)?;
 
     if positions.is_empty() {
         tracing::debug!("No non-zero weight positions available, returning early");
@@ -221,10 +173,10 @@ async fn campaign_epoch(
     }
 
     let campaign_seconds = get_elapsed_seconds(campaign.from, campaign.to)
-        .map_err(CampaignEpochError::CampaignDuration)?;
-    let epoch_seconds = get_elapsed_seconds(campaign.from, epoch_time)
-        .map_err(CampaignEpochError::EpochDuration)?;
-    let campaign_progress = get_campaign_progress(epoch_seconds, campaign_seconds);
+        .map_err(SnapshotCampaignError::CampaignDuration)?;
+    let snapshot_seconds = get_elapsed_seconds(campaign.from, snapshot_time)
+        .map_err(SnapshotCampaignError::EpochDuration)?;
+    let campaign_progress = get_campaign_progress(snapshot_seconds, campaign_seconds);
     let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress);
 
     let total_weight = positions.iter().fold(BigUint::zero(), |weight, position| {
@@ -262,7 +214,7 @@ async fn campaign_epoch(
             &leaves,
         )
         .await
-        .map_err(CampaignEpochError::S3Upload)?;
+        .map_err(SnapshotCampaignError::S3Upload)?;
 
     Ok(get_merkle_root(leaves).map(|root| Update {
         campaign: campaign.address.0,
