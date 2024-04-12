@@ -3,14 +3,26 @@ use std::fmt::Debug;
 use aws_config::Region;
 use aws_credential_types::Credentials;
 use aws_sdk_s3::{
-    operation::put_object::{PutObjectError as S3PutObjectError, PutObjectOutput},
+    operation::{
+        copy_object::CopyObjectError, head_object::HeadObjectError, put_object::PutObjectError,
+    },
     primitives::ByteStream,
     Client, Config,
 };
+use chrono::NaiveDateTime;
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::types::{Environment, S3Config};
+use crate::types::{Campaign, Environment, S3Config};
+
+const JSON_MIME_TYPE: &str = "application/json";
+const SNAPSHOT_KEY: &str = "snapshot";
+const META_KEY: &str = "meta";
+
+#[derive(Serialize)]
+struct Meta {
+    pub timestamp: i64,
+}
 
 #[derive(Error, Debug)]
 pub enum NewError {
@@ -19,11 +31,33 @@ pub enum NewError {
 }
 
 #[derive(Error, Debug)]
-pub enum PutObjectError {
-    #[error("Could not upload object into bucket")]
-    Upload(#[source] aws_sdk_s3::error::SdkError<S3PutObjectError>),
-    #[error("Could not serialize JSON")]
-    SerializeJson(#[source] serde_json::Error),
+pub enum ExistsError {
+    #[error("Could not convert returned error to AWS service error")]
+    Convert,
+    #[error("Could not check whether the key exists or not")]
+    S3(#[source] aws_sdk_s3::error::SdkError<HeadObjectError>),
+}
+
+#[derive(Error, Debug)]
+pub enum PutJsonObjectError {
+    #[error("Could not serialize JSON object")]
+    Serialize(#[source] serde_json::Error),
+    #[error("Could not upload object to bucket")]
+    Upload(#[source] aws_sdk_s3::error::SdkError<PutObjectError>),
+}
+
+#[derive(Error, Debug)]
+pub enum UpdateSnapshotError {
+    #[error("Could not check whether a previous snapshot exists or not")]
+    SnapshotExists(#[source] ExistsError),
+    #[error("Could not backup old snapshot")]
+    BackupSnapshot(#[source] aws_sdk_s3::error::SdkError<CopyObjectError>),
+    #[error("Could not upload meta object to S3 bucket")]
+    UploadMeta(#[source] PutJsonObjectError),
+    #[error(
+        "Could not upload snapshot object after meta object has been updated, this is an inconsistent state"
+    )]
+    UploadSnapshot(#[source] PutJsonObjectError),
 }
 
 pub struct S3Client {
@@ -53,28 +87,96 @@ impl S3Client {
         })
     }
 
-    pub async fn put_json<S: Into<String>, J: Serialize>(
+    pub async fn update_snapshot<J: Serialize>(
         &self,
-        key: S,
-        json: &J,
-    ) -> Result<PutObjectOutput, PutObjectError> {
-        let key: String = key.into();
-        let key = if key.starts_with("/") {
-            format!("{}{}", self.environment.get_s3_prefix(), key)
-        } else {
-            format!("{}/{}", self.environment.get_s3_prefix(), key)
-        };
+        campaign: &Campaign,
+        timestamp: &NaiveDateTime,
+        snapshot: &J,
+    ) -> Result<(), UpdateSnapshotError> {
+        let env_prefix = self.environment.get_s3_prefix();
+        let campaign_chain_id = campaign.chain_id.clone();
+        let campaign_address = campaign.address;
+        let timestamp = timestamp.and_utc().timestamp();
 
-        let json = serde_json::to_string(json).map_err(PutObjectError::SerializeJson)?;
+        let base_key = format!("{env_prefix}/{campaign_chain_id}/{campaign_address}");
+        let meta_key = format!("{base_key}/{META_KEY}.json");
+        let snapshot_key = format!("{base_key}/{SNAPSHOT_KEY}.json");
 
-        self.inner
-            .put_object()
-            .content_type("application/json")
+        if self
+            .exists(snapshot_key.clone())
+            .await
+            .map_err(UpdateSnapshotError::SnapshotExists)?
+        {
+            let backup_key = format!("{base_key}/backups/{timestamp}.json");
+            self.copy_object(snapshot_key.clone(), backup_key)
+                .await
+                .map_err(UpdateSnapshotError::BackupSnapshot)?;
+        }
+
+        self.put_json_object(meta_key, &Meta { timestamp })
+            .await
+            .map_err(UpdateSnapshotError::UploadMeta)?;
+        self.put_json_object(snapshot_key, snapshot)
+            .await
+            .map_err(UpdateSnapshotError::UploadSnapshot)
+    }
+
+    async fn exists(&self, key: String) -> Result<bool, ExistsError> {
+        if let Err(err) = self
+            .inner
+            .head_object()
             .bucket(self.bucket.clone())
             .key(key)
-            .body(ByteStream::from(json.into_bytes()))
             .send()
             .await
-            .map_err(PutObjectError::Upload)
+        {
+            if err
+                .as_service_error()
+                .ok_or(ExistsError::Convert)?
+                .is_not_found()
+            {
+                Ok(false)
+            } else {
+                Err(ExistsError::S3(err))
+            }
+        } else {
+            Ok(true)
+        }
+    }
+
+    async fn copy_object(
+        &self,
+        from_key: String,
+        to_key: String,
+    ) -> Result<(), aws_sdk_s3::error::SdkError<CopyObjectError>> {
+        self.inner
+            .copy_object()
+            .content_type(JSON_MIME_TYPE)
+            .bucket(self.bucket.clone())
+            .copy_source(format!("{}/{}", self.bucket.clone(), from_key.clone()))
+            .key(to_key)
+            .send()
+            .await?;
+
+        Ok(())
+    }
+
+    async fn put_json_object<J: Serialize>(
+        &self,
+        key: String,
+        json: &J,
+    ) -> Result<(), PutJsonObjectError> {
+        let serialized = serde_json::to_string(json).map_err(PutJsonObjectError::Serialize)?;
+        self.inner
+            .put_object()
+            .content_type(JSON_MIME_TYPE)
+            .bucket(self.bucket.clone())
+            .key(key)
+            .body(ByteStream::from(serialized.into_bytes()))
+            .send()
+            .await
+            .map_err(PutJsonObjectError::Upload)?;
+
+        Ok(())
     }
 }

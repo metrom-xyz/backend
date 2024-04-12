@@ -17,7 +17,7 @@ use tracing_futures::Instrument;
 use crate::{
     contracts::metrom_campaigns_batch_updater::Update,
     db::{MetromDb, ReadDbError},
-    s3::{PutObjectError, S3Client},
+    s3::{S3Client, UpdateSnapshotError},
     types::{Address, BigUint, Campaign, Reward, Signer, UpdaterContract},
 };
 
@@ -75,8 +75,7 @@ pub async fn snapshot<D: MetromDb>(
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
         join_set.spawn(
-            snapshot_campaign(db.clone(), s3.clone(), campaign, snapshot_time)
-                .in_current_span(),
+            snapshot_campaign(db.clone(), s3.clone(), campaign, snapshot_time).in_current_span(),
         );
     }
 
@@ -92,8 +91,8 @@ pub async fn snapshot<D: MetromDb>(
             }
             Ok(task_result) => {
                 match task_result {
-                    Ok(Some(update_bundle)) => {
-                        updates.push(update_bundle);
+                    Ok(Some(update)) => {
+                        updates.push(update);
                     }
                     Err(err) => {
                         tracing::error!(
@@ -108,10 +107,10 @@ pub async fn snapshot<D: MetromDb>(
         };
     }
 
-    let update_bundles_len = updates.len();
-    if update_bundles_len > 0 {
+    let updates_len = updates.len();
+    if updates_len > 0 {
         tracing::debug!(
-            amount = update_bundles_len,
+            amount = updates_len,
             "Some campaigns are in an Merkle root updatable state"
         );
     } else {
@@ -134,14 +133,16 @@ pub enum SnapshotCampaignError {
     GetRewards(#[source] ReadDbError),
     #[error("The campaign has no rewards, this is an inconsistent state")]
     NoRewards,
+    #[error("The campaign has no positions, this is an inconsistent state")]
+    NoPositions,
     #[error("Could not get campaign non zero weight positions from the database")]
     GetNonZeroWeigthPositions(#[source] ReadDbError),
     #[error("Could not determine total campaign seconds duration")]
     CampaignDuration(#[source] GetElapsedSecondsError),
     #[error("Could not determine campaign seconds duration until epoch")]
     EpochDuration(#[source] GetElapsedSecondsError),
-    #[error("Could not upload data to S3 bucket")]
-    S3Upload(#[source] PutObjectError),
+    #[error("Could not update S3 snapshot")]
+    UpdateSnapshot(#[source] UpdateSnapshotError),
 }
 
 #[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
@@ -168,8 +169,7 @@ async fn snapshot_campaign<D: MetromDb>(
         .map_err(SnapshotCampaignError::GetNonZeroWeigthPositions)?;
 
     if positions.is_empty() {
-        tracing::debug!("No non-zero weight positions available, returning early");
-        return Ok(None);
+        Err(SnapshotCampaignError::NoPositions)?;
     }
 
     let campaign_seconds = get_elapsed_seconds(campaign.from, campaign.to)
@@ -208,13 +208,9 @@ async fn snapshot_campaign<D: MetromDb>(
         })
         .collect::<Vec<Leaf>>();
 
-    s3
-        .put_json(
-            format!("{}/{}/data.json", campaign.chain_id, campaign.address),
-            &leaves,
-        )
+    s3.update_snapshot(&campaign, &snapshot_time, &leaves)
         .await
-        .map_err(SnapshotCampaignError::S3Upload)?;
+        .map_err(SnapshotCampaignError::UpdateSnapshot)?;
 
     Ok(get_merkle_root(leaves).map(|root| Update {
         campaign: campaign.address.0,

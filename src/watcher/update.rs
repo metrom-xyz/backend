@@ -253,6 +253,8 @@ pub enum UpdateCampaignError {
     NoAmm,
     #[error("No AMM subgraph client available for AMM {0}")]
     NoAmmSubgraphClient(String),
+    #[error("No pool tick in available in the passed campaign")]
+    NoPoolTick,
     #[error("No update block for supposedly active campaign")]
     NoUpdateBlock,
     #[error("Could not fetch block at campaign to timestamp {0}")]
@@ -265,8 +267,8 @@ pub enum UpdateCampaignError {
     PositionUpdate(#[source] UpdatePositionError),
     #[error("Could not process tick update event")]
     TickUpdate(#[source] UpdateTickError),
-    #[error("Could not process tick update event")]
-    End(#[source] FinalizeCampaignError),
+    #[error("Could not process the campaign's positions final update")]
+    FinalUpdate(#[source] UpdatePositionsError),
     #[error("Could not update the campaign in the database")]
     Update(#[source] WriteDbError),
 }
@@ -300,7 +302,7 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     );
 
     tracing::debug!("Resolving update range to block number");
-    let (to_block_number, ended) = if Utc::now()
+    let to_block_number = if Utc::now()
         .naive_utc()
         .signed_duration_since(campaign.to)
         .num_seconds()
@@ -312,10 +314,10 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             .await
             .map_err(|err| UpdateCampaignError::FetchBlockAt(campaign.to, err))?
             .number;
-        (block_number, true)
+        block_number
     } else {
         tracing::debug!("Using latest block number");
-        (to_block.number.clone(), false)
+        to_block.number.clone()
     };
     tracing::debug!(to_block = %to_block_number, "Resolved range to block number");
 
@@ -362,21 +364,23 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         }
     }
 
-    if ended {
-        tracing::debug!(block = %to_block_number, "Finalizing campaign as the end block was reached");
-        finalize_campaign(&campaign, &mut positions_by_subgraph_id, &to_block_number)
-            .map_err(UpdateCampaignError::End)?;
-    }
+    let updated_tick = campaign
+        .pool_tick
+        .as_ref()
+        .ok_or(UpdateCampaignError::NoPoolTick)?;
 
-    db.update_campaign(
-        &campaign,
-        &to_block_number,
-        &positions_by_subgraph_id
-            .into_values()
-            .collect::<Vec<Position>>(),
-    )
-    .await
-    .map_err(UpdateCampaignError::Update)
+    let partially_updated_positions = positions_by_subgraph_id
+        .into_values()
+        .collect::<Vec<Position>>();
+
+    tracing::debug!(block = %to_block_number, "Updating all eligible positions up to to block number");
+    let updated_positions =
+        update_positions(updated_tick, partially_updated_positions, &to_block_number)
+            .map_err(UpdateCampaignError::FinalUpdate)?;
+
+    db.update_campaign(&campaign, &to_block_number, &updated_positions)
+        .await
+        .map_err(UpdateCampaignError::Update)
 }
 
 #[derive(Error, Debug)]
@@ -509,37 +513,30 @@ fn update_tick(
 }
 
 #[derive(Error, Debug)]
-pub enum FinalizeCampaignError {
-    #[error("No resolved pool tick for supposedly active campaign")]
-    NoPoolTick,
+pub enum UpdatePositionsError {
     #[error("Negative update block range")]
     NegativeUpdateBlocksRange,
 }
 
-#[tracing::instrument(skip_all, fields(end_block = %end_block))]
-fn finalize_campaign(
-    campaign: &Campaign,
-    positions: &mut HashMap<Vec<u8>, Position>,
-    end_block: &BigUint,
-) -> Result<(), FinalizeCampaignError> {
-    let pool_tick = campaign
-        .pool_tick
-        .as_ref()
-        .ok_or(FinalizeCampaignError::NoPoolTick)?;
-
+#[tracing::instrument(skip_all, fields(end_block = %block))]
+fn update_positions(
+    pool_tick: &BigInt,
+    mut positions: Vec<Position>,
+    block: &BigUint,
+) -> Result<Vec<Position>, UpdatePositionsError> {
     tracing::debug!(
         amount = positions.len(),
         "Updating campaign positions to final state as the campaign ended"
     );
-    for position in positions.values_mut() {
+    for position in positions.iter_mut() {
         if is_position_in_range(pool_tick, &position.lower_tick, &position.upper_tick) {
-            let blocks_since_last_update = end_block
+            let blocks_since_last_update = block
                 .checked_sub(&position.update_block)
-                .ok_or(FinalizeCampaignError::NegativeUpdateBlocksRange)?;
+                .ok_or(UpdatePositionsError::NegativeUpdateBlocksRange)?;
             position.weight += position.liquidity.clone() * BigUint(blocks_since_last_update);
         }
-        position.update_block = end_block.clone();
+        position.update_block = block.clone();
     }
 
-    Ok(())
+    Ok(positions)
 }

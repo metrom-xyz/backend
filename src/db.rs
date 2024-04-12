@@ -400,7 +400,8 @@ impl MetromDb for Db {
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
-                    .and(campaigns::update_block.is_not_null()),
+                    .and(campaigns::update_block.is_not_null())
+                    .and(positions::weight.gt(&BigUint::zero())),
             )
             .select(Campaign::as_select())
             .load(&mut connection)
