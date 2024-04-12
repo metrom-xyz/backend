@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use chrono::{NaiveDateTime, Utc};
-use futures::{StreamExt, TryFutureExt};
+use futures::TryFutureExt;
 use num_traits::{CheckedSub, Signed};
 use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
@@ -10,8 +10,9 @@ use tracing_futures::Instrument;
 use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
     subgraph::{
-        AmmSubgraphClient, BlocksSubgraphClient, FetchBlockAtError, FetchPoolTickAtBlockError,
-        StreamInitialCampaignPositionsAtBlockError, StreamPoolUpdatesInBlocksRangeError,
+        AmmSubgraphOps, BlocksSubgraphOps, FetchBlockAtError,
+        FetchInitialCampaignPositionsAtBlockError, FetchPoolTickAtBlockError,
+        FetchPoolUpdatesInBlocksRangeError,
     },
     types::{
         Address, BigInt, BigUint, BlockNumberAndTime, Campaign, PoolUpdate, Position,
@@ -33,12 +34,12 @@ pub enum UpdateError {
     skip_all,
     fields(to_block = %to_block.number)
 )]
-pub async fn update<D: MetromDb>(
+pub async fn update<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
     chain_id: BigUint,
     to_block: BlockNumberAndTime,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
+    blocks_subgraph_client: Arc<B>,
+    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), UpdateError> {
     tracing::debug!("Getting updatable campaigns from the database");
     let updatable_campaigns = db
@@ -128,9 +129,7 @@ pub enum ActivateCampaignError {
     #[error("Could not fetch from block at timestamp {0:?}")]
     FetchFromBlock(NaiveDateTime, #[source] FetchBlockAtError),
     #[error("Could not stream non zero positions")]
-    StreamPoolNonZeroLiquidityPositionsAtBlock(
-        #[source] StreamInitialCampaignPositionsAtBlockError,
-    ),
+    FetchPoolNonZeroLiquidityPositionsAtBlock(#[source] FetchInitialCampaignPositionsAtBlockError),
     #[error("Could not fetch tick at block")]
     FetchPoolTickAtBlock(#[source] FetchPoolTickAtBlockError),
     #[error("Could not activate campaign in the database")]
@@ -141,21 +140,19 @@ pub enum ActivateCampaignError {
     skip_all,
     fields(campaign_address = %campaign.address)
 )]
-async fn activate_campaign<D: MetromDb>(
+async fn activate_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
     campaign: Campaign,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
+    blocks_subgraph_client: Arc<B>,
+    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), ActivateCampaignError> {
     tracing::debug!("Resolving campaign's targeted AMM");
     let amm_subgraph_client = resolve_amm(&campaign, amm_subgraph_clients.clone())
         .in_current_span()
         .await
         .map_err(|err| ActivateCampaignError::ResolveAmm(err))?;
-    tracing::debug!(
-        "Resolved campaign's targeted AMM: {}",
-        amm_subgraph_client.amm
-    );
+    let amm = amm_subgraph_client.amm();
+    tracing::debug!(amm, "Resolved campaign's targeted AMM");
 
     tracing::debug!(
         from_timestamp = campaign.from.and_utc().timestamp(),
@@ -185,39 +182,22 @@ async fn activate_campaign<D: MetromDb>(
         "Resolved pool tick at from block",
     );
 
-    let mut positions = vec![];
-    {
-        tracing::debug!(
-            from_block_number = %from_block.number,
-            "Streaming campaign non zero liquidity positions at from block",
-        );
-        let mut stream = amm_subgraph_client
-            .stream_initial_campaign_positions_at_block(&campaign, &from_block.number);
+    tracing::debug!(
+        from_block_number = %from_block.number,
+        "Fetching campaign non zero liquidity positions at from block",
+    );
+    let positions = amm_subgraph_client
+        .fetch_initial_campaign_positions_at_block(&campaign, &from_block.number)
+        .await
+        .map_err(ActivateCampaignError::FetchPoolNonZeroLiquidityPositionsAtBlock)?;
+    tracing::debug!(
+        amount = positions.len(),
+        "Initial positions successfully fetched",
+    );
 
-        while let Some(position) = stream.next().await {
-            let position = position
-                .map_err(ActivateCampaignError::StreamPoolNonZeroLiquidityPositionsAtBlock)?;
-            tracing::debug!(
-                owner = %position.owner,
-                lower_tick = %position.lower_tick,
-                upper_tick = %position.upper_tick,
-                direct = %position.direct,
-                liquidity = %position.liquidity,
-                "New position successfully fetched",
-            );
-            positions.push(position)
-        }
-    }
-
-    db.activate_campaign(
-        &campaign,
-        &from_block.number,
-        &positions,
-        &pool_tick,
-        &amm_subgraph_client.amm,
-    )
-    .await
-    .map_err(ActivateCampaignError::Activate)
+    db.activate_campaign(&campaign, &from_block.number, &positions, &pool_tick, &amm)
+        .await
+        .map_err(ActivateCampaignError::Activate)
 }
 
 #[derive(Error, Debug)]
@@ -229,16 +209,16 @@ pub enum ResolveAmmError {
 }
 
 #[tracing::instrument(skip_all)]
-async fn resolve_amm(
+async fn resolve_amm<A: AmmSubgraphOps>(
     campaign: &Campaign,
-    amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
-) -> Result<Arc<AmmSubgraphClient>, ResolveAmmError> {
+    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
+) -> Result<Arc<A>, ResolveAmmError> {
     let mut join_set = JoinSet::new();
     for subgraph_client in amm_subgraph_clients.iter() {
         let subgraph_client = subgraph_client.clone();
         let pool_address = campaign.pool_address;
         tracing::debug!(
-            amm = subgraph_client.amm,
+            amm = subgraph_client.amm(),
             pool = %pool_address,
             "Checking ownership of pool from AMM"
         );
@@ -280,7 +260,7 @@ pub enum UpdateCampaignError {
     #[error("Could not get positions for campaign")]
     GetCampaignPositions(#[source] ReadDbError),
     #[error("Could not get update events")]
-    StreamPoolUpdatesInBlocksRange(#[source] StreamPoolUpdatesInBlocksRangeError),
+    FetchPoolUpdatesInBlocksRange(#[source] FetchPoolUpdatesInBlocksRangeError),
     #[error("Could not process position update event")]
     PositionUpdate(#[source] UpdatePositionError),
     #[error("Could not process tick update event")]
@@ -292,12 +272,12 @@ pub enum UpdateCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(to_block = %to_block.number, campaign_address = %campaign.address))]
-async fn update_campaign<D: MetromDb>(
+async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
     to_block: Arc<BlockNumberAndTime>,
     mut campaign: Campaign,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    amm_subgraph_clients: Arc<Vec<Arc<AmmSubgraphClient>>>,
+    blocks_subgraph_client: Arc<B>,
+    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), UpdateCampaignError> {
     tracing::debug!("Resolving campaign AMM");
     let amm = campaign.amm.as_ref().ok_or(UpdateCampaignError::NoAmm)?;
@@ -306,7 +286,7 @@ async fn update_campaign<D: MetromDb>(
     tracing::debug!("Resolving AMM subgraph client");
     let amm_subgraph_client = amm_subgraph_clients
         .iter()
-        .find(|client| client.amm == *amm)
+        .find(|client| client.amm() == *amm)
         .ok_or(UpdateCampaignError::NoAmmSubgraphClient(amm.clone()))?;
 
     tracing::debug!("Resolving update range from block number");
@@ -357,17 +337,17 @@ async fn update_campaign<D: MetromDb>(
     tracing::debug!(
         from_block = %from_block_number,
         to_block = %to_block_number,
-        "Streaming update events in update blocks range",
+        "Fetching update events in update blocks range",
     );
-    let mut stream = amm_subgraph_client.stream_pool_updates_in_blocks_range(
-        campaign.pool_address,
-        from_block_number.clone(),
-        to_block_number.clone(),
-    );
-    while let Some(update) = stream.next().await {
-        let update =
-            update.map_err(|err| UpdateCampaignError::StreamPoolUpdatesInBlocksRange(err))?;
-
+    let updates = amm_subgraph_client
+        .fetch_pool_updates_in_blocks_range(
+            campaign.pool_address,
+            from_block_number.clone(),
+            to_block_number.clone(),
+        )
+        .await
+        .map_err(UpdateCampaignError::FetchPoolUpdatesInBlocksRange)?;
+    for update in updates.into_iter() {
         match update {
             PoolUpdate::Position(position_update) => {
                 update_position(&campaign, &mut positions_by_subgraph_id, position_update)

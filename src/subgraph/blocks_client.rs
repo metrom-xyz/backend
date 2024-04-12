@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use async_trait::async_trait;
 use chrono::NaiveDateTime;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
@@ -56,6 +57,21 @@ pub enum FetchBlockAtError {
     ParseTime(String, #[source] chrono::ParseError),
 }
 
+#[async_trait]
+pub trait AsyncBlocksSubgraphOps {
+    async fn fetch_latest_block(
+        &self,
+        offset: &BigUint,
+    ) -> Result<BlockNumberAndTime, FetchLatestBlockError>;
+
+    async fn fetch_block_at(
+        &self,
+        timestamp: NaiveDateTime,
+    ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
+}
+
+pub trait BlocksSubgraphOps: AsyncBlocksSubgraphOps + Send + Sync + 'static {}
+
 pub struct BlocksSubgraphClient {
     inner: reqwest::Client,
     url: reqwest::Url,
@@ -77,8 +93,13 @@ impl BlocksSubgraphClient {
             )),
         })
     }
+}
 
-    pub async fn fetch_latest_block(
+impl BlocksSubgraphOps for BlocksSubgraphClient {}
+
+#[async_trait]
+impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
+    async fn fetch_latest_block(
         &self,
         offset: &BigUint,
     ) -> Result<BlockNumberAndTime, FetchLatestBlockError> {
@@ -130,7 +151,7 @@ impl BlocksSubgraphClient {
         Ok(BlockNumberAndTime { number, time })
     }
 
-    pub async fn fetch_block_at(
+    async fn fetch_block_at(
         &self,
         timestamp: NaiveDateTime,
     ) -> Result<BlockNumberAndTime, FetchBlockAtError> {
@@ -169,5 +190,25 @@ impl BlocksSubgraphClient {
             .map_err(|err| FetchBlockAtError::ParseTime(raw_timestamp, err))?;
 
         Ok(BlockNumberAndTime { number, time })
+    }
+}
+
+#[cfg(test)]
+mockall::mock! {
+    pub BlocksSubgraphClient {}
+
+    impl BlocksSubgraphOps for BlocksSubgraphClient {}
+
+    #[async_trait]
+    impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
+        async fn fetch_latest_block(
+            &self,
+            offset: &BigUint,
+        ) -> Result<BlockNumberAndTime, FetchLatestBlockError>;
+
+        async fn fetch_block_at(
+            &self,
+            timestamp: NaiveDateTime,
+        ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
     }
 }

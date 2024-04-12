@@ -1,8 +1,7 @@
-use std::{num::NonZeroU32, pin::Pin, sync::Arc};
+use std::{num::NonZeroU32, sync::Arc};
 
-use async_stream::try_stream;
+use async_trait::async_trait;
 use chrono::NaiveDateTime;
-use futures::Stream;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
     middleware::NoOpMiddleware,
@@ -42,7 +41,7 @@ pub enum FetchFactoryDeploymentBlockError {
 }
 
 #[derive(Error, Debug)]
-pub enum StreamNewCampaingsInBlocksRangeError {
+pub enum FetchNewCampaingsInBlocksRangeError {
     #[error("Network error")]
     Network(#[source] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
@@ -64,6 +63,21 @@ pub enum StreamNewCampaingsInBlocksRangeError {
     #[error("Error while parsing string {0} to campaign pool address")]
     ParsePool(String, #[source] FromHexError),
 }
+
+#[async_trait]
+pub trait AsyncMetromSubgraphOps {
+    async fn fetch_factory_deployment_block(
+        &self,
+    ) -> Result<BlockNumberAndTime, FetchFactoryDeploymentBlockError>;
+
+    async fn fetch_new_campaigns_in_blocks_range(
+        &self,
+        from_block: &BigUint,
+        to_block: &BigUint,
+    ) -> Result<Vec<(Campaign, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
+}
+
+pub trait MetromSubgraphOps: AsyncMetromSubgraphOps + Send + Sync + 'static {}
 
 pub struct MetromSubgraphClient {
     pub chain_id: BigUint,
@@ -94,9 +108,14 @@ impl MetromSubgraphClient {
             ))),
         })
     }
+}
 
+impl MetromSubgraphOps for MetromSubgraphClient {}
+
+#[async_trait]
+impl AsyncMetromSubgraphOps for MetromSubgraphClient {
     #[tracing::instrument(skip_all)]
-    pub async fn fetch_factory_deployment_block(
+    async fn fetch_factory_deployment_block(
         &self,
     ) -> Result<BlockNumberAndTime, FetchFactoryDeploymentBlockError> {
         self.rate_limiter.until_ready().await;
@@ -143,110 +162,134 @@ impl MetromSubgraphClient {
     }
 
     #[tracing::instrument(skip_all, fields(from_block = %from_block, to_block = %to_block))]
-    pub fn stream_new_campaigns_in_blocks_range<'a>(
-        &'a self,
-        from_block: &'a BigUint,
-        to_block: &'a BigUint,
-    ) -> Pin<
-        Box<
-            impl Stream<Item = Result<(Campaign, Vec<Reward>), StreamNewCampaingsInBlocksRangeError>>
-                + 'a,
-        >,
-    > {
-        Box::pin(try_stream! {
-            let mut last_id = "".to_owned();
+    async fn fetch_new_campaigns_in_blocks_range(
+        &self,
+        from_block: &BigUint,
+        to_block: &BigUint,
+    ) -> Result<Vec<(Campaign, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError> {
+        let mut campaigns_with_rewards = vec![];
+        let mut last_id = "".to_owned();
 
-            loop {
-                self.rate_limiter.until_ready().await;
+        loop {
+            self.rate_limiter.until_ready().await;
 
-                let response = post_graphql::<NewCampaignsInBlocksRange, _>(
-                    &self.inner,
-                    self.url.clone(),
-                    new_campaigns_in_blocks_range::Variables {
-                        from_block: from_block.to_bigint(),
-                        to_block: to_block.to_bigint(),
-                        page_size: SUBGRAPH_PAGE_SIZE,
-                        last_id: last_id.clone()
-                    },
-                )
-                    .await
-                    .map_err(StreamNewCampaingsInBlocksRangeError::Network)?;
+            let response = post_graphql::<NewCampaignsInBlocksRange, _>(
+                &self.inner,
+                self.url.clone(),
+                new_campaigns_in_blocks_range::Variables {
+                    from_block: from_block.to_bigint(),
+                    to_block: to_block.to_bigint(),
+                    page_size: SUBGRAPH_PAGE_SIZE,
+                    last_id: last_id.clone(),
+                },
+            )
+            .await
+            .map_err(FetchNewCampaingsInBlocksRangeError::Network)?;
 
-                if let Some(errors) = response.errors {
-                    Err(StreamNewCampaingsInBlocksRangeError::Errors(errors))?;
-                }
-
-                let raw_campaigns = response.data.ok_or(StreamNewCampaingsInBlocksRangeError::NoData)?.campaigns;
-                let raw_campaigns_len = raw_campaigns.len();
-                for raw_campaign in raw_campaigns.into_iter() {
-                    last_id = raw_campaign.id.clone();
-
-                    if raw_campaign.initialize_event.rewards.is_empty() {
-                        Err(StreamNewCampaingsInBlocksRangeError::NoRewards)?;
-                    }
-
-                    let parsed_address = raw_campaign.id.parse::<Address>()
-                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseRewardToken(
-                            raw_campaign.id,
-                            err
-                        ))?;
-
-                    let mut rewards = vec![];
-                    for raw_reward in raw_campaign.initialize_event.rewards.iter() {
-                        let raw_token = raw_reward.token.id.clone();
-                        let parsed_token = raw_token
-                            .parse::<Address>()
-                            .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseRewardToken(
-                                raw_token,
-                                err
-                            ))?;
-
-                        let raw_amount = raw_reward.amount.clone();
-                        let parsed_amount = raw_amount
-                            .to_biguint()
-                            .ok_or(StreamNewCampaingsInBlocksRangeError::NegativeAmount(raw_amount))?;
-
-                        rewards.push(Reward {
-                            chain_id: self.chain_id.clone(),
-                            campaign_address: parsed_address,
-                            token: parsed_token,
-                            amount: parsed_amount
-                        });
-                    }
-
-                    let raw_from = raw_campaign.initialize_event.from.to_string();
-                    let parsed_from = NaiveDateTime::parse_from_str(&raw_from, "%s")
-                    .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseFrom(raw_from, err))?;
-
-                    let raw_to = raw_campaign.initialize_event.to.to_string();
-                    let parsed_to = NaiveDateTime::parse_from_str(&raw_to, "%s")
-                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParseFrom(raw_to, err))?;
-
-                    let parsed_pool = raw_campaign.initialize_event.pool.parse::<Address>()
-                        .map_err(|err| StreamNewCampaingsInBlocksRangeError::ParsePool(
-                            raw_campaign.initialize_event.pool,
-                            err
-                        ))?;
-
-                    yield (
-                        Campaign {
-                            chain_id: self.chain_id.clone(),
-                            address: parsed_address,
-                            from: parsed_from,
-                            to: parsed_to,
-                            pool_address: parsed_pool,
-                            pool_tick: None,
-                            update_block: None,
-                            amm: None,
-                        },
-                        rewards
-                    );
-                }
-
-                if raw_campaigns_len < SUBGRAPH_PAGE_SIZE as usize {
-                    break;
-                }
+            if let Some(errors) = response.errors {
+                Err(FetchNewCampaingsInBlocksRangeError::Errors(errors))?;
             }
-        })
+
+            let raw_campaigns = response
+                .data
+                .ok_or(FetchNewCampaingsInBlocksRangeError::NoData)?
+                .campaigns;
+
+            let raw_campaigns_len = raw_campaigns.len();
+            last_id = if raw_campaigns_len > 0 {
+                raw_campaigns.last().unwrap().id.clone()
+            } else {
+                "".to_owned()
+            };
+
+            for raw_campaign in raw_campaigns.into_iter() {
+                if raw_campaign.initialize_event.rewards.is_empty() {
+                    Err(FetchNewCampaingsInBlocksRangeError::NoRewards)?;
+                }
+
+                let parsed_address = raw_campaign.id.parse::<Address>().map_err(|err| {
+                    FetchNewCampaingsInBlocksRangeError::ParseRewardToken(raw_campaign.id, err)
+                })?;
+
+                let mut rewards = vec![];
+                for raw_reward in raw_campaign.initialize_event.rewards.iter() {
+                    let raw_token = raw_reward.token.id.clone();
+                    let parsed_token = raw_token.parse::<Address>().map_err(|err| {
+                        FetchNewCampaingsInBlocksRangeError::ParseRewardToken(raw_token, err)
+                    })?;
+
+                    let raw_amount = raw_reward.amount.clone();
+                    let parsed_amount = raw_amount.to_biguint().ok_or(
+                        FetchNewCampaingsInBlocksRangeError::NegativeAmount(raw_amount),
+                    )?;
+
+                    rewards.push(Reward {
+                        chain_id: self.chain_id.clone(),
+                        campaign_address: parsed_address,
+                        token: parsed_token,
+                        amount: parsed_amount,
+                    });
+                }
+
+                let raw_from = raw_campaign.initialize_event.from.to_string();
+                let parsed_from = NaiveDateTime::parse_from_str(&raw_from, "%s")
+                    .map_err(|err| FetchNewCampaingsInBlocksRangeError::ParseFrom(raw_from, err))?;
+
+                let raw_to = raw_campaign.initialize_event.to.to_string();
+                let parsed_to = NaiveDateTime::parse_from_str(&raw_to, "%s")
+                    .map_err(|err| FetchNewCampaingsInBlocksRangeError::ParseFrom(raw_to, err))?;
+
+                let parsed_pool = raw_campaign
+                    .initialize_event
+                    .pool
+                    .parse::<Address>()
+                    .map_err(|err| {
+                        FetchNewCampaingsInBlocksRangeError::ParsePool(
+                            raw_campaign.initialize_event.pool,
+                            err,
+                        )
+                    })?;
+
+                campaigns_with_rewards.push((
+                    Campaign {
+                        chain_id: self.chain_id.clone(),
+                        address: parsed_address,
+                        from: parsed_from,
+                        to: parsed_to,
+                        pool_address: parsed_pool,
+                        pool_tick: None,
+                        update_block: None,
+                        amm: None,
+                    },
+                    rewards,
+                ));
+            }
+
+            if last_id == "" {
+                break;
+            }
+        }
+
+        Ok(campaigns_with_rewards)
+    }
+}
+
+#[cfg(test)]
+mockall::mock! {
+    pub MetromSubgraphClient {}
+
+    impl MetromSubgraphOps for MetromSubgraphClient {}
+
+    #[async_trait]
+    impl AsyncMetromSubgraphOps for MetromSubgraphClient {
+        async fn fetch_factory_deployment_block(
+            &self,
+        ) -> Result<BlockNumberAndTime, FetchFactoryDeploymentBlockError>;
+
+        async fn fetch_new_campaigns_in_blocks_range(
+            &self,
+            from_block: &BigUint,
+            to_block: &BigUint,
+        ) -> Result<Vec<(Campaign, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
     }
 }

@@ -453,7 +453,7 @@ impl MetromDb for Db {
 
 #[cfg(test)]
 mockall::mock! {
-    Db {}
+    pub Db {}
 
     #[async_trait]
     impl MetromDb for Db {
