@@ -1,6 +1,6 @@
-mod amm_client;
-mod blocks_client;
-mod metrom_client;
+mod amm;
+mod blocks;
+mod metrom;
 mod queries;
 
 use thiserror::Error;
@@ -13,25 +13,25 @@ pub enum SubgraphClientError {
     InnerClient(#[source] reqwest::Error),
 }
 
-pub use amm_client::{
+pub use amm::{
     AmmSubgraphClient, AmmSubgraphOps, FetchInitialCampaignPositionsAtBlockError,
     FetchOwnsPoolError, FetchPoolTickAtBlockError, FetchPoolUpdatesInBlocksRangeError,
 };
 
 #[cfg(test)]
-pub use amm_client::MockAmmSubgraphClient;
+pub use amm::MockAmmSubgraphClient;
 
-pub use blocks_client::{
+pub use blocks::{
     BlocksSubgraphClient, BlocksSubgraphOps, FetchBlockAtError, FetchLatestBlockError,
 };
 
 #[cfg(test)]
-pub use blocks_client::MockBlocksSubgraphClient;
+pub use blocks::MockBlocksSubgraphClient;
 
-pub use metrom_client::{
+pub use metrom::{
     FetchFactoryDeploymentBlockError, FetchNewCampaingsInBlocksRangeError, MetromSubgraphClient,
     MetromSubgraphOps,
 };
 
 #[cfg(test)]
-pub use metrom_client::MockMetromSubgraphClient;
+pub use metrom::MockMetromSubgraphClient;

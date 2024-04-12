@@ -1,7 +1,7 @@
 pub mod constants;
 pub mod contracts;
 pub mod db;
-pub mod s3_client;
+pub mod s3;
 pub mod subgraph;
 pub mod types;
 pub mod watcher;
@@ -30,7 +30,7 @@ use tracing_subscriber::{
 use crate::{
     contracts::metrom_campaigns_batch_updater::MetromCampaignsBatchUpdater,
     db::Db,
-    s3_client::S3Client,
+    s3::S3Client,
     subgraph::{
         AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient, SubgraphClientError,
     },
@@ -165,7 +165,7 @@ enum StartChainWatcherError {
 
 async fn start_chain_watcher<D: MetromDb>(
     db: D,
-    s3_client: Arc<S3Client>,
+    s3: Arc<S3Client>,
     chain_id: BigUint,
     config: ChainConfig,
 ) -> Result<(), StartChainWatcherError> {
@@ -207,7 +207,7 @@ async fn start_chain_watcher<D: MetromDb>(
 
     watch(
         db.clone(),
-        s3_client.clone(),
+        s3.clone(),
         Arc::new(updater_contract),
         chain_id,
         update_schedule,
@@ -224,7 +224,7 @@ async fn start_chain_watcher<D: MetromDb>(
 
 async fn start_chain_watchers<D: MetromDb>(
     db: D,
-    s3_client: Arc<S3Client>,
+    s3: Arc<S3Client>,
     configs: HashMap<BigUint, ChainConfig>,
 ) {
     let mut join_set = JoinSet::new();
@@ -232,7 +232,7 @@ async fn start_chain_watchers<D: MetromDb>(
         let cloned_db = db.clone();
         join_set.spawn(start_chain_watcher(
             cloned_db,
-            s3_client.clone(),
+            s3.clone(),
             chain_id,
             chain_config,
         ));
@@ -253,7 +253,7 @@ pub async fn start() {
         get_config().await,
         |err| tracing::error!(error=?err,"Could not read config")
     );
-    let s3_client = unwrap_or_exit_with_message!(
+    let s3 = unwrap_or_exit_with_message!(
         S3Client::new(config.environment, config.s3)
             .await
             .map(Arc::new),
@@ -267,5 +267,5 @@ pub async fn start() {
         run_migrations(config.db_connection_string).await,
         |err| tracing::error!(error = ?err, "Could not execute pending migrations")
     );
-    start_chain_watchers(db, s3_client, config.chain_configs).await;
+    start_chain_watchers(db, s3, config.chain_configs).await;
 }

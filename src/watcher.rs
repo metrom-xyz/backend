@@ -13,7 +13,7 @@ use tracing::Instrument;
 
 use crate::{
     db::MetromDb,
-    s3_client::S3Client,
+    s3::S3Client,
     subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraphClient},
     types::{BigUint, UpdaterContract},
 };
@@ -31,7 +31,7 @@ pub enum ChainTaskError {
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
 pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
-    s3_client: Arc<S3Client>,
+    s3: Arc<S3Client>,
     updater_contract: Arc<UpdaterContract>,
     chain_id: BigUint,
     update_schedule: Schedule,
@@ -150,7 +150,7 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 
                 if let Err(err) = snapshot::snapshot(
                     db.clone(),
-                    s3_client.clone(),
+                    s3.clone(),
                     updater_contract.clone(),
                     chain_id,
                     next_epoch_time,

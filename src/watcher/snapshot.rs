@@ -17,7 +17,7 @@ use tracing_futures::Instrument;
 use crate::{
     contracts::metrom_campaigns_batch_updater::Update,
     db::{MetromDb, ReadDbError},
-    s3_client::{PutObjectError, S3Client},
+    s3::{PutObjectError, S3Client},
     types::{Address, BigUint, Campaign, Reward, Signer, UpdaterContract},
 };
 
@@ -51,7 +51,7 @@ pub enum SnapshotError {
 
 pub async fn snapshot<D: MetromDb>(
     db: D,
-    s3_client: Arc<S3Client>,
+    s3: Arc<S3Client>,
     updater_contract: Arc<UpdaterContract>,
     chain_id: BigUint,
     snapshot_time: NaiveDateTime,
@@ -75,7 +75,7 @@ pub async fn snapshot<D: MetromDb>(
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
         join_set.spawn(
-            snapshot_campaign(db.clone(), s3_client.clone(), campaign, snapshot_time)
+            snapshot_campaign(db.clone(), s3.clone(), campaign, snapshot_time)
                 .in_current_span(),
         );
     }
@@ -147,7 +147,7 @@ pub enum SnapshotCampaignError {
 #[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
 async fn snapshot_campaign<D: MetromDb>(
     db: D,
-    s3_client: Arc<S3Client>,
+    s3: Arc<S3Client>,
     campaign: Campaign,
     snapshot_time: NaiveDateTime,
 ) -> Result<Option<Update>, SnapshotCampaignError> {
@@ -208,7 +208,7 @@ async fn snapshot_campaign<D: MetromDb>(
         })
         .collect::<Vec<Leaf>>();
 
-    s3_client
+    s3
         .put_json(
             format!("{}/{}/data.json", campaign.chain_id, campaign.address),
             &leaves,
