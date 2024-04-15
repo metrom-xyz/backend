@@ -1,5 +1,7 @@
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
+use num_traits::CheckedSub;
+use thiserror::Error;
 
 use super::{
     address::Address,
@@ -29,7 +31,8 @@ pub struct Campaign {
     pub to: NaiveDateTime,
     pub pool_address: Address,
     pub pool_tick: Option<BigInt>,
-    pub update_block: Option<BigUint>,
+    pub update_block_number: Option<BigUint>,
+    pub update_block_timestamp: Option<NaiveDateTime>,
     pub amm: Option<String>,
 }
 
@@ -43,6 +46,12 @@ pub struct Reward {
     pub campaign_address: Address,
     pub token: Address,
     pub amount: BigUint,
+}
+
+#[derive(Error, Debug)]
+pub enum UpdatePositionWeightError {
+    #[error("Negative update block range")]
+    NegativeUpdateBlocksRange,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
@@ -61,4 +70,22 @@ pub struct Position {
     pub liquidity: BigUint,
     pub weight: BigUint,
     pub update_block: BigUint,
+}
+
+impl Position {
+    pub fn is_in_range(&self, tick: &BigInt) -> bool {
+        return self.lower_tick.le(tick) && self.upper_tick.ge(tick);
+    }
+
+    pub fn update_weight(
+        &mut self,
+        block_number: &BigUint,
+    ) -> Result<(), UpdatePositionWeightError> {
+        let blocks_since_last_update = block_number
+            .checked_sub(&self.update_block)
+            .ok_or(UpdatePositionWeightError::NegativeUpdateBlocksRange)?;
+        self.weight += self.liquidity.clone() * BigUint(blocks_since_last_update);
+        self.update_block = block_number.clone();
+        Ok(())
+    }
 }

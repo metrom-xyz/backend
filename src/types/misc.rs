@@ -11,6 +11,7 @@ use super::{Address, BigInt, BigUint};
 pub type Signer = SignerMiddleware<Provider<Http>, LocalWallet>;
 pub type UpdaterContract = MetromCampaignsBatchUpdater<Signer>;
 
+#[derive(Clone)]
 pub struct BlockNumberAndTime {
     pub number: BigUint,
     pub time: NaiveDateTime,

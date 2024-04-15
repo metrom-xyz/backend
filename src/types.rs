@@ -15,6 +15,7 @@ pub use biguint::BigUint;
 pub use models::Campaign;
 pub use models::Checkpoint;
 pub use models::Position;
+pub use models::UpdatePositionWeightError;
 pub use models::Reward;
 
 pub use config::ChainConfig;

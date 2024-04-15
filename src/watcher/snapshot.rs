@@ -16,7 +16,7 @@ use tracing_futures::Instrument;
 
 use crate::{
     contracts::metrom_campaigns_batch_updater::Update,
-    db::{MetromDb, ReadDbError},
+    db::{MetromDb, ReadDbError, WriteDbError},
     s3::{S3Client, UpdateSnapshotError},
     types::{Address, BigUint, Campaign, Reward, Signer, UpdaterContract},
 };
@@ -47,6 +47,8 @@ pub enum SnapshotError {
     GetSnapshottableCampaigns(#[source] ReadDbError),
     #[error("Could not batch update the campaigns on-chain")]
     BatchUpdate(#[source] ContractError<Signer>),
+    #[error("Could not remove ended campaigns from the database")]
+    RemoveCampaigns(#[source] WriteDbError),
 }
 
 pub async fn snapshot<D: MetromDb>(
@@ -117,14 +119,27 @@ pub async fn snapshot<D: MetromDb>(
         tracing::debug!("No campaigns are in a Merkle root updatable state, returning early");
     }
 
+    let (on_chain_updates, ended_campaigns) =
+        updates
+            .into_iter()
+            .fold((vec![], vec![]), |mut acc, update| {
+                acc.0.push(update.on_chain_update);
+                if update.ended {
+                    acc.1.push(update.campaign);
+                }
+                acc
+            });
+
     // FIXME: this should probably be automatically retried in case an error happens
     updater_contract
-        .batch_update(updates)
+        .batch_update(on_chain_updates)
         .send()
         .await
         .map_err(SnapshotError::BatchUpdate)?;
 
-    Ok(())
+    db.remove_campaigns(ended_campaigns)
+        .await
+        .map_err(SnapshotError::RemoveCampaigns)
 }
 
 #[derive(Error, Debug)]
@@ -145,13 +160,19 @@ pub enum SnapshotCampaignError {
     UpdateSnapshot(#[source] UpdateSnapshotError),
 }
 
+pub struct CampaignSnapshotOutput {
+    pub campaign: Campaign,
+    pub on_chain_update: Update,
+    pub ended: bool,
+}
+
 #[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
 async fn snapshot_campaign<D: MetromDb>(
     db: D,
     s3: Arc<S3Client>,
     campaign: Campaign,
     snapshot_time: NaiveDateTime,
-) -> Result<Option<Update>, SnapshotCampaignError> {
+) -> Result<Option<CampaignSnapshotOutput>, SnapshotCampaignError> {
     tracing::debug!("Fetching rewards");
     let rewards = db
         .get_campaign_rewards(&campaign)
@@ -177,7 +198,7 @@ async fn snapshot_campaign<D: MetromDb>(
     let snapshot_seconds = get_elapsed_seconds(campaign.from, snapshot_time)
         .map_err(SnapshotCampaignError::EpochDuration)?;
     let campaign_progress = get_campaign_progress(snapshot_seconds, campaign_seconds);
-    let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress);
+    let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress.clone());
 
     let total_weight = positions.iter().fold(BigUint::zero(), |weight, position| {
         weight + position.weight.clone()
@@ -212,10 +233,16 @@ async fn snapshot_campaign<D: MetromDb>(
         .await
         .map_err(SnapshotCampaignError::UpdateSnapshot)?;
 
-    Ok(get_merkle_root(leaves).map(|root| Update {
-        campaign: campaign.address.0,
-        tree_root: root,
-    }))
+    Ok(get_merkle_root(leaves)
+        .map(|root| Update {
+            campaign: campaign.address.0,
+            tree_root: root,
+        })
+        .map(|on_chain_update| CampaignSnapshotOutput {
+            campaign,
+            on_chain_update,
+            ended: campaign_progress == *MILLION_BIG_UINT,
+        }))
 }
 
 #[derive(Error, Debug)]

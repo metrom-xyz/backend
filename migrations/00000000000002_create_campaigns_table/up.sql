@@ -5,7 +5,8 @@ CREATE TABLE campaigns (
     "to" TIMESTAMP(0) NOT NULL,
     pool_address BYTEA NOT NULL,
     pool_tick NUMERIC,
-    update_block NUMERIC,
+    update_block_number NUMERIC,
+    update_block_timestamp TIMESTAMP(0),
     amm CHARACTER VARYING(32),
 
     PRIMARY KEY (chain_id, address),
@@ -13,6 +14,5 @@ CREATE TABLE campaigns (
     CONSTRAINT positive_chain_id CHECK (chain_id >= 0),
     CONSTRAINT address_length CHECK (LENGTH(address) = 20),
     CONSTRAINT pool_address_length CHECK (LENGTH(pool_address) = 20),
-    CONSTRAINT positive_pool_tick CHECK (pool_tick >= 0),
-    CONSTRAINT positive_update_block CHECK (update_block >= 0)
+    CONSTRAINT positive_update_block_number CHECK (update_block_number >= 0)
 );

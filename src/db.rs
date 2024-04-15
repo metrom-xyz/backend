@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use chrono::NaiveDateTime;
 use diesel::prelude::*;
 use diesel_async::{
     pooled_connection::{
@@ -13,7 +12,7 @@ use thiserror::Error;
 
 use crate::types::{
     db_schema::{campaigns, checkpoints, positions, rewards},
-    BigInt, BigUint, Campaign, Checkpoint, Position, Reward,
+    BigUint, BlockNumberAndTime, Campaign, Checkpoint, Position, Reward,
 };
 
 #[derive(Error, Debug)]
@@ -50,18 +49,8 @@ pub trait MetromDb: Clone + Send + 'static {
     async fn get_updatable_campaigns(
         &self,
         chain_id: &BigUint,
-        block_number: &BigUint,
-        block_timestamp: &NaiveDateTime,
+        block: &BlockNumberAndTime,
     ) -> Result<Vec<Campaign>, ReadDbError>;
-
-    async fn activate_campaign(
-        &self,
-        campaign: &Campaign,
-        block: &BigUint,
-        positions: &Vec<Position>,
-        pool_tick: &BigInt,
-        resolved_amm: &String,
-    ) -> Result<(), WriteDbError>;
 
     async fn get_campaign_positions(
         &self,
@@ -70,8 +59,8 @@ pub trait MetromDb: Clone + Send + 'static {
 
     async fn update_campaign(
         &self,
+        block: &BlockNumberAndTime,
         campaign: &Campaign,
-        block: &BigUint,
         positions: &Vec<Position>,
     ) -> Result<(), WriteDbError>;
 
@@ -86,6 +75,8 @@ pub trait MetromDb: Clone + Send + 'static {
         &self,
         campaign: &Campaign,
     ) -> Result<Vec<Position>, ReadDbError>;
+
+    async fn remove_campaigns(&self, campaigns: Vec<Campaign>) -> Result<(), WriteDbError>;
 }
 
 #[derive(Error, Debug)]
@@ -235,8 +226,7 @@ impl MetromDb for Db {
     async fn get_updatable_campaigns(
         &self,
         chain_id: &BigUint,
-        block_number: &BigUint,
-        block_timestamp: &NaiveDateTime,
+        block: &BlockNumberAndTime,
     ) -> Result<Vec<Campaign>, ReadDbError> {
         let mut connection = self
             .connection_pool
@@ -247,67 +237,17 @@ impl MetromDb for Db {
         Ok(campaigns::table
             .filter(
                 campaigns::chain_id.eq(chain_id).and(
-                    campaigns::from.lt(block_timestamp).and(
-                        campaigns::update_block
-                            .is_null()
-                            .or(campaigns::update_block.lt(block_number)),
-                    ),
+                    (campaigns::from
+                        .lt(&block.time)
+                        .and(campaigns::update_block_number.is_null())
+                        .and(campaigns::update_block_timestamp.is_null()))
+                    .or(campaigns::update_block_number.lt(&block.number)),
                 ),
             )
             .select(Campaign::as_select())
             .load(&mut connection)
             .await
             .map_err(ReadDbError::Fetch)?)
-    }
-
-    async fn activate_campaign(
-        &self,
-        campaign: &Campaign,
-        block: &BigUint,
-        positions: &Vec<Position>,
-        pool_tick: &BigInt,
-        resolved_amm: &String,
-    ) -> Result<(), WriteDbError> {
-        self.connection_pool
-            .get()
-            .await
-            .map_err(WriteDbError::Connect)?
-            .transaction(|tx_connection| {
-                async move {
-                    tracing::info!(
-                        amount = positions.len(),
-                        "Inserting new positions into database"
-                    );
-                    diesel::insert_into(positions::table)
-                        .values(positions)
-                        .execute(tx_connection)
-                        .await?;
-
-                    tracing::debug!(
-                        from_block = %block,
-                        pool_tick = %pool_tick,
-                        "Updating campaign's update block and pool tick",
-                    );
-                    diesel::update(campaigns::table)
-                        .filter(
-                            campaigns::chain_id
-                                .eq(&campaign.chain_id)
-                                .and(campaigns::address.eq(&campaign.address)),
-                        )
-                        .set((
-                            campaigns::update_block.eq(Some(block)),
-                            campaigns::pool_tick.eq(Some(pool_tick)),
-                            campaigns::amm.eq(Some(resolved_amm)),
-                        ))
-                        .execute(tx_connection)
-                        .await?;
-
-                    diesel::result::QueryResult::Ok(())
-                }
-                .scope_boxed()
-            })
-            .await
-            .map_err(|err| WriteDbError::Write(err))
     }
 
     async fn get_campaign_positions(
@@ -334,8 +274,8 @@ impl MetromDb for Db {
 
     async fn update_campaign(
         &self,
+        block: &BlockNumberAndTime,
         campaign: &Campaign,
-        block: &BigUint,
         positions: &Vec<Position>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
@@ -344,7 +284,10 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    tracing::debug!("Updating positions in the database");
+                    tracing::info!(
+                        amount = positions.len(),
+                        "Updating or inserting positions into database"
+                    );
                     for position in positions.iter() {
                         diesel::insert_into(positions::table)
                             .values(position)
@@ -367,8 +310,10 @@ impl MetromDb for Db {
                                 .and(campaigns::address.eq(&campaign.address)),
                         )
                         .set((
+                            campaigns::update_block_number.eq(Some(&block.number)),
+                            campaigns::update_block_timestamp.eq(Some(&block.time)),
                             campaigns::pool_tick.eq(&campaign.pool_tick),
-                            campaigns::update_block.eq(Some(block)),
+                            campaigns::amm.eq(&campaign.amm),
                         ))
                         .execute(tx_connection)
                         .await?;
@@ -400,10 +345,12 @@ impl MetromDb for Db {
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
-                    .and(campaigns::update_block.is_not_null())
+                    .and(campaigns::update_block_number.is_not_null())
+                    .and(campaigns::update_block_timestamp.is_not_null())
                     .and(positions::weight.gt(&BigUint::zero())),
             )
             .select(Campaign::as_select())
+            .distinct()
             .load(&mut connection)
             .await
             .map_err(|err| ReadDbError::Fetch(err))
@@ -450,6 +397,32 @@ impl MetromDb for Db {
             .await
             .map_err(ReadDbError::Fetch)
     }
+
+    async fn remove_campaigns(&self, campaigns: Vec<Campaign>) -> Result<(), WriteDbError> {
+        self.connection_pool
+            .get()
+            .await
+            .map_err(WriteDbError::Connect)?
+            .transaction(move |tx_connection| {
+                async move {
+                    for campaign in campaigns.into_iter() {
+                        diesel::delete(campaigns::table)
+                            .filter(
+                                campaigns::chain_id
+                                    .eq(campaign.chain_id)
+                                    .and(campaigns::address.eq(campaign.address)),
+                            )
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    diesel::result::QueryResult::Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
+            .map_err(WriteDbError::Write)
+    }
 }
 
 #[cfg(test)]
@@ -474,26 +447,16 @@ mockall::mock! {
         async fn get_updatable_campaigns(
             &self,
             chain_id: &BigUint,
-            block_number: &BigUint,
-            block_timestamp: &NaiveDateTime,
+            block: &BlockNumberAndTime,
         ) -> Result<Vec<Campaign>, ReadDbError>;
-
-        async fn activate_campaign(
-            &self,
-            campaign: &Campaign,
-            block: &BigUint,
-            positions: &Vec<Position>,
-            pool_tick: &BigInt,
-            resolved_amm: &String,
-        ) -> Result<(), WriteDbError>;
 
         async fn get_campaign_positions(&self, campaign: &Campaign)
             -> Result<Vec<Position>, ReadDbError>;
 
         async fn update_campaign(
             &self,
+            block: &BlockNumberAndTime,
             campaign: &Campaign,
-            block: &BigUint,
             positions: &Vec<Position>,
         ) -> Result<(), WriteDbError>;
 
@@ -511,6 +474,11 @@ mockall::mock! {
             &self,
             campaign: &Campaign,
         ) -> Result<Vec<Position>, ReadDbError>;
+
+        async fn remove_campaigns(
+            &self,
+            campaigns: Vec<Campaign>
+        ) -> Result<(), WriteDbError>;
     }
 
     impl Clone for Db {

@@ -8,7 +8,8 @@ diesel::table! {
         to -> Timestamp,
         pool_address -> Bytea,
         pool_tick -> Nullable<Numeric>,
-        update_block -> Nullable<Numeric>,
+        update_block_number -> Nullable<Numeric>,
+        update_block_timestamp -> Nullable<Timestamp>,
         #[max_length = 32]
         amm -> Nullable<Varchar>,
     }
@@ -45,4 +46,9 @@ diesel::table! {
     }
 }
 
-diesel::allow_tables_to_appear_in_same_query!(campaigns, checkpoints, positions, rewards,);
+diesel::allow_tables_to_appear_in_same_query!(
+    campaigns,
+    checkpoints,
+    positions,
+    rewards,
+);
