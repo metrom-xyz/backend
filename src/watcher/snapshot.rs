@@ -18,7 +18,7 @@ use crate::{
     contracts::metrom_campaigns_batch_updater::Update,
     db::{MetromDb, ReadDbError, WriteDbError},
     s3::{S3Client, UpdateSnapshotError},
-    types::{Address, BigUint, Campaign, Reward, Signer, UpdaterContract},
+    types::{Address, BigUint, Campaign, Position, Reward, Signer, UpdaterContract},
 };
 
 const NULL_BYTES32: [u8; 32] = [0; 32];
@@ -32,6 +32,12 @@ lazy_static! {
 struct TokenAmount {
     token: Address,
     amount: BigUint,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WeightedLp {
+    pub address: Address,
+    pub weight: BigUint,
 }
 
 #[derive(Debug, Serialize)]
@@ -173,16 +179,6 @@ async fn snapshot_campaign<D: MetromDb>(
     campaign: Campaign,
     snapshot_time: NaiveDateTime,
 ) -> Result<Option<CampaignSnapshotOutput>, SnapshotCampaignError> {
-    tracing::debug!("Fetching rewards");
-    let rewards = db
-        .get_campaign_rewards(&campaign)
-        .await
-        .map_err(SnapshotCampaignError::GetRewards)?;
-
-    if rewards.is_empty() {
-        Err(SnapshotCampaignError::NoRewards)?;
-    }
-
     tracing::debug!("Fetching non-zero weight positions");
     let positions = db
         .get_campaign_non_zero_weight_positions(&campaign)
@@ -193,6 +189,19 @@ async fn snapshot_campaign<D: MetromDb>(
         Err(SnapshotCampaignError::NoPositions)?;
     }
 
+    tracing::debug!("Getting weighted LPs");
+    let weighted_lps = get_weighted_lps(positions);
+
+    tracing::debug!("Fetching rewards");
+    let rewards = db
+        .get_campaign_rewards(&campaign)
+        .await
+        .map_err(SnapshotCampaignError::GetRewards)?;
+
+    if rewards.is_empty() {
+        Err(SnapshotCampaignError::NoRewards)?;
+    }
+
     let campaign_seconds = get_elapsed_seconds(campaign.from, campaign.to)
         .map_err(SnapshotCampaignError::CampaignDuration)?;
     let snapshot_seconds = get_elapsed_seconds(campaign.from, snapshot_time)
@@ -200,29 +209,15 @@ async fn snapshot_campaign<D: MetromDb>(
     let campaign_progress = get_campaign_progress(snapshot_seconds, campaign_seconds);
     let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress.clone());
 
-    let total_weight = positions.iter().fold(BigUint::zero(), |weight, position| {
-        weight + position.weight.clone()
-    });
-
-    let mut lp_weights: HashMap<Address, BigUint> = HashMap::new();
-    for position in positions.iter() {
-        let weight = position.weight.clone() * MILLION_BIG_UINT.clone() / total_weight.clone();
-        if let Some(lp_weight) = lp_weights.get_mut(&position.owner) {
-            *lp_weight += weight;
-        } else {
-            lp_weights.insert(position.owner, weight);
-        }
-    }
-
-    let leaves = lp_weights
+    let leaves = weighted_lps
         .into_iter()
-        .flat_map(|(lp, weight)| {
+        .flat_map(|weighted_lp| {
             adjusted_rewards
                 .iter()
                 .map(|adjusted_reward| Leaf {
-                    lp,
+                    lp: weighted_lp.address,
                     token: adjusted_reward.token,
-                    amount: adjusted_reward.amount.clone() * weight.clone()
+                    amount: adjusted_reward.amount.clone() * weighted_lp.weight.clone()
                         / MILLION_BIG_UINT.clone(),
                 })
                 .collect::<Vec<Leaf>>()
@@ -243,6 +238,31 @@ async fn snapshot_campaign<D: MetromDb>(
             on_chain_update,
             ended: campaign_progress == *MILLION_BIG_UINT,
         }))
+}
+
+#[tracing::instrument(skip_all)]
+pub fn get_weighted_lps(positions: Vec<Position>) -> Vec<WeightedLp> {
+    let total_weight = positions.iter().fold(BigUint::zero(), |weight, position| {
+        weight + position.weight.clone()
+    });
+
+    let mut lp_weights: HashMap<Address, BigUint> = HashMap::new();
+    for position in positions.iter() {
+        let weight = position.weight.clone() * MILLION_BIG_UINT.clone() / total_weight.clone();
+        if let Some(lp_weight) = lp_weights.get_mut(&position.owner) {
+            *lp_weight += weight;
+        } else {
+            lp_weights.insert(position.owner, weight);
+        }
+    }
+
+    lp_weights
+        .into_iter()
+        .map(|(lp, weight)| WeightedLp {
+            address: lp,
+            weight,
+        })
+        .collect::<Vec<WeightedLp>>()
 }
 
 #[derive(Error, Debug)]

@@ -199,6 +199,28 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 
     tracing::debug!(amount = positions.len(), "Position(s) fetched");
 
+    let updated_positions = fetch_and_process_updates(
+        &mut campaign,
+        positions,
+        &from_block,
+        &to_block,
+        amm_subgraph_client,
+    )
+    .await?;
+
+    db.update_campaign(&to_block, &campaign, &updated_positions)
+        .await
+        .map_err(UpdateCampaignError::Update)
+}
+
+#[tracing::instrument(skip_all, fields(to_block = %to_block.number, campaign_address = %campaign.address))]
+pub async fn fetch_and_process_updates<A: AmmSubgraphOps>(
+    campaign: &mut Campaign,
+    positions: Vec<Position>,
+    from_block: &BlockNumberAndTime,
+    to_block: &BlockNumberAndTime,
+    amm_subgraph_client: Arc<A>,
+) -> Result<Vec<Position>, UpdateCampaignError> {
     let mut positions_by_subgraph_id =
         positions
             .into_iter()
@@ -223,12 +245,12 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     for update in updates.into_iter() {
         match update {
             PoolUpdate::Position(position_update) => {
-                process_position_update(&campaign, &mut positions_by_subgraph_id, position_update)
+                process_position_update(campaign, &mut positions_by_subgraph_id, position_update)
                     .map_err(UpdateCampaignError::PositionUpdate)?;
                 tracing::debug!("New position update processed");
             }
             PoolUpdate::Tick(tick_update) => {
-                process_tick_update(&mut campaign, &mut positions_by_subgraph_id, tick_update)
+                process_tick_update(campaign, &mut positions_by_subgraph_id, tick_update)
                     .map_err(UpdateCampaignError::TickUpdate)?;
                 tracing::debug!("New tick update processed");
             }
@@ -245,11 +267,6 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         .collect::<Vec<Position>>();
 
     tracing::debug!(block = %to_block.number, "Updating all eligible positions up to to block number");
-    let updated_positions =
-        update_position_weights(updated_tick, partially_updated_positions, &to_block.number)
-            .map_err(UpdateCampaignError::FinalUpdate)?;
-
-    db.update_campaign(&to_block, &campaign, &updated_positions)
-        .await
-        .map_err(UpdateCampaignError::Update)
+    update_position_weights(updated_tick, partially_updated_positions, &to_block.number)
+        .map_err(UpdateCampaignError::FinalUpdate)
 }

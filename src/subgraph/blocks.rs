@@ -57,6 +57,22 @@ pub enum FetchBlockAtError {
     ParseTime(String, #[source] chrono::ParseError),
 }
 
+#[derive(Error, Debug)]
+pub enum FetchBlockTimestampError {
+    #[error("Could not convert number to i64")]
+    Number,
+    #[error("Network error")]
+    Network(#[source] reqwest::Error),
+    #[error("Errors in GraphQL response: {0:#?}")]
+    Errors(Vec<graphql_client::Error>),
+    #[error("No data in GraphQL response")]
+    NoData,
+    #[error("Expected 1 block to be returned, but {0} were received")]
+    MoreThanOneBlock(usize),
+    #[error("Error while parsing string {0} to block time")]
+    ParseTime(String, #[source] chrono::ParseError),
+}
+
 #[async_trait]
 pub trait AsyncBlocksSubgraphOps {
     async fn fetch_latest_block(
@@ -68,6 +84,12 @@ pub trait AsyncBlocksSubgraphOps {
         &self,
         timestamp: NaiveDateTime,
     ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
+
+    #[cfg(feature = "cli")]
+    async fn fetch_block_timestamp(
+        &self,
+        number: &BigUint,
+    ) -> Result<NaiveDateTime, FetchBlockTimestampError>;
 }
 
 pub trait BlocksSubgraphOps: AsyncBlocksSubgraphOps + Send + Sync + 'static {}
@@ -191,6 +213,45 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
 
         Ok(BlockNumberAndTime { number, time })
     }
+
+    #[cfg(feature = "cli")]
+    async fn fetch_block_timestamp(
+        &self,
+        number: &BigUint,
+    ) -> Result<NaiveDateTime, FetchBlockTimestampError> {
+        use super::queries::{block_timestamp, BlockTimestamp};
+
+        self.rate_limiter.until_ready().await;
+
+        let number = number.to_i64().ok_or(FetchBlockTimestampError::Number)?;
+
+        let response = post_graphql::<BlockTimestamp, _>(
+            &self.inner,
+            self.url.clone(),
+            block_timestamp::Variables { number },
+        )
+        .await
+        .map_err(FetchBlockTimestampError::Network)?;
+
+        if let Some(errors) = response.errors {
+            Err(FetchBlockTimestampError::Errors(errors))?;
+        }
+
+        let raw_blocks = response
+            .data
+            .ok_or(FetchBlockTimestampError::NoData)?
+            .blocks;
+
+        let raw_blocks_len = raw_blocks.len();
+        if raw_blocks_len != 1 {
+            Err(FetchBlockTimestampError::MoreThanOneBlock(raw_blocks_len))?;
+        }
+
+        let raw_block = raw_blocks.first().unwrap();
+        let raw_timestamp = raw_block.timestamp.to_string();
+        NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
+            .map_err(|err| FetchBlockTimestampError::ParseTime(raw_timestamp, err))
+    }
 }
 
 #[cfg(test)]
@@ -210,5 +271,11 @@ mockall::mock! {
             &self,
             timestamp: NaiveDateTime,
         ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
+
+        #[cfg(feature = "cli")]
+        async fn fetch_block_timestamp(
+            &self,
+            number: &BigUint,
+        ) -> Result<NaiveDateTime, FetchBlockTimestampError>;
     }
 }

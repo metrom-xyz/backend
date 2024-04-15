@@ -14,15 +14,17 @@ pub enum SubgraphClientError {
 }
 
 pub use amm::{
-    AmmSubgraphClient, AmmSubgraphOps, FetchInitialCampaignPositionsAtBlockError,
-    FetchOwnsPoolError, FetchPoolTickAtBlockError, FetchPoolUpdatesInBlocksRangeError,
+    AmmSubgraphClient, AmmSubgraphOps, AsyncAmmSubgraphOps,
+    FetchInitialCampaignPositionsAtBlockError, FetchOwnsPoolError, FetchPoolTickAtBlockError,
+    FetchPoolUpdatesInBlocksRangeError, SyncAmmSubgraphOps,
 };
 
 #[cfg(test)]
 pub use amm::MockAmmSubgraphClient;
 
 pub use blocks::{
-    BlocksSubgraphClient, BlocksSubgraphOps, FetchBlockAtError, FetchLatestBlockError,
+    AsyncBlocksSubgraphOps, BlocksSubgraphClient, BlocksSubgraphOps, FetchBlockAtError,
+    FetchLatestBlockError,
 };
 
 #[cfg(test)]

@@ -2,6 +2,12 @@ mod index;
 mod snapshot;
 mod update;
 
+#[cfg(feature = "cli")]
+pub use update::fetch_and_process_updates;
+
+#[cfg(feature = "cli")]
+pub use snapshot::get_weighted_lps;
+
 use std::{process::exit, sync::Arc};
 
 use chrono::{NaiveDateTime, Utc};

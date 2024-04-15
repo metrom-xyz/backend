@@ -51,6 +51,14 @@ pub struct LatestBlockWithOffset;
 )]
 pub struct BlockAtTimestamp;
 
+#[derive(GraphQLQuery)]
+#[graphql(
+    schema_path = "graphql-schemas/blocks-subgraph/schema.json",
+    query_path = "graphql-schemas/blocks-subgraph/block-timestamp.gql"
+)]
+#[cfg(feature = "cli")]
+pub struct BlockTimestamp;
+
 // Metrom subgraph queries
 
 #[derive(GraphQLQuery)]
