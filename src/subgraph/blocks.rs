@@ -83,6 +83,7 @@ pub trait AsyncBlocksSubgraphOps {
     async fn fetch_block_at(
         &self,
         timestamp: NaiveDateTime,
+        offset: Option<usize>,
     ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
 
     #[cfg(feature = "cli")]
@@ -176,15 +177,21 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
     async fn fetch_block_at(
         &self,
         timestamp: NaiveDateTime,
+        offset: Option<usize>,
     ) -> Result<BlockNumberAndTime, FetchBlockAtError> {
         self.rate_limiter.until_ready().await;
 
         let timestamp: i64 = timestamp.and_utc().timestamp();
+        let amount = if let Some(offset) = offset {
+            offset + 1
+        } else {
+            1
+        } as i64;
 
         let response = post_graphql::<BlockAtTimestamp, _>(
             &self.inner,
             self.url.clone(),
-            block_at_timestamp::Variables { timestamp },
+            block_at_timestamp::Variables { timestamp, amount },
         )
         .await
         .map_err(|err| FetchBlockAtError::Network(err))?;
@@ -200,7 +207,7 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
             Err(FetchBlockAtError::MoreThanOneBlock(raw_blocks_len))?;
         }
 
-        let raw_block = raw_blocks.first().unwrap();
+        let raw_block = raw_blocks.last().unwrap();
 
         let number = raw_block
             .number
@@ -270,6 +277,7 @@ mockall::mock! {
         async fn fetch_block_at(
             &self,
             timestamp: NaiveDateTime,
+            offset: Option<usize>
         ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
 
         #[cfg(feature = "cli")]

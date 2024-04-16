@@ -3,7 +3,7 @@ mod snapshot;
 mod update;
 
 #[cfg(feature = "cli")]
-pub use update::fetch_and_process_updates;
+pub use update::{process_updates, update_position_weights};
 
 #[cfg(feature = "cli")]
 pub use snapshot::get_weighted_lps;

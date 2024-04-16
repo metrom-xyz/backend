@@ -1,6 +1,6 @@
-query BlockAtTimestamp($timestamp: Int!) {
+query BlockAtTimestamp($timestamp: Int!, $amount: Int!) {
     blocks(
-        first: 1
+        first: $amount
         orderBy: number
         orderDirection: asc
         where: { timestamp_gte: $timestamp }

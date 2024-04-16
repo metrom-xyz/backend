@@ -18,14 +18,14 @@ pub fn process_tick_update(
     positions: &mut HashMap<Vec<u8>, Position>,
     update: TickUpdate,
 ) -> Result<(), ProcessTickUpdateError> {
-    let pool_tick = campaign
+    let current_pool_tick = campaign
         .pool_tick
         .as_ref()
         .ok_or(ProcessTickUpdateError::NoPoolTick)?;
 
     tracing::debug!(new_tick = %update.new_tick, "Updating positions");
     for position in positions.values_mut() {
-        if position.is_in_range(&pool_tick) {
+        if position.is_in_range(&current_pool_tick) {
             position
                 .update_weight(&update.block_number)
                 .map_err(ProcessTickUpdateError::UpdatePositionWeight)?;

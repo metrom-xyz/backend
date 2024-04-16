@@ -2,6 +2,9 @@ mod position;
 mod tick;
 mod utils;
 
+#[cfg(feature = "cli")]
+pub use position::update_position_weights;
+
 use std::{collections::HashMap, sync::Arc};
 
 use futures::TryFutureExt;
@@ -10,7 +13,7 @@ use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
 use self::{
-    position::{process_position_update, update_position_weights, ProcessPositionUpdateError},
+    position::{process_position_update, ProcessPositionUpdateError},
     tick::{process_tick_update, ProcessTickUpdateError},
     utils::{
         resolve_amm_subgraph_client, resolve_update_range, ResolveAmmSubgraphClientError,
@@ -131,7 +134,7 @@ pub enum UpdateCampaignError {
     #[error("Could not process the campaign positions final update")]
     FinalUpdate(#[source] UpdatePositionWeightError),
     #[error("Could not update the campaign in the database")]
-    Update(#[source] WriteDbError),
+    UpdateDatabase(#[source] WriteDbError),
 }
 
 #[tracing::instrument(skip_all, fields(to_block = %to_block.number, campaign_address = %campaign.address))]
@@ -199,36 +202,6 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 
     tracing::debug!(amount = positions.len(), "Position(s) fetched");
 
-    let updated_positions = fetch_and_process_updates(
-        &mut campaign,
-        positions,
-        &from_block,
-        &to_block,
-        amm_subgraph_client,
-    )
-    .await?;
-
-    db.update_campaign(&to_block, &campaign, &updated_positions)
-        .await
-        .map_err(UpdateCampaignError::Update)
-}
-
-#[tracing::instrument(skip_all, fields(to_block = %to_block.number, campaign_address = %campaign.address))]
-pub async fn fetch_and_process_updates<A: AmmSubgraphOps>(
-    campaign: &mut Campaign,
-    positions: Vec<Position>,
-    from_block: &BlockNumberAndTime,
-    to_block: &BlockNumberAndTime,
-    amm_subgraph_client: Arc<A>,
-) -> Result<Vec<Position>, UpdateCampaignError> {
-    let mut positions_by_subgraph_id =
-        positions
-            .into_iter()
-            .fold(HashMap::new(), |mut map, position| {
-                map.insert(position.subgraph_id.clone(), position);
-                map
-            });
-
     tracing::debug!(
         from_block = %from_block.number,
         to_block = %to_block.number,
@@ -242,6 +215,39 @@ pub async fn fetch_and_process_updates<A: AmmSubgraphOps>(
         )
         .await
         .map_err(UpdateCampaignError::FetchPoolUpdatesInBlocksRange)?;
+    tracing::debug!(updates = positions.len(), "Update(s) fetched");
+
+    let updated_positions = process_updates(&mut campaign, positions, updates).await?;
+
+    let updated_pool_tick = campaign
+        .pool_tick
+        .as_ref()
+        .ok_or(UpdateCampaignError::NoPoolTick)?;
+
+    tracing::debug!(block = %to_block.number, "Updating all eligible positions up to to block number");
+    let updated_positions =
+        update_position_weights(updated_pool_tick, updated_positions, &to_block.number)
+            .map_err(UpdateCampaignError::FinalUpdate)?;
+
+    db.update_campaign(&to_block, &campaign, &updated_positions)
+        .await
+        .map_err(UpdateCampaignError::UpdateDatabase)
+}
+
+#[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
+pub async fn process_updates(
+    campaign: &mut Campaign,
+    positions: Vec<Position>,
+    updates: Vec<PoolUpdate>,
+) -> Result<Vec<Position>, UpdateCampaignError> {
+    let mut positions_by_subgraph_id =
+        positions
+            .into_iter()
+            .fold(HashMap::new(), |mut map, position| {
+                map.insert(position.subgraph_id.clone(), position);
+                map
+            });
+
     for update in updates.into_iter() {
         match update {
             PoolUpdate::Position(position_update) => {
@@ -257,16 +263,7 @@ pub async fn fetch_and_process_updates<A: AmmSubgraphOps>(
         }
     }
 
-    let updated_tick = campaign
-        .pool_tick
-        .as_ref()
-        .ok_or(UpdateCampaignError::NoPoolTick)?;
-
-    let partially_updated_positions = positions_by_subgraph_id
+    Ok(positions_by_subgraph_id
         .into_values()
-        .collect::<Vec<Position>>();
-
-    tracing::debug!(block = %to_block.number, "Updating all eligible positions up to to block number");
-    update_position_weights(updated_tick, partially_updated_positions, &to_block.number)
-        .map_err(UpdateCampaignError::FinalUpdate)
+        .collect::<Vec<Position>>())
 }
