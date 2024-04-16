@@ -230,7 +230,10 @@ async fn snapshot_campaign<D: MetromDb>(
 
     Ok(get_merkle_root(leaves)
         .map(|root| Update {
-            campaign: campaign.address.0,
+            camapaign: campaign.address.0,
+            // FIXME: this should actually be the hash of the data,
+            // this is just placeholder
+            data_hash: NULL_BYTES32,
             tree_root: root,
         })
         .map(|on_chain_update| CampaignSnapshotOutput {

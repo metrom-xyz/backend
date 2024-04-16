@@ -1,5 +1,13 @@
 [
     {
+        "type": "constructor",
+        "inputs": [
+            { "name": "_owner", "type": "address", "internalType": "address" },
+            { "name": "_updater", "type": "address", "internalType": "address" }
+        ],
+        "stateMutability": "nonpayable"
+    },
+    {
         "type": "function",
         "name": "acceptOwnership",
         "inputs": [],
@@ -11,17 +19,22 @@
         "name": "batchUpdate",
         "inputs": [
             {
-                "name": "updates",
+                "name": "_updates",
                 "type": "tuple[]",
                 "internalType": "struct Update[]",
                 "components": [
                     {
-                        "name": "campaign",
+                        "name": "camapaign",
                         "type": "address",
                         "internalType": "address"
                     },
                     {
                         "name": "treeRoot",
+                        "type": "bytes32",
+                        "internalType": "bytes32"
+                    },
+                    {
+                        "name": "dataHash",
                         "type": "bytes32",
                         "internalType": "bytes32"
                     }
@@ -53,7 +66,7 @@
         "type": "function",
         "name": "transferOwnership",
         "inputs": [
-            { "name": "owner", "type": "address", "internalType": "address" }
+            { "name": "_owner", "type": "address", "internalType": "address" }
         ],
         "outputs": [],
         "stateMutability": "nonpayable"
