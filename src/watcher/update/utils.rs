@@ -47,7 +47,7 @@ async fn resolve_update_range_from_block<B: BlocksSubgraphOps>(
 ) -> Result<BlockNumberAndTime, ResolveUpdateRangeFromBlockError> {
     if let None = campaign.update_block_number {
         blocks_subgraph_client
-            .fetch_block_at(campaign.from)
+            .fetch_block_at(campaign.from, None)
             .await
             .map_err(ResolveUpdateRangeFromBlockError::FetchBlockAt)
     } else {
@@ -87,8 +87,12 @@ async fn resolve_update_range_to_block<B: BlocksSubgraphOps>(
         .num_seconds()
         > 0
     {
+        // since the query to fetch pool updates in a range is exclusive
+        // on the upper bound, when the campaign is finished we want to also
+        // fetch the events that happened in the last block, so we send an
+        // offset of 1
         blocks_subgraph_client
-            .fetch_block_at(campaign.to)
+            .fetch_block_at(campaign.to, Some(1))
             .await
             .map_err(ResolveUpdateRangeToBlockError::FetchBlockAt)
     } else {
