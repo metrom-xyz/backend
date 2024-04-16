@@ -12,6 +12,9 @@ use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
+#[cfg(not(feature = "cli"))]
+use position::update_position_weights;
+
 use self::{
     position::{process_position_update, ProcessPositionUpdateError},
     tick::{process_tick_update, ProcessTickUpdateError},

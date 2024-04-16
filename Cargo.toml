@@ -4,8 +4,8 @@ version = "0.12.0"
 edition = "2021"
 
 [profile.release]
-debug = false
-strip = true
+codegen-units = 1
+lto = "fat"
 
 [features]
 cli = ["dep:clap"]

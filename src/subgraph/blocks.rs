@@ -58,6 +58,7 @@ pub enum FetchBlockAtError {
 }
 
 #[derive(Error, Debug)]
+#[cfg(feature = "cli")]
 pub enum FetchBlockTimestampError {
     #[error("Could not convert number to i64")]
     Number,
