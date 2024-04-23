@@ -1,5 +1,5 @@
-query FactoryDeploymentBlock {
-    factories {
+query MetromDeploymentBlock {
+    metroms {
         transaction {
             blockNumber
             timestamp

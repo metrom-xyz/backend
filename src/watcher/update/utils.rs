@@ -7,7 +7,7 @@ use tokio::task::{JoinError, JoinSet};
 
 use crate::{
     subgraph::{AmmSubgraphOps, BlocksSubgraphOps, FetchBlockAtError},
-    types::{Address, BlockNumberAndTime, Campaign},
+    types::{Address, BigUint, BlockNumberAndTime, Campaign},
 };
 
 #[derive(Error, Debug)]
@@ -102,6 +102,8 @@ async fn resolve_update_range_to_block<B: BlocksSubgraphOps>(
 
 #[derive(Error, Debug)]
 pub enum ResolveAmmSubgraphClientError {
+    #[error("No subgraph client available for target chain with id {0}")]
+    InvalidTargetChain(BigUint),
     #[error("No subgraph client available for resolved AMM {0}")]
     Invalid(String),
     #[error("No subgraph client available for pool 0x{0}")]
@@ -118,12 +120,15 @@ pub async fn resolve_amm_subgraph_client<A: AmmSubgraphOps>(
     if let Some(amm) = &campaign.amm {
         Ok(amm_subgraph_clients
             .iter()
-            .find(|client| client.amm() == *amm)
+            .find(|client| client.chain_id() == campaign.target_chain_id && client.amm() == *amm)
             .ok_or(ResolveAmmSubgraphClientError::Invalid(amm.clone()))?
             .clone())
     } else {
         let mut join_set = JoinSet::new();
         for subgraph_client in amm_subgraph_clients.iter() {
+            if subgraph_client.chain_id() != campaign.target_chain_id {
+                continue;
+            }
             let subgraph_client = subgraph_client.clone();
             let pool_address = campaign.pool_address;
             join_set.spawn(async move {

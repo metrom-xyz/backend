@@ -64,9 +64,9 @@ pub struct BlockTimestamp;
 #[derive(GraphQLQuery)]
 #[graphql(
     schema_path = "graphql/metrom-subgraph/schema.json",
-    query_path = "graphql/metrom-subgraph/factory-deployment-block.gql"
+    query_path = "graphql/metrom-subgraph/metrom-deployment-block.gql"
 )]
-pub struct FactoryDeploymentBlock;
+pub struct MetromDeploymentBlock;
 
 #[derive(GraphQLQuery)]
 #[graphql(

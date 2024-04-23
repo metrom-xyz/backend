@@ -19,6 +19,7 @@ use ethers::{
     signers::{LocalWallet, Signer, WalletError},
 };
 use num_traits::ToPrimitive;
+use subgraph::AmmSubgraphOps;
 use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
 use tracing::subscriber::SetGlobalDefaultError;
@@ -120,6 +121,22 @@ async fn run_migrations(db_connection_string: String) -> Result<(), JoinError> {
     }).await
 }
 
+fn get_amm_subgraph_clients(
+    config: &Config,
+) -> Result<Arc<Vec<Arc<AmmSubgraphClient>>>, SubgraphClientError> {
+    let mut amm_subgraph_clients = vec![];
+
+    for (chain_id, chain_config) in config.chain_configs.iter() {
+        for (amm, url) in chain_config.subgraphs.amms.iter() {
+            amm_subgraph_clients.push(
+                AmmSubgraphClient::new(chain_id.clone(), amm.clone(), url.clone()).map(Arc::new)?,
+            );
+        }
+    }
+
+    Ok(Arc::new(amm_subgraph_clients))
+}
+
 #[derive(Error, Debug)]
 enum GetUpdaterContractError {
     #[error("Could not build updater wallet from private key")]
@@ -153,8 +170,6 @@ enum StartChainWatcherError {
     BlocksSubgraphClient(#[source] SubgraphClientError),
     #[error("Could not build Metrom subgraph client")]
     MetromSubgraphClient(#[source] SubgraphClientError),
-    #[error("Could not build AMM subgraph client")]
-    AmmSubgraphClient(#[source] SubgraphClientError),
     #[error("Could not parse update schedule")]
     UpdateSchedule(#[source] cron::error::Error),
     #[error("Could not parse epoch schedule")]
@@ -163,11 +178,12 @@ enum StartChainWatcherError {
     UpdaterContract(#[source] GetUpdaterContractError),
 }
 
-async fn start_chain_watcher<D: MetromDb>(
+async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
     db: D,
     s3: Arc<S3Client>,
     chain_id: BigUint,
     config: ChainConfig,
+    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), StartChainWatcherError> {
     let blocks_subgraph_client = BlocksSubgraphClient::new(config.subgraphs.blocks)
         .map(Arc::new)
@@ -177,14 +193,6 @@ async fn start_chain_watcher<D: MetromDb>(
         MetromSubgraphClient::new(chain_id.clone(), config.subgraphs.metrom)
             .map(Arc::new)
             .map_err(StartChainWatcherError::MetromSubgraphClient)?;
-
-    let mut amm_subgraph_clients = vec![];
-    for (amm, subgraph_url) in config.subgraphs.amms.into_iter() {
-        let client = AmmSubgraphClient::new(chain_id.clone(), amm, subgraph_url)
-            .map(Arc::new)
-            .map_err(StartChainWatcherError::AmmSubgraphClient)?;
-        amm_subgraph_clients.push(client);
-    }
 
     let update_schedule = config
         .update_schedule
@@ -215,16 +223,17 @@ async fn start_chain_watcher<D: MetromDb>(
         config.reorg_offset,
         blocks_subgraph_client,
         metrom_subgraph_client,
-        Arc::new(amm_subgraph_clients),
+        amm_subgraph_clients.clone(),
     )
     .await;
 
     Ok(())
 }
 
-async fn start_chain_watchers<D: MetromDb>(
+async fn start_chain_watchers<D: MetromDb, A: AmmSubgraphOps>(
     db: D,
     s3: Arc<S3Client>,
+    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
     configs: HashMap<BigUint, ChainConfig>,
 ) {
     let mut join_set = JoinSet::new();
@@ -235,6 +244,7 @@ async fn start_chain_watchers<D: MetromDb>(
             s3.clone(),
             chain_id,
             chain_config,
+            amm_subgraph_clients.clone(),
         ));
     }
 
@@ -253,6 +263,10 @@ pub async fn start() {
         get_config().await,
         |err| tracing::error!(error=?err,"Could not read config")
     );
+    let amm_subgraph_clients = unwrap_or_exit_with_message!(
+        get_amm_subgraph_clients(&config),
+        |err| tracing::error!(error=?err,"Could not get AMM subgraph clients")
+    );
     let s3 = unwrap_or_exit_with_message!(
         S3Client::new(config.environment, config.s3)
             .await
@@ -267,5 +281,5 @@ pub async fn start() {
         run_migrations(config.db_connection_string).await,
         |err| tracing::error!(error = ?err, "Could not execute pending migrations")
     );
-    start_chain_watchers(db, s3, config.chain_configs).await;
+    start_chain_watchers(db, s3, amm_subgraph_clients, config.chain_configs).await;
 }

@@ -26,6 +26,7 @@ pub struct Checkpoint {
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Campaign {
     pub chain_id: BigUint,
+    pub target_chain_id: BigUint,
     pub address: Address,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,

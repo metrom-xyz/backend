@@ -17,16 +17,13 @@ query NewCampaignsInBlocksRange(
         }
     ) {
         id
-        initializeEvent {
+        createEvent {
+            chainId
             from
             to
             pool
-            rewards {
-                token {
-                    id
-                }
-                amount
-            }
+            rewardTokens
+            rewardAmounts
         }
     }
 }

@@ -4,6 +4,7 @@ diesel::table! {
     campaigns (chain_id, address) {
         chain_id -> Numeric,
         address -> Bytea,
+        target_chain_id -> Numeric,
         from -> Timestamp,
         to -> Timestamp,
         pool_address -> Bytea,

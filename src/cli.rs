@@ -77,7 +77,8 @@ pub async fn run() {
         .unwrap();
 
     let mut campaign = Campaign {
-        chain_id,
+        chain_id: chain_id.clone(),
+        target_chain_id: chain_id,
         address: Address(
             "0x0000000000000000000000000000000000000000"
                 .parse::<ethers::types::Address>()
