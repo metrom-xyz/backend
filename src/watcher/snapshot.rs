@@ -64,6 +64,8 @@ pub async fn snapshot<D: MetromDb>(
     chain_id: BigUint,
     snapshot_time: NaiveDateTime,
 ) -> Result<(), SnapshotError> {
+    tracing::info!("Running snapshotter");
+
     tracing::debug!("Resolving from block");
     let snapshottable_campaigns = db
         .get_snapshottable_campaigns(&chain_id)

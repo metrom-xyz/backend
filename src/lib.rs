@@ -100,6 +100,7 @@ async fn get_config() -> Result<Config, GetConfigError> {
             .ok_or(GetConfigError::ProjectDir)?
     };
 
+    tracing::info!(path = path.to_str(), "Reading config");
     let file = File::open(path).map_err(GetConfigError::Open)?;
 
     serde_yaml::from_reader(file).map_err(GetConfigError::Deserialize)
@@ -116,7 +117,7 @@ async fn run_migrations(db_connection_string: String) -> Result<(), JoinError> {
                         exit(1);
                     }
                 };
-            tracing::debug!("Running pending migrations");
+            tracing::info!("Running pending migrations");
             async_wrapper.run_pending_migrations(MIGRATIONS).unwrap();
     }).await
 }
@@ -126,6 +127,7 @@ fn get_amm_subgraph_clients(
 ) -> Result<Arc<Vec<Arc<AmmSubgraphClient>>>, SubgraphClientError> {
     let mut amm_subgraph_clients = vec![];
 
+    tracing::info!("Getting AMM subgraph clients");
     for (chain_id, chain_config) in config.chain_configs.iter() {
         for (amm, url) in chain_config.subgraphs.amms.iter() {
             amm_subgraph_clients.push(
@@ -145,12 +147,14 @@ enum GetUpdaterContractError {
     Provider(#[source] url::ParseError),
 }
 
-async fn get_updater_contract(
+async fn get_metrom_contract(
     chain_id: &BigUint,
     rpc_url: String,
     updater_pk: String,
     address: Address,
 ) -> Result<MetromContract, GetUpdaterContractError> {
+    tracing::info!("Getting Metrom contract");
+
     let updater_wallet = updater_pk
         .parse::<LocalWallet>()
         .map_err(GetUpdaterContractError::UpdaterWallet)?
@@ -204,7 +208,7 @@ async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
         .parse::<Schedule>()
         .map_err(StartChainWatcherError::EpochSchedule)?;
 
-    let updater_contract = get_updater_contract(
+    let updater_contract = get_metrom_contract(
         &chain_id,
         config.rpc_url,
         config.updater_private_key,
@@ -213,6 +217,7 @@ async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
     .await
     .map_err(StartChainWatcherError::UpdaterContract)?;
 
+    tracing::info!("Starting chain watcher for chain id {}", chain_id);
     watch(
         db.clone(),
         s3.clone(),

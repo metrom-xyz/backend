@@ -54,6 +54,8 @@ pub async fn update<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     blocks_subgraph_client: Arc<B>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), UpdateError> {
+    tracing::info!("Running updater");
+
     tracing::debug!("Getting updatable campaigns from the database");
     let updatable_campaigns = db
         .get_updatable_campaigns(&chain_id, &to_block)
@@ -66,7 +68,7 @@ pub async fn update<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             updatable_campaigns.len()
         );
     } else {
-        tracing::debug!("No updatable campaigns found, returning early");
+        tracing::info!("No updatable campaigns found, returning early");
         return Ok(());
     }
 
@@ -160,7 +162,7 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         .map_err(UpdateCampaignError::ResolveAmmSubgraphClient)?;
 
     let positions = if let None = campaign.update_block_number {
-        tracing::debug!("Activating campaign");
+        tracing::info!("Activating campaign");
 
         tracing::debug!(
             from_block = %from_block.number,
@@ -243,13 +245,12 @@ pub async fn process_updates(
     positions: Vec<Position>,
     updates: Vec<PoolUpdate>,
 ) -> Result<Vec<Position>, UpdateCampaignError> {
-    let mut positions_by_id =
-        positions
-            .into_iter()
-            .fold(HashMap::new(), |mut map, position| {
-                map.insert(position.id.clone(), position);
-                map
-            });
+    let mut positions_by_id = positions
+        .into_iter()
+        .fold(HashMap::new(), |mut map, position| {
+            map.insert(position.id.clone(), position);
+            map
+        });
 
     for update in updates.into_iter() {
         match update {
@@ -266,7 +267,5 @@ pub async fn process_updates(
         }
     }
 
-    Ok(positions_by_id
-        .into_values()
-        .collect::<Vec<Position>>())
+    Ok(positions_by_id.into_values().collect::<Vec<Position>>())
 }

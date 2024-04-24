@@ -34,6 +34,8 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
     to_block: BigUint,
     metrom_subgraph_client: Arc<M>,
 ) -> Result<(), IndexError> {
+    tracing::info!("Indexing new campaigns");
+
     tracing::debug!("Resolving from block");
     let from_block = resolve_from_block(db.clone(), &chain_id, metrom_subgraph_client.clone())
         .await
@@ -62,6 +64,10 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
         );
         new_campaigns.push(new_campaign);
         new_rewards.extend(new_campaign_rewards);
+    }
+
+    if new_campaigns.len() > 0 {
+        tracing::info!("{} campaigns indexed", new_campaigns.len());
     }
 
     db.advance_indexing(&chain_id, &to_block, &new_campaigns, &new_rewards)
