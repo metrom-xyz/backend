@@ -29,13 +29,13 @@ use tracing_subscriber::{
 };
 
 use crate::{
-    contracts::metrom_campaigns_batch_updater::MetromCampaignsBatchUpdater,
+    contracts::metrom::Metrom,
     db::Db,
     s3::S3Client,
     subgraph::{
         AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient, SubgraphClientError,
     },
-    types::{Address, BigUint, ChainConfig, Config, UpdaterContract},
+    types::{Address, BigUint, ChainConfig, Config, MetromContract},
     watcher::watch,
 };
 
@@ -150,7 +150,7 @@ async fn get_updater_contract(
     rpc_url: String,
     updater_pk: String,
     address: Address,
-) -> Result<UpdaterContract, GetUpdaterContractError> {
+) -> Result<MetromContract, GetUpdaterContractError> {
     let updater_wallet = updater_pk
         .parse::<LocalWallet>()
         .map_err(GetUpdaterContractError::UpdaterWallet)?
@@ -161,7 +161,7 @@ async fn get_updater_contract(
 
     let signer = Arc::new(SignerMiddleware::new(provider, updater_wallet));
 
-    Ok(MetromCampaignsBatchUpdater::new(address.0, signer))
+    Ok(Metrom::new(address.0, signer))
 }
 
 #[derive(Error, Debug)]

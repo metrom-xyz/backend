@@ -1,9 +1,9 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    campaigns (chain_id, address) {
+    campaigns (chain_id, id) {
         chain_id -> Numeric,
-        address -> Bytea,
+        id -> Bytea,
         target_chain_id -> Numeric,
         from -> Timestamp,
         to -> Timestamp,
@@ -24,10 +24,10 @@ diesel::table! {
 }
 
 diesel::table! {
-    positions (chain_id, campaign_address, subgraph_id) {
+    positions (chain_id, campaign_id, id) {
         chain_id -> Numeric,
-        campaign_address -> Bytea,
-        subgraph_id -> Bytea,
+        campaign_id -> Bytea,
+        id -> Bytea,
         owner -> Bytea,
         direct -> Bool,
         lower_tick -> Numeric,
@@ -39,9 +39,9 @@ diesel::table! {
 }
 
 diesel::table! {
-    rewards (chain_id, campaign_address) {
+    rewards (chain_id, campaign_id) {
         chain_id -> Numeric,
-        campaign_address -> Bytea,
+        campaign_id -> Bytea,
         token -> Bytea,
         amount -> Numeric,
     }

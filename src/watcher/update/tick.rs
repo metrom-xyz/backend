@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use thiserror::Error;
 
-use crate::types::{Campaign, Position, TickUpdate, UpdatePositionWeightError};
+use crate::types::{Bytes, Campaign, Position, TickUpdate, UpdatePositionWeightError};
 
 #[derive(Error, Debug)]
 pub enum ProcessTickUpdateError {
@@ -12,10 +12,10 @@ pub enum ProcessTickUpdateError {
     UpdatePositionWeight(#[source] UpdatePositionWeightError),
 }
 
-#[tracing::instrument(skip_all, fields(campaign_address = %campaign.address, update_block = %update.block_number))]
+#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, update_block = %update.block_number))]
 pub fn process_tick_update(
     campaign: &mut Campaign,
-    positions: &mut HashMap<Vec<u8>, Position>,
+    positions: &mut HashMap<Bytes, Position>,
     update: TickUpdate,
 ) -> Result<(), ProcessTickUpdateError> {
     let current_pool_tick = campaign

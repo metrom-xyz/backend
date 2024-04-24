@@ -6,7 +6,7 @@ use metrom_backend::{
     subgraph::{
         AmmSubgraphClient, AsyncAmmSubgraphOps, AsyncBlocksSubgraphOps, BlocksSubgraphClient,
     },
-    types::{Address, BigUint, /* BlockNumberAndTime, */ Campaign},
+    types::{Address, BigUint, Bytes, Campaign},
     watcher::{get_weighted_lps, process_updates},
 };
 use num_traits::{FromPrimitive, ToPrimitive};
@@ -79,11 +79,7 @@ pub async fn run() {
     let mut campaign = Campaign {
         chain_id: chain_id.clone(),
         target_chain_id: chain_id,
-        address: Address(
-            "0x0000000000000000000000000000000000000000"
-                .parse::<ethers::types::Address>()
-                .unwrap(),
-        ),
+        id: "0x1".parse::<Bytes>().unwrap(),
         from: Local::now().naive_utc(),
         to: Local::now().naive_utc(),
         pool_address: pool,

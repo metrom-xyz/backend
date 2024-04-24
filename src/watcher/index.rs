@@ -57,7 +57,7 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
 
     for (new_campaign, new_campaign_rewards) in campaigns.into_iter() {
         tracing::debug!(
-            address = %new_campaign.address,
+            id = %new_campaign.id,
             "New campaign detected",
         );
         new_campaigns.push(new_campaign);

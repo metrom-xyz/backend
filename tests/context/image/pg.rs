@@ -22,10 +22,6 @@ impl Image {
 
         Self { envs }
     }
-
-    pub fn port() -> u16 {
-        PORT
-    }
 }
 
 impl testcontainers::Image for Image {

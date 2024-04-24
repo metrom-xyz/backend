@@ -21,7 +21,7 @@ use crate::{
     db::MetromDb,
     s3::S3Client,
     subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraphClient},
-    types::{BigUint, UpdaterContract},
+    types::{BigUint, MetromContract},
 };
 
 use self::{index::IndexError, update::UpdateError};
@@ -38,7 +38,7 @@ pub enum ChainTaskError {
 pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
     s3: Arc<S3Client>,
-    updater_contract: Arc<UpdaterContract>,
+    updater_contract: Arc<MetromContract>,
     chain_id: BigUint,
     update_schedule: Schedule,
     epoch_schedule: Schedule,

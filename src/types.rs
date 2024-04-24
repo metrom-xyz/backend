@@ -1,6 +1,7 @@
 mod address;
 mod bigint;
 mod biguint;
+mod bytes;
 mod config;
 pub mod db_schema;
 mod misc;
@@ -11,6 +12,8 @@ pub use address::Address;
 pub use bigint::BigInt;
 
 pub use biguint::BigUint;
+
+pub use bytes::Bytes;
 
 pub use models::Campaign;
 pub use models::Checkpoint;
@@ -29,4 +32,4 @@ pub use misc::PoolUpdate;
 pub use misc::PositionUpdate;
 pub use misc::Signer;
 pub use misc::TickUpdate;
-pub use misc::UpdaterContract;
+pub use misc::MetromContract;

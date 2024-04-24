@@ -95,10 +95,10 @@ impl S3Client {
     ) -> Result<(), UpdateSnapshotError> {
         let env_prefix = self.environment.get_s3_prefix();
         let campaign_chain_id = campaign.chain_id.clone();
-        let campaign_address = campaign.address;
+        let campaign_id = campaign.id.clone();
         let timestamp = timestamp.and_utc().timestamp();
 
-        let base_key = format!("{env_prefix}/{campaign_chain_id}/{campaign_address}");
+        let base_key = format!("{env_prefix}/{campaign_chain_id}/{campaign_id}");
         let meta_key = format!("{base_key}/{META_KEY}.json");
         let snapshot_key = format!("{base_key}/{SNAPSHOT_KEY}.json");
 

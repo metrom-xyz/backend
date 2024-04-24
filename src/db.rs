@@ -264,7 +264,7 @@ impl MetromDb for Db {
             .filter(
                 positions::chain_id
                     .eq(&campaign.chain_id)
-                    .and(positions::campaign_address.eq(&campaign.address)),
+                    .and(positions::campaign_id.eq(&campaign.id)),
             )
             .select(Position::as_select())
             .load(&mut connection)
@@ -293,8 +293,8 @@ impl MetromDb for Db {
                             .values(position)
                             .on_conflict((
                                 positions::chain_id,
-                                positions::campaign_address,
-                                positions::subgraph_id,
+                                positions::campaign_id,
+                                positions::id,
                             ))
                             .do_update()
                             .set(position)
@@ -307,7 +307,7 @@ impl MetromDb for Db {
                         .filter(
                             campaigns::chain_id
                                 .eq(&campaign.chain_id)
-                                .and(campaigns::address.eq(&campaign.address)),
+                                .and(campaigns::id.eq(&campaign.id)),
                         )
                         .set((
                             campaigns::update_block_number.eq(Some(&block.number)),
@@ -340,7 +340,7 @@ impl MetromDb for Db {
             .inner_join(
                 positions::table.on(campaigns::chain_id
                     .eq(positions::chain_id)
-                    .and(campaigns::address.eq(positions::campaign_address))),
+                    .and(campaigns::id.eq(positions::campaign_id))),
             )
             .filter(
                 campaigns::chain_id
@@ -367,7 +367,7 @@ impl MetromDb for Db {
             .filter(
                 rewards::chain_id
                     .eq(&campaign.chain_id)
-                    .and(rewards::campaign_address.eq(&campaign.address)),
+                    .and(rewards::campaign_id.eq(&campaign.id)),
             )
             .select(Reward::as_select())
             .load(&mut connection)
@@ -389,7 +389,7 @@ impl MetromDb for Db {
             .filter(
                 positions::chain_id
                     .eq(&campaign.chain_id)
-                    .and(positions::campaign_address.eq(&campaign.address))
+                    .and(positions::campaign_id.eq(&campaign.id))
                     .and(positions::weight.gt(BigUint::zero())),
             )
             .select(Position::as_select())
@@ -410,7 +410,7 @@ impl MetromDb for Db {
                             .filter(
                                 campaigns::chain_id
                                     .eq(campaign.chain_id)
-                                    .and(campaigns::address.eq(campaign.address)),
+                                    .and(campaigns::id.eq(campaign.id)),
                             )
                             .execute(tx_connection)
                             .await?;

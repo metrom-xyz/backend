@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use async_trait::async_trait;
-use ethers::utils::hex::{FromHexError, ToHexExt};
+use ethers::utils::hex::ToHexExt;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
     middleware::NoOpMiddleware,
@@ -14,7 +14,9 @@ use thiserror::Error;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::{Address, BigInt, BigUint, Campaign, PoolUpdate, Position, PositionUpdate, TickUpdate},
+    types::{
+        Address, BigInt, BigUint, Bytes, Campaign, PoolUpdate, Position, PositionUpdate, TickUpdate,
+    },
 };
 
 use super::{
@@ -61,7 +63,7 @@ pub enum FetchInitialCampaignPositionsAtBlockError {
     #[error("No data in GraphQL response")]
     NoData,
     #[error("Error while parsing string {0} to subgraph id")]
-    ParseSubgraphId(String, #[source] FromHexError),
+    ParseSubgraphId(String, #[source] rustc_hex::FromHexError),
     #[error("Error while parsing string {0} to owner")]
     ParseOwner(String, #[source] rustc_hex::FromHexError),
     #[error("Error while converting negative liquidity {0} to big uint")]
@@ -83,7 +85,7 @@ pub enum FetchPoolUpdatesInBlocksRangeError {
     #[error("Error while parsing string {0} to position update owner")]
     ParseOwner(String, #[source] rustc_hex::FromHexError),
     #[error("Error while parsing string {0} to position subgraph id")]
-    ParseSubgraphId(String, #[source] FromHexError),
+    ParseSubgraphId(String, #[source] rustc_hex::FromHexError),
     #[error("Uknown pool update encountered: {0:?}")]
     UnknownUpdate(pool_updates_in_blocks_range::PoolUpdatesInBlocksRangeUpdates),
 }
@@ -257,13 +259,9 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
             };
 
             for raw_position in raw_positions.into_iter() {
-                let parsed_subgraph_id = ethers::utils::hex::decode(raw_position.id.clone())
-                    .map_err(|err| {
-                        FetchInitialCampaignPositionsAtBlockError::ParseSubgraphId(
-                            raw_position.id,
-                            err,
-                        )
-                    })?;
+                let parsed_id = raw_position.id.parse::<Bytes>().map_err(|err| {
+                    FetchInitialCampaignPositionsAtBlockError::ParseSubgraphId(raw_position.id, err)
+                })?;
 
                 let parsed_owner = raw_position.owner.parse::<Address>().map_err(|err| {
                     FetchInitialCampaignPositionsAtBlockError::ParseOwner(raw_position.owner, err)
@@ -277,8 +275,8 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
 
                 positions.push(Position {
                     chain_id: self.chain_id.clone(),
-                    campaign_address: campaign.address,
-                    subgraph_id: parsed_subgraph_id,
+                    campaign_id: campaign.id.clone(),
+                    id: parsed_id,
                     owner: parsed_owner,
                     direct: raw_position.direct,
                     lower_tick: raw_position.lower_tick,
@@ -366,13 +364,9 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                 } else if let (Some(liquidity_delta), Some(raw_position)) =
                     (raw_update.liquidity_delta, raw_update.position)
                 {
-                    let parsed_subgraph_id = ethers::utils::hex::decode(raw_position.id.clone())
-                        .map_err(|err| {
-                            FetchPoolUpdatesInBlocksRangeError::ParseSubgraphId(
-                                raw_position.id,
-                                err,
-                            )
-                        })?;
+                    let parsed_id = raw_position.id.parse::<Bytes>().map_err(|err| {
+                        FetchPoolUpdatesInBlocksRangeError::ParseSubgraphId(raw_position.id, err)
+                    })?;
 
                     let parsed_owner = raw_position.owner.parse::<Address>().map_err(|err| {
                         FetchPoolUpdatesInBlocksRangeError::ParseOwner(raw_position.owner, err)
@@ -380,7 +374,7 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
 
                     updates.push(PoolUpdate::Position(PositionUpdate {
                         block_number,
-                        subgraph_id: parsed_subgraph_id,
+                        id: parsed_id,
                         owner: parsed_owner,
                         lower_tick: raw_position.lower_tick,
                         upper_tick: raw_position.upper_tick,

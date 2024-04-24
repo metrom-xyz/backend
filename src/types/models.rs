@@ -7,6 +7,7 @@ use super::{
     address::Address,
     bigint::BigInt,
     biguint::BigUint,
+    bytes::Bytes,
     db_schema::{campaigns, checkpoints, positions, rewards},
 };
 
@@ -21,13 +22,13 @@ pub struct Checkpoint {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, PartialEq)]
 #[diesel(table_name = campaigns)]
-#[diesel(primary_key(chain_id, address))]
+#[diesel(primary_key(chain_id, id))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Campaign {
     pub chain_id: BigUint,
+    pub id: Bytes,
     pub target_chain_id: BigUint,
-    pub address: Address,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub pool_address: Address,
@@ -39,12 +40,12 @@ pub struct Campaign {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
 #[diesel(table_name = rewards)]
-#[diesel(primary_key(chain_id, campaign_address))]
+#[diesel(primary_key(chain_id, campaign_id))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Reward {
     pub chain_id: BigUint,
-    pub campaign_address: Address,
+    pub campaign_id: Bytes,
     pub token: Address,
     pub amount: BigUint,
 }
@@ -57,13 +58,13 @@ pub enum UpdatePositionWeightError {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
 #[diesel(table_name = positions)]
-#[diesel(primary_key(chain_id, campaign_address, subgraph_id))]
+#[diesel(primary_key(chain_id, campaign_id, id))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Position {
     pub chain_id: BigUint,
-    pub campaign_address: Address,
-    pub subgraph_id: Vec<u8>,
+    pub campaign_id: Bytes,
+    pub id: Bytes,
     pub owner: Address,
     pub direct: bool,
     pub lower_tick: BigInt,

@@ -4,7 +4,7 @@ use num_traits::{CheckedSub, Signed};
 use thiserror::Error;
 
 use crate::types::{
-    BigInt, BigUint, Campaign, Position, PositionUpdate, UpdatePositionWeightError,
+    BigInt, BigUint, Bytes, Campaign, Position, PositionUpdate, UpdatePositionWeightError,
 };
 
 #[derive(Error, Debug)]
@@ -23,10 +23,10 @@ pub enum ProcessPositionUpdateError {
     UpdateWeight(#[source] UpdatePositionWeightError),
 }
 
-#[tracing::instrument(skip_all, fields(campaign_address = %campaign.address, update_block = %update.block_number))]
+#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, update_block = %update.block_number))]
 pub fn process_position_update(
     campaign: &Campaign,
-    positions_by_subgraph_id: &mut HashMap<Vec<u8>, Position>,
+    positions_by_id: &mut HashMap<Bytes, Position>,
     update: PositionUpdate,
 ) -> Result<(), ProcessPositionUpdateError> {
     let pool_tick = campaign
@@ -34,7 +34,7 @@ pub fn process_position_update(
         .as_ref()
         .ok_or(ProcessPositionUpdateError::NoPoolTick)?;
 
-    if let Some(updated_position) = positions_by_subgraph_id.get_mut(&update.subgraph_id) {
+    if let Some(updated_position) = positions_by_id.get_mut(&update.id) {
         tracing::debug!("Updating previously registered position");
 
         let delta_uint = BigUint(update.delta.abs().to_biguint().ok_or(
@@ -66,12 +66,12 @@ pub fn process_position_update(
             .ok_or(ProcessPositionUpdateError::NegativeBurn)?;
 
         tracing::debug!("Adding new position");
-        positions_by_subgraph_id.insert(
-            update.subgraph_id.clone(),
+        positions_by_id.insert(
+            update.id.clone(),
             Position {
                 chain_id: campaign.chain_id.clone(),
-                campaign_address: campaign.address,
-                subgraph_id: update.subgraph_id,
+                campaign_id: campaign.id.clone(),
+                id: update.id,
                 owner: update.owner,
                 lower_tick: update.lower_tick,
                 upper_tick: update.upper_tick,

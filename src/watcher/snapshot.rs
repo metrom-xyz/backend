@@ -15,10 +15,10 @@ use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
 use crate::{
-    contracts::metrom_campaigns_batch_updater::Update,
+    contracts::metrom::DistributeRewardsBundle,
     db::{MetromDb, ReadDbError, WriteDbError},
     s3::{S3Client, UpdateSnapshotError},
-    types::{Address, BigUint, Campaign, Position, Reward, Signer, UpdaterContract},
+    types::{Address, BigUint, Campaign, MetromContract, Position, Reward, Signer},
 };
 
 const NULL_BYTES32: [u8; 32] = [0; 32];
@@ -60,7 +60,7 @@ pub enum SnapshotError {
 pub async fn snapshot<D: MetromDb>(
     db: D,
     s3: Arc<S3Client>,
-    updater_contract: Arc<UpdaterContract>,
+    updater_contract: Arc<MetromContract>,
     chain_id: BigUint,
     snapshot_time: NaiveDateTime,
 ) -> Result<(), SnapshotError> {
@@ -129,7 +129,7 @@ pub async fn snapshot<D: MetromDb>(
         updates
             .into_iter()
             .fold((vec![], vec![]), |mut acc, update| {
-                acc.0.push(update.on_chain_update);
+                acc.0.push(update.on_chain_rewards_distribution);
                 if update.ended {
                     acc.1.push(update.campaign);
                 }
@@ -138,7 +138,7 @@ pub async fn snapshot<D: MetromDb>(
 
     // FIXME: this should probably be automatically retried in case an error happens
     updater_contract
-        .batch_update(on_chain_updates)
+        .distribute_rewards(on_chain_updates)
         .send()
         .await
         .map_err(SnapshotError::BatchUpdate)?;
@@ -164,15 +164,17 @@ pub enum SnapshotCampaignError {
     EpochDuration(#[source] GetElapsedSecondsError),
     #[error("Could not update S3 snapshot")]
     UpdateSnapshot(#[source] UpdateSnapshotError),
+    #[error("Could not convert campaign id to bytes32")]
+    CampaignIdToBytes32,
 }
 
 pub struct CampaignSnapshotOutput {
     pub campaign: Campaign,
-    pub on_chain_update: Update,
+    pub on_chain_rewards_distribution: DistributeRewardsBundle,
     pub ended: bool,
 }
 
-#[tracing::instrument(skip_all, fields(campaign_address = %campaign.address))]
+#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
 async fn snapshot_campaign<D: MetromDb>(
     db: D,
     s3: Arc<S3Client>,
@@ -228,17 +230,23 @@ async fn snapshot_campaign<D: MetromDb>(
         .await
         .map_err(SnapshotCampaignError::UpdateSnapshot)?;
 
+    let campaign_id_bytes32 = campaign
+        .id
+        .clone()
+        .to_bytes32()
+        .ok_or(SnapshotCampaignError::CampaignIdToBytes32)?;
+
     Ok(get_merkle_root(leaves)
-        .map(|root| Update {
-            camapaign: campaign.address.0,
+        .map(|root| DistributeRewardsBundle {
+            campaign_id: campaign_id_bytes32,
+            root: root,
             // FIXME: this should actually be the hash of the data,
             // this is just placeholder
-            data_hash: NULL_BYTES32,
-            tree_root: root,
+            data: NULL_BYTES32,
         })
-        .map(|on_chain_update| CampaignSnapshotOutput {
+        .map(|on_chain_rewards_distribution| CampaignSnapshotOutput {
             campaign,
-            on_chain_update,
+            on_chain_rewards_distribution,
             ended: campaign_progress == *MILLION_BIG_UINT,
         }))
 }

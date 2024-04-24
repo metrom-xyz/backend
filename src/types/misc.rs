@@ -5,11 +5,11 @@ use ethers::{
     signers::LocalWallet,
 };
 
-use crate::contracts::metrom_campaigns_batch_updater::MetromCampaignsBatchUpdater;
+use crate::{contracts::metrom::Metrom, types::Bytes};
 
 use super::{Address, BigInt, BigUint};
 pub type Signer = SignerMiddleware<Provider<Http>, LocalWallet>;
-pub type UpdaterContract = MetromCampaignsBatchUpdater<Signer>;
+pub type MetromContract = Metrom<Signer>;
 
 #[derive(Clone)]
 pub struct BlockNumberAndTime {
@@ -19,7 +19,7 @@ pub struct BlockNumberAndTime {
 
 pub struct PositionUpdate {
     pub block_number: BigUint,
-    pub subgraph_id: Vec<u8>,
+    pub id: Bytes,
     pub owner: Address,
     pub lower_tick: BigInt,
     pub upper_tick: BigInt,
