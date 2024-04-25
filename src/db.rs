@@ -104,9 +104,7 @@ impl Db {
         let pool = Pool::builder(AsyncDieselConnectionManager::<AsyncPgConnection>::new(url))
             .build()
             .map_err(ConnectError::BuildConnectionPool)?;
-
-        pool.get().await.map_err(ConnectError::GetConnection)?;
-
+        let _ = pool.get().await.map_err(ConnectError::GetConnection)?;
         Ok(Self {
             connection_pool: pool,
         })
