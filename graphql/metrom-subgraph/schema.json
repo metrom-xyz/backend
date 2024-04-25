@@ -12110,50 +12110,227 @@
                             }
                         },
                         {
-                            "args": [],
+                            "args": [
+                                {
+                                    "defaultValue": "0",
+                                    "description": null,
+                                    "name": "skip",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": "100",
+                                    "description": null,
+                                    "name": "first",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderBy",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "InitializeEvent_orderBy",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderDirection",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "OrderDirection",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "where",
+                                    "type": {
+                                        "kind": "INPUT_OBJECT",
+                                        "name": "InitializeEvent_filter",
+                                        "ofType": null
+                                    }
+                                }
+                            ],
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent",
+                            "name": "initializeEvents",
                             "type": {
                                 "kind": "NON_NULL",
                                 "name": null,
                                 "ofType": {
-                                    "kind": "OBJECT",
-                                    "name": "InitializeEvent",
-                                    "ofType": null
+                                    "kind": "LIST",
+                                    "name": null,
+                                    "ofType": {
+                                        "kind": "NON_NULL",
+                                        "name": null,
+                                        "ofType": {
+                                            "kind": "OBJECT",
+                                            "name": "InitializeEvent",
+                                            "ofType": null
+                                        }
+                                    }
                                 }
                             }
                         },
                         {
-                            "args": [],
+                            "args": [
+                                {
+                                    "defaultValue": "0",
+                                    "description": null,
+                                    "name": "skip",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": "100",
+                                    "description": null,
+                                    "name": "first",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderBy",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "CreateCampaignEvent_orderBy",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderDirection",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "OrderDirection",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "where",
+                                    "type": {
+                                        "kind": "INPUT_OBJECT",
+                                        "name": "CreateCampaignEvent_filter",
+                                        "ofType": null
+                                    }
+                                }
+                            ],
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "createCampaignEvent",
+                            "name": "createCampaignEvents",
                             "type": {
                                 "kind": "NON_NULL",
                                 "name": null,
                                 "ofType": {
-                                    "kind": "OBJECT",
-                                    "name": "CreateCampaignEvent",
-                                    "ofType": null
+                                    "kind": "LIST",
+                                    "name": null,
+                                    "ofType": {
+                                        "kind": "NON_NULL",
+                                        "name": null,
+                                        "ofType": {
+                                            "kind": "OBJECT",
+                                            "name": "CreateCampaignEvent",
+                                            "ofType": null
+                                        }
+                                    }
                                 }
                             }
                         },
                         {
-                            "args": [],
+                            "args": [
+                                {
+                                    "defaultValue": "0",
+                                    "description": null,
+                                    "name": "skip",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": "100",
+                                    "description": null,
+                                    "name": "first",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderBy",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "DistributeRewardEvent_orderBy",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderDirection",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "OrderDirection",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "where",
+                                    "type": {
+                                        "kind": "INPUT_OBJECT",
+                                        "name": "DistributeRewardEvent_filter",
+                                        "ofType": null
+                                    }
+                                }
+                            ],
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "distributeRewardEvent",
+                            "name": "distributeRewardEvents",
                             "type": {
                                 "kind": "NON_NULL",
                                 "name": null,
                                 "ofType": {
-                                    "kind": "OBJECT",
-                                    "name": "DistributeRewardEvent",
-                                    "ofType": null
+                                    "kind": "LIST",
+                                    "name": null,
+                                    "ofType": {
+                                        "kind": "NON_NULL",
+                                        "name": null,
+                                        "ofType": {
+                                            "kind": "OBJECT",
+                                            "name": "DistributeRewardEvent",
+                                            "ofType": null
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -13577,7 +13754,7 @@
                         {
                             "defaultValue": null,
                             "description": null,
-                            "name": "initializeEvent_",
+                            "name": "initializeEvents_",
                             "type": {
                                 "kind": "INPUT_OBJECT",
                                 "name": "InitializeEvent_filter",
@@ -13587,7 +13764,7 @@
                         {
                             "defaultValue": null,
                             "description": null,
-                            "name": "createCampaignEvent_",
+                            "name": "createCampaignEvents_",
                             "type": {
                                 "kind": "INPUT_OBJECT",
                                 "name": "CreateCampaignEvent_filter",
@@ -13597,7 +13774,7 @@
                         {
                             "defaultValue": null,
                             "description": null,
-                            "name": "distributeRewardEvent_",
+                            "name": "distributeRewardEvents_",
                             "type": {
                                 "kind": "INPUT_OBJECT",
                                 "name": "DistributeRewardEvent_filter",
@@ -13803,109 +13980,19 @@
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent"
+                            "name": "initializeEvents"
                         },
                         {
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent__id"
+                            "name": "createCampaignEvents"
                         },
                         {
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent__owner"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "initializeEvent__updater"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "initializeEvent__fee"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "initializeEvent__minimumCampaignDuration"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__id"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__chainId"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__owner"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__pool"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__from"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__to"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__specification"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent__id"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent__root"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent__data"
+                            "name": "distributeRewardEvents"
                         },
                         {
                             "deprecationReason": null,
@@ -23442,50 +23529,227 @@
                             }
                         },
                         {
-                            "args": [],
+                            "args": [
+                                {
+                                    "defaultValue": "0",
+                                    "description": null,
+                                    "name": "skip",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": "100",
+                                    "description": null,
+                                    "name": "first",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderBy",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "InitializeEvent_orderBy",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderDirection",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "OrderDirection",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "where",
+                                    "type": {
+                                        "kind": "INPUT_OBJECT",
+                                        "name": "InitializeEvent_filter",
+                                        "ofType": null
+                                    }
+                                }
+                            ],
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent",
+                            "name": "initializeEvents",
                             "type": {
                                 "kind": "NON_NULL",
                                 "name": null,
                                 "ofType": {
-                                    "kind": "OBJECT",
-                                    "name": "InitializeEvent",
-                                    "ofType": null
+                                    "kind": "LIST",
+                                    "name": null,
+                                    "ofType": {
+                                        "kind": "NON_NULL",
+                                        "name": null,
+                                        "ofType": {
+                                            "kind": "OBJECT",
+                                            "name": "InitializeEvent",
+                                            "ofType": null
+                                        }
+                                    }
                                 }
                             }
                         },
                         {
-                            "args": [],
+                            "args": [
+                                {
+                                    "defaultValue": "0",
+                                    "description": null,
+                                    "name": "skip",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": "100",
+                                    "description": null,
+                                    "name": "first",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderBy",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "CreateCampaignEvent_orderBy",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderDirection",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "OrderDirection",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "where",
+                                    "type": {
+                                        "kind": "INPUT_OBJECT",
+                                        "name": "CreateCampaignEvent_filter",
+                                        "ofType": null
+                                    }
+                                }
+                            ],
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "createCampaignEvent",
+                            "name": "createCampaignEvents",
                             "type": {
                                 "kind": "NON_NULL",
                                 "name": null,
                                 "ofType": {
-                                    "kind": "OBJECT",
-                                    "name": "CreateCampaignEvent",
-                                    "ofType": null
+                                    "kind": "LIST",
+                                    "name": null,
+                                    "ofType": {
+                                        "kind": "NON_NULL",
+                                        "name": null,
+                                        "ofType": {
+                                            "kind": "OBJECT",
+                                            "name": "CreateCampaignEvent",
+                                            "ofType": null
+                                        }
+                                    }
                                 }
                             }
                         },
                         {
-                            "args": [],
+                            "args": [
+                                {
+                                    "defaultValue": "0",
+                                    "description": null,
+                                    "name": "skip",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": "100",
+                                    "description": null,
+                                    "name": "first",
+                                    "type": {
+                                        "kind": "SCALAR",
+                                        "name": "Int",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderBy",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "DistributeRewardEvent_orderBy",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "orderDirection",
+                                    "type": {
+                                        "kind": "ENUM",
+                                        "name": "OrderDirection",
+                                        "ofType": null
+                                    }
+                                },
+                                {
+                                    "defaultValue": null,
+                                    "description": null,
+                                    "name": "where",
+                                    "type": {
+                                        "kind": "INPUT_OBJECT",
+                                        "name": "DistributeRewardEvent_filter",
+                                        "ofType": null
+                                    }
+                                }
+                            ],
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "distributeRewardEvent",
+                            "name": "distributeRewardEvents",
                             "type": {
                                 "kind": "NON_NULL",
                                 "name": null,
                                 "ofType": {
-                                    "kind": "OBJECT",
-                                    "name": "DistributeRewardEvent",
-                                    "ofType": null
+                                    "kind": "LIST",
+                                    "name": null,
+                                    "ofType": {
+                                        "kind": "NON_NULL",
+                                        "name": null,
+                                        "ofType": {
+                                            "kind": "OBJECT",
+                                            "name": "DistributeRewardEvent",
+                                            "ofType": null
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -24219,7 +24483,7 @@
                         {
                             "defaultValue": null,
                             "description": null,
-                            "name": "initializeEvent_",
+                            "name": "initializeEvents_",
                             "type": {
                                 "kind": "INPUT_OBJECT",
                                 "name": "InitializeEvent_filter",
@@ -24229,7 +24493,7 @@
                         {
                             "defaultValue": null,
                             "description": null,
-                            "name": "createCampaignEvent_",
+                            "name": "createCampaignEvents_",
                             "type": {
                                 "kind": "INPUT_OBJECT",
                                 "name": "CreateCampaignEvent_filter",
@@ -24239,7 +24503,7 @@
                         {
                             "defaultValue": null,
                             "description": null,
-                            "name": "distributeRewardEvent_",
+                            "name": "distributeRewardEvents_",
                             "type": {
                                 "kind": "INPUT_OBJECT",
                                 "name": "DistributeRewardEvent_filter",
@@ -24385,109 +24649,19 @@
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent"
+                            "name": "initializeEvents"
                         },
                         {
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent__id"
+                            "name": "createCampaignEvents"
                         },
                         {
                             "deprecationReason": null,
                             "description": null,
                             "isDeprecated": false,
-                            "name": "initializeEvent__owner"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "initializeEvent__updater"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "initializeEvent__fee"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "initializeEvent__minimumCampaignDuration"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__id"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__chainId"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__owner"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__pool"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__from"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__to"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "createCampaignEvent__specification"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent__id"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent__root"
-                        },
-                        {
-                            "deprecationReason": null,
-                            "description": null,
-                            "isDeprecated": false,
-                            "name": "distributeRewardEvent__data"
+                            "name": "distributeRewardEvents"
                         },
                         {
                             "deprecationReason": null,

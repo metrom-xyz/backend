@@ -49,7 +49,7 @@ pub struct ChainConfig {
     pub epoch_schedule: String,
     pub reorg_offset: BigUint,
     pub rpc_url: String,
-    pub batch_updater_contract_address: Address,
+    pub metrom_contract_address: Address,
     pub updater_private_key: String,
     pub subgraphs: SubgraphsConfig,
 }

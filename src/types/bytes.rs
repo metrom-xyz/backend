@@ -12,7 +12,7 @@ use diesel::{
 };
 use rustc_hex::{FromHex, ToHex};
 
-#[derive(FromSqlRow, AsExpression, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(FromSqlRow, AsExpression, Debug, Clone, Eq, PartialEq, Hash, PartialOrd, Ord)]
 #[diesel(sql_type = Bytea)]
 pub struct Bytes(Vec<u8>);
 

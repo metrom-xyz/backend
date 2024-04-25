@@ -118,7 +118,7 @@ async fn run_migrations(db_connection_string: String) -> Result<(), JoinError> {
                     }
                 };
             tracing::info!("Running pending migrations");
-            async_wrapper.run_pending_migrations(MIGRATIONS).unwrap();
+            async_wrapper.run_pending_migrations(MIGRATIONS).unwrap();            
     }).await
 }
 
@@ -140,7 +140,7 @@ fn get_amm_subgraph_clients(
 }
 
 #[derive(Error, Debug)]
-enum GetUpdaterContractError {
+enum GetMetromContractError {
     #[error("Could not build updater wallet from private key")]
     UpdaterWallet(#[source] WalletError),
     #[error("Could not build RPC provider")]
@@ -152,16 +152,16 @@ async fn get_metrom_contract(
     rpc_url: String,
     updater_pk: String,
     address: Address,
-) -> Result<MetromContract, GetUpdaterContractError> {
+) -> Result<MetromContract, GetMetromContractError> {
     tracing::info!("Getting Metrom contract");
 
     let updater_wallet = updater_pk
         .parse::<LocalWallet>()
-        .map_err(GetUpdaterContractError::UpdaterWallet)?
+        .map_err(GetMetromContractError::UpdaterWallet)?
         .with_chain_id(chain_id.to_u64().unwrap());
 
     let provider =
-        Provider::<Http>::try_from(rpc_url.clone()).map_err(GetUpdaterContractError::Provider)?;
+        Provider::<Http>::try_from(rpc_url.clone()).map_err(GetMetromContractError::Provider)?;
 
     let signer = Arc::new(SignerMiddleware::new(provider, updater_wallet));
 
@@ -179,7 +179,7 @@ enum StartChainWatcherError {
     #[error("Could not parse epoch schedule")]
     EpochSchedule(#[source] cron::error::Error),
     #[error("Could not get updater contract")]
-    UpdaterContract(#[source] GetUpdaterContractError),
+    UpdaterContract(#[source] GetMetromContractError),
 }
 
 async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
@@ -212,7 +212,7 @@ async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
         &chain_id,
         config.rpc_url,
         config.updater_private_key,
-        config.batch_updater_contract_address,
+        config.metrom_contract_address,
     )
     .await
     .map_err(StartChainWatcherError::UpdaterContract)?;

@@ -21,7 +21,8 @@ use crate::{
     types::{Address, BigUint, Campaign, MetromContract, Position, Reward, Signer},
 };
 
-const NULL_BYTES32: [u8; 32] = [0; 32];
+const BYTES32_NULL: [u8; 32] = [0; 32];
+const BYTES32_1: [u8; 32] = [1; 32];
 
 lazy_static! {
     static ref MILLION_BIG_UINT: BigUint =
@@ -244,7 +245,7 @@ async fn snapshot_campaign<D: MetromDb>(
             root: root,
             // FIXME: this should actually be the hash of the data,
             // this is just placeholder
-            data: NULL_BYTES32,
+            data: BYTES32_1,
         })
         .map(|on_chain_rewards_distribution| CampaignSnapshotOutput {
             campaign,
@@ -343,13 +344,13 @@ fn get_merkle_root(leaves: Vec<Leaf>) -> Option<[u8; 32]> {
 
         let initial_nodes_len = initial_nodes.len();
         let tree_size = initial_nodes_len * 2 - 1;
-        let mut tree = vec![NULL_BYTES32; tree_size - initial_nodes_len];
+        let mut tree = vec![BYTES32_NULL; tree_size - initial_nodes_len];
 
         for node in initial_nodes.into_iter().rev() {
             tree.push(node);
         }
 
-        for i in (0..tree_size - initial_nodes_len - 1).rev() {
+        for i in (0..tree_size - initial_nodes_len).rev() {
             let a = tree[i * 2 + 2];
             let b = tree[i * 2 + 1];
             tree[i] = keccak256(if a < b {

@@ -84,7 +84,7 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
                 continue;
             }
             Err(err) => {
-                tracing::error!(error = ?err, "An error occurred while checking if the next epoch should be processed");
+                tracing::error!(error = ?err, "An error occurred while checking if the next update should be processed");
             }
         }
 
@@ -201,7 +201,7 @@ async fn should_process_schedule(
         .ok_or(ShouldProcessSchedule::NoUpcoming)?
         .naive_utc();
 
-    if next_duration.num_seconds() < 0 {
+    if next_duration.num_seconds() <= 0 {
         Ok(Some(scheduled_time))
     } else if wait_until_next {
         let duration = next_duration

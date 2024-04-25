@@ -49,8 +49,8 @@ pub enum FetchBlockAtError {
     Errors(Vec<graphql_client::Error>),
     #[error("No data in GraphQL response")]
     NoData,
-    #[error("Expected 1 block to be returned, but {0} were received")]
-    MoreThanOneBlock(usize),
+    #[error("Expected {0} block to be returned, but {1} were received")]
+    InconsistentBlocksAmount(usize, usize),
     #[error("Error while parsing negative value {0} to block number")]
     NegativeNumber(BigInt),
     #[error("Error while parsing string {0} to block time")]
@@ -204,8 +204,11 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
         let raw_blocks = response.data.ok_or(FetchBlockAtError::NoData)?.blocks;
 
         let raw_blocks_len = raw_blocks.len();
-        if raw_blocks_len != 1 {
-            Err(FetchBlockAtError::MoreThanOneBlock(raw_blocks_len))?;
+        if raw_blocks_len != amount as usize {
+            Err(FetchBlockAtError::InconsistentBlocksAmount(
+                amount as usize,
+                raw_blocks_len,
+            ))?;
         }
 
         let raw_block = raw_blocks.last().unwrap();
