@@ -81,16 +81,10 @@ pub trait MetromDb: Clone + Send + 'static {
 
 #[derive(Error, Debug)]
 pub enum ConnectError {
-    #[error("Could not parse database connection string")]
-    ParseUrl(#[source] url::ParseError),
-    #[error("Could not connect to admin database")]
-    AdminConnect(#[source] ConnectionError),
-    #[error("Could not create application database")]
-    CreateDatabase(#[source] diesel::result::Error),
-    #[error("Could not grant privileges on application database")]
-    GrantPrivileges(#[source] diesel::result::Error),
     #[error("Could not build connection pool")]
     BuildConnectionPool(#[source] BuildError),
+    #[error("Could not get connection from pool")]
+    GetConnection(#[source] PoolError),
 }
 
 pub struct Db {
@@ -111,41 +105,7 @@ impl Db {
             .build()
             .map_err(ConnectError::BuildConnectionPool)?;
 
-        if let Err(err) = pool.get().await {
-            let parsed_url = url
-                .parse::<reqwest::Url>()
-                .map_err(ConnectError::ParseUrl)?;
-
-            let database = &parsed_url.path().chars().skip(1).collect::<String>();
-            let username = parsed_url.username();
-            tracing::debug!(
-                database,
-                error = ?err,
-                "Error connecting to database, trying to create it",
-            );
-
-            // connect to "postgres" database
-            let mut pg_db_parsed_url = parsed_url.clone();
-            pg_db_parsed_url.set_path("postgres");
-            let mut pg_db_connection = AsyncPgConnection::establish(pg_db_parsed_url.as_str())
-                .await
-                .map_err(ConnectError::AdminConnect)?;
-
-            // create database
-            diesel::sql_query(format!("CREATE DATABASE \"{}\";", database))
-                .execute(&mut pg_db_connection)
-                .await
-                .map_err(ConnectError::CreateDatabase)?;
-
-            // grant privileges
-            diesel::sql_query(format!(
-                "GRANT ALL PRIVILEGES ON DATABASE \"{}\" TO \"{}\";",
-                database, username
-            ))
-            .execute(&mut pg_db_connection)
-            .await
-            .map_err(ConnectError::GrantPrivileges)?;
-        }
+        pool.get().await.map_err(ConnectError::GetConnection)?;
 
         Ok(Self {
             connection_pool: pool,
