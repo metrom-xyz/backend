@@ -44,6 +44,12 @@ pub struct SubgraphsConfig {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct DbConfig {
+    pub connection_string: String,
+    pub ca_certificate_path: Option<String>
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ChainConfig {
     pub update_schedule: String,
     pub epoch_schedule: String,
@@ -58,6 +64,6 @@ pub struct ChainConfig {
 pub struct Config {
     pub environment: Environment,
     pub s3: S3Config,
-    pub db_connection_string: String,
+    pub db: DbConfig,
     pub chain_configs: HashMap<BigUint, ChainConfig>,
 }

@@ -1,4 +1,6 @@
-db_connection_string: postgresql://user:password@127.0.0.1:5432/metrom
+db:
+  connection_string: postgresql://user:password@127.0.0.1:5432/metrom
+  ca_certificate_path: /foo/bar
 s3:
   access_key_id: metrom-backend-test-access-key
   secret_access_key: metrom-backend-test-secret-key
@@ -12,6 +14,8 @@ chain_configs:
     epoch_schedule: "*/30 * * * * *"
     reorg_offset: 10
     rpc_url: https://alfajores-forno.celo-testnet.org
+    metrom_contract_address: 0x0000000000000000000000000000000000000000
+    updater_private_key: 0x0000000000000000000000000000000000000000000000000000000000000001
     subgraphs:
       metrom: https://api.studio.thegraph.com/query/68570/metrom-celo-alfajores/version/latest
       blocks: https://api.studio.thegraph.com/query/68570/metrom-blocks-celo-alfajores/version/latest

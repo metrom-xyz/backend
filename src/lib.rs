@@ -10,9 +10,6 @@ use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit,
 
 use cron::Schedule;
 use db::MetromDb;
-use diesel::Connection;
-use diesel_async::{async_connection_wrapper::AsyncConnectionWrapper, AsyncPgConnection};
-use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 use ethers::{
     middleware::SignerMiddleware,
     providers::{Http, Provider},
@@ -21,7 +18,7 @@ use ethers::{
 use num_traits::ToPrimitive;
 use subgraph::AmmSubgraphOps;
 use thiserror::Error;
-use tokio::task::{JoinError, JoinSet};
+use tokio::task::JoinSet;
 use tracing::subscriber::SetGlobalDefaultError;
 use tracing_subscriber::{
     filter::{FromEnvError, LevelFilter},
@@ -38,8 +35,6 @@ use crate::{
     types::{Address, BigUint, ChainConfig, Config, MetromContract},
     watcher::watch,
 };
-
-const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./migrations");
 
 macro_rules! unwrap_or_exit_with_message {
     ($res:expr, $before_exit:expr) => {{
@@ -104,22 +99,6 @@ async fn get_config() -> Result<Config, GetConfigError> {
     let file = File::open(path).map_err(GetConfigError::Open)?;
 
     serde_yaml::from_reader(file).map_err(GetConfigError::Deserialize)
-}
-
-async fn run_migrations(db_connection_string: String) -> Result<(), JoinError> {
-    tokio::task::spawn_blocking(move || {
-        tracing::debug!("Getting wrapped, migration-running, database connection");
-            let mut async_wrapper: AsyncConnectionWrapper<AsyncPgConnection> =
-                match AsyncConnectionWrapper::establish(&db_connection_string) {
-                    Ok(res) => res,
-                    Err(err) => {
-                        tracing::error!(error = ?err, "Could not get wrapped database connection necessary to run any pending migrations");
-                        exit(1);
-                    }
-                };
-            tracing::info!("Running pending migrations");
-            async_wrapper.run_pending_migrations(MIGRATIONS).unwrap();            
-    }).await
 }
 
 fn get_amm_subgraph_clients(
@@ -279,12 +258,8 @@ pub async fn start() {
         |err| tracing::error!(error=?err,"Could not get S3 client")
     );
     let db = unwrap_or_exit_with_message!(
-        Db::connect(&config.db_connection_string).await,
+        Db::connect(&config.db).await,
         |err| tracing::error!(error=?err,"Could not get database connection pool")
-    );
-    unwrap_or_exit_with_message!(
-        run_migrations(config.db_connection_string).await,
-        |err| tracing::error!(error = ?err, "Could not execute pending migrations")
     );
     start_chain_watchers(db, s3, amm_subgraph_clients, config.chain_configs).await;
 }
