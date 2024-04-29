@@ -7,7 +7,12 @@ query PoolNonZeroLiquidityPositionsAtBlock(
     positions(
         block: { number: $blockNumber }
         first: $pageSize
-        where: { pool: $poolAddress, id_gt: $lastId, liquidity_gt: "0" }
+        where: {
+            pool: $poolAddress
+            id_gt: $lastId
+            liquidity_gt: "0"
+            direct: false
+        }
     ) {
         id
         owner
