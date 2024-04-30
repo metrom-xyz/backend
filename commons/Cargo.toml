@@ -1,0 +1,17 @@
+[package]
+name = "metrom-commons"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bigdecimal = "0.4.3"
+chrono = "0.4.38"
+derive_more = "0.99.17"
+diesel = { version = "2.1.6", features = ["postgres", "serde_json", "numeric", "chrono"] }
+ethers = "2.0.14"
+num-bigint = "0.4.4"
+num-traits = "0.2.18"
+rustc-hex = "2.1.0"
+serde = { version = "1.0.199", features = ["derive"] }
+serde_json = "1.0.116"
+thiserror = "1.0.59"

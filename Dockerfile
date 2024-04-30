@@ -1,22 +1,24 @@
-FROM rust:slim-bookworm AS base
-RUN apt-get -y update
-RUN apt-get -y install pkg-config libssl-dev
+FROM rust:latest AS builder
 
 WORKDIR /metrom-backend
-RUN cargo init
+
 COPY Cargo.toml Cargo.toml
-RUN cargo fetch
 COPY src src
 COPY abis abis
-COPY migrations migrations
-COPY graphql graphql 
+COPY graphql graphql
 COPY build.rs build.rs
+
+RUN cargo fetch
 RUN cargo build --release --offline
 
-FROM rust:slim-bookworm AS runner
-RUN apt-get -y update
-RUN apt-get -y install libpq5
-COPY --from=base /metrom-backend/target/release/metrom-backend /metrom-backend
+FROM debian:latest
+
+RUN apt-get update
+RUN apt-get install -y libpq5
+RUN apt-get install -y ca-certificates
+RUN update-ca-certificates
+
+COPY --from=builder /metrom-backend/target/release/metrom-backend /metrom-backend
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH

@@ -1,0 +1,66 @@
+// @generated automatically by Diesel CLI.
+
+diesel::table! {
+    campaigns (chain_id, id) {
+        chain_id -> Numeric,
+        id -> Bytea,
+        target_chain_id -> Numeric,
+        from -> Timestamp,
+        to -> Timestamp,
+        pool_address -> Bytea,
+        pool_tick -> Nullable<Numeric>,
+        update_block_number -> Nullable<Numeric>,
+        update_block_timestamp -> Nullable<Timestamp>,
+        #[max_length = 32]
+        amm -> Nullable<Varchar>,
+    }
+}
+
+diesel::table! {
+    checkpoints (chain_id) {
+        chain_id -> Numeric,
+        block_number -> Numeric,
+    }
+}
+
+diesel::table! {
+    claims (chain_id, campaign_id, account, token) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        account -> Bytea,
+        token -> Bytea,
+        amount -> Numeric,
+    }
+}
+
+diesel::table! {
+    positions (chain_id, campaign_id, id) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        id -> Bytea,
+        owner -> Bytea,
+        direct -> Bool,
+        lower_tick -> Numeric,
+        upper_tick -> Numeric,
+        liquidity -> Numeric,
+        weight -> Numeric,
+        update_block -> Numeric,
+    }
+}
+
+diesel::table! {
+    rewards (chain_id, campaign_id) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        token -> Bytea,
+        amount -> Numeric,
+    }
+}
+
+diesel::allow_tables_to_appear_in_same_query!(
+    campaigns,
+    checkpoints,
+    claims,
+    positions,
+    rewards,
+);
