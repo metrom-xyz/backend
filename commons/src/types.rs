@@ -11,7 +11,7 @@ pub use bigint::BigInt;
 
 pub use biguint::BigUint;
 
-pub use bytes::Bytes;
+pub use bytes::{Bytes, Bytes32, Bytes32FromSqlError, Bytes32FromStrError};
 
 pub use models::Campaign;
 pub use models::Checkpoint;

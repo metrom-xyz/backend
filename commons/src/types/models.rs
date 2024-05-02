@@ -11,7 +11,7 @@ use super::{
     db_schema::{campaigns, checkpoints, claims, positions, rewards},
 };
 
-#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = checkpoints)]
 #[diesel(primary_key(chain_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
@@ -20,7 +20,7 @@ pub struct Checkpoint {
     pub block_number: BigUint,
 }
 
-#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = campaigns)]
 #[diesel(primary_key(chain_id, id))]
 #[diesel(treat_none_as_null = true)]
@@ -38,7 +38,7 @@ pub struct Campaign {
     pub amm: Option<String>,
 }
 
-#[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = rewards)]
 #[diesel(primary_key(chain_id, campaign_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
@@ -55,7 +55,7 @@ pub enum UpdatePositionWeightError {
     NegativeUpdateBlocksRange,
 }
 
-#[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = positions)]
 #[diesel(primary_key(chain_id, campaign_id, id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
@@ -90,7 +90,7 @@ impl Position {
     }
 }
 
-#[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, PartialEq)]
+#[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = claims)]
 #[diesel(primary_key(chain_id, campaign_id, account, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]

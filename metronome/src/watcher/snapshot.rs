@@ -1,14 +1,11 @@
 use std::{collections::HashMap, sync::Arc};
 
 use chrono::NaiveDateTime;
-use ethers::{
-    abi::{AbiEncode, Tokenizable},
-    contract::ContractError,
-    types::U256,
-    utils::keccak256,
-};
+use ethers::contract::ContractError;
 use lazy_static::lazy_static;
-use metrom_commons::{Address, BigUint, Campaign, Claim, Position, Reward};
+use metrom_commons::{
+    Address, BigUint, Campaign, Claim, MerkleTree, NewMerkleTreeError, Position, Reward,
+};
 use num_traits::FromPrimitive;
 use serde::Serialize;
 use thiserror::Error;
@@ -22,7 +19,6 @@ use crate::{
     types::{MetromContract, Signer},
 };
 
-const BYTES32_NULL: [u8; 32] = [0; 32];
 const BYTES32_1: [u8; 32] = [1; 32];
 
 lazy_static! {
@@ -96,7 +92,7 @@ pub async fn snapshot<D: MetromDb>(
             }
             Ok(task_result) => {
                 match task_result {
-                    Ok(Some(update)) => {
+                    Ok(update) => {
                         updates.push(update);
                     }
                     Err(err) => {
@@ -105,7 +101,6 @@ pub async fn snapshot<D: MetromDb>(
                             "An error occurred in a campaign snapshotting task",
                         );
                     }
-                    _ => {}
                 }
                 tracing::debug!("Snapshotting task finished");
             }
@@ -159,12 +154,13 @@ pub enum SnapshotCampaignError {
     EpochDuration(#[source] GetElapsedSecondsError),
     // #[error("Could not update S3 snapshot")]
     // UpdateSnapshot(#[source] UpdateSnapshotError),
+    #[error("Could build Merkle tree from claims array")]
+    BuildMerkleTree(#[source] NewMerkleTreeError),
     #[error("Could not convert campaign id to bytes32")]
     CampaignIdToBytes32,
 }
 
 struct Snapshot {
-    // campaign: Campaign,
     on_chain_update: DistributeRewardsBundle,
     claims: Vec<Claim>,
 }
@@ -176,7 +172,7 @@ async fn snapshot_campaign<D: MetromDb>(
     _s3: Arc<S3Client>,
     campaign: Campaign,
     snapshot_time: NaiveDateTime,
-) -> Result<Option<Snapshot>, SnapshotCampaignError> {
+) -> Result<Snapshot, SnapshotCampaignError> {
     tracing::debug!("Fetching non-zero weight positions");
     let positions = db
         .get_campaign_non_zero_weight_positions(&campaign)
@@ -224,9 +220,14 @@ async fn snapshot_campaign<D: MetromDb>(
         })
         .collect::<Vec<Claim>>();
 
+    // FIXME: should we keep this?
     // s3.update_snapshot(&campaign, &snapshot_time, &leaves)
     //     .await
     //     .map_err(SnapshotCampaignError::UpdateSnapshot)?;
+
+    let merkle_root = MerkleTree::new(&claims)
+        .map_err(SnapshotCampaignError::BuildMerkleTree)?
+        .root();
 
     let campaign_id_bytes32 = campaign
         .id
@@ -234,19 +235,18 @@ async fn snapshot_campaign<D: MetromDb>(
         .to_bytes32()
         .ok_or(SnapshotCampaignError::CampaignIdToBytes32)?;
 
-    Ok(get_merkle_root(&claims)
-        .map(|root| DistributeRewardsBundle {
-            campaign_id: campaign_id_bytes32,
-            root,
-            // FIXME: this should actually be the hash of the data,
-            // this is just placeholder
-            data: BYTES32_1,
-        })
-        .map(|on_chain_update| Snapshot {
-            // campaign,
-            on_chain_update,
-            claims,
-        }))
+    let on_chain_update = DistributeRewardsBundle {
+        campaign_id: campaign_id_bytes32,
+        root: *merkle_root,
+        // FIXME: this should actually be the hash of the data,
+        // this is just placeholder
+        data: BYTES32_1,
+    };
+
+    Ok(Snapshot {
+        on_chain_update,
+        claims,
+    })
 }
 
 #[tracing::instrument(skip_all)]
@@ -314,47 +314,4 @@ fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: BigUint) -> Ve
             amount: reward.amount.clone() * campaign_progress.clone() / MILLION_BIG_UINT.clone(),
         })
         .collect()
-}
-
-fn get_merkle_root(claims: &Vec<Claim>) -> Option<[u8; 32]> {
-    if claims.is_empty() {
-        None
-    } else {
-        let mut initial_nodes = claims
-            .into_iter()
-            .map(|claim| {
-                let encoded = [
-                    claim.account.into_token(),
-                    claim.token.into_token(),
-                    U256::from_big_endian(&claim.amount.to_bytes_be()).into_token(),
-                ]
-                .encode();
-                keccak256(keccak256(encoded).to_vec())
-            })
-            .collect::<Vec<[u8; 32]>>();
-        initial_nodes.sort();
-        if initial_nodes.len() % 2 != 0 {
-            initial_nodes.push(initial_nodes.last().cloned().unwrap())
-        }
-
-        let initial_nodes_len = initial_nodes.len();
-        let tree_size = initial_nodes_len * 2 - 1;
-        let mut tree = vec![BYTES32_NULL; tree_size - initial_nodes_len];
-
-        for node in initial_nodes.into_iter().rev() {
-            tree.push(node);
-        }
-
-        for i in (0..tree_size - initial_nodes_len).rev() {
-            let a = tree[i * 2 + 2];
-            let b = tree[i * 2 + 1];
-            tree[i] = keccak256(if a < b {
-                [a, b].concat()
-            } else {
-                [b, a].concat()
-            });
-        }
-
-        Some(tree[0])
-    }
 }
