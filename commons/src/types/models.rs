@@ -8,7 +8,9 @@ use super::{
     bigint::BigInt,
     biguint::BigUint,
     bytes::Bytes,
-    db_schema::{campaigns, checkpoints, claims, positions, rewards},
+    bytes32::Bytes32,
+    db_schema::{campaigns, checkpoints, claims, merkle_trees, positions, rewards},
+    raw_merkle_tree::RawMerkleTree,
 };
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
@@ -27,7 +29,7 @@ pub struct Checkpoint {
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Campaign {
     pub chain_id: BigUint,
-    pub id: Bytes,
+    pub id: Bytes32,
     pub target_chain_id: BigUint,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
@@ -44,7 +46,7 @@ pub struct Campaign {
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Reward {
     pub chain_id: BigUint,
-    pub campaign_id: Bytes,
+    pub campaign_id: Bytes32,
     pub token: Address,
     pub amount: BigUint,
 }
@@ -61,7 +63,7 @@ pub enum UpdatePositionWeightError {
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Position {
     pub chain_id: BigUint,
-    pub campaign_id: Bytes,
+    pub campaign_id: Bytes32,
     pub id: Bytes,
     pub owner: Address,
     pub direct: bool,
@@ -96,8 +98,18 @@ impl Position {
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Claim {
     pub chain_id: BigUint,
-    pub campaign_id: Bytes,
+    pub campaign_id: Bytes32,
     pub account: Address,
     pub token: Address,
     pub amount: BigUint,
+}
+
+#[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
+#[diesel(table_name = merkle_trees)]
+#[diesel(primary_key(chain_id, campaign_id))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct MerkleTree {
+    pub chain_id: BigUint,
+    pub campaign_id: Bytes32,
+    pub data: RawMerkleTree,
 }

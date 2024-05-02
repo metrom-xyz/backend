@@ -12,8 +12,8 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::{
-    db_schema::{campaigns, checkpoints, claims, positions, rewards},
-    BigUint, Campaign, Checkpoint, Claim, Position, Reward,
+    db_schema::{campaigns, checkpoints, claims, merkle_trees, positions, rewards},
+    BigUint, Campaign, Checkpoint, Claim, MerkleTree, Position, Reward,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -82,7 +82,11 @@ pub trait MetromDb: Clone + Send + 'static {
         campaign: &Campaign,
     ) -> Result<Vec<Position>, ReadDbError>;
 
-    async fn update_claims(&self, claims: Vec<Claim>) -> Result<(), WriteDbError>;
+    async fn update_snapshot(
+        &self,
+        claims: Vec<Claim>,
+        merkle_tree: MerkleTree,
+    ) -> Result<(), WriteDbError>;
 }
 
 #[derive(Error, Debug)]
@@ -401,7 +405,11 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    async fn update_claims(&self, claims: Vec<Claim>) -> Result<(), WriteDbError> {
+    async fn update_snapshot(
+        &self,
+        claims: Vec<Claim>,
+        merkle_tree: MerkleTree,
+    ) -> Result<(), WriteDbError> {
         self.connection_pool
             .get()
             .await
@@ -422,6 +430,14 @@ impl MetromDb for Db {
                             .execute(tx_connection)
                             .await?;
                     }
+
+                    diesel::insert_into(merkle_trees::table)
+                        .values(&merkle_tree)
+                        .on_conflict((merkle_trees::chain_id, merkle_trees::campaign_id))
+                        .do_update()
+                        .set(merkle_trees::data.eq(&merkle_tree.data))
+                        .execute(tx_connection)
+                        .await?;
 
                     diesel::result::QueryResult::Ok(())
                 }
@@ -482,9 +498,10 @@ mockall::mock! {
             campaign: &Campaign,
         ) -> Result<Vec<Position>, ReadDbError>;
 
-        async fn update_claims(
+        async fn update_snapshot(
             &self,
-            claims: Vec<Claim>
+            claims: Vec<Claim>,
+            merkle_tree: MerkleTree
         ) -> Result<(), WriteDbError>;
     }
 

@@ -8,7 +8,7 @@ pub use position::update_position_weights;
 use std::{collections::HashMap, sync::Arc};
 
 use futures::TryFutureExt;
-use metrom_commons::{BigUint, Bytes, Campaign, Position, UpdatePositionWeightError};
+use metrom_commons::{BigUint, Bytes32, Campaign, Position, UpdatePositionWeightError};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
@@ -38,7 +38,7 @@ pub enum UpdateError {
     #[error("Could not get updatable campaigns")]
     GetUpdatableCampaigns(#[source] ReadDbError),
     #[error("Error while updating campaign {0}")]
-    UpdateCampaign(Bytes, #[source] UpdateCampaignError),
+    UpdateCampaign(Bytes32, #[source] UpdateCampaignError),
 }
 
 #[tracing::instrument(

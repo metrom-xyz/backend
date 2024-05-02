@@ -9,7 +9,7 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{Address, BigInt, BigUint, Bytes, Campaign, Reward};
+use metrom_commons::{Address, BigInt, BigUint, Bytes32, Bytes32FromStrError, Campaign, Reward};
 use thiserror::Error;
 
 use super::{
@@ -53,7 +53,7 @@ pub enum FetchNewCampaingsInBlocksRangeError {
     #[error("Inconsistent reward tokens and amounts for campaign")]
     InvalidRewards,
     #[error("Error while parsing string {0} to subgraph id")]
-    ParseSubgraphId(String, #[source] rustc_hex::FromHexError),
+    ParseSubgraphId(String, #[source] Bytes32FromStrError),
     #[error("Error while parsing {0} to reward token")]
     ParseRewardToken(String, #[source] rustc_hex::FromHexError),
     #[error("Error while converting negative value {0} to reward amount")]
@@ -219,7 +219,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                     Err(FetchNewCampaingsInBlocksRangeError::InvalidRewards)?;
                 }
 
-                let parsed_id = raw_campaign.id.parse::<Bytes>().map_err(|err| {
+                let parsed_id = raw_campaign.id.parse::<Bytes32>().map_err(|err| {
                     FetchNewCampaingsInBlocksRangeError::ParseSubgraphId(raw_campaign.id, err)
                 })?;
 

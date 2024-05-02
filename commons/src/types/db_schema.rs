@@ -34,6 +34,14 @@ diesel::table! {
 }
 
 diesel::table! {
+    merkle_trees (chain_id, campaign_id) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        data -> Bytea,
+    }
+}
+
+diesel::table! {
     positions (chain_id, campaign_id, id) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
@@ -61,6 +69,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     campaigns,
     checkpoints,
     claims,
+    merkle_trees,
     positions,
     rewards,
 );

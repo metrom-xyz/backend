@@ -4,7 +4,8 @@ use chrono::NaiveDateTime;
 use ethers::contract::ContractError;
 use lazy_static::lazy_static;
 use metrom_commons::{
-    Address, BigUint, Campaign, Claim, MerkleTree, NewMerkleTreeError, Position, Reward,
+    Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError, Position, RawMerkleTree,
+    Reward,
 };
 use num_traits::FromPrimitive;
 use serde::Serialize;
@@ -44,8 +45,6 @@ pub enum SnapshotError {
     GetSnapshottableCampaigns(#[source] ReadDbError),
     #[error("Could not batch update the campaigns on-chain")]
     BatchUpdate(#[source] ContractError<Signer>),
-    #[error("Could not update claims in the database")]
-    UpdateClaims(#[source] WriteDbError),
 }
 
 pub async fn snapshot<D: MetromDb>(
@@ -80,7 +79,7 @@ pub async fn snapshot<D: MetromDb>(
         );
     }
 
-    let mut updates = vec![];
+    let mut on_chain_updates = vec![];
     tracing::debug!("Waiting for snapshotting tasks to finish");
     while let Some(join_result) = join_set.join_next().await {
         match join_result {
@@ -92,8 +91,8 @@ pub async fn snapshot<D: MetromDb>(
             }
             Ok(task_result) => {
                 match task_result {
-                    Ok(update) => {
-                        updates.push(update);
+                    Ok(on_chain_update) => {
+                        on_chain_updates.push(on_chain_update);
                     }
                     Err(err) => {
                         tracing::error!(
@@ -107,24 +106,15 @@ pub async fn snapshot<D: MetromDb>(
         };
     }
 
-    let updates_len = updates.len();
-    if updates_len > 0 {
+    let on_chain_updates_len = on_chain_updates.len();
+    if on_chain_updates_len > 0 {
         tracing::debug!(
-            amount = updates_len,
-            "Some campaigns are in an Merkle root updatable state"
+            amount = on_chain_updates_len,
+            "Some campaigns are in an on-chain updatable state"
         );
     } else {
-        tracing::debug!("No campaigns are in a Merkle root updatable state, returning early");
+        tracing::debug!("No campaigns are in an on-chain updatable state, returning early");
     }
-
-    let (on_chain_updates, claims) =
-        updates
-            .into_iter()
-            .fold((vec![], vec![]), |mut acc, update| {
-                acc.0.push(update.on_chain_update);
-                acc.1.extend(update.claims.into_iter());
-                acc
-            });
 
     // FIXME: this should probably be automatically retried in case an error happens
     updater_contract
@@ -133,9 +123,7 @@ pub async fn snapshot<D: MetromDb>(
         .await
         .map_err(SnapshotError::BatchUpdate)?;
 
-    db.update_claims(claims)
-        .await
-        .map_err(SnapshotError::UpdateClaims)
+    Ok(())
 }
 
 #[derive(Error, Debug)]
@@ -152,17 +140,10 @@ pub enum SnapshotCampaignError {
     CampaignDuration(#[source] GetElapsedSecondsError),
     #[error("Could not determine campaign seconds duration until epoch")]
     EpochDuration(#[source] GetElapsedSecondsError),
-    // #[error("Could not update S3 snapshot")]
-    // UpdateSnapshot(#[source] UpdateSnapshotError),
-    #[error("Could build Merkle tree from claims array")]
-    BuildMerkleTree(#[source] NewMerkleTreeError),
-    #[error("Could not convert campaign id to bytes32")]
-    CampaignIdToBytes32,
-}
-
-struct Snapshot {
-    on_chain_update: DistributeRewardsBundle,
-    claims: Vec<Claim>,
+    #[error("Could not update snapshot on the database")]
+    UpdateDb(#[source] WriteDbError),
+    #[error("Could not build a Merkle tree from claims array")]
+    BuildMerkleTree(#[source] NewRawMerkleTreeError),
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
@@ -172,7 +153,7 @@ async fn snapshot_campaign<D: MetromDb>(
     _s3: Arc<S3Client>,
     campaign: Campaign,
     snapshot_time: NaiveDateTime,
-) -> Result<Snapshot, SnapshotCampaignError> {
+) -> Result<DistributeRewardsBundle, SnapshotCampaignError> {
     tracing::debug!("Fetching non-zero weight positions");
     let positions = db
         .get_campaign_non_zero_weight_positions(&campaign)
@@ -225,28 +206,25 @@ async fn snapshot_campaign<D: MetromDb>(
     //     .await
     //     .map_err(SnapshotCampaignError::UpdateSnapshot)?;
 
-    let merkle_root = MerkleTree::new(&claims)
-        .map_err(SnapshotCampaignError::BuildMerkleTree)?
-        .root();
-
-    let campaign_id_bytes32 = campaign
-        .id
-        .clone()
-        .to_bytes32()
-        .ok_or(SnapshotCampaignError::CampaignIdToBytes32)?;
+    let merkle_tree = MerkleTree {
+        chain_id: campaign.chain_id.clone(),
+        campaign_id: campaign.id.clone(),
+        data: RawMerkleTree::new(&claims).map_err(SnapshotCampaignError::BuildMerkleTree)?,
+    };
 
     let on_chain_update = DistributeRewardsBundle {
-        campaign_id: campaign_id_bytes32,
-        root: *merkle_root,
+        campaign_id: *campaign.id.clone(),
+        root: *merkle_tree.data.root(),
         // FIXME: this should actually be the hash of the data,
         // this is just placeholder
         data: BYTES32_1,
     };
 
-    Ok(Snapshot {
-        on_chain_update,
-        claims,
-    })
+    db.update_snapshot(claims, merkle_tree)
+        .await
+        .map_err(SnapshotCampaignError::UpdateDb)?;
+
+    Ok(on_chain_update)
 }
 
 #[tracing::instrument(skip_all)]
