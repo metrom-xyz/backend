@@ -2767,7 +2767,28 @@ dependencies = [
 ]
 
 [[package]]
-name = "metrom-backend"
+name = "metrom-commons"
+version = "0.1.0"
+dependencies = [
+ "bigdecimal",
+ "chrono",
+ "derive_more",
+ "diesel",
+ "diesel_migrations",
+ "ethers",
+ "lazy_static",
+ "mockall",
+ "num-bigint",
+ "num-traits",
+ "rustc-hex",
+ "serde",
+ "serde_json",
+ "testcontainers",
+ "thiserror",
+]
+
+[[package]]
+name = "metrom-metronome"
 version = "0.12.0"
 dependencies = [
  "assert_matches",
@@ -2807,27 +2828,6 @@ dependencies = [
  "tracing-futures",
  "tracing-subscriber",
  "url",
-]
-
-[[package]]
-name = "metrom-commons"
-version = "0.1.0"
-dependencies = [
- "bigdecimal",
- "chrono",
- "derive_more",
- "diesel",
- "diesel_migrations",
- "ethers",
- "lazy_static",
- "mockall",
- "num-bigint",
- "num-traits",
- "rustc-hex",
- "serde",
- "serde_json",
- "testcontainers",
- "thiserror",
 ]
 
 [[package]]

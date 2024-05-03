@@ -1,12 +1,10 @@
+# This must be run from the root of the workspace as the context
+
 FROM rust:latest AS builder
 
-WORKDIR /metrom-backend
-
-COPY Cargo.toml Cargo.toml
-COPY src src
-COPY abis abis
-COPY graphql graphql
-COPY build.rs build.rs
+WORKDIR /metrom
+COPY . .
+WORKDIR /metrom/metronome
 
 RUN cargo fetch
 RUN cargo build --release --offline
@@ -18,7 +16,7 @@ RUN apt-get install -y libpq5
 RUN apt-get install -y ca-certificates
 RUN update-ca-certificates
 
-COPY --from=builder /metrom-backend/target/release/metrom-backend /metrom-backend
+COPY --from=builder /metrom/target/release/metrom-metronome /metrom-metronome
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH
@@ -26,4 +24,4 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-CMD ["/metrom-backend"]
+CMD ["/metrom-metronome"]

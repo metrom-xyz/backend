@@ -1,7 +1,7 @@
 #[cfg(not(feature = "cli"))]
 #[tokio::main]
 async fn main() {
-    metrom_backend::start().await;
+    metrom_metronome::start().await;
 }
 
 #[cfg(feature = "cli")]
