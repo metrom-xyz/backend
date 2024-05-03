@@ -27,7 +27,7 @@ impl Db {
         let password = pg::PASSWORD;
         let port = self.port;
         let name = self.name.clone();
-        format!("postgresql://{user}:{password}@127.0.0.1:{port}/{name}")
+        format!("postgresql://{user}:{password}@localhost:{port}/{name}")
     }
 
     pub fn host_connection(&self) -> PgConnection {
@@ -57,6 +57,6 @@ impl Pg {
         let user = pg::USER;
         let password = pg::PASSWORD;
         let port = self.container.get_host_port_ipv4(pg::PORT);
-        format!("postgresql://{user}:{password}@127.0.0.1:{port}/{db_name}")
+        format!("postgresql://{user}:{password}@localhost:{port}/{db_name}")
     }
 }

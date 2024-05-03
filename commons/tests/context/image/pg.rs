@@ -15,10 +15,6 @@ impl Image {
         let mut envs = HashMap::new();
         envs.insert("POSTGRES_USER".to_owned(), USER.into());
         envs.insert("POSTGRES_PASSWORD".to_owned(), PASSWORD.into());
-        envs.insert(
-            "POSTGRES_INITDB_ARGS".to_owned(),
-            "-E UTF8 --locale=C".into(),
-        );
 
         Self { envs }
     }

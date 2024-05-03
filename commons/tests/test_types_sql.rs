@@ -5,14 +5,14 @@ use diesel::{
     IntoSql, PgConnection, RunQueryDsl,
 };
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
-use metrom_commons::{Address, BigInt, BigUint};
+use metrom_commons::{Address, BigInt, BigUint, Bytes32, RawMerkleTree};
 
 use context::Pg;
 
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../migrations");
 
-#[tokio::test]
-async fn test_types_sql_serde() {
+#[test]
+fn test_types_sql_serde() {
     let pg = Pg::new();
     let db = pg.create_database("types_sql_serde".into());
     let mut connection = db.host_connection();
@@ -22,6 +22,7 @@ async fn test_types_sql_serde() {
     test_address(&mut connection);
     test_bigint(&mut connection);
     test_biguint(&mut connection);
+    test_raw_merkle_tree(&mut connection);
 }
 
 fn test_address(connection: &mut PgConnection) {
@@ -106,4 +107,29 @@ fn test_biguint(connection: &mut PgConnection) {
             .unwrap(),
         value
     );
+}
+
+fn test_raw_merkle_tree(connection: &mut PgConnection) {
+    // no nodes
+    let value = RawMerkleTree::from_nodes(vec![]);
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Bytea>())
+            .get_result::<RawMerkleTree>(connection)
+            .unwrap(),
+        value
+    );
+
+    // non-zero
+    let node0 = "0x0000000000000000000000000000000000000000000000000000000000000001"
+        .parse::<Bytes32>()
+        .unwrap();
+    let node1 = "0x0000000000000000000000000000000000000000000000000000000000000002"
+        .parse::<Bytes32>()
+        .unwrap();
+    let nodes = vec![node0, node1];
+    let value = RawMerkleTree::from_nodes(nodes);
+    let from_db = diesel::select(value.clone().into_sql::<Bytea>())
+        .get_result::<RawMerkleTree>(connection)
+        .unwrap();
+    assert_eq!(from_db, value);
 }

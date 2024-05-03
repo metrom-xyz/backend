@@ -53,7 +53,11 @@ pub enum GetMerkleProofError {
 pub struct RawMerkleTree(Vec<Bytes32>);
 
 impl RawMerkleTree {
-    pub fn new(claims: &Vec<Claim>) -> Result<Self, NewRawMerkleTreeError> {
+    pub fn from_nodes(nodes: Vec<Bytes32>) -> Self {
+        Self(nodes)
+    }
+
+    pub fn from_claims(claims: &Vec<Claim>) -> Result<Self, NewRawMerkleTreeError> {
         let claims_len = claims.len();
         if claims_len == 0 {
             Err(NewRawMerkleTreeError::Empty)?;
@@ -207,7 +211,7 @@ mod test {
             amount: "10".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::new(&vec![claim]).unwrap();
+        let tree = RawMerkleTree::from_claims(&vec![claim]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 1);
         assert_eq!(
@@ -244,7 +248,7 @@ mod test {
             amount: "1000".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::new(&vec![claim1, claim2]).unwrap();
+        let tree = RawMerkleTree::from_claims(&vec![claim1, claim2]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 3);
         assert_eq!(
@@ -293,7 +297,7 @@ mod test {
             amount: "100".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::new(&vec![claim1, claim2, claim3]).unwrap();
+        let tree = RawMerkleTree::from_claims(&vec![claim1, claim2, claim3]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 5);
         assert_eq!(
@@ -318,7 +322,7 @@ mod test {
             amount: "10".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::new(&vec![claim1.clone()]).unwrap();
+        let tree = RawMerkleTree::from_claims(&vec![claim1.clone()]).unwrap();
         let proof = tree.proof(&claim1).unwrap();
 
         assert!(proof.is_empty());
@@ -350,7 +354,7 @@ mod test {
             amount: "1000".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::new(&vec![claim1.clone(), claim2.clone()]).unwrap();
+        let tree = RawMerkleTree::from_claims(&vec![claim1.clone(), claim2.clone()]).unwrap();
         let proof = tree.proof(&claim2).unwrap();
 
         assert_eq!(proof.len(), 1);
@@ -396,7 +400,8 @@ mod test {
         };
 
         let tree =
-            RawMerkleTree::new(&vec![claim1.clone(), claim2.clone(), claim3.clone()]).unwrap();
+            RawMerkleTree::from_claims(&vec![claim1.clone(), claim2.clone(), claim3.clone()])
+                .unwrap();
         let proof = tree.proof(&claim3).unwrap();
 
         assert_eq!(proof.len(), 2);
@@ -455,7 +460,8 @@ mod test {
         };
 
         let tree =
-            RawMerkleTree::new(&vec![claim1, claim2, claim3.clone(), claim4.clone()]).unwrap();
+            RawMerkleTree::from_claims(&vec![claim1, claim2, claim3.clone(), claim4.clone()])
+                .unwrap();
         let proof = tree.proof(&claim4).unwrap();
 
         assert_eq!(

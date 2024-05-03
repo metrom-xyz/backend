@@ -209,7 +209,8 @@ async fn snapshot_campaign<D: MetromDb>(
     let merkle_tree = MerkleTree {
         chain_id: campaign.chain_id.clone(),
         campaign_id: campaign.id.clone(),
-        data: RawMerkleTree::new(&claims).map_err(SnapshotCampaignError::BuildMerkleTree)?,
+        data: RawMerkleTree::from_claims(&claims)
+            .map_err(SnapshotCampaignError::BuildMerkleTree)?,
     };
 
     let on_chain_update = DistributeRewardsBundle {
