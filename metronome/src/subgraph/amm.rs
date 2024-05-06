@@ -365,7 +365,7 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                 {
                     // FIXME: for now direct positions are ignored, address this once direct
                     // positions are supported
-                    if !raw_position.direct {
+                    if raw_position.direct {
                         continue;
                     }
 
