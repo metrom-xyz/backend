@@ -90,7 +90,9 @@ pub async fn snapshot<D: MetromDb>(
             }
             Ok(task_result) => match task_result {
                 Ok(on_chain_update) => {
-                    on_chain_updates.push(on_chain_update);
+                    if let Some(on_chain_update) = on_chain_update {
+                        on_chain_updates.push(on_chain_update);
+                    }
                 }
                 Err(err) => {
                     tracing::error!(
@@ -125,8 +127,6 @@ pub enum SnapshotCampaignError {
     GetRewards(#[source] ReadDbError),
     #[error("The campaign has no rewards, this is an inconsistent state")]
     NoRewards,
-    #[error("The campaign has no positions, this is an inconsistent state")]
-    NoPositions,
     #[error("Could not get campaign non zero weight positions from the database")]
     GetNonZeroWeigthPositions(#[source] ReadDbError),
     #[error("Could not determine total campaign seconds duration")]
@@ -146,13 +146,17 @@ async fn snapshot_campaign<D: MetromDb>(
     _s3: Arc<S3Client>,
     campaign: Campaign,
     snapshot_time: NaiveDateTime,
-) -> Result<DistributeRewardsBundle, SnapshotCampaignError> {
+) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
     let positions = db
         .get_campaign_non_zero_weight_positions(&campaign)
         .await
         .map_err(SnapshotCampaignError::GetNonZeroWeigthPositions)?;
     if positions.is_empty() {
-        Err(SnapshotCampaignError::NoPositions)?;
+        db.update_snapshot(&campaign, vec![], None)
+            .await
+            .map_err(SnapshotCampaignError::UpdateDb)?;
+        tracing::debug!("Updated campaign snapshot on the database early (no positions)");
+        return Ok(None);
     }
 
     let weighted_lps = get_weighted_lps(positions);
@@ -215,12 +219,12 @@ async fn snapshot_campaign<D: MetromDb>(
         data: BYTES32_1,
     };
 
-    db.update_snapshot(&campaign, claims, merkle_tree)
+    db.update_snapshot(&campaign, claims, Some(merkle_tree))
         .await
         .map_err(SnapshotCampaignError::UpdateDb)?;
     tracing::debug!("Updated campaign snapshot on the database");
 
-    Ok(on_chain_update)
+    Ok(Some(on_chain_update))
 }
 
 #[tracing::instrument(skip_all)]

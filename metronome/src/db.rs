@@ -86,7 +86,7 @@ pub trait MetromDb: Clone + Send + 'static {
         &self,
         campaign: &Campaign,
         claims: Vec<Claim>,
-        merkle_tree: MerkleTree,
+        merkle_tree: Option<MerkleTree>,
     ) -> Result<(), WriteDbError>;
 }
 
@@ -346,11 +346,6 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Connect)?;
 
         campaigns::table
-            .inner_join(
-                positions::table.on(campaigns::chain_id
-                    .eq(positions::chain_id)
-                    .and(campaigns::id.eq(positions::campaign_id))),
-            )
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
@@ -359,11 +354,9 @@ impl MetromDb for Db {
                         campaigns::snapshot_block_timestamp
                             .is_null()
                             .or(campaigns::snapshot_block_timestamp.lt(campaigns::to.nullable())),
-                    )
-                    .and(positions::weight.gt(&BigUint::zero())),
+                    ),
             )
             .select(Campaign::as_select())
-            .distinct()
             .load(&mut connection)
             .await
             .map_err(|err| ReadDbError::Fetch(err))
@@ -415,7 +408,7 @@ impl MetromDb for Db {
         &self,
         campaign: &Campaign,
         claims: Vec<Claim>,
-        merkle_tree: MerkleTree,
+        merkle_tree: Option<MerkleTree>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
             .get()
@@ -438,13 +431,15 @@ impl MetromDb for Db {
                             .await?;
                     }
 
-                    diesel::insert_into(merkle_trees::table)
-                        .values(&merkle_tree)
-                        .on_conflict((merkle_trees::chain_id, merkle_trees::campaign_id))
-                        .do_update()
-                        .set(merkle_trees::data.eq(&merkle_tree.data))
-                        .execute(tx_connection)
-                        .await?;
+                    if let Some(merkle_tree) = merkle_tree {
+                        diesel::insert_into(merkle_trees::table)
+                            .values(&merkle_tree)
+                            .on_conflict((merkle_trees::chain_id, merkle_trees::campaign_id))
+                            .do_update()
+                            .set(merkle_trees::data.eq(&merkle_tree.data))
+                            .execute(tx_connection)
+                            .await?;
+                    }
 
                     diesel::update(campaigns::table)
                         .filter(
@@ -522,7 +517,7 @@ mockall::mock! {
             &self,
             campaign: &Campaign,
             claims: Vec<Claim>,
-            merkle_tree: MerkleTree
+            merkle_tree: Option<MerkleTree>
         ) -> Result<(), WriteDbError>;
     }
 
