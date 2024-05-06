@@ -246,14 +246,11 @@ impl MetromDb for Db {
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
-                    .and(campaigns::update_block_timestamp.lt(campaigns::to.nullable()))
+                    .and(campaigns::from.le(&block.time))
                     .and(
-                        campaigns::update_block_number
-                            .lt(&block.number)
-                            .or(campaigns::from
-                                .lt(&block.time)
-                                .and(campaigns::update_block_number.is_null())
-                                .and(campaigns::update_block_timestamp.is_null())),
+                        campaigns::update_block_timestamp
+                            .is_null()
+                            .or(campaigns::update_block_timestamp.lt(campaigns::to.nullable())),
                     ),
             )
             .select(Campaign::as_select())
@@ -357,7 +354,6 @@ impl MetromDb for Db {
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
-                    .and(campaigns::update_block_number.is_not_null())
                     .and(campaigns::update_block_timestamp.is_not_null())
                     .and(campaigns::snapshot_block_timestamp.lt(campaigns::to.nullable()))
                     .and(positions::weight.gt(&BigUint::zero())),
