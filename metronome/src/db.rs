@@ -355,7 +355,11 @@ impl MetromDb for Db {
                 campaigns::chain_id
                     .eq(chain_id)
                     .and(campaigns::update_block_timestamp.is_not_null())
-                    .and(campaigns::snapshot_block_timestamp.lt(campaigns::to.nullable()))
+                    .and(
+                        campaigns::snapshot_block_timestamp
+                            .is_null()
+                            .or(campaigns::snapshot_block_timestamp.lt(campaigns::to.nullable())),
+                    )
                     .and(positions::weight.gt(&BigUint::zero())),
             )
             .select(Campaign::as_select())
