@@ -8,6 +8,7 @@ CREATE TABLE campaigns (
     pool_tick NUMERIC,
     update_block_number NUMERIC,
     update_block_timestamp TIMESTAMP(0),
+    snapshot_block_timestamp TIMESTAMP(0),
     amm CHARACTER VARYING(32),
 
     PRIMARY KEY (chain_id, id),

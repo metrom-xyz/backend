@@ -37,6 +37,7 @@ pub struct Campaign {
     pub pool_tick: Option<BigInt>,
     pub update_block_number: Option<BigUint>,
     pub update_block_timestamp: Option<NaiveDateTime>,
+    pub snapshot_block_timestamp: Option<NaiveDateTime>,
     pub amm: Option<String>,
 }
 

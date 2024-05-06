@@ -283,6 +283,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                         pool_tick: None,
                         update_block_number: None,
                         update_block_timestamp: None,
+                        snapshot_block_timestamp: None,
                         amm: None,
                     },
                     rewards,

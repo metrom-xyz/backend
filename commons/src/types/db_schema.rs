@@ -11,6 +11,7 @@ diesel::table! {
         pool_tick -> Nullable<Numeric>,
         update_block_number -> Nullable<Numeric>,
         update_block_timestamp -> Nullable<Timestamp>,
+        snapshot_block_timestamp -> Nullable<Timestamp>,
         #[max_length = 32]
         amm -> Nullable<Varchar>,
     }

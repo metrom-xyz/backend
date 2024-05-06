@@ -84,6 +84,7 @@ pub trait MetromDb: Clone + Send + 'static {
 
     async fn update_snapshot(
         &self,
+        campaign: &Campaign,
         claims: Vec<Claim>,
         merkle_tree: MerkleTree,
     ) -> Result<(), WriteDbError>;
@@ -243,13 +244,17 @@ impl MetromDb for Db {
 
         Ok(campaigns::table
             .filter(
-                campaigns::chain_id.eq(chain_id).and(
-                    (campaigns::from
-                        .lt(&block.time)
-                        .and(campaigns::update_block_number.is_null())
-                        .and(campaigns::update_block_timestamp.is_null()))
-                    .or(campaigns::update_block_number.lt(&block.number)),
-                ),
+                campaigns::chain_id
+                    .eq(chain_id)
+                    .and(campaigns::update_block_timestamp.lt(campaigns::to.nullable()))
+                    .and(
+                        campaigns::update_block_number
+                            .lt(&block.number)
+                            .or(campaigns::from
+                                .lt(&block.time)
+                                .and(campaigns::update_block_number.is_null())
+                                .and(campaigns::update_block_timestamp.is_null())),
+                    ),
             )
             .select(Campaign::as_select())
             .load(&mut connection)
@@ -354,6 +359,7 @@ impl MetromDb for Db {
                     .eq(chain_id)
                     .and(campaigns::update_block_number.is_not_null())
                     .and(campaigns::update_block_timestamp.is_not_null())
+                    .and(campaigns::snapshot_block_timestamp.lt(campaigns::to.nullable()))
                     .and(positions::weight.gt(&BigUint::zero())),
             )
             .select(Campaign::as_select())
@@ -407,6 +413,7 @@ impl MetromDb for Db {
 
     async fn update_snapshot(
         &self,
+        campaign: &Campaign,
         claims: Vec<Claim>,
         merkle_tree: MerkleTree,
     ) -> Result<(), WriteDbError> {
@@ -436,6 +443,19 @@ impl MetromDb for Db {
                         .on_conflict((merkle_trees::chain_id, merkle_trees::campaign_id))
                         .do_update()
                         .set(merkle_trees::data.eq(&merkle_tree.data))
+                        .execute(tx_connection)
+                        .await?;
+
+                    diesel::update(campaigns::table)
+                        .filter(
+                            campaigns::chain_id
+                                .eq(&campaign.chain_id)
+                                .and(campaigns::id.eq(&campaign.id)),
+                        )
+                        .set(
+                            campaigns::snapshot_block_timestamp
+                                .eq(&campaign.update_block_timestamp),
+                        )
                         .execute(tx_connection)
                         .await?;
 
@@ -500,6 +520,7 @@ mockall::mock! {
 
         async fn update_snapshot(
             &self,
+            campaign: &Campaign,
             claims: Vec<Claim>,
             merkle_tree: MerkleTree
         ) -> Result<(), WriteDbError>;

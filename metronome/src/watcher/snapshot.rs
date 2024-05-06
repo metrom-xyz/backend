@@ -215,7 +215,7 @@ async fn snapshot_campaign<D: MetromDb>(
         data: BYTES32_1,
     };
 
-    db.update_snapshot(claims, merkle_tree)
+    db.update_snapshot(&campaign, claims, merkle_tree)
         .await
         .map_err(SnapshotCampaignError::UpdateDb)?;
     tracing::debug!("Updated campaign snapshot on the database");

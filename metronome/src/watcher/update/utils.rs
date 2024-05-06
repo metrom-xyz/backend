@@ -86,7 +86,7 @@ async fn resolve_update_range_to_block<B: BlocksSubgraphOps>(
         .naive_utc()
         .signed_duration_since(campaign.to)
         .num_seconds()
-        > 0
+        >= 0
     {
         // since the query to fetch pool updates in a range is exclusive
         // on the upper bound, when the campaign is finished we want to also
