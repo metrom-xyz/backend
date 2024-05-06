@@ -14,9 +14,6 @@ query PoolUpdatesInBlocksRange(
             pool: $poolAddress
             blockNumber_gt: $fromBlock
             blockNumber_lte: $toBlock
-            position_: {
-                direct: false
-            }
         }
     ) {
         id

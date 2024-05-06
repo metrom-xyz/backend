@@ -363,6 +363,12 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                 } else if let (Some(liquidity_delta), Some(raw_position)) =
                     (raw_update.liquidity_delta, raw_update.position)
                 {
+                    // FIXME: for now direct positions are ignored, address this once direct
+                    // positions are supported
+                    if !raw_position.direct {
+                        continue;
+                    }
+
                     let parsed_id = raw_position.id.parse::<Bytes>().map_err(|err| {
                         FetchPoolUpdatesInBlocksRangeError::ParseSubgraphId(raw_position.id, err)
                     })?;
