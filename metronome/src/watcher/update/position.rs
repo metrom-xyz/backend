@@ -34,7 +34,7 @@ pub fn process_position_update(
         .ok_or(ProcessPositionUpdateError::NoPoolTick)?;
 
     if let Some(updated_position) = positions_by_id.get_mut(&update.id) {
-        tracing::debug!("Updating previously registered position");
+        tracing::debug!(position_id = %updated_position.id, "Updating previously registered position");
 
         let delta_uint = BigUint(update.delta.abs().to_biguint().ok_or(
             ProcessPositionUpdateError::InvalidDelta(update.delta.clone()),
@@ -51,7 +51,13 @@ pub fn process_position_update(
         }
 
         if updated_position.is_in_range(pool_tick) {
-            tracing::debug!("Updating position weight as it currently is in range");
+            tracing::debug!(
+                position_id = %updated_position.id,
+                position_lower_tick = %updated_position.lower_tick,
+                position_lower_tick = %updated_position.upper_tick,
+                current_pool_tick = %pool_tick,
+                "Updating position weight as it currently is in range"
+            );
             updated_position
                 .update_weight(&update.block_number)
                 .map_err(ProcessPositionUpdateError::UpdateWeight)?;
@@ -64,7 +70,7 @@ pub fn process_position_update(
             .to_biguint()
             .ok_or(ProcessPositionUpdateError::NegativeBurn)?;
 
-        tracing::debug!("Adding new position");
+        tracing::debug!(position_id = %update.id, "Adding new position");
         positions_by_id.insert(
             update.id.clone(),
             Position {
@@ -85,7 +91,7 @@ pub fn process_position_update(
     Ok(())
 }
 
-#[tracing::instrument(skip_all, fields(end_block = %block_number))]
+#[tracing::instrument(skip_all, fields(end_block_number = %block_number))]
 pub fn update_position_weights(
     pool_tick: &BigInt,
     mut positions: Vec<Position>,
@@ -93,7 +99,7 @@ pub fn update_position_weights(
 ) -> Result<Vec<Position>, UpdatePositionWeightError> {
     tracing::debug!(
         amount = positions.len(),
-        "Updating campaign positions to final state as the campaign ended"
+        "Updating positions weights at the end block"
     );
     for position in positions.iter_mut() {
         if position.is_in_range(pool_tick) {

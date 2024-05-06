@@ -194,10 +194,6 @@ impl MetromDb for Db {
             .transaction(|tx_connection| {
                 async move {
                     if !new_campaigns.is_empty() {
-                        tracing::info!(
-                            amount = new_campaigns.len(),
-                            "Inserting new campaigns into the database"
-                        );
                         diesel::insert_into(campaigns::table)
                             .values(new_campaigns)
                             .on_conflict_do_nothing()
@@ -208,9 +204,12 @@ impl MetromDb for Db {
                             .on_conflict_do_nothing()
                             .execute(tx_connection)
                             .await?;
+                        tracing::info!(
+                            campaigns_amount = new_campaigns.len(),
+                            "Inserted new campaigns into the database"
+                        );
                     }
 
-                    tracing::debug!(block = %checkpoint_block, "Updating chain checkpoint block");
                     diesel::insert_into(checkpoints::table)
                         .values((
                             checkpoints::chain_id.eq(chain_id),
@@ -221,6 +220,7 @@ impl MetromDb for Db {
                         .set(checkpoints::block_number.eq(checkpoint_block))
                         .execute(tx_connection)
                         .await?;
+                    tracing::info!(block = %checkpoint_block, "Updated chain checkpointing block");
 
                     diesel::result::QueryResult::Ok(())
                 }
@@ -291,10 +291,6 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    tracing::info!(
-                        amount = positions.len(),
-                        "Updating or inserting positions into database"
-                    );
                     for position in positions.iter() {
                         diesel::insert_into(positions::table)
                             .values(position)
@@ -307,9 +303,12 @@ impl MetromDb for Db {
                             .set(position)
                             .execute(tx_connection)
                             .await?;
+                        tracing::debug!(
+                            positions_amount = positions.len(),
+                            "Positions upserted into database"
+                        );
                     }
 
-                    tracing::debug!("Updating campaign in the database");
                     diesel::update(campaigns::table)
                         .filter(
                             campaigns::chain_id
@@ -324,6 +323,7 @@ impl MetromDb for Db {
                         ))
                         .execute(tx_connection)
                         .await?;
+                    tracing::debug!("Updating campaign in the database");
 
                     diesel::result::QueryResult::Ok(())
                 }

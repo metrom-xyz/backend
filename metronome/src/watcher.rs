@@ -51,7 +51,7 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     let mut next_update_time = match update_schedule.upcoming(Utc).next() {
         Some(res) => res.naive_utc(),
         None => {
-            tracing::error!("Could not get upoming update timestamp");
+            tracing::error!("Could not get upcoming update timestamp");
             exit(1);
         }
     };
@@ -91,7 +91,6 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 
         tracing::debug!("Processing update");
 
-        tracing::debug!(reorg_offset = %reorg_offset, "Fetching latest valid block");
         let latest_valid_block = match blocks_subgraph_client
             .fetch_latest_block(&reorg_offset)
             .await
@@ -105,10 +104,10 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
                 continue;
             }
         };
+        tracing::debug!(reorg_offset = %reorg_offset, "Fetched latest valid block");
 
         let chain_id = chain_id.clone();
 
-        tracing::debug!("Spawning index task");
         join_set.spawn(
             index::index(
                 db.clone(),
@@ -120,7 +119,6 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             .map_err(|err| ChainTaskError::Index(err)),
         );
 
-        tracing::debug!("Spawning update task");
         join_set.spawn(
             update::update(
                 db.clone(),
@@ -133,7 +131,6 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             .map_err(|err| ChainTaskError::Update(err)),
         );
 
-        tracing::debug!("Waiting for index and update tasks to finish");
         while let Some(join_result) = join_set.join_next().await {
             match join_result {
                 Err(err) => {
@@ -165,18 +162,14 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
                 .await
                 {
                     tracing::error!(error = ?err, "Error while processing epoch");
-                } else {
-                    tracing::debug!("Epoch successfully processed");
                 }
 
                 next_epoch_time = epoch_time;
             }
-            Ok(None) => {
-                tracing::debug!("Not processing epoch: not enough time has elapsed");
-            }
             Err(err) => {
                 tracing::error!(error = ?err, "An error occurred while checking if the next epoch should be processed");
             }
+            _ => {}
         }
     }
 }

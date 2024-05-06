@@ -47,6 +47,7 @@ pub enum SnapshotError {
     BatchUpdate(#[source] ContractError<Signer>),
 }
 
+#[tracing::instrument(skip_all, fields(chain_id = %chain_id, snapshot_time))]
 pub async fn snapshot<D: MetromDb>(
     db: D,
     s3: Arc<S3Client>,
@@ -56,7 +57,6 @@ pub async fn snapshot<D: MetromDb>(
 ) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
-    tracing::debug!("Resolving from block");
     let snapshottable_campaigns = db
         .get_snapshottable_campaigns(&chain_id)
         .await
@@ -68,7 +68,7 @@ pub async fn snapshot<D: MetromDb>(
             snapshottable_campaigns.len()
         );
     } else {
-        tracing::debug!("No snapshottable campaigns found, returning early");
+        tracing::info!("No snapshottable campaigns found, returning early");
         return Ok(());
     }
 
@@ -80,7 +80,6 @@ pub async fn snapshot<D: MetromDb>(
     }
 
     let mut on_chain_updates = vec![];
-    tracing::debug!("Waiting for snapshotting tasks to finish");
     while let Some(join_result) = join_set.join_next().await {
         match join_result {
             Err(err) => {
@@ -89,31 +88,25 @@ pub async fn snapshot<D: MetromDb>(
                     "An error occurred while joining a campaign snapshotting task",
                 );
             }
-            Ok(task_result) => {
-                match task_result {
-                    Ok(on_chain_update) => {
-                        on_chain_updates.push(on_chain_update);
-                    }
-                    Err(err) => {
-                        tracing::error!(
-                            error = ?err,
-                            "An error occurred in a campaign snapshotting task",
-                        );
-                    }
+            Ok(task_result) => match task_result {
+                Ok(on_chain_update) => {
+                    on_chain_updates.push(on_chain_update);
                 }
-                tracing::debug!("Snapshotting task finished");
-            }
+                Err(err) => {
+                    tracing::error!(
+                        error = ?err,
+                        "An error occurred in a campaign snapshotting task",
+                    );
+                }
+            },
         };
     }
 
     let on_chain_updates_len = on_chain_updates.len();
     if on_chain_updates_len > 0 {
-        tracing::debug!(
-            amount = on_chain_updates_len,
-            "Some campaigns are in an on-chain updatable state"
-        );
+        tracing::info!(amount = on_chain_updates_len, "Updating campaigns on-chain");
     } else {
-        tracing::debug!("No campaigns are in an on-chain updatable state, returning early");
+        tracing::info!("No campaigns are in an on-chain updatable state, returning early");
     }
 
     // FIXME: this should probably be automatically retried in case an error happens
@@ -146,7 +139,7 @@ pub enum SnapshotCampaignError {
     BuildMerkleTree(#[source] NewRawMerkleTreeError),
 }
 
-#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
+#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, snapshot_time))]
 async fn snapshot_campaign<D: MetromDb>(
     db: D,
     // FIXME: actually back up stuff on S3 if needed
@@ -154,25 +147,20 @@ async fn snapshot_campaign<D: MetromDb>(
     campaign: Campaign,
     snapshot_time: NaiveDateTime,
 ) -> Result<DistributeRewardsBundle, SnapshotCampaignError> {
-    tracing::debug!("Fetching non-zero weight positions");
     let positions = db
         .get_campaign_non_zero_weight_positions(&campaign)
         .await
         .map_err(SnapshotCampaignError::GetNonZeroWeigthPositions)?;
-
     if positions.is_empty() {
         Err(SnapshotCampaignError::NoPositions)?;
     }
 
-    tracing::debug!("Getting weighted LPs");
     let weighted_lps = get_weighted_lps(positions);
 
-    tracing::debug!("Fetching rewards");
     let rewards = db
         .get_campaign_rewards(&campaign)
         .await
         .map_err(SnapshotCampaignError::GetRewards)?;
-
     if rewards.is_empty() {
         Err(SnapshotCampaignError::NoRewards)?;
     }
@@ -182,6 +170,8 @@ async fn snapshot_campaign<D: MetromDb>(
     let snapshot_seconds = get_elapsed_seconds(campaign.from, snapshot_time)
         .map_err(SnapshotCampaignError::EpochDuration)?;
     let campaign_progress = get_campaign_progress(snapshot_seconds, campaign_seconds);
+    tracing::info!(campaign_progress = %campaign_progress, "Calculated campaign progress");
+
     let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress.clone());
 
     let claims = weighted_lps
@@ -200,6 +190,10 @@ async fn snapshot_campaign<D: MetromDb>(
                 .collect::<Vec<Claim>>()
         })
         .collect::<Vec<Claim>>();
+    tracing::info!(
+        claims_amount = claims.len(),
+        "Claims constructed for campaign"
+    );
 
     // FIXME: should we keep this?
     // s3.update_snapshot(&campaign, &snapshot_time, &leaves)
@@ -224,6 +218,7 @@ async fn snapshot_campaign<D: MetromDb>(
     db.update_snapshot(claims, merkle_tree)
         .await
         .map_err(SnapshotCampaignError::UpdateDb)?;
+    tracing::debug!("Updated campaign snapshot on the database");
 
     Ok(on_chain_update)
 }

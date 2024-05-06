@@ -24,7 +24,11 @@ pub fn process_tick_update(
         .as_ref()
         .ok_or(ProcessTickUpdateError::NoPoolTick)?;
 
-    tracing::debug!(new_tick = %update.new_tick, "Updating positions");
+    tracing::debug!(
+        current_pool_tick = %current_pool_tick,
+        new_tick = %update.new_tick,
+        "Updating positions"
+    );
     for position in positions.values_mut() {
         if position.is_in_range(&current_pool_tick) {
             position
@@ -33,7 +37,11 @@ pub fn process_tick_update(
         }
     }
 
-    tracing::debug!(new_tick = %update.new_tick, "Updating campaign's pool tick");
+    tracing::debug!(
+        current_pool_tick = %current_pool_tick,
+        new_tick = %update.new_tick,
+        "Updating campaign's pool tick"
+    );
     campaign.pool_tick = Some(update.new_tick);
 
     Ok(())

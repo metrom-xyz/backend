@@ -36,7 +36,6 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
 ) -> Result<(), IndexError> {
     tracing::info!("Indexing new campaigns");
 
-    tracing::debug!("Resolving from block");
     let from_block = resolve_from_block(db.clone(), &chain_id, metrom_subgraph_client.clone())
         .await
         .map_err(IndexError::ResolveFromBlock)?;
@@ -45,34 +44,33 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
     let mut new_campaigns = vec![];
     let mut new_rewards = vec![];
 
-    tracing::debug!(
-        from_block = %from_block,
-        to_block = %to_block,
-        "Fetching new campaigns in block range",
-    );
     let campaigns = metrom_subgraph_client
         .fetch_new_campaigns_in_blocks_range(&from_block, &to_block)
         .await
         .map_err(|err| {
             IndexError::FetchNewCampaignsInBlocksRange(from_block.clone(), to_block.clone(), err)
         })?;
+    tracing::debug!(
+        from_block = %from_block,
+        to_block = %to_block,
+        campaigns_amount = campaigns.len(),
+        "Fetched new campaigns in block range",
+    );
 
     for (new_campaign, new_campaign_rewards) in campaigns.into_iter() {
-        tracing::debug!(
-            id = %new_campaign.id,
-            "New campaign detected",
-        );
         new_campaigns.push(new_campaign);
         new_rewards.extend(new_campaign_rewards);
     }
+
+    db.advance_indexing(&chain_id, &to_block, &new_campaigns, &new_rewards)
+        .await
+        .map_err(IndexError::Advance)?;
 
     if new_campaigns.len() > 0 {
         tracing::info!("{} campaigns indexed", new_campaigns.len());
     }
 
-    db.advance_indexing(&chain_id, &to_block, &new_campaigns, &new_rewards)
-        .await
-        .map_err(IndexError::Advance)
+    Ok(())
 }
 
 #[derive(Error, Debug)]
@@ -94,7 +92,7 @@ pub async fn resolve_from_block<D: MetromDb, M: MetromSubgraphOps>(
         .map_err(ResolveFromBlockError::GetCheckpoint)?;
 
     let from_block = if let Some(checkpoint) = checkpoint.as_ref() {
-        tracing::debug!("Checkpoint entity found in the database, taking its block number");
+        tracing::debug!("Checkpoint entity found in the database, using it");
         checkpoint.block_number.clone()
     } else {
         tracing::debug!("No checkpoint entity found in the database, fetching factory's deployment block in target chain");
