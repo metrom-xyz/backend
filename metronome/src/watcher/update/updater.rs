@@ -139,7 +139,7 @@ impl CampaignStateUpdater {
 
         // set rewards as unassignable
         for reward in self.rewards.iter_mut() {
-            reward.recoverable =
+            reward.recoverable +=
                 reward.amount.clone() * recoverable_percentage.clone() / MILLION_BIG_UINT.clone()
         }
 
