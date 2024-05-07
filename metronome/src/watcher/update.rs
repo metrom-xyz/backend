@@ -153,6 +153,12 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     )
     .await
     .map_err(UpdateCampaignError::ResolveUpdateRange)?;
+
+    if from_block.number == to_block.number {
+        tracing::info!("Resolved update block range is nil, skipping update");
+        return Ok(());
+    }
+
     tracing::debug!(from_block = %from_block.number, to_block = %to_block.number, "Resolved update block range");
 
     let amm_subgraph_client = resolve_amm_subgraph_client(&pool, amm_subgraph_clients)

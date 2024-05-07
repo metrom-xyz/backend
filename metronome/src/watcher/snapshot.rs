@@ -146,13 +146,6 @@ async fn snapshot_campaign<D: MetromDb>(
         .get_campaign_non_zero_weight_positions(&campaign)
         .await
         .map_err(SnapshotCampaignError::GetNonZeroWeigthPositions)?;
-    if positions.is_empty() {
-        db.update_snapshot(&campaign, vec![], None)
-            .await
-            .map_err(SnapshotCampaignError::UpdateDb)?;
-        tracing::debug!("Updated campaign snapshot on the database early (no positions)");
-        return Ok(None);
-    }
 
     let weighted_lps = get_weighted_lps(positions);
 

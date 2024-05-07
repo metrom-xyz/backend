@@ -4,7 +4,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::{
     BigInt, BigUint, Bytes, Campaign, Pool, Position, Reward, UpdatePositionWeightError,
 };
-use num_traits::{CheckedSub, Signed, Zero};
+use num_traits::{CheckedSub, Signed};
 use thiserror::Error;
 
 use crate::{
@@ -129,13 +129,15 @@ impl CampaignStateUpdater {
             .campaign
             .update_block_timestamp
             .ok_or(UpdateRecoverableRewardsError::UndefinedUpdateBlockTimestamp)?;
+        let resolved_update_time = update_time.min(self.campaign.to);
         let campaign_duration = get_elapsed_seconds(self.campaign.from, self.campaign.to)
             .map_err(UpdateRecoverableRewardsError::GetCampaignDuration)?;
         let last_update_interval_duration =
-            get_elapsed_seconds(campaign_update_block_timestamp, update_time)
+            get_elapsed_seconds(campaign_update_block_timestamp, resolved_update_time)
                 .map_err(UpdateRecoverableRewardsError::GetLastUpdateIntervalDuration)?;
-        let recoverable_percentage =
-            last_update_interval_duration * MILLION_BIG_UINT.clone() / campaign_duration;
+        let recoverable_percentage = last_update_interval_duration.clone()
+            * MILLION_BIG_UINT.clone()
+            / campaign_duration.clone();
 
         // set rewards as unassignable
         for reward in self.rewards.iter_mut() {
@@ -209,7 +211,9 @@ impl CampaignStateUpdater {
         if let Some(updated_position) = self.positions_by_id.get_mut(&update.id) {
             tracing::debug!(position_id = %updated_position.id, "Updating previously registered position");
 
-            if updated_position.is_active(&self.current_pool_tick) {
+            let active_pre_update = updated_position.is_active(&self.current_pool_tick);
+
+            if active_pre_update {
                 tracing::debug!(
                     position_id = %updated_position.id,
                     position_lower_tick = %updated_position.lower_tick,
@@ -221,7 +225,6 @@ impl CampaignStateUpdater {
                     .map_err(ProcessPositionUpdateError::UpdateWeight)?;
             }
 
-            let zero_liquidity_pre = updated_position.liquidity.is_zero();
             let absolute_delta = BigUint(update.delta.abs().to_biguint().ok_or(
                 ProcessPositionUpdateError::InvalidDelta(update.delta.clone()),
             )?);
@@ -235,11 +238,12 @@ impl CampaignStateUpdater {
             } else {
                 updated_position.liquidity += absolute_delta;
             }
-            let zero_liquidity_post = updated_position.liquidity.is_zero();
 
-            if zero_liquidity_pre && !zero_liquidity_post {
+            let active_post_update = updated_position.is_active(&self.current_pool_tick);
+
+            if !active_pre_update && active_post_update {
                 self.active_positions_amount += 1;
-            } else if !zero_liquidity_pre && zero_liquidity_post {
+            } else if active_pre_update && !active_post_update {
                 self.active_positions_amount -= 1;
             }
         } else {
@@ -249,36 +253,47 @@ impl CampaignStateUpdater {
                 .ok_or(ProcessPositionUpdateError::NegativeBurn)?;
 
             tracing::debug!(position_id = %update.id, "Adding new position");
-            self.positions_by_id.insert(
-                update.id.clone(),
-                Position {
-                    chain_id: self.campaign.chain_id.clone(),
-                    campaign_id: self.campaign.id.clone(),
-                    id: update.id,
-                    owner: update.owner,
-                    lower_tick: update.lower_tick,
-                    upper_tick: update.upper_tick,
-                    liquidity: resolved_delta,
-                    direct: update.direct,
-                    weight: BigUint::zero(),
-                    update_block: update.block.number,
-                },
-            );
 
-            self.active_positions_amount += 1;
+            let added_position = Position {
+                chain_id: self.campaign.chain_id.clone(),
+                campaign_id: self.campaign.id.clone(),
+                id: update.id.clone(),
+                owner: update.owner,
+                lower_tick: update.lower_tick,
+                upper_tick: update.upper_tick,
+                liquidity: resolved_delta,
+                direct: update.direct,
+                weight: BigUint::zero(),
+                update_block: update.block.number,
+            };
+
+            if added_position.is_active(&self.current_pool_tick) {
+                self.active_positions_amount += 1;
+            }
+
+            self.positions_by_id.insert(update.id, added_position);
         }
 
         Ok(())
     }
 
+    #[tracing::instrument(
+        skip_all,
+        fields(campaign_id = %self.campaign.id, update_block = %block.number)
+    )]
     pub fn get_updated_entities_at_block(
         mut self,
         block: BlockNumberAndTime,
     ) -> Result<(Campaign, Pool, Vec<Reward>, Vec<Position>), GetUpdatedEntitiesAtBlock> {
-        if self.active_positions_amount == 0 {
-            self.update_recoverable_rewards(block.time)
-                .map_err(GetUpdatedEntitiesAtBlock::UpdateRecoverableRewards)?;
-        } else {
+        tracing::debug!(
+            active_positions_amount = self.active_positions_amount,
+            "Updating entities state at block"
+        );
+
+        self.update_recoverable_rewards(block.time)
+            .map_err(GetUpdatedEntitiesAtBlock::UpdateRecoverableRewards)?;
+
+        if self.active_positions_amount > 0 {
             for position in self.positions_by_id.values_mut() {
                 if position.is_active(&self.current_pool_tick) {
                     position
