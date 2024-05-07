@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use futures::TryFutureExt;
-use metrom_commons::{Address, BigUint, Campaign};
+use metrom_commons::{Address, BigUint, Campaign, Pool};
 use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
 
@@ -115,23 +115,23 @@ pub enum ResolveAmmSubgraphClientError {
 
 #[tracing::instrument(skip_all)]
 pub async fn resolve_amm_subgraph_client<A: AmmSubgraphOps>(
-    campaign: &Campaign,
+    pool: &Pool,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<Arc<A>, ResolveAmmSubgraphClientError> {
-    if let Some(amm) = &campaign.amm {
+    if let Some(amm) = &pool.amm {
         Ok(amm_subgraph_clients
             .iter()
-            .find(|client| client.chain_id() == campaign.target_chain_id && client.amm() == *amm)
+            .find(|client| client.chain_id() == pool.chain_id && client.amm() == *amm)
             .ok_or(ResolveAmmSubgraphClientError::Invalid(amm.clone()))?
             .clone())
     } else {
         let mut join_set = JoinSet::new();
         for subgraph_client in amm_subgraph_clients.iter() {
-            if subgraph_client.chain_id() != campaign.target_chain_id {
+            if subgraph_client.chain_id() != pool.chain_id {
                 continue;
             }
             let subgraph_client = subgraph_client.clone();
-            let pool_address = campaign.pool_address;
+            let pool_address = pool.address;
             join_set.spawn(async move {
                 if let Ok(owned) = subgraph_client.fetch_owns_pool(&pool_address).await {
                     if owned {
@@ -146,17 +146,14 @@ pub async fn resolve_amm_subgraph_client<A: AmmSubgraphOps>(
         }
 
         while let Some(join_result) = join_set.join_next().await {
-            let res = join_result.map_err(|err| {
-                ResolveAmmSubgraphClientError::FetchOwnsPool(campaign.pool_address, err)
-            })?;
+            let res = join_result
+                .map_err(|err| ResolveAmmSubgraphClientError::FetchOwnsPool(pool.address, err))?;
 
             if let Some(res) = res {
                 return Ok(res);
             }
         }
 
-        Err(ResolveAmmSubgraphClientError::Resolve(
-            campaign.pool_address,
-        ))
+        Err(ResolveAmmSubgraphClientError::Resolve(pool.address))
     }
 }

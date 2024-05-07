@@ -4,16 +4,11 @@ diesel::table! {
     campaigns (chain_id, id) {
         chain_id -> Numeric,
         id -> Bytea,
-        target_chain_id -> Numeric,
         from -> Timestamp,
         to -> Timestamp,
-        pool_address -> Bytea,
-        pool_tick -> Nullable<Numeric>,
         update_block_number -> Nullable<Numeric>,
         update_block_timestamp -> Nullable<Timestamp>,
         snapshot_block_timestamp -> Nullable<Timestamp>,
-        #[max_length = 32]
-        amm -> Nullable<Varchar>,
     }
 }
 
@@ -43,6 +38,18 @@ diesel::table! {
 }
 
 diesel::table! {
+    pools (chain_id, campaign_id, address) {
+        campaign_chain_id -> Numeric,
+        campaign_id -> Bytea,
+        chain_id -> Numeric,
+        address -> Bytea,
+        tick -> Nullable<Numeric>,
+        #[max_length = 32]
+        amm -> Nullable<Varchar>,
+    }
+}
+
+diesel::table! {
     positions (chain_id, campaign_id, id) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
@@ -58,11 +65,12 @@ diesel::table! {
 }
 
 diesel::table! {
-    rewards (chain_id, campaign_id) {
+    rewards (chain_id, campaign_id, token) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
         token -> Bytea,
         amount -> Numeric,
+        recoverable -> Numeric,
     }
 }
 
@@ -71,6 +79,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     checkpoints,
     claims,
     merkle_trees,
+    pools,
     positions,
     rewards,
 );

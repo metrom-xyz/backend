@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use async_trait::async_trait;
+use chrono::NaiveDateTime;
 use ethers::utils::hex::ToHexExt;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
@@ -9,13 +10,13 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{Address, BigInt, BigUint, Bytes, Campaign, Position};
+use metrom_commons::{Address, BigInt, BigUint, Bytes, Campaign, Pool, Position};
 use num_traits::ToPrimitive;
 use thiserror::Error;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::{PoolUpdate, PositionUpdate, TickUpdate},
+    types::{BlockNumberAndTime, PoolUpdate, PositionUpdate, TickUpdate},
 };
 
 use super::{
@@ -81,6 +82,8 @@ pub enum FetchPoolUpdatesInBlocksRangeError {
     NoData,
     #[error("Negative block number {0}")]
     NegativeBlockNumber(BigInt),
+    #[error("Error while parsing string {0} to block time")]
+    ParseBlockTimestamp(String, #[source] chrono::ParseError),
     #[error("Error while parsing string {0} to position update owner")]
     ParseOwner(String, #[source] rustc_hex::FromHexError),
     #[error("Error while parsing string {0} to position subgraph id")]
@@ -102,6 +105,7 @@ pub trait AsyncAmmSubgraphOps {
     async fn fetch_initial_campaign_positions_at_block(
         &self,
         campaign: &Campaign,
+        pool: &Pool,
         block_number: &BigUint,
     ) -> Result<Vec<Position>, FetchInitialCampaignPositionsAtBlockError>;
 
@@ -217,6 +221,7 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
     async fn fetch_initial_campaign_positions_at_block(
         &self,
         campaign: &Campaign,
+        pool: &Pool,
         block_number: &BigUint,
     ) -> Result<Vec<Position>, FetchInitialCampaignPositionsAtBlockError> {
         let block_number_param = block_number.to_i64().ok_or(
@@ -232,7 +237,7 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                 &self.inner,
                 self.url.clone(),
                 pool_non_zero_liquidity_positions_at_block::Variables {
-                    pool_address: campaign.pool_address.encode_hex_with_prefix(),
+                    pool_address: pool.address.encode_hex_with_prefix(),
                     block_number: block_number_param,
                     page_size: SUBGRAPH_PAGE_SIZE,
                     last_id,
@@ -349,17 +354,28 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
             };
 
             for raw_update in raw_updates.into_iter() {
-                let block_number = raw_update.block_number.to_biguint().ok_or(
+                let block_number = raw_update.block.number.to_biguint().ok_or(
                     FetchPoolUpdatesInBlocksRangeError::NegativeBlockNumber(
-                        raw_update.block_number,
+                        raw_update.block.number,
                     ),
                 )?;
 
+                let block_timestamp_string = raw_update.block.timestamp.to_string();
+                let block_timestamp = NaiveDateTime::parse_from_str(&block_timestamp_string, "%s")
+                    .map_err(|err| {
+                        FetchPoolUpdatesInBlocksRangeError::ParseBlockTimestamp(
+                            block_timestamp_string,
+                            err,
+                        )
+                    })?;
+
+                let block = BlockNumberAndTime {
+                    number: block_number,
+                    time: block_timestamp,
+                };
+
                 if let Some(new_tick) = raw_update.new_tick {
-                    updates.push(PoolUpdate::Tick(TickUpdate {
-                        block_number,
-                        new_tick,
-                    }));
+                    updates.push(PoolUpdate::Tick(TickUpdate { block, new_tick }));
                 } else if let (Some(liquidity_delta), Some(raw_position)) =
                     (raw_update.liquidity_delta, raw_update.position)
                 {
@@ -378,7 +394,7 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                     })?;
 
                     updates.push(PoolUpdate::Position(PositionUpdate {
-                        block_number,
+                        block,
                         id: parsed_id,
                         owner: parsed_owner,
                         lower_tick: raw_position.lower_tick,
@@ -427,6 +443,7 @@ mockall::mock! {
         async fn fetch_initial_campaign_positions_at_block(
             &self,
             campaign: &Campaign,
+            pool: &Pool,
             block_number: &BigUint,
         ) -> Result<Vec<Position>, FetchInitialCampaignPositionsAtBlockError>;
 

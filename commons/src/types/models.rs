@@ -1,6 +1,6 @@
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
-use num_traits::CheckedSub;
+use num_traits::{CheckedSub, Zero};
 use thiserror::Error;
 
 use super::{
@@ -9,7 +9,7 @@ use super::{
     biguint::BigUint,
     bytes::Bytes,
     bytes32::Bytes32,
-    db_schema::{campaigns, checkpoints, claims, merkle_trees, positions, rewards},
+    db_schema::{campaigns, checkpoints, claims, merkle_trees, pools, positions, rewards},
     raw_merkle_tree::RawMerkleTree,
 };
 
@@ -30,26 +30,37 @@ pub struct Checkpoint {
 pub struct Campaign {
     pub chain_id: BigUint,
     pub id: Bytes32,
-    pub target_chain_id: BigUint,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub pool_address: Address,
-    pub pool_tick: Option<BigInt>,
     pub update_block_number: Option<BigUint>,
     pub update_block_timestamp: Option<NaiveDateTime>,
     pub snapshot_block_timestamp: Option<NaiveDateTime>,
+}
+
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = pools)]
+#[diesel(primary_key(campaign_chain_id, campaign_id, address))]
+#[diesel(treat_none_as_null = true)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct Pool {
+    pub campaign_chain_id: BigUint,
+    pub campaign_id: Bytes32,
+    pub address: Address,
+    pub chain_id: BigUint,
+    pub tick: Option<BigInt>,
     pub amm: Option<String>,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = rewards)]
-#[diesel(primary_key(chain_id, campaign_id))]
+#[diesel(primary_key(chain_id, campaign_id, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Reward {
     pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub token: Address,
     pub amount: BigUint,
+    pub recoverable: BigUint,
 }
 
 #[derive(Error, Debug)]
@@ -76,8 +87,8 @@ pub struct Position {
 }
 
 impl Position {
-    pub fn is_in_range(&self, tick: &BigInt) -> bool {
-        return self.lower_tick.le(tick) && self.upper_tick.ge(tick);
+    pub fn is_active(&self, tick: &BigInt) -> bool {
+        return !self.liquidity.is_zero() && self.lower_tick.le(tick) && self.upper_tick.ge(tick);
     }
 
     pub fn update_weight(

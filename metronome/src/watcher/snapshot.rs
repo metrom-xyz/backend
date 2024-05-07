@@ -2,12 +2,11 @@ use std::{collections::HashMap, sync::Arc};
 
 use chrono::NaiveDateTime;
 use ethers::contract::ContractError;
-use lazy_static::lazy_static;
 use metrom_commons::{
     Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError, Position, RawMerkleTree,
     Reward,
 };
-use num_traits::FromPrimitive;
+use num_traits::Zero;
 use serde::Serialize;
 use thiserror::Error;
 use tokio::task::JoinSet;
@@ -18,14 +17,10 @@ use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
     s3::S3Client,
     types::{MetromContract, Signer},
+    utils::{get_elapsed_seconds, GetElapsedSecondsError, MILLION_BIG_UINT},
 };
 
 const BYTES32_1: [u8; 32] = [1; 32];
-
-lazy_static! {
-    static ref MILLION_BIG_UINT: BigUint =
-        BigUint(num_bigint::BigUint::from_u64(1_000_000).unwrap());
-}
 
 #[derive(Debug, Serialize)]
 struct TokenAmount {
@@ -178,7 +173,7 @@ async fn snapshot_campaign<D: MetromDb>(
 
     let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress.clone());
 
-    let claims = weighted_lps
+    let mut claims = weighted_lps
         .into_iter()
         .flat_map(|weighted_lp| {
             adjusted_rewards
@@ -194,6 +189,17 @@ async fn snapshot_campaign<D: MetromDb>(
                 .collect::<Vec<Claim>>()
         })
         .collect::<Vec<Claim>>();
+    for reward in rewards.iter() {
+        if !reward.recoverable.is_zero() {
+            claims.push(Claim {
+                chain_id: campaign.chain_id.clone(),
+                campaign_id: campaign.id.clone(),
+                account: Address::zero(),
+                token: reward.token,
+                amount: reward.recoverable.clone(),
+            })
+        }
+    }
     tracing::info!(
         claims_amount = claims.len(),
         "Claims constructed for campaign"
@@ -252,29 +258,6 @@ pub fn get_weighted_lps(positions: Vec<Position>) -> Vec<WeightedLp> {
         .collect::<Vec<WeightedLp>>()
 }
 
-#[derive(Error, Debug)]
-pub enum GetElapsedSecondsError {
-    #[error("The duration from the given from to the given to is negative")]
-    Negative,
-    #[error("Could not convert seconds amount to BigUint")]
-    ConvertBigUint,
-}
-
-fn get_elapsed_seconds(
-    from: NaiveDateTime,
-    to: NaiveDateTime,
-) -> Result<BigUint, GetElapsedSecondsError> {
-    let duration_seconds = to.signed_duration_since(from).num_seconds();
-    if duration_seconds < 0 {
-        Err(GetElapsedSecondsError::Negative)
-    } else {
-        Ok(BigUint(
-            num_bigint::BigUint::from_i64(duration_seconds)
-                .ok_or(GetElapsedSecondsError::ConvertBigUint)?,
-        ))
-    }
-}
-
 fn get_campaign_progress(elapsed_seconds: BigUint, total_duration_seconds: BigUint) -> BigUint {
     let progress = elapsed_seconds * MILLION_BIG_UINT.clone() / total_duration_seconds;
     if progress > MILLION_BIG_UINT.clone() {
@@ -289,7 +272,9 @@ fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: BigUint) -> Ve
         .iter()
         .map(|reward| TokenAmount {
             token: reward.token,
-            amount: reward.amount.clone() * campaign_progress.clone() / MILLION_BIG_UINT.clone(),
+            amount: (reward.amount.clone() - reward.recoverable.clone())
+                * campaign_progress.clone()
+                / MILLION_BIG_UINT.clone(),
         })
         .collect()
 }

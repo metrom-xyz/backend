@@ -18,7 +18,7 @@ pub struct BlockNumberAndTime {
 }
 
 pub struct PositionUpdate {
-    pub block_number: BigUint,
+    pub block: BlockNumberAndTime,
     pub id: Bytes,
     pub owner: Address,
     pub lower_tick: BigInt,
@@ -28,11 +28,20 @@ pub struct PositionUpdate {
 }
 
 pub struct TickUpdate {
-    pub block_number: BigUint,
+    pub block: BlockNumberAndTime,
     pub new_tick: BigInt,
 }
 
 pub enum PoolUpdate {
     Position(PositionUpdate),
     Tick(TickUpdate),
+}
+
+impl PoolUpdate {
+    pub fn block(&self) -> BlockNumberAndTime {
+        match self {
+            Self::Position(update) => update.block.clone(),
+            Self::Tick(update) => update.block.clone(),
+        }
+    }
 }

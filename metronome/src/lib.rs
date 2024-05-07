@@ -4,6 +4,7 @@ pub mod db;
 pub mod s3;
 pub mod subgraph;
 pub mod types;
+pub mod utils;
 pub mod watcher;
 
 use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit, sync::Arc};

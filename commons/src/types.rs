@@ -23,6 +23,7 @@ pub use models::Campaign;
 pub use models::Checkpoint;
 pub use models::Claim;
 pub use models::MerkleTree;
+pub use models::Pool;
 pub use models::Position;
 pub use models::Reward;
 pub use models::UpdatePositionWeightError;

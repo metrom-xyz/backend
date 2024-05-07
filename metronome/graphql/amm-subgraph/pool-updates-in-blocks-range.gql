@@ -12,12 +12,17 @@ query PoolUpdatesInBlocksRange(
         where: {
             id_gt: $lastId
             pool: $poolAddress
-            blockNumber_gt: $fromBlock
-            blockNumber_lte: $toBlock
+            block_: {
+                number_gt: $fromBlock
+                number_lte: $toBlock
+            }
         }
     ) {
         id
-        blockNumber
+        block {
+            number
+            timestamp
+        }
         liquidityDelta
         position {
             id

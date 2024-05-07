@@ -1,24 +1,22 @@
-mod position;
-mod tick;
+mod updater;
 mod utils;
 
 #[cfg(feature = "cli")]
 pub use position::update_position_weights;
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use futures::TryFutureExt;
-use metrom_commons::{BigUint, Bytes32, Campaign, Position, UpdatePositionWeightError};
+use metrom_commons::{BigUint, Bytes32, Campaign, Pool};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
-#[cfg(not(feature = "cli"))]
-use position::update_position_weights;
-
 use self::{
-    position::{process_position_update, ProcessPositionUpdateError},
-    tick::{process_tick_update, ProcessTickUpdateError},
+    updater::{
+        CampaignStateUpdater, GetUpdatedEntitiesAtBlock, NewCampaignStateUpdaterError,
+        ProcessUpdateError,
+    },
     utils::{
         resolve_amm_subgraph_client, resolve_update_range, ResolveAmmSubgraphClientError,
         ResolveUpdateRangeError,
@@ -30,7 +28,7 @@ use crate::{
         AmmSubgraphOps, BlocksSubgraphOps, FetchInitialCampaignPositionsAtBlockError,
         FetchPoolTickAtBlockError, FetchPoolUpdatesInBlocksRangeError,
     },
-    types::{BlockNumberAndTime, PoolUpdate},
+    types::BlockNumberAndTime,
 };
 
 #[derive(Error, Debug)]
@@ -54,15 +52,15 @@ pub async fn update<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 ) -> Result<(), UpdateError> {
     tracing::info!("Running updater");
 
-    let updatable_campaigns = db
-        .get_updatable_campaigns(&chain_id, &to_block)
+    let updatable_campaign_and_pools = db
+        .get_updatable_campaign_and_pools(&chain_id, &to_block)
         .await
         .map_err(UpdateError::GetUpdatableCampaigns)?;
 
-    if updatable_campaigns.len() > 0 {
+    if updatable_campaign_and_pools.len() > 0 {
         tracing::info!(
             "{} campaign(s) are in an updatable state",
-            updatable_campaigns.len()
+            updatable_campaign_and_pools.len()
         );
     } else {
         tracing::info!("No updatable campaigns found, returning early");
@@ -70,13 +68,14 @@ pub async fn update<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     }
 
     let mut join_set = JoinSet::new();
-    for updatable_campaign in updatable_campaigns.into_iter() {
+    for (updatable_campaign, updatable_pool) in updatable_campaign_and_pools.into_iter() {
         let updatable_campaign_id = updatable_campaign.id.clone();
         join_set.spawn(
             update_campaign(
                 db.clone(),
                 to_block.clone(),
                 updatable_campaign,
+                updatable_pool,
                 blocks_subgraph_client.clone(),
                 amm_subgraph_clients.clone(),
             )
@@ -113,6 +112,8 @@ pub enum UpdateCampaignError {
     ResolveUpdateRange(#[source] ResolveUpdateRangeError),
     #[error("Could not resolve AMM subgraph client")]
     ResolveAmmSubgraphClient(#[source] ResolveAmmSubgraphClientError),
+    #[error("Could not fetch campaign rewards from the database")]
+    FetchRewards(#[source] ReadDbError),
     #[error("Could not fetch pool tick while activating campaign")]
     FetchPoolTick(#[source] FetchPoolTickAtBlockError),
     #[error(
@@ -126,11 +127,11 @@ pub enum UpdateCampaignError {
     #[error("Could not get update events")]
     FetchPoolUpdatesInBlocksRange(#[source] FetchPoolUpdatesInBlocksRangeError),
     #[error("Could not process position update event")]
-    PositionUpdate(#[source] ProcessPositionUpdateError),
-    #[error("Could not process tick update event")]
-    TickUpdate(#[source] ProcessTickUpdateError),
-    #[error("Could not process the campaign positions final update")]
-    FinalUpdate(#[source] UpdatePositionWeightError),
+    NewCampaignStateUpdater(#[source] NewCampaignStateUpdaterError),
+    #[error("Could not process position update event")]
+    ProcessUpdate(#[source] ProcessUpdateError),
+    #[error("Could not get the updated campaign entities at the update range upper block")]
+    GetUpdatedEntitiesAtBlock(#[source] GetUpdatedEntitiesAtBlock),
     #[error("Could not update the campaign in the database")]
     UpdateDatabase(#[source] WriteDbError),
 }
@@ -140,6 +141,7 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
     unresolved_to_block: BlockNumberAndTime,
     mut campaign: Campaign,
+    mut pool: Pool,
     blocks_subgraph_client: Arc<B>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), UpdateCampaignError> {
@@ -153,7 +155,7 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     .map_err(UpdateCampaignError::ResolveUpdateRange)?;
     tracing::debug!(from_block = %from_block.number, to_block = %to_block.number, "Resolved update block range");
 
-    let amm_subgraph_client = resolve_amm_subgraph_client(&campaign, amm_subgraph_clients)
+    let amm_subgraph_client = resolve_amm_subgraph_client(&pool, amm_subgraph_clients)
         .await
         .map_err(UpdateCampaignError::ResolveAmmSubgraphClient)?;
 
@@ -161,7 +163,7 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         tracing::info!("Activating campaign");
 
         let pool_tick = amm_subgraph_client
-            .fetch_pool_tick_at_block(&campaign.pool_address, &from_block.number)
+            .fetch_pool_tick_at_block(&pool.address, &from_block.number)
             .await
             .map_err(UpdateCampaignError::FetchPoolTick)?;
         tracing::debug!(
@@ -171,7 +173,7 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         );
 
         let positions = amm_subgraph_client
-            .fetch_initial_campaign_positions_at_block(&campaign, &from_block.number)
+            .fetch_initial_campaign_positions_at_block(&campaign, &pool, &from_block.number)
             .await
             .map_err(UpdateCampaignError::FetchPoolNonZeroLiquidityPositionsAtBlock)?;
         tracing::debug!(
@@ -179,11 +181,11 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             "Fetched non-zero liquidity positions",
         );
 
-        // updating initial campaign data since we're activating it
+        // updating initial campaign and pool data since we're activating it
         campaign.update_block_number = Some(from_block.number.clone());
         campaign.update_block_timestamp = Some(from_block.time.clone());
-        campaign.pool_tick = Some(pool_tick);
-        campaign.amm = Some(amm_subgraph_client.amm());
+        pool.tick = Some(pool_tick);
+        pool.amm = Some(amm_subgraph_client.amm());
 
         positions
     } else {
@@ -198,9 +200,15 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         "Campaign positions fetched"
     );
 
+    let rewards = db
+        .get_campaign_rewards(&campaign)
+        .await
+        .map_err(UpdateCampaignError::FetchRewards)?;
+    tracing::debug!(rewards_amount = rewards.len(), "Campaign rewards fetched");
+
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_blocks_range(
-            campaign.pool_address,
+            pool.address,
             from_block.number.clone(),
             to_block.number.clone(),
         )
@@ -213,48 +221,26 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         "Fetched update events in block range"
     );
 
-    let updated_positions = process_updates(&mut campaign, positions, updates).await?;
-
-    let updated_pool_tick = campaign
-        .pool_tick
-        .as_ref()
-        .ok_or(UpdateCampaignError::NoPoolTick)?;
-
-    tracing::debug!(block_number = %to_block.number, "Updating all eligible positions up to to block number");
-    let updated_positions =
-        update_position_weights(updated_pool_tick, updated_positions, &to_block.number)
-            .map_err(UpdateCampaignError::FinalUpdate)?;
-
-    db.update_campaign(&to_block, &campaign, &updated_positions)
-        .await
-        .map_err(UpdateCampaignError::UpdateDatabase)
-}
-
-#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, updates_amount = updates.len()))]
-pub async fn process_updates(
-    campaign: &mut Campaign,
-    positions: Vec<Position>,
-    updates: Vec<PoolUpdate>,
-) -> Result<Vec<Position>, UpdateCampaignError> {
-    let mut positions_by_id = positions
-        .into_iter()
-        .fold(HashMap::new(), |mut map, position| {
-            map.insert(position.id.clone(), position);
-            map
-        });
+    let mut updater = CampaignStateUpdater::new(campaign, pool, rewards, positions)
+        .map_err(UpdateCampaignError::NewCampaignStateUpdater)?;
 
     for update in updates.into_iter() {
-        match update {
-            PoolUpdate::Position(position_update) => {
-                process_position_update(campaign, &mut positions_by_id, position_update)
-                    .map_err(UpdateCampaignError::PositionUpdate)?;
-            }
-            PoolUpdate::Tick(tick_update) => {
-                process_tick_update(campaign, &mut positions_by_id, tick_update)
-                    .map_err(UpdateCampaignError::TickUpdate)?;
-            }
-        }
+        updater
+            .process_update(update)
+            .map_err(UpdateCampaignError::ProcessUpdate)?;
     }
 
-    Ok(positions_by_id.into_values().collect::<Vec<Position>>())
+    let (updated_campaign, updated_pool, updated_rewards, updated_positions) = updater
+        .get_updated_entities_at_block(to_block.clone())
+        .map_err(UpdateCampaignError::GetUpdatedEntitiesAtBlock)?;
+
+    db.update_campaign(
+        &to_block,
+        &updated_campaign,
+        &updated_pool,
+        &updated_rewards,
+        &updated_positions,
+    )
+    .await
+    .map_err(UpdateCampaignError::UpdateDatabase)
 }

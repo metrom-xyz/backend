@@ -42,6 +42,7 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
     tracing::debug!("Resolved latest checkpoint block: {}", from_block);
 
     let mut new_campaigns = vec![];
+    let mut new_pools = vec![];
     let mut new_rewards = vec![];
 
     let campaigns = metrom_subgraph_client
@@ -57,14 +58,21 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
         "Fetched new campaigns in block range",
     );
 
-    for (new_campaign, new_campaign_rewards) in campaigns.into_iter() {
+    for (new_campaign, new_pool, new_campaign_rewards) in campaigns.into_iter() {
         new_campaigns.push(new_campaign);
+        new_pools.push(new_pool);
         new_rewards.extend(new_campaign_rewards);
     }
 
-    db.advance_indexing(&chain_id, &to_block, &new_campaigns, &new_rewards)
-        .await
-        .map_err(IndexError::Advance)?;
+    db.advance_indexing(
+        &chain_id,
+        &to_block,
+        &new_campaigns,
+        &new_pools,
+        &new_rewards,
+    )
+    .await
+    .map_err(IndexError::Advance)?;
 
     if new_campaigns.len() > 0 {
         tracing::info!("{} campaigns indexed", new_campaigns.len());

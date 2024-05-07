@@ -30,6 +30,12 @@ use serde::{Deserialize, Serialize};
 #[diesel(sql_type = Bytea)]
 pub struct Address(pub EthersAddress);
 
+impl Address {
+    pub fn zero() -> Self {
+        Self(EthersAddress::zero())
+    }
+}
+
 impl Display for Address {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.encode_hex_with_prefix())

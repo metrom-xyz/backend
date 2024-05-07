@@ -9,7 +9,9 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{Address, BigInt, BigUint, Bytes32, Bytes32FromStrError, Campaign, Reward};
+use metrom_commons::{
+    Address, BigInt, BigUint, Bytes32, Bytes32FromStrError, Campaign, Pool, Reward,
+};
 use thiserror::Error;
 
 use super::{
@@ -80,7 +82,7 @@ pub trait AsyncMetromSubgraphOps {
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<(Campaign, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
+    ) -> Result<Vec<(Campaign, Pool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
 }
 
 pub trait MetromSubgraphOps: AsyncMetromSubgraphOps + Send + Sync + 'static {}
@@ -172,7 +174,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<(Campaign, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError> {
+    ) -> Result<Vec<(Campaign, Pool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError> {
         let mut campaigns_with_rewards = vec![];
         let mut last_id = "".to_owned();
 
@@ -249,6 +251,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                         campaign_id: parsed_id.clone(),
                         token: parsed_token,
                         amount: parsed_amount,
+                        recoverable: BigUint::zero(),
                     });
                 }
 
@@ -275,15 +278,19 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                 campaigns_with_rewards.push((
                     Campaign {
                         chain_id: self.chain_id.clone(),
-                        id: parsed_id,
-                        target_chain_id: parsed_target_chain_id,
+                        id: parsed_id.clone(),
                         from: parsed_from,
                         to: parsed_to,
-                        pool_address: parsed_pool,
-                        pool_tick: None,
                         update_block_number: None,
                         update_block_timestamp: None,
                         snapshot_block_timestamp: None,
+                    },
+                    Pool {
+                        campaign_chain_id: self.chain_id.clone(),
+                        campaign_id: parsed_id,
+                        address: parsed_pool,
+                        chain_id: parsed_target_chain_id,
+                        tick: None,
                         amm: None,
                     },
                     rewards,
@@ -315,6 +322,6 @@ mockall::mock! {
             &self,
             from_block: &BigUint,
             to_block: &BigUint,
-        ) -> Result<Vec<(Campaign, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
+        ) -> Result<Vec<(Campaign, Pool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
     }
 }
