@@ -30,7 +30,7 @@ pub enum UpdateRecoverableRewardsError {
 
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
-    #[error("Could not process position update")]
+    #[error("Could not update recoverable rewards")]
     UpdateRecoverableRewards(#[source] UpdateRecoverableRewardsError),
     #[error("Could not process position update")]
     PositionUpdate(#[source] ProcessPositionUpdateError),
@@ -64,6 +64,8 @@ pub enum ProcessPositionUpdateError {
 
 #[derive(Error, Debug)]
 pub enum GetUpdatedEntitiesAtBlock {
+    #[error("Could not update recoverable rewards")]
+    UpdateRecoverableRewards(#[source] UpdateRecoverableRewardsError),
     #[error("Could not update weight")]
     UpdateWeight(#[source] UpdatePositionWeightError),
 }
@@ -273,11 +275,16 @@ impl CampaignStateUpdater {
         mut self,
         block: BlockNumberAndTime,
     ) -> Result<(Campaign, Pool, Vec<Reward>, Vec<Position>), GetUpdatedEntitiesAtBlock> {
-        for position in self.positions_by_id.values_mut() {
-            if position.is_active(&self.current_pool_tick) {
-                position
-                    .update_weight(&block.number)
-                    .map_err(GetUpdatedEntitiesAtBlock::UpdateWeight)?;
+        if self.active_positions_amount == 0 {
+            self.update_recoverable_rewards(block.time)
+                .map_err(GetUpdatedEntitiesAtBlock::UpdateRecoverableRewards)?;
+        } else {
+            for position in self.positions_by_id.values_mut() {
+                if position.is_active(&self.current_pool_tick) {
+                    position
+                        .update_weight(&block.number)
+                        .map_err(GetUpdatedEntitiesAtBlock::UpdateWeight)?;
+                }
             }
         }
 
