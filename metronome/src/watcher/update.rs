@@ -14,8 +14,7 @@ use tracing_futures::Instrument;
 
 use self::{
     updater::{
-        CampaignStateUpdater, GetUpdatedEntitiesAtBlock, NewCampaignStateUpdaterError,
-        ProcessUpdateError,
+        CampaignStateUpdater, FinalizeError, NewCampaignStateUpdaterError, ProcessUpdateError,
     },
     utils::{
         resolve_amm_subgraph_client, resolve_update_range, ResolveAmmSubgraphClientError,
@@ -131,7 +130,7 @@ pub enum UpdateCampaignError {
     #[error("Could not process position update event")]
     ProcessUpdate(#[source] ProcessUpdateError),
     #[error("Could not get the updated campaign entities at the update range upper block")]
-    GetUpdatedEntitiesAtBlock(#[source] GetUpdatedEntitiesAtBlock),
+    FinalizeError(#[source] FinalizeError),
     #[error("Could not update the campaign in the database")]
     UpdateDatabase(#[source] WriteDbError),
 }
@@ -236,9 +235,10 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             .map_err(UpdateCampaignError::ProcessUpdate)?;
     }
 
-    let (updated_campaign, updated_pool, updated_rewards, updated_positions) = updater
-        .get_updated_entities_at_block(to_block.clone())
-        .map_err(UpdateCampaignError::GetUpdatedEntitiesAtBlock)?;
+    let (updated_campaign, updated_pool, updated_rewards, updated_positions, updated_claims) =
+        updater
+            .finalize(to_block.clone())
+            .map_err(UpdateCampaignError::FinalizeError)?;
 
     db.update_campaign(
         &to_block,
@@ -246,6 +246,7 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
         &updated_pool,
         &updated_rewards,
         &updated_positions,
+        &updated_claims,
     )
     .await
     .map_err(UpdateCampaignError::UpdateDatabase)

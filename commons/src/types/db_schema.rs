@@ -59,7 +59,6 @@ diesel::table! {
         lower_tick -> Numeric,
         upper_tick -> Numeric,
         liquidity -> Numeric,
-        weight -> Numeric,
         update_block -> Numeric,
     }
 }
@@ -70,7 +69,6 @@ diesel::table! {
         campaign_id -> Bytea,
         token -> Bytea,
         amount -> Numeric,
-        recoverable -> Numeric,
     }
 }
 

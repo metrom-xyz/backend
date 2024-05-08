@@ -1,12 +1,9 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
-use chrono::NaiveDateTime;
 use ethers::contract::ContractError;
 use metrom_commons::{
-    Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError, Position, RawMerkleTree,
-    Reward,
+    Address, BigUint, Campaign, MerkleTree, NewRawMerkleTreeError, RawMerkleTree,
 };
-use num_traits::Zero;
 use serde::Serialize;
 use thiserror::Error;
 use tokio::task::JoinSet;
@@ -17,16 +14,9 @@ use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
     s3::S3Client,
     types::{MetromContract, Signer},
-    utils::{get_elapsed_seconds, GetElapsedSecondsError, MILLION_BIG_UINT},
 };
 
 const BYTES32_1: [u8; 32] = [1; 32];
-
-#[derive(Debug, Serialize)]
-struct TokenAmount {
-    token: Address,
-    amount: BigUint,
-}
 
 #[derive(Debug, Serialize)]
 pub struct WeightedLp {
@@ -48,7 +38,6 @@ pub async fn snapshot<D: MetromDb>(
     s3: Arc<S3Client>,
     updater_contract: Arc<MetromContract>,
     chain_id: BigUint,
-    snapshot_time: NaiveDateTime,
 ) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
@@ -69,9 +58,7 @@ pub async fn snapshot<D: MetromDb>(
 
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
-        join_set.spawn(
-            snapshot_campaign(db.clone(), s3.clone(), campaign, snapshot_time).in_current_span(),
-        );
+        join_set.spawn(snapshot_campaign(db.clone(), s3.clone(), campaign).in_current_span());
     }
 
     let mut on_chain_updates = vec![];
@@ -118,20 +105,12 @@ pub async fn snapshot<D: MetromDb>(
 
 #[derive(Error, Debug)]
 pub enum SnapshotCampaignError {
-    #[error("Could not get campaign rewards from the database")]
-    GetRewards(#[source] ReadDbError),
-    #[error("The campaign has no rewards, this is an inconsistent state")]
-    NoRewards,
-    #[error("Could not get campaign non zero weight positions from the database")]
-    GetNonZeroWeigthPositions(#[source] ReadDbError),
-    #[error("Could not determine total campaign seconds duration")]
-    CampaignDuration(#[source] GetElapsedSecondsError),
-    #[error("Could not determine campaign seconds duration until epoch")]
-    EpochDuration(#[source] GetElapsedSecondsError),
-    #[error("Could not update snapshot on the database")]
-    UpdateDb(#[source] WriteDbError),
+    #[error("Could not get claims from the database")]
+    GetClaims(#[source] ReadDbError),
     #[error("Could not build a Merkle tree from claims array")]
     BuildMerkleTree(#[source] NewRawMerkleTreeError),
+    #[error("Could not update snapshot on the database")]
+    UpdateDb(#[source] WriteDbError),
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, snapshot_time))]
@@ -140,63 +119,18 @@ async fn snapshot_campaign<D: MetromDb>(
     // FIXME: actually back up stuff on S3 if needed
     _s3: Arc<S3Client>,
     campaign: Campaign,
-    snapshot_time: NaiveDateTime,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
-    let positions = db
-        .get_campaign_non_zero_weight_positions(&campaign)
+    let claims = db
+        .get_campaign_claims(&campaign)
         .await
-        .map_err(SnapshotCampaignError::GetNonZeroWeigthPositions)?;
+        .map_err(SnapshotCampaignError::GetClaims)?;
 
-    let weighted_lps = get_weighted_lps(positions);
-
-    let rewards = db
-        .get_campaign_rewards(&campaign)
-        .await
-        .map_err(SnapshotCampaignError::GetRewards)?;
-    if rewards.is_empty() {
-        Err(SnapshotCampaignError::NoRewards)?;
+    if claims.is_empty() {
+        db.update_snapshot(&campaign, None)
+            .await
+            .map_err(SnapshotCampaignError::UpdateDb)?;
+        return Ok(None);
     }
-
-    let campaign_seconds = get_elapsed_seconds(campaign.from, campaign.to)
-        .map_err(SnapshotCampaignError::CampaignDuration)?;
-    let snapshot_seconds = get_elapsed_seconds(campaign.from, snapshot_time)
-        .map_err(SnapshotCampaignError::EpochDuration)?;
-    let campaign_progress = get_campaign_progress(snapshot_seconds, campaign_seconds);
-    tracing::info!(campaign_progress = %campaign_progress, "Calculated campaign progress");
-
-    let adjusted_rewards = get_adjusted_rewards(&rewards, campaign_progress.clone());
-
-    let mut claims = weighted_lps
-        .into_iter()
-        .flat_map(|weighted_lp| {
-            adjusted_rewards
-                .iter()
-                .map(|adjusted_reward| Claim {
-                    chain_id: campaign.chain_id.clone(),
-                    campaign_id: campaign.id.clone(),
-                    account: weighted_lp.address,
-                    token: adjusted_reward.token,
-                    amount: adjusted_reward.amount.clone() * weighted_lp.weight.clone()
-                        / MILLION_BIG_UINT.clone(),
-                })
-                .collect::<Vec<Claim>>()
-        })
-        .collect::<Vec<Claim>>();
-    for reward in rewards.iter() {
-        if !reward.recoverable.is_zero() {
-            claims.push(Claim {
-                chain_id: campaign.chain_id.clone(),
-                campaign_id: campaign.id.clone(),
-                account: Address::zero(),
-                token: reward.token,
-                amount: reward.recoverable.clone(),
-            })
-        }
-    }
-    tracing::info!(
-        claims_amount = claims.len(),
-        "Claims constructed for campaign"
-    );
 
     // FIXME: should we keep this?
     // s3.update_snapshot(&campaign, &snapshot_time, &leaves)
@@ -218,56 +152,10 @@ async fn snapshot_campaign<D: MetromDb>(
         data: BYTES32_1,
     };
 
-    db.update_snapshot(&campaign, claims, Some(merkle_tree))
+    db.update_snapshot(&campaign, Some(merkle_tree))
         .await
         .map_err(SnapshotCampaignError::UpdateDb)?;
     tracing::debug!("Updated campaign snapshot on the database");
 
     Ok(Some(on_chain_update))
-}
-
-#[tracing::instrument(skip_all)]
-pub fn get_weighted_lps(positions: Vec<Position>) -> Vec<WeightedLp> {
-    let total_weight = positions.iter().fold(BigUint::zero(), |weight, position| {
-        weight + position.weight.clone()
-    });
-
-    let mut lp_weights: HashMap<Address, BigUint> = HashMap::new();
-    for position in positions.iter() {
-        let weight = position.weight.clone() * MILLION_BIG_UINT.clone() / total_weight.clone();
-        if let Some(lp_weight) = lp_weights.get_mut(&position.owner) {
-            *lp_weight += weight;
-        } else {
-            lp_weights.insert(position.owner, weight);
-        }
-    }
-
-    lp_weights
-        .into_iter()
-        .map(|(lp, weight)| WeightedLp {
-            address: lp,
-            weight,
-        })
-        .collect::<Vec<WeightedLp>>()
-}
-
-fn get_campaign_progress(elapsed_seconds: BigUint, total_duration_seconds: BigUint) -> BigUint {
-    let progress = elapsed_seconds * MILLION_BIG_UINT.clone() / total_duration_seconds;
-    if progress > MILLION_BIG_UINT.clone() {
-        MILLION_BIG_UINT.clone()
-    } else {
-        progress
-    }
-}
-
-fn get_adjusted_rewards(rewards: &Vec<Reward>, campaign_progress: BigUint) -> Vec<TokenAmount> {
-    rewards
-        .iter()
-        .map(|reward| TokenAmount {
-            token: reward.token,
-            amount: (reward.amount.clone() - reward.recoverable.clone())
-                * campaign_progress.clone()
-                / MILLION_BIG_UINT.clone(),
-        })
-        .collect()
 }

@@ -286,7 +286,6 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                     lower_tick: raw_position.lower_tick,
                     upper_tick: raw_position.upper_tick,
                     liquidity,
-                    weight: BigUint::zero(),
                     update_block: block_number.clone(),
                 });
             }

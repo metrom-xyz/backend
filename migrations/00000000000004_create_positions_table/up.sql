@@ -7,7 +7,6 @@ CREATE TABLE positions (
     lower_tick NUMERIC NOT NULL,
     upper_tick NUMERIC NOT NULL,
     liquidity NUMERIC NOT NULL,
-    weight NUMERIC NOT NULL,
     update_block NUMERIC NOT NULL,
 
     PRIMARY KEY (chain_id, campaign_id, id),
@@ -19,6 +18,5 @@ CREATE TABLE positions (
     CONSTRAINT owner_length CHECK(LENGTH(owner) = 20),
     CONSTRAINT valid_ticks CHECK(lower_tick < upper_tick),
     CONSTRAINT positive_liquidity CHECK(liquidity >= 0),
-    CONSTRAINT positive_weight CHECK(weight >= 0),
     CONSTRAINT positive_update_block CHECK(update_block >= 0)
 );

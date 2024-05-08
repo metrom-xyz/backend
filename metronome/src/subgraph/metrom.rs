@@ -251,7 +251,6 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                         campaign_id: parsed_id.clone(),
                         token: parsed_token,
                         amount: parsed_amount,
-                        recoverable: BigUint::zero(),
                     });
                 }
 

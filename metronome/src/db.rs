@@ -73,6 +73,7 @@ pub trait MetromDb: Clone + Send + 'static {
         pool: &Pool,
         rewards: &Vec<Reward>,
         positions: &Vec<Position>,
+        claims: &Vec<Claim>,
     ) -> Result<(), WriteDbError>;
 
     async fn get_snapshottable_campaigns(
@@ -80,15 +81,11 @@ pub trait MetromDb: Clone + Send + 'static {
         chain_id: &BigUint,
     ) -> Result<Vec<Campaign>, ReadDbError>;
 
-    async fn get_campaign_non_zero_weight_positions(
-        &self,
-        campaign: &Campaign,
-    ) -> Result<Vec<Position>, ReadDbError>;
+    async fn get_campaign_claims(&self, campaign: &Campaign) -> Result<Vec<Claim>, ReadDbError>;
 
     async fn update_snapshot(
         &self,
         campaign: &Campaign,
-        claims: Vec<Claim>,
         merkle_tree: Option<MerkleTree>,
     ) -> Result<(), WriteDbError>;
 }
@@ -319,6 +316,7 @@ impl MetromDb for Db {
         pool: &Pool,
         rewards: &Vec<Reward>,
         positions: &Vec<Position>,
+        claims: &Vec<Claim>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
             .get()
@@ -326,6 +324,25 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
+                    for claim in claims.iter() {
+                        diesel::insert_into(claims::table)
+                            .values(claim)
+                            .on_conflict((
+                                claims::chain_id,
+                                claims::campaign_id,
+                                claims::account,
+                                claims::token,
+                            ))
+                            .do_update()
+                            .set(claims::amount.eq(claims::amount + &claim.amount))
+                            .execute(tx_connection)
+                            .await?;
+                        tracing::debug!(
+                            positions_amount = positions.len(),
+                            "Claims upserted into database"
+                        );
+                    }
+
                     for position in positions.iter() {
                         diesel::insert_into(positions::table)
                             .values(position)
@@ -419,24 +436,20 @@ impl MetromDb for Db {
             .map_err(|err| ReadDbError::Fetch(err))
     }
 
-    async fn get_campaign_non_zero_weight_positions(
-        &self,
-        campaign: &Campaign,
-    ) -> Result<Vec<Position>, ReadDbError> {
+    async fn get_campaign_claims(&self, campaign: &Campaign) -> Result<Vec<Claim>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
 
-        positions::table
+        claims::table
             .filter(
-                positions::chain_id
+                claims::chain_id
                     .eq(&campaign.chain_id)
-                    .and(positions::campaign_id.eq(&campaign.id))
-                    .and(positions::weight.gt(BigUint::zero())),
+                    .and(claims::campaign_id.eq(&campaign.id)),
             )
-            .select(Position::as_select())
+            .select(Claim::as_select())
             .load(&mut connection)
             .await
             .map_err(ReadDbError::Fetch)
@@ -445,7 +458,6 @@ impl MetromDb for Db {
     async fn update_snapshot(
         &self,
         campaign: &Campaign,
-        claims: Vec<Claim>,
         merkle_tree: Option<MerkleTree>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
@@ -454,21 +466,6 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    for claim in claims.into_iter() {
-                        diesel::insert_into(claims::table)
-                            .values(&claim)
-                            .on_conflict((
-                                claims::chain_id,
-                                claims::campaign_id,
-                                claims::account,
-                                claims::token,
-                            ))
-                            .do_update()
-                            .set(claims::amount.eq(&claim.amount))
-                            .execute(tx_connection)
-                            .await?;
-                    }
-
                     if let Some(merkle_tree) = merkle_tree {
                         diesel::insert_into(merkle_trees::table)
                             .values(&merkle_tree)
@@ -542,6 +539,7 @@ mockall::mock! {
             pool: &Pool,
             rewards: &Vec<Reward>,
             positions: &Vec<Position>,
+            claims: &Vec<Claim>
         ) -> Result<(), WriteDbError>;
 
         async fn get_snapshottable_campaigns(
@@ -549,15 +547,14 @@ mockall::mock! {
             chain_id: &BigUint,
         ) -> Result<Vec<Campaign>, ReadDbError>;
 
-        async fn get_campaign_non_zero_weight_positions(
+        async fn get_campaign_claims(
             &self,
             campaign: &Campaign,
-        ) -> Result<Vec<Position>, ReadDbError>;
+        ) -> Result<Vec<Claim>, ReadDbError>;
 
         async fn update_snapshot(
             &self,
             campaign: &Campaign,
-            claims: Vec<Claim>,
             merkle_tree: Option<MerkleTree>
         ) -> Result<(), WriteDbError>;
     }
