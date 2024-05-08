@@ -34,6 +34,10 @@ impl Address {
     pub fn zero() -> Self {
         Self(EthersAddress::zero())
     }
+
+    pub fn random() -> Self {
+        Self(EthersAddress::random())
+    }
 }
 
 impl Display for Address {
