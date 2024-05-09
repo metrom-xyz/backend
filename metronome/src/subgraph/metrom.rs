@@ -10,7 +10,8 @@ use governor::{
 };
 use graphql_client::reqwest::post_graphql;
 use metrom_commons::{
-    Address, BigInt, BigUint, Bytes32, Bytes32FromStrError, Campaign, Pool, Reward,
+    Address, AddressFromBytesError, BigInt, BigUint, Bytes, Bytes32, Bytes32FromBytesError,
+    Campaign, CampaignWithPool, Pool, Reward,
 };
 use thiserror::Error;
 
@@ -23,7 +24,7 @@ use super::{
 };
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::BlockNumberAndTime,
+    types::LightBlock,
 };
 
 #[derive(Error, Debug)]
@@ -54,35 +55,33 @@ pub enum FetchNewCampaingsInBlocksRangeError {
     NoRewards,
     #[error("Inconsistent reward tokens and amounts for campaign")]
     InvalidRewards,
-    #[error("Error while parsing string {0} to subgraph id")]
-    ParseSubgraphId(String, #[source] Bytes32FromStrError),
-    #[error("Error while parsing {0} to reward token")]
-    ParseRewardToken(String, #[source] rustc_hex::FromHexError),
-    #[error("Error while converting negative value {0} to reward amount")]
-    NegativeAmount(BigInt),
-    #[error("Error while parsing string {0} to campaign address")]
-    ParseAddress(String, #[source] rustc_hex::FromHexError),
-    #[error("Error while converting target chain id to big uint")]
-    ParseTargetChainId,
+    #[error("Error while converting bytes to subgraph id")]
+    ConvertSubgraphId(#[source] Bytes32FromBytesError),
+    #[error("Error while converting bigint target chain id to")]
+    ConvertTargetChainId,
+    #[error("Error while converting bytes to reward token address")]
+    ConvertRewardToken(#[source] AddressFromBytesError),
+    #[error("Error while converting negative reward value {0}")]
+    NegativeRewardAmount(BigInt),
     #[error("Error while parsing string {0} to campaign from")]
     ParseFrom(String, #[source] chrono::ParseError),
     #[error("Error while parsing string {0} to campaign to")]
     ParseTo(String, #[source] chrono::ParseError),
-    #[error("Error while parsing string {0} to campaign pool address")]
-    ParsePool(String, #[source] rustc_hex::FromHexError),
+    #[error("Error while converting bytes to campaign pool address")]
+    ConvertPoolAddress(#[source] AddressFromBytesError),
 }
 
 #[async_trait]
 pub trait AsyncMetromSubgraphOps {
     async fn fetch_factory_deployment_block(
         &self,
-    ) -> Result<BlockNumberAndTime, FetchFactoryDeploymentBlockError>;
+    ) -> Result<LightBlock, FetchFactoryDeploymentBlockError>;
 
     async fn fetch_new_campaigns_in_blocks_range(
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<(Campaign, Pool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
+    ) -> Result<Vec<(CampaignWithPool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
 }
 
 pub trait MetromSubgraphOps: AsyncMetromSubgraphOps + Send + Sync + 'static {}
@@ -125,7 +124,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
     #[tracing::instrument(skip_all)]
     async fn fetch_factory_deployment_block(
         &self,
-    ) -> Result<BlockNumberAndTime, FetchFactoryDeploymentBlockError> {
+    ) -> Result<LightBlock, FetchFactoryDeploymentBlockError> {
         self.rate_limiter.until_ready().await;
 
         let response = post_graphql::<MetromDeploymentBlock, _>(
@@ -157,7 +156,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
             ),
         )?;
 
-        let time =
+        let timestamp =
             NaiveDateTime::parse_from_str(&raw_metrom.transaction.timestamp.to_string(), "%s")
                 .map_err(|err| {
                     FetchFactoryDeploymentBlockError::ParseTime(
@@ -166,7 +165,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                     )
                 })?;
 
-        Ok(BlockNumberAndTime { number, time })
+        Ok(LightBlock { number, timestamp })
     }
 
     #[tracing::instrument(skip_all, fields(from_block = %from_block, to_block = %to_block))]
@@ -174,9 +173,9 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<(Campaign, Pool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError> {
+    ) -> Result<Vec<(CampaignWithPool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError> {
         let mut campaigns_with_rewards = vec![];
-        let mut last_id = "".to_owned();
+        let mut last_id = Bytes::empty();
 
         loop {
             self.rate_limiter.until_ready().await;
@@ -207,7 +206,7 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
             last_id = if raw_campaigns_len > 0 {
                 raw_campaigns.last().unwrap().id.clone()
             } else {
-                "".to_owned()
+                Bytes::empty()
             };
 
             for raw_campaign in raw_campaigns.into_iter() {
@@ -221,15 +220,16 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                     Err(FetchNewCampaingsInBlocksRangeError::InvalidRewards)?;
                 }
 
-                let parsed_id = raw_campaign.id.parse::<Bytes32>().map_err(|err| {
-                    FetchNewCampaingsInBlocksRangeError::ParseSubgraphId(raw_campaign.id, err)
-                })?;
+                let campaign_id: Bytes32 = raw_campaign
+                    .id
+                    .try_into()
+                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertSubgraphId)?;
 
-                let parsed_target_chain_id = raw_campaign
+                let target_chain_id = raw_campaign
                     .create_event
                     .chain_id
                     .to_biguint()
-                    .ok_or(FetchNewCampaingsInBlocksRangeError::ParseTargetChainId)?;
+                    .ok_or(FetchNewCampaingsInBlocksRangeError::ConvertTargetChainId)?;
 
                 let mut rewards = vec![];
                 for (raw_token, raw_amount) in raw_campaign
@@ -238,65 +238,58 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                     .into_iter()
                     .zip(raw_campaign.create_event.reward_amounts.into_iter())
                 {
-                    let parsed_token = raw_token.parse::<Address>().map_err(|err| {
-                        FetchNewCampaingsInBlocksRangeError::ParseRewardToken(raw_token, err)
-                    })?;
+                    let token: Address = raw_token
+                        .try_into()
+                        .map_err(FetchNewCampaingsInBlocksRangeError::ConvertRewardToken)?;
 
-                    let parsed_amount = raw_amount.to_biguint().ok_or(
-                        FetchNewCampaingsInBlocksRangeError::NegativeAmount(raw_amount),
+                    let amount = raw_amount.to_biguint().ok_or(
+                        FetchNewCampaingsInBlocksRangeError::NegativeRewardAmount(raw_amount),
                     )?;
 
                     rewards.push(Reward {
                         chain_id: self.chain_id.clone(),
-                        campaign_id: parsed_id.clone(),
-                        token: parsed_token,
-                        amount: parsed_amount,
+                        campaign_id: campaign_id.clone(),
+                        token,
+                        amount,
                     });
                 }
 
                 let raw_from = raw_campaign.create_event.from.to_string();
-                let parsed_from = NaiveDateTime::parse_from_str(&raw_from, "%s")
+                let from = NaiveDateTime::parse_from_str(&raw_from, "%s")
                     .map_err(|err| FetchNewCampaingsInBlocksRangeError::ParseFrom(raw_from, err))?;
 
                 let raw_to = raw_campaign.create_event.to.to_string();
-                let parsed_to = NaiveDateTime::parse_from_str(&raw_to, "%s")
+                let to = NaiveDateTime::parse_from_str(&raw_to, "%s")
                     .map_err(|err| FetchNewCampaingsInBlocksRangeError::ParseFrom(raw_to, err))?;
 
-                let parsed_pool =
-                    raw_campaign
-                        .create_event
-                        .pool
-                        .parse::<Address>()
-                        .map_err(|err| {
-                            FetchNewCampaingsInBlocksRangeError::ParsePool(
-                                raw_campaign.create_event.pool,
-                                err,
-                            )
-                        })?;
+                let pool_address: Address = raw_campaign
+                    .create_event
+                    .pool
+                    .try_into()
+                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertPoolAddress)?;
 
-                campaigns_with_rewards.push((
+                let campaign_with_pool = (
                     Campaign {
                         chain_id: self.chain_id.clone(),
-                        id: parsed_id.clone(),
-                        from: parsed_from,
-                        to: parsed_to,
-                        update_block_number: None,
-                        update_block_timestamp: None,
-                        snapshot_block_timestamp: None,
+                        id: campaign_id.clone(),
+                        from,
+                        to,
+                        updated_at: None,
+                        snapshotted_at: None,
                     },
                     Pool {
                         campaign_chain_id: self.chain_id.clone(),
-                        campaign_id: parsed_id,
-                        address: parsed_pool,
-                        chain_id: parsed_target_chain_id,
+                        campaign_id,
+                        address: pool_address,
+                        chain_id: target_chain_id,
                         tick: None,
                         amm: None,
                     },
-                    rewards,
-                ));
+                );
+                campaigns_with_rewards.push((campaign_with_pool, rewards));
             }
 
-            if last_id == "" {
+            if last_id.is_empty() {
                 break;
             }
         }
@@ -315,12 +308,12 @@ mockall::mock! {
     impl AsyncMetromSubgraphOps for MetromSubgraphClient {
         async fn fetch_factory_deployment_block(
             &self,
-        ) -> Result<BlockNumberAndTime, FetchFactoryDeploymentBlockError>;
+        ) -> Result<LightBlock, FetchFactoryDeploymentBlockError>;
 
         async fn fetch_new_campaigns_in_blocks_range(
             &self,
             from_block: &BigUint,
             to_block: &BigUint,
-        ) -> Result<Vec<(Campaign, Pool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
+        ) -> Result<Vec<(CampaignWithPool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
     }
 }

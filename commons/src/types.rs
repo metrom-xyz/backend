@@ -7,19 +7,20 @@ pub mod db_schema;
 mod models;
 mod raw_merkle_tree;
 
-pub use address::Address;
+pub use address::{Address, AddressFromBytesError};
 
 pub use bigint::BigInt;
 
 pub use biguint::BigUint;
 
 pub use bytes::Bytes;
-pub use bytes32::{Bytes32, Bytes32FromSqlError, Bytes32FromStrError};
+pub use bytes32::{Bytes32, Bytes32FromBytesError, Bytes32FromSqlError, Bytes32FromStrError};
 pub use raw_merkle_tree::{
     GetMerkleProofError, NewRawMerkleTreeError, RawMerkleTree, RawMerkleTreeFromSqlError,
 };
 
 pub use models::Campaign;
+pub use models::CampaignWithPool;
 pub use models::Checkpoint;
 pub use models::Claim;
 pub use models::MerkleTree;

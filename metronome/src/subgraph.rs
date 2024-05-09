@@ -16,7 +16,7 @@ pub enum SubgraphClientError {
 pub use amm::{
     AmmSubgraphClient, AmmSubgraphOps, AsyncAmmSubgraphOps,
     FetchInitialCampaignPositionsAtBlockError, FetchOwnsPoolError, FetchPoolTickAtBlockError,
-    FetchPoolUpdatesInBlocksRangeError, SyncAmmSubgraphOps,
+    FetchPoolUpdatesInRangeError, SyncAmmSubgraphOps,
 };
 
 #[cfg(test)]

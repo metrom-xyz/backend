@@ -1,7 +1,7 @@
 use graphql_client::GraphQLQuery;
 
 type BigInt = metrom_commons::BigInt;
-type Bytes = String;
+type Bytes = metrom_commons::Bytes;
 
 // AMM subgraph queries
 
@@ -29,10 +29,10 @@ pub struct PoolNonZeroLiquidityPositionsAtBlock;
 #[derive(GraphQLQuery)]
 #[graphql(
     schema_path = "graphql/amm-subgraph/schema.json",
-    query_path = "graphql/amm-subgraph/pool-updates-in-blocks-range.gql",
+    query_path = "graphql/amm-subgraph/pool-updates-in-range.gql",
     response_derives = "Debug"
 )]
-pub struct PoolUpdatesInBlocksRange;
+pub struct PoolUpdatesInRange;
 
 // Blocks subgraph queries
 
@@ -46,7 +46,8 @@ pub struct LatestBlockWithOffset;
 #[derive(GraphQLQuery)]
 #[graphql(
     schema_path = "graphql/blocks-subgraph/schema.json",
-    query_path = "graphql/blocks-subgraph/block-at-timestamp.gql"
+    query_path = "graphql/blocks-subgraph/block-at-timestamp.gql",
+    response_derives = "Debug"
 )]
 pub struct BlockAtTimestamp;
 

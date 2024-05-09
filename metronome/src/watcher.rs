@@ -123,7 +123,7 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             update::update(
                 db.clone(),
                 chain_id.clone(),
-                latest_valid_block,
+                latest_valid_block.timestamp,
                 blocks_subgraph_client.clone(),
                 amm_subgraph_clients.clone(),
             )

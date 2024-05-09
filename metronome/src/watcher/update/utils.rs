@@ -1,105 +1,10 @@
 use std::sync::Arc;
 
-use chrono::Utc;
-use futures::TryFutureExt;
-use metrom_commons::{Address, BigUint, Campaign, Pool};
+use metrom_commons::{Address, BigUint, Pool};
 use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
 
-use crate::{
-    subgraph::{AmmSubgraphOps, BlocksSubgraphOps, FetchBlockAtError},
-    types::BlockNumberAndTime,
-};
-
-#[derive(Error, Debug)]
-pub enum ResolveUpdateRangeError {
-    #[error("Could not resolve update range from block")]
-    From(#[source] ResolveUpdateRangeFromBlockError),
-    #[error("Could not resolve update range to block")]
-    To(#[source] ResolveUpdateRangeToBlockError),
-}
-
-pub async fn resolve_update_range<B: BlocksSubgraphOps>(
-    campaign: &Campaign,
-    unresolved_to_block: BlockNumberAndTime,
-    blocks_subgraph_client: Arc<B>,
-) -> Result<(BlockNumberAndTime, BlockNumberAndTime), ResolveUpdateRangeError> {
-    tokio::try_join!(
-        resolve_update_range_from_block(campaign, blocks_subgraph_client.clone())
-            .map_err(ResolveUpdateRangeError::From),
-        resolve_update_range_to_block(unresolved_to_block, campaign, blocks_subgraph_client)
-            .map_err(ResolveUpdateRangeError::To)
-    )
-}
-
-#[derive(Error, Debug)]
-pub enum ResolveUpdateRangeFromBlockError {
-    #[error("Could not fetch block at campaign from timestamp")]
-    FetchBlockAt(#[source] FetchBlockAtError),
-    #[error("No update block number on campaign entity")]
-    NoUpdateBlockNumber,
-    #[error("No update block timeestamp on campaign entity")]
-    NoUpdateBlockTimestamp,
-}
-
-async fn resolve_update_range_from_block<B: BlocksSubgraphOps>(
-    campaign: &Campaign,
-    blocks_subgraph_client: Arc<B>,
-) -> Result<BlockNumberAndTime, ResolveUpdateRangeFromBlockError> {
-    if let None = campaign.update_block_number {
-        blocks_subgraph_client
-            .fetch_block_at(campaign.from, None)
-            .await
-            .map_err(ResolveUpdateRangeFromBlockError::FetchBlockAt)
-    } else {
-        let from_block_number = campaign
-            .update_block_number
-            .as_ref()
-            .ok_or(ResolveUpdateRangeFromBlockError::NoUpdateBlockNumber)?
-            .clone();
-
-        let from_block_timestamp = campaign
-            .update_block_timestamp
-            .as_ref()
-            .ok_or(ResolveUpdateRangeFromBlockError::NoUpdateBlockTimestamp)?
-            .clone();
-
-        Ok(BlockNumberAndTime {
-            number: from_block_number,
-            time: from_block_timestamp,
-        })
-    }
-}
-
-#[derive(Error, Debug)]
-pub enum ResolveUpdateRangeToBlockError {
-    #[error("Could not fetch block at campaign to timestamp")]
-    FetchBlockAt(#[source] FetchBlockAtError),
-}
-
-async fn resolve_update_range_to_block<B: BlocksSubgraphOps>(
-    unresolved_to_block: BlockNumberAndTime,
-    campaign: &Campaign,
-    blocks_subgraph_client: Arc<B>,
-) -> Result<BlockNumberAndTime, ResolveUpdateRangeToBlockError> {
-    if Utc::now()
-        .naive_utc()
-        .signed_duration_since(campaign.to)
-        .num_seconds()
-        >= 0
-    {
-        // since the query to fetch pool updates in a range is exclusive
-        // on the upper bound, when the campaign is finished we want to also
-        // fetch the events that happened in the last block, so we send an
-        // offset of 1
-        blocks_subgraph_client
-            .fetch_block_at(campaign.to, Some(1))
-            .await
-            .map_err(ResolveUpdateRangeToBlockError::FetchBlockAt)
-    } else {
-        Ok(unresolved_to_block)
-    }
-}
+use crate::subgraph::AmmSubgraphOps;
 
 #[derive(Error, Debug)]
 pub enum ResolveAmmSubgraphClientError {

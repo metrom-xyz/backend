@@ -6,9 +6,8 @@ diesel::table! {
         id -> Bytea,
         from -> Timestamp,
         to -> Timestamp,
-        update_block_number -> Nullable<Numeric>,
-        update_block_timestamp -> Nullable<Timestamp>,
-        snapshot_block_timestamp -> Nullable<Timestamp>,
+        updated_at -> Nullable<Timestamp>,
+        snapshotted_at -> Nullable<Timestamp>,
     }
 }
 
@@ -59,7 +58,6 @@ diesel::table! {
         lower_tick -> Numeric,
         upper_tick -> Numeric,
         liquidity -> Numeric,
-        update_block -> Numeric,
     }
 }
 

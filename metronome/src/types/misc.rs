@@ -11,14 +11,13 @@ use crate::contracts::metrom::Metrom;
 pub type Signer = SignerMiddleware<Provider<Http>, LocalWallet>;
 pub type MetromContract = Metrom<Signer>;
 
-#[derive(Clone)]
-pub struct BlockNumberAndTime {
+#[derive(Clone, Debug)]
+pub struct LightBlock {
     pub number: BigUint,
-    pub time: NaiveDateTime,
+    pub timestamp: NaiveDateTime,
 }
 
 pub struct PositionUpdate {
-    pub block: BlockNumberAndTime,
     pub id: Bytes,
     pub owner: Address,
     pub lower_tick: BigInt,
@@ -28,20 +27,15 @@ pub struct PositionUpdate {
 }
 
 pub struct TickUpdate {
-    pub block: BlockNumberAndTime,
     pub new_tick: BigInt,
 }
 
-pub enum PoolUpdate {
+pub enum PoolUpdatePayload {
     Position(PositionUpdate),
     Tick(TickUpdate),
 }
 
-impl PoolUpdate {
-    pub fn block(&self) -> BlockNumberAndTime {
-        match self {
-            Self::Position(update) => update.block.clone(),
-            Self::Tick(update) => update.block.clone(),
-        }
-    }
+pub struct PoolUpdate {
+    pub timestamp: NaiveDateTime,
+    pub payload: PoolUpdatePayload,
 }

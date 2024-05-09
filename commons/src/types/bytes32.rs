@@ -1,5 +1,5 @@
 use std::{
-    fmt::{Display, Formatter},
+    fmt::{Debug, Display, Formatter},
     str::FromStr,
 };
 
@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::Bytes;
 
-#[derive(FromSqlRow, AsExpression, Debug, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
+#[derive(FromSqlRow, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]
 pub struct Bytes32([u8; 32]);
 
@@ -36,6 +36,31 @@ impl Bytes32 {
 
     pub fn as_slice(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum Bytes32FromBytesError {
+    #[error("Invalid bytes length {0}")]
+    InvalidLength(usize),
+}
+
+impl TryFrom<Bytes> for Bytes32 {
+    type Error = Bytes32FromBytesError;
+
+    fn try_from(value: Bytes) -> Result<Self, Self::Error> {
+        let mut value = value.as_ref().to_vec();
+        let value_len = value.len();
+        if value_len == 0 {
+            Ok(Self([0u8; 32]))
+        } else if value_len > 32 {
+            Err(Bytes32FromBytesError::InvalidLength(value_len))?
+        } else {
+            for _ in 0..32 - value_len {
+                value.insert(0, 0)
+            }
+            Ok(Self(value.try_into().unwrap()))
+        }
     }
 }
 
@@ -73,6 +98,13 @@ impl FromStr for Bytes32 {
 }
 
 impl Display for Bytes32 {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let as_str: String = self.0.to_hex();
+        write!(f, "{}", as_str)
+    }
+}
+
+impl Debug for Bytes32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let as_str: String = self.0.to_hex();
         write!(f, "{}", as_str)
@@ -170,5 +202,73 @@ mod test {
         let value = value_str.parse::<Bytes32>().unwrap();
         assert_eq!(format!("{:#}", value), value_str);
         assert_eq!(format!("{}", value), value_str);
+    }
+
+    #[test]
+    fn test_debug() {
+        // empty bytes
+        let value = "".parse::<Bytes32>().unwrap();
+        assert_eq!(
+            format!("{:?}", value),
+            "0000000000000000000000000000000000000000000000000000000000000000"
+        );
+        assert_eq!(
+            format!("{}", value),
+            "0000000000000000000000000000000000000000000000000000000000000000"
+        );
+
+        // with 0x prefix
+        let value = "0x1234".parse::<Bytes32>().unwrap();
+        assert_eq!(
+            format!("{:?}", value),
+            "0000000000000000000000000000000000000000000000000000000000001234"
+        );
+        assert_eq!(
+            format!("{}", value),
+            "0000000000000000000000000000000000000000000000000000000000001234"
+        );
+
+        // without 0x prefix
+        let value_str = "0000000000000000000000000000000000000000000000000000000000001234";
+        let value = value_str.parse::<Bytes32>().unwrap();
+        assert_eq!(format!("{:?}", value), value_str);
+        assert_eq!(format!("{}", value), value_str);
+    }
+
+    #[test]
+    fn test_from_bytes() {
+        // empty bytes
+        let bytes32: Bytes32 = Bytes::empty().try_into().unwrap();
+        assert_eq!(bytes32, Bytes32::zero());
+
+        // zero bytes with less than 32 in length
+        let bytes32: Bytes32 = Bytes::new(vec![0u8; 10]).try_into().unwrap();
+        assert_eq!(bytes32, Bytes32::zero());
+
+        // zero bytes with 32 in length
+        let bytes32: Bytes32 = Bytes::new(vec![0u8; 32]).try_into().unwrap();
+        assert_eq!(bytes32, Bytes32::zero());
+
+        // non-zero bytes with less than 32 in length
+        let bytes32: Bytes32 = Bytes::new(vec![1u8; 10]).try_into().unwrap();
+        assert_eq!(
+            bytes32,
+            "0000000000000000000000000000000000000000000001010101010101010101"
+                .parse::<Bytes32>()
+                .unwrap()
+        );
+
+        // non-zero bytes with 32 in length
+        let bytes32: Bytes32 = Bytes::new(vec![2u8; 32]).try_into().unwrap();
+        assert_eq!(
+            bytes32,
+            "0202020202020202020202020202020202020202020202020202020202020202"
+                .parse::<Bytes32>()
+                .unwrap()
+        );
+
+        // more than 32 bytes
+        let bytes32: Result<Bytes32, Bytes32FromBytesError> = Bytes::new(vec![2u8; 33]).try_into();
+        assert!(bytes32.is_err());
     }
 }

@@ -10,6 +10,9 @@ use diesel::{
 };
 use ethers::{types::Address as EthersAddress, utils::hex::ToHexExt};
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::Bytes;
 
 #[derive(
     Serialize,
@@ -37,6 +40,26 @@ impl Address {
 
     pub fn random() -> Self {
         Self(EthersAddress::random())
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum AddressFromBytesError {
+    #[error("Invalid bytes length {0}")]
+    InvalidLength(usize),
+}
+
+impl TryFrom<Bytes> for Address {
+    type Error = AddressFromBytesError;
+
+    fn try_from(value: Bytes) -> Result<Self, Self::Error> {
+        let value_len = value.len();
+        if value_len != 20 {
+            Err(AddressFromBytesError::InvalidLength(value_len))?
+        } else {
+            let raw: [u8; 20] = value.as_ref().try_into().unwrap();
+            Ok(Self(EthersAddress::from_slice(&raw)))
+        }
     }
 }
 
@@ -185,5 +208,37 @@ mod test {
             .unwrap();
         assert!(b > a);
         assert!(b >= a);
+    }
+
+    #[test]
+    fn test_from_bytes() {
+        // empty bytes
+        let address: Result<Address, AddressFromBytesError> = Bytes::empty().try_into();
+        assert!(address.is_err());
+
+        // zero bytes with less than 20 in length
+        let address: Result<Address, AddressFromBytesError> = Bytes::new(vec![0u8; 10]).try_into();
+        assert!(address.is_err());
+
+        // zero bytes with 20 in length
+        let address: Address = Bytes::new(vec![0u8; 20]).try_into().unwrap();
+        assert_eq!(address, Address::zero());
+
+        // non-zero bytes with less than 20 in length
+        let address: Result<Address, AddressFromBytesError> = Bytes::new(vec![1u8; 10]).try_into();
+        assert!(address.is_err());
+
+        // non-zero bytes with 20 in length
+        let address: Address = Bytes::new(vec![2u8; 20]).try_into().unwrap();
+        assert_eq!(
+            address,
+            "0202020202020202020202020202020202020202"
+                .parse::<Address>()
+                .unwrap()
+        );
+
+        // more than 20 bytes
+        let address: Result<Address, AddressFromBytesError> = Bytes::new(vec![2u8; 21]).try_into();
+        assert!(address.is_err());
     }
 }

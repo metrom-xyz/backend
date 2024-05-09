@@ -31,9 +31,8 @@ pub struct Campaign {
     pub id: Bytes32,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub update_block_number: Option<BigUint>,
-    pub update_block_timestamp: Option<NaiveDateTime>,
-    pub snapshot_block_timestamp: Option<NaiveDateTime>,
+    pub updated_at: Option<NaiveDateTime>,
+    pub snapshotted_at: Option<NaiveDateTime>,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
@@ -49,6 +48,8 @@ pub struct Pool {
     pub tick: Option<BigInt>,
     pub amm: Option<String>,
 }
+
+pub type CampaignWithPool = (Campaign, Pool);
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = rewards)]
@@ -74,7 +75,6 @@ pub struct Position {
     pub lower_tick: BigInt,
     pub upper_tick: BigInt,
     pub liquidity: BigUint,
-    pub update_block: BigUint,
 }
 
 impl Position {

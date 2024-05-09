@@ -1,11 +1,14 @@
 use std::collections::HashMap;
 
-use metrom_commons::{Address, BigInt, BigUint, Bytes, Campaign, Claim, Pool, Position, Reward};
+use chrono::NaiveDateTime;
+use metrom_commons::{
+    Address, BigInt, BigUint, Bytes, Campaign, CampaignWithPool, Claim, Pool, Position, Reward,
+};
 use num_traits::{CheckedSub, Signed, Zero};
 use thiserror::Error;
 
 use crate::{
-    types::{BlockNumberAndTime, PoolUpdate, PositionUpdate, TickUpdate},
+    types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
     utils::{get_elapsed_seconds, GetElapsedSecondsError, MILLION_BIG_UINT},
 };
 
@@ -13,14 +16,14 @@ use crate::{
 pub enum NewCampaignStateUpdaterError {
     #[error("Pool tick is not set: cannot determine the amount of currently active positions")]
     NoPoolTick,
+    #[error("Could not get campaign duration in seconds")]
+    GetCampaignDuration(#[source] GetElapsedSecondsError),
 }
 
 #[derive(Error, Debug)]
 pub enum ConsolidateRewardsError {
     #[error("Could not get campaign's update block timestamp")]
     UndefinedUpdateBlockTimestamp,
-    #[error("Could not get campaign duration in seconds")]
-    GetCampaignDuration(#[source] GetElapsedSecondsError),
     #[error("Could not get last update interval duration in seconds")]
     GetLastUpdateIntervalDuration(#[source] GetElapsedSecondsError),
 }
@@ -75,11 +78,8 @@ pub struct CampaignStateUpdater {
     campaign: Campaign,
     pool: Pool,
     rewards_with_accounting: Vec<RewardWithAccounting>,
-
-    // this field spares us from unwrapping the optional "tick"
-    // field on the pool model each time we need it
+    campaign_duration: BigUint,
     current_pool_tick: BigInt,
-
     position_with_earnings_by_id: HashMap<Bytes, PositionWithEarnings>,
     total_active_liquidity: BigUint,
 }
@@ -120,10 +120,14 @@ impl CampaignStateUpdater {
             });
         }
 
+        let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
+            .map_err(NewCampaignStateUpdaterError::GetCampaignDuration)?;
+
         Ok(Self {
             campaign,
             pool,
             rewards_with_accounting,
+            campaign_duration,
             current_pool_tick,
             position_with_earnings_by_id,
             total_active_liquidity,
@@ -132,34 +136,29 @@ impl CampaignStateUpdater {
 
     fn consolidate_rewards(
         &mut self,
-        update_block: &BlockNumberAndTime,
+        timestamp: NaiveDateTime,
     ) -> Result<(), ConsolidateRewardsError> {
-        let last_update_timestamp = self
+        let last_updated_at = self
             .campaign
-            .update_block_timestamp
+            .updated_at
             .ok_or(ConsolidateRewardsError::UndefinedUpdateBlockTimestamp)?;
 
-        let resolved_last_update_time = last_update_timestamp.min(self.campaign.to);
-        let resolved_update_time = update_block.time.min(self.campaign.to);
+        let resolved_to = timestamp.min(self.campaign.to);
 
-        let campaign_duration = get_elapsed_seconds(self.campaign.from, self.campaign.to)
-            .map_err(ConsolidateRewardsError::GetCampaignDuration)?;
+        let update_period_duration = get_elapsed_seconds(last_updated_at, resolved_to.clone())
+            .map_err(ConsolidateRewardsError::GetLastUpdateIntervalDuration)?;
 
-        let update_period_seconds =
-            get_elapsed_seconds(resolved_last_update_time, resolved_update_time)
-                .map_err(ConsolidateRewardsError::GetLastUpdateIntervalDuration)?;
-
-        let assignable_rewards_percentage =
-            update_period_seconds.clone() * MILLION_BIG_UINT.clone() / campaign_duration.clone();
+        let period_rewards_percentage =
+            update_period_duration * MILLION_BIG_UINT.clone() / self.campaign_duration.clone();
 
         for reward_with_accounting in self.rewards_with_accounting.iter_mut() {
             let assignable_reward_amount = reward_with_accounting.reward.amount.clone()
-                * assignable_rewards_percentage.clone()
+                * period_rewards_percentage.clone()
                 / MILLION_BIG_UINT.clone();
 
             if self.total_active_liquidity.is_zero() {
                 // set rewards as unassignable
-                reward_with_accounting.recoverable += assignable_reward_amount
+                reward_with_accounting.recoverable += assignable_reward_amount;
             } else {
                 for position_with_earning in self.position_with_earnings_by_id.values_mut() {
                     if position_with_earning
@@ -185,23 +184,22 @@ impl CampaignStateUpdater {
             }
         }
 
-        self.campaign.update_block_number = Some(update_block.number.clone());
-        self.campaign.update_block_timestamp = Some(update_block.time);
+        self.campaign.updated_at = Some(resolved_to);
 
         Ok(())
     }
 
     #[tracing::instrument(skip_all, fields(campaign_id = %self.campaign.id))]
     pub fn process_update(&mut self, update: PoolUpdate) -> Result<(), ProcessUpdateError> {
-        self.consolidate_rewards(&update.block())
+        self.consolidate_rewards(update.timestamp)
             .map_err(ProcessUpdateError::ConsolidateRewards)?;
 
-        match update {
-            PoolUpdate::Position(position_update) => {
+        match update.payload {
+            PoolUpdatePayload::Position(position_update) => {
                 self.process_position_update(position_update)
                     .map_err(ProcessUpdateError::PositionUpdate)?;
             }
-            PoolUpdate::Tick(tick_update) => {
+            PoolUpdatePayload::Tick(tick_update) => {
                 self.process_tick_update(tick_update)
                     .map_err(ProcessUpdateError::TickUpdate)?;
             }
@@ -210,15 +208,7 @@ impl CampaignStateUpdater {
         Ok(())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        fields(
-            campaign_id = %self.campaign.id,
-            update_block = %update.block.number,
-            current_pool_tick = %self.current_pool_tick,
-            new_tick = %update.new_tick
-        )
-    )]
+    #[tracing::instrument(skip_all, fields(current_pool_tick = %self.current_pool_tick, new_tick = %update.new_tick))]
     fn process_tick_update(&mut self, update: TickUpdate) -> Result<(), ProcessTickUpdateError> {
         for position_with_earnings in self.position_with_earnings_by_id.values_mut() {
             let active_pre_update = position_with_earnings
@@ -238,10 +228,7 @@ impl CampaignStateUpdater {
         Ok(())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        fields(campaign_id = %self.campaign.id, update_block = %update.block.number)
-    )]
+    #[tracing::instrument(skip_all)]
     fn process_position_update(
         &mut self,
         update: PositionUpdate,
@@ -294,7 +281,6 @@ impl CampaignStateUpdater {
                     upper_tick: update.upper_tick,
                     liquidity: resolved_delta.clone(),
                     direct: update.direct,
-                    update_block: update.block.number.clone(),
                 },
                 earning_by_reward: HashMap::new(),
             };
@@ -313,15 +299,12 @@ impl CampaignStateUpdater {
         Ok(())
     }
 
-    #[tracing::instrument(
-        skip_all,
-        fields(campaign_id = %self.campaign.id, update_block = %block.number)
-    )]
+    #[tracing::instrument(skip_all, fields(timestamp = %timestamp))]
     pub fn finalize(
         mut self,
-        block: BlockNumberAndTime,
-    ) -> Result<(Campaign, Pool, Vec<Reward>, Vec<Position>, Vec<Claim>), FinalizeError> {
-        self.consolidate_rewards(&block)
+        timestamp: NaiveDateTime,
+    ) -> Result<(CampaignWithPool, Vec<Reward>, Vec<Position>, Vec<Claim>), FinalizeError> {
+        self.consolidate_rewards(timestamp)
             .map_err(FinalizeError::ConsolidateRewards)?;
 
         tracing::debug!(
@@ -375,8 +358,7 @@ impl CampaignStateUpdater {
         self.pool.tick = Some(self.current_pool_tick);
 
         Ok((
-            self.campaign,
-            self.pool,
+            (self.campaign, self.pool),
             rewards,
             updated_positions,
             update_period_claims_by_lp.into_values().collect(),
@@ -399,9 +381,8 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-            update_block_number: Some("0".parse().unwrap()),
-            update_block_timestamp: Some(from),
-            snapshot_block_timestamp: None,
+            updated_at: Some(from),
+            snapshotted_at: None,
         };
 
         let pool = Pool {
@@ -436,25 +417,21 @@ mod test {
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate::Position(PositionUpdate {
-                block: BlockNumberAndTime {
-                    number: "1".parse().unwrap(),
-                    time: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                },
-                id: "0x01".parse().unwrap(),
-                owner,
-                lower_tick: "-1".parse().unwrap(),
-                upper_tick: "1".parse().unwrap(),
-                direct: false,
-                delta: "5000000000000000000".parse().unwrap(),
-            }))
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
             .unwrap();
 
-        let (_, _, _, _, mut claims) = updater
-            .finalize(BlockNumberAndTime {
-                number: "3".parse().unwrap(),
-                time: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-            })
+        let (_, _, _, mut claims) = updater
+            .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
         assert_eq!(claims.len(), 2);
@@ -485,9 +462,8 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-            update_block_number: Some("0".parse().unwrap()),
-            update_block_timestamp: Some(from),
-            snapshot_block_timestamp: None,
+            updated_at: Some(from),
+            snapshotted_at: None,
         };
 
         let pool = Pool {
@@ -525,42 +501,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate::Position(PositionUpdate {
-                block: BlockNumberAndTime {
-                    number: "1".parse().unwrap(),
-                    time: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                },
-                id: "0x01".parse().unwrap(),
-                owner: first_owner,
-                lower_tick: "-1".parse().unwrap(),
-                upper_tick: "1".parse().unwrap(),
-                direct: false,
-                delta: "5000000000000000000".parse().unwrap(),
-            }))
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate::Position(PositionUpdate {
-                block: BlockNumberAndTime {
-                    number: "2".parse().unwrap(),
-                    time: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                },
-                id: "0x02".parse().unwrap(),
-                owner: second_owner,
-                lower_tick: "-1".parse().unwrap(),
-                upper_tick: "1".parse().unwrap(),
-                direct: false,
-                delta: "5000000000000000000".parse().unwrap(),
-            }))
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
             .unwrap();
 
-        let (_, _, _, _, mut claims) = updater
-            .finalize(BlockNumberAndTime {
-                number: "3".parse().unwrap(),
-                time: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-            })
+        let (_, _, _, mut claims) = updater
+            .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
         assert_eq!(claims.len(), 2);

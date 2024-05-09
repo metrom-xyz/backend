@@ -1,26 +1,25 @@
-query PoolUpdatesInBlocksRange(
-    $fromBlock: Int!
-    $toBlock: Int!
-    $poolAddress: Bytes!
-    $pageSize: Int!
+query PoolUpdatesInRange(
+    $from: Int!
+    $to: Int!
+    $pool: Bytes!
+    $page: Int!
     $lastId: Bytes!
 ) {
     updates: events(
-        first: $pageSize
+        first: $page
         orderBy: id
         orderDirection: asc
         where: {
             id_gt: $lastId
-            pool: $poolAddress
+            pool: $pool
             block_: {
-                number_gt: $fromBlock
-                number_lte: $toBlock
+                timestamp_gt: $from
+                timestamp_lte: $to
             }
         }
     ) {
         id
         block {
-            number
             timestamp
         }
         liquidityDelta

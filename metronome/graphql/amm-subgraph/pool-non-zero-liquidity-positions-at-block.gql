@@ -1,14 +1,14 @@
 query PoolNonZeroLiquidityPositionsAtBlock(
-    $poolAddress: String!
-    $blockNumber: Int!
-    $pageSize: Int!
+    $pool: String!
+    $block: Int!
+    $page: Int!
     $lastId: Bytes!
 ) {
     positions(
-        block: { number: $blockNumber }
-        first: $pageSize
+        block: { number: $block }
+        first: $page
         where: {
-            pool: $poolAddress
+            pool: $pool
             id_gt: $lastId
             liquidity_gt: "0"
             direct: false

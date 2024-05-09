@@ -1,5 +1,5 @@
 use std::{
-    fmt::{Display, Formatter},
+    fmt::{self, Display, Formatter},
     str::FromStr,
 };
 
@@ -12,6 +12,9 @@ use diesel::{
     sql_types::Bytea,
 };
 use rustc_hex::{FromHex, ToHex};
+use serde::de;
+
+use crate::Address;
 
 #[derive(FromSqlRow, AsExpression, Debug, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]
@@ -20,6 +23,89 @@ pub struct Bytes(Vec<u8>);
 impl Bytes {
     pub fn new(bytes: Vec<u8>) -> Self {
         Self(bytes)
+    }
+
+    pub fn empty() -> Self {
+        Self(vec![])
+    }
+}
+
+impl serde::Serialize for Bytes {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Bytes {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct BytesVisitor;
+
+        impl<'de> de::Visitor<'de> for BytesVisitor {
+            type Value = Bytes;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a bytes-like string")
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(value
+                    .parse::<Bytes>()
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(value
+                    .parse::<Bytes>()
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+            }
+
+            fn visit_bytes<E>(self, value: &[u8]) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(Bytes(value.to_vec()))
+            }
+
+            fn visit_byte_buf<E>(self, value: Vec<u8>) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(Bytes(value))
+            }
+
+            fn visit_borrowed_bytes<E>(self, value: &'de [u8]) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(Bytes(value.to_vec()))
+            }
+        }
+
+        deserializer.deserialize_any(BytesVisitor)
+    }
+}
+
+impl From<&Address> for Bytes {
+    fn from(value: &Address) -> Self {
+        Self(value.as_bytes().to_vec())
+    }
+}
+
+impl From<Address> for Bytes {
+    fn from(value: Address) -> Self {
+        Self(value.as_bytes().to_vec())
     }
 }
 
@@ -107,5 +193,83 @@ mod test {
         let value = value_str.parse::<Bytes>().unwrap();
         assert_eq!(format!("{:#}", value), value_str);
         assert_eq!(format!("{}", value), value_str);
+    }
+
+    #[test]
+    fn test_serialize_json() {
+        // empty
+        let value = "";
+        let serialized = serde_json::to_string(&value.parse::<Bytes>().unwrap()).unwrap();
+        assert_eq!(serialized, format!("\"{value}\""));
+
+        // non-zero without prefix
+        let value = "03";
+        let serialized = serde_json::to_string(&value.parse::<Bytes>().unwrap()).unwrap();
+        assert_eq!(serialized, format!("\"{value}\""));
+
+        // non-zero with prefix
+        let value = "0x01";
+        let serialized = serde_json::to_string(&value.parse::<Bytes>().unwrap()).unwrap();
+        assert_eq!(serialized, format!("\"01\""));
+    }
+
+    #[test]
+    fn test_deserialize_json() {
+        // missing quotes
+        let value = "1562";
+        assert!(serde_json::from_str::<Bytes>(value).is_err_and(|err| err.is_data()));
+
+        // zero
+        let value = "00";
+        let deserialized: Bytes = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<Bytes>().unwrap());
+
+        // without prefix
+        let value = "1000";
+        let deserialized: Bytes = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<Bytes>().unwrap());
+
+        // with prefix
+        let value = "0x1000";
+        let deserialized: Bytes = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<Bytes>().unwrap());
+
+        // invalid length
+        let value = "0x200";
+        assert!(
+            serde_json::from_str::<Bytes>(&format!("\"{value}\"")).is_err_and(|err| err.is_data())
+        );
+
+        // invalid characters
+        let value = "foo";
+        assert!(
+            serde_json::from_str::<Bytes>(&format!("\"{value}\"")).is_err_and(|err| err.is_data())
+        );
+    }
+
+    #[test]
+    fn test_from_address() {
+        // zero address
+        let bytes_from_address: Bytes = Address::zero().into();
+        assert_eq!(bytes_from_address, Bytes::new(vec![0u8; 20]));
+
+        // non-zero address
+        let address_bytes = vec![1u8; 20];
+        let bytes_from_address: Bytes =
+            Address(ethers::types::Address::from_slice(&address_bytes)).into();
+        assert_eq!(bytes_from_address, Bytes::new(address_bytes));
+    }
+
+    #[test]
+    fn test_from_address_ref() {
+        // zero address
+        let bytes_from_address: Bytes = (&Address::zero()).into();
+        assert_eq!(bytes_from_address, Bytes::new(vec![0u8; 20]));
+
+        // non-zero address
+        let address_bytes = vec![1u8; 20];
+        let bytes_from_address: Bytes =
+            (&Address(ethers::types::Address::from_slice(&address_bytes))).into();
+        assert_eq!(bytes_from_address, Bytes::new(address_bytes));
     }
 }

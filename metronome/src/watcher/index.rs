@@ -58,7 +58,7 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
         "Fetched new campaigns in block range",
     );
 
-    for (new_campaign, new_pool, new_campaign_rewards) in campaigns.into_iter() {
+    for ((new_campaign, new_pool), new_campaign_rewards) in campaigns.into_iter() {
         new_campaigns.push(new_campaign);
         new_pools.push(new_pool);
         new_rewards.extend(new_campaign_rewards);
@@ -121,7 +121,7 @@ mod test {
     use metrom_commons::Checkpoint;
     use mockall::predicate;
 
-    use crate::{db::MockDb, subgraph::MockMetromSubgraphClient, types::BlockNumberAndTime};
+    use crate::{db::MockDb, subgraph::MockMetromSubgraphClient, types::LightBlock};
 
     use super::*;
 
@@ -246,9 +246,9 @@ mod test {
             .times(1)
             .returning(|_| Ok(None));
 
-        let returned_from_block = BlockNumberAndTime {
+        let returned_from_block = LightBlock {
             number: expected_from_block.clone(),
-            time: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            timestamp: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
         };
         mocked_metrom_sugbraph_client
             .expect_fetch_factory_deployment_block()

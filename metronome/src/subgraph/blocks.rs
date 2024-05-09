@@ -21,7 +21,7 @@ use super::{
 };
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
-    types::BlockNumberAndTime,
+    types::LightBlock,
 };
 
 #[derive(Error, Debug)]
@@ -50,8 +50,8 @@ pub enum FetchBlockAtError {
     Errors(Vec<graphql_client::Error>),
     #[error("No data in GraphQL response")]
     NoData,
-    #[error("Expected {0} block to be returned, but {1} were received")]
-    InconsistentBlocksAmount(usize, usize),
+    #[error("Expected 1 block to be returned, but {0} were received")]
+    InconsistentBlocksAmount(usize),
     #[error("Error while parsing negative value {0} to block number")]
     NegativeNumber(BigInt),
     #[error("Error while parsing string {0} to block time")]
@@ -80,13 +80,12 @@ pub trait AsyncBlocksSubgraphOps {
     async fn fetch_latest_block(
         &self,
         offset: &BigUint,
-    ) -> Result<BlockNumberAndTime, FetchLatestBlockError>;
+    ) -> Result<LightBlock, FetchLatestBlockError>;
 
     async fn fetch_block_at(
         &self,
         timestamp: NaiveDateTime,
-        offset: Option<usize>,
-    ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
+    ) -> Result<LightBlock, FetchBlockAtError>;
 
     #[cfg(feature = "cli")]
     async fn fetch_block_timestamp(
@@ -127,7 +126,7 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
     async fn fetch_latest_block(
         &self,
         offset: &BigUint,
-    ) -> Result<BlockNumberAndTime, FetchLatestBlockError> {
+    ) -> Result<LightBlock, FetchLatestBlockError> {
         self.rate_limiter.until_ready().await;
 
         let reorg_offset = offset
@@ -170,30 +169,24 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
             ))?;
 
         let raw_timestamp = raw_block.timestamp.to_string();
-        let time = NaiveDateTime::parse_from_str(&raw_timestamp, "%s")
+        let timestamp = NaiveDateTime::parse_from_str(&raw_timestamp, "%s")
             .map_err(|err| FetchLatestBlockError::ParseTime(raw_timestamp, err))?;
 
-        Ok(BlockNumberAndTime { number, time })
+        Ok(LightBlock { number, timestamp })
     }
 
     async fn fetch_block_at(
         &self,
         timestamp: NaiveDateTime,
-        offset: Option<usize>,
-    ) -> Result<BlockNumberAndTime, FetchBlockAtError> {
+    ) -> Result<LightBlock, FetchBlockAtError> {
         self.rate_limiter.until_ready().await;
-
-        let timestamp: i64 = timestamp.and_utc().timestamp();
-        let amount = if let Some(offset) = offset {
-            offset + 1
-        } else {
-            1
-        } as i64;
 
         let response = post_graphql::<BlockAtTimestamp, _>(
             &self.inner,
             self.url.clone(),
-            block_at_timestamp::Variables { timestamp, amount },
+            block_at_timestamp::Variables {
+                timestamp: timestamp.and_utc().timestamp(),
+            },
         )
         .await
         .map_err(|err| FetchBlockAtError::Network(err))?;
@@ -205,14 +198,11 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
         let raw_blocks = response.data.ok_or(FetchBlockAtError::NoData)?.blocks;
 
         let raw_blocks_len = raw_blocks.len();
-        if raw_blocks_len != amount as usize {
-            Err(FetchBlockAtError::InconsistentBlocksAmount(
-                amount as usize,
-                raw_blocks_len,
-            ))?;
+        if raw_blocks_len != 1 {
+            Err(FetchBlockAtError::InconsistentBlocksAmount(raw_blocks_len))?;
         }
 
-        let raw_block = raw_blocks.last().unwrap();
+        let raw_block = raw_blocks.first().unwrap();
 
         let number = raw_block
             .number
@@ -220,10 +210,10 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
             .ok_or(FetchBlockAtError::NegativeNumber(raw_block.number.clone()))?;
 
         let raw_timestamp = raw_block.timestamp.to_string();
-        let time = NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
+        let timestamp = NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
             .map_err(|err| FetchBlockAtError::ParseTime(raw_timestamp, err))?;
 
-        Ok(BlockNumberAndTime { number, time })
+        Ok(LightBlock { number, timestamp })
     }
 
     #[cfg(feature = "cli")]
@@ -277,13 +267,12 @@ mockall::mock! {
         async fn fetch_latest_block(
             &self,
             offset: &BigUint,
-        ) -> Result<BlockNumberAndTime, FetchLatestBlockError>;
+        ) -> Result<LightBlock, FetchLatestBlockError>;
 
         async fn fetch_block_at(
             &self,
             timestamp: NaiveDateTime,
-            offset: Option<usize>
-        ) -> Result<BlockNumberAndTime, FetchBlockAtError>;
+        ) -> Result<LightBlock, FetchBlockAtError>;
 
         #[cfg(feature = "cli")]
         async fn fetch_block_timestamp(

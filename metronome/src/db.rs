@@ -1,6 +1,7 @@
 use std::{fs, io};
 
 use async_trait::async_trait;
+use chrono::NaiveDateTime;
 use diesel::prelude::*;
 use diesel_async::{
     pooled_connection::{
@@ -13,13 +14,13 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::{
     db_schema::{campaigns, checkpoints, claims, merkle_trees, pools, positions, rewards},
-    BigUint, Campaign, Checkpoint, Claim, MerkleTree, Pool, Position, Reward,
+    BigUint, Campaign, CampaignWithPool, Checkpoint, Claim, MerkleTree, Pool, Position, Reward,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::types::{BlockNumberAndTime, DbConfig};
+use crate::types::DbConfig;
 
 #[derive(Error, Debug)]
 pub enum ReadDbError {
@@ -56,8 +57,8 @@ pub trait MetromDb: Clone + Send + 'static {
     async fn get_updatable_campaign_and_pools(
         &self,
         chain_id: &BigUint,
-        block: &BlockNumberAndTime,
-    ) -> Result<Vec<(Campaign, Pool)>, ReadDbError>;
+        update_time: &NaiveDateTime,
+    ) -> Result<Vec<CampaignWithPool>, ReadDbError>;
 
     async fn get_campaign_rewards(&self, campaign: &Campaign) -> Result<Vec<Reward>, ReadDbError>;
 
@@ -68,7 +69,6 @@ pub trait MetromDb: Clone + Send + 'static {
 
     async fn update_campaign(
         &self,
-        block: &BlockNumberAndTime,
         campaign: &Campaign,
         pool: &Pool,
         rewards: &Vec<Reward>,
@@ -238,8 +238,8 @@ impl MetromDb for Db {
     async fn get_updatable_campaign_and_pools(
         &self,
         chain_id: &BigUint,
-        block: &BlockNumberAndTime,
-    ) -> Result<Vec<(Campaign, Pool)>, ReadDbError> {
+        update_time: &NaiveDateTime,
+    ) -> Result<Vec<CampaignWithPool>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -255,11 +255,11 @@ impl MetromDb for Db {
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
-                    .and(campaigns::from.le(&block.time))
+                    .and(campaigns::from.le(update_time))
                     .and(
-                        campaigns::update_block_timestamp
+                        campaigns::updated_at
                             .is_null()
-                            .or(campaigns::update_block_timestamp.lt(campaigns::to.nullable())),
+                            .or(campaigns::updated_at.lt(campaigns::to.nullable())),
                     ),
             )
             .select((Campaign::as_select(), Pool::as_select()))
@@ -311,7 +311,6 @@ impl MetromDb for Db {
 
     async fn update_campaign(
         &self,
-        block: &BlockNumberAndTime,
         campaign: &Campaign,
         pool: &Pool,
         rewards: &Vec<Reward>,
@@ -344,6 +343,9 @@ impl MetromDb for Db {
                     }
 
                     for position in positions.iter() {
+                        // TODO: if the position has zero liqudiity we
+                        // could delete it from the database
+
                         diesel::insert_into(positions::table)
                             .values(position)
                             .on_conflict((
@@ -393,10 +395,7 @@ impl MetromDb for Db {
                                 .eq(&campaign.chain_id)
                                 .and(campaigns::id.eq(&campaign.id)),
                         )
-                        .set((
-                            campaigns::update_block_number.eq(Some(&block.number)),
-                            campaigns::update_block_timestamp.eq(Some(&block.time)),
-                        ))
+                        .set(campaigns::updated_at.eq(&campaign.updated_at))
                         .execute(tx_connection)
                         .await?;
                     tracing::debug!("Campaign updated in the database");
@@ -423,11 +422,11 @@ impl MetromDb for Db {
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
-                    .and(campaigns::update_block_timestamp.is_not_null())
+                    .and(campaigns::updated_at.is_not_null())
                     .and(
-                        campaigns::snapshot_block_timestamp
+                        campaigns::snapshotted_at
                             .is_null()
-                            .or(campaigns::snapshot_block_timestamp.lt(campaigns::to.nullable())),
+                            .or(campaigns::snapshotted_at.lt(campaigns::to.nullable())),
                     ),
             )
             .select(Campaign::as_select())
@@ -482,10 +481,7 @@ impl MetromDb for Db {
                                 .eq(&campaign.chain_id)
                                 .and(campaigns::id.eq(&campaign.id)),
                         )
-                        .set(
-                            campaigns::snapshot_block_timestamp
-                                .eq(&campaign.update_block_timestamp),
-                        )
+                        .set(campaigns::snapshotted_at.eq(&campaign.updated_at))
                         .execute(tx_connection)
                         .await?;
 
@@ -521,8 +517,8 @@ mockall::mock! {
         async fn get_updatable_campaign_and_pools(
             &self,
             chain_id: &BigUint,
-            block: &BlockNumberAndTime,
-        ) -> Result<Vec<(Campaign, Pool)>, ReadDbError>;
+            update_time: &NaiveDateTime,
+        ) -> Result<Vec<CampaignWithPool>, ReadDbError>;
 
         async fn get_campaign_rewards(
             &self,
@@ -534,7 +530,6 @@ mockall::mock! {
 
         async fn update_campaign(
             &self,
-            block: &BlockNumberAndTime,
             campaign: &Campaign,
             pool: &Pool,
             rewards: &Vec<Reward>,
