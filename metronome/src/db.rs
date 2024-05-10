@@ -13,8 +13,12 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::{
-    db_schema::{campaigns, checkpoints, claims, merkle_trees, pools, positions, rewards},
-    BigUint, Campaign, CampaignWithPool, Checkpoint, Claim, MerkleTree, Pool, Position, Reward,
+    db_schema::{
+        campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
+        rewards,
+    },
+    BigUint, Campaign, CampaignWithPool, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment,
+    Pool, Position, Reward,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -73,7 +77,7 @@ pub trait MetromDb: Clone + Send + 'static {
         pool: &Pool,
         rewards: &Vec<Reward>,
         positions: &Vec<Position>,
-        claims: &Vec<Claim>,
+        ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
     ) -> Result<(), WriteDbError>;
 
     async fn get_snapshottable_campaigns(
@@ -81,11 +85,15 @@ pub trait MetromDb: Clone + Send + 'static {
         chain_id: &BigUint,
     ) -> Result<Vec<Campaign>, ReadDbError>;
 
-    async fn get_campaign_claims(&self, campaign: &Campaign) -> Result<Vec<Claim>, ReadDbError>;
+    async fn get_campaign_ongoing_reward_assignments(
+        &self,
+        campaign: &Campaign,
+    ) -> Result<Vec<OngoingRewardAssignment>, ReadDbError>;
 
     async fn update_snapshot(
         &self,
         campaign: &Campaign,
+        claims: Vec<Claim>,
         merkle_tree: Option<MerkleTree>,
     ) -> Result<(), WriteDbError>;
 }
@@ -315,7 +323,7 @@ impl MetromDb for Db {
         pool: &Pool,
         rewards: &Vec<Reward>,
         positions: &Vec<Position>,
-        claims: &Vec<Claim>,
+        ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
             .get()
@@ -323,24 +331,28 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    for claim in claims.iter() {
-                        diesel::insert_into(claims::table)
-                            .values(claim)
+                    for reward_assignment in ongoing_reward_assignments.iter() {
+                        diesel::insert_into(ongoing_reward_assignments::table)
+                            .values(ongoing_reward_assignments)
                             .on_conflict((
-                                claims::chain_id,
-                                claims::campaign_id,
-                                claims::account,
-                                claims::token,
+                                ongoing_reward_assignments::chain_id,
+                                ongoing_reward_assignments::campaign_id,
+                                ongoing_reward_assignments::account,
+                                ongoing_reward_assignments::token,
                             ))
                             .do_update()
-                            .set(claims::amount.eq(claims::amount + &claim.amount))
+                            .set(
+                                ongoing_reward_assignments::amount
+                                    .eq(ongoing_reward_assignments::amount
+                                        + &reward_assignment.amount),
+                            )
                             .execute(tx_connection)
                             .await?;
-                        tracing::debug!(
-                            positions_amount = positions.len(),
-                            "Claims upserted into database"
-                        );
                     }
+                    tracing::debug!(
+                        reward_assignments_amount = ongoing_reward_assignments.len(),
+                        "Reward assignments upserted into database"
+                    );
 
                     for position in positions.iter() {
                         // TODO: if the position has zero liqudiity we
@@ -435,20 +447,23 @@ impl MetromDb for Db {
             .map_err(|err| ReadDbError::Fetch(err))
     }
 
-    async fn get_campaign_claims(&self, campaign: &Campaign) -> Result<Vec<Claim>, ReadDbError> {
+    async fn get_campaign_ongoing_reward_assignments(
+        &self,
+        campaign: &Campaign,
+    ) -> Result<Vec<OngoingRewardAssignment>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
 
-        claims::table
+        ongoing_reward_assignments::table
             .filter(
-                claims::chain_id
+                ongoing_reward_assignments::chain_id
                     .eq(&campaign.chain_id)
-                    .and(claims::campaign_id.eq(&campaign.id)),
+                    .and(ongoing_reward_assignments::campaign_id.eq(&campaign.id)),
             )
-            .select(Claim::as_select())
+            .select(OngoingRewardAssignment::as_select())
             .load(&mut connection)
             .await
             .map_err(ReadDbError::Fetch)
@@ -457,6 +472,7 @@ impl MetromDb for Db {
     async fn update_snapshot(
         &self,
         campaign: &Campaign,
+        claims: Vec<Claim>,
         merkle_tree: Option<MerkleTree>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
@@ -465,6 +481,25 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
+                    for claim in claims.iter() {
+                        diesel::insert_into(claims::table)
+                            .values(claim)
+                            .on_conflict((
+                                claims::chain_id,
+                                claims::campaign_id,
+                                claims::account,
+                                claims::token,
+                            ))
+                            .do_update()
+                            .set(claims::amount.eq(claims::amount + &claim.amount))
+                            .execute(tx_connection)
+                            .await?;
+                    }
+                    tracing::debug!(
+                        claims_amount = claims.len(),
+                        "Claims upserted into database"
+                    );
+
                     if let Some(merkle_tree) = merkle_tree {
                         diesel::insert_into(merkle_trees::table)
                             .values(&merkle_tree)
@@ -534,7 +569,7 @@ mockall::mock! {
             pool: &Pool,
             rewards: &Vec<Reward>,
             positions: &Vec<Position>,
-            claims: &Vec<Claim>
+            ongoing_reward_assignments: &Vec<OngoingRewardAssignment>
         ) -> Result<(), WriteDbError>;
 
         async fn get_snapshottable_campaigns(
@@ -542,14 +577,15 @@ mockall::mock! {
             chain_id: &BigUint,
         ) -> Result<Vec<Campaign>, ReadDbError>;
 
-        async fn get_campaign_claims(
+        async fn get_campaign_ongoing_reward_assignments(
             &self,
             campaign: &Campaign,
-        ) -> Result<Vec<Claim>, ReadDbError>;
+        ) -> Result<Vec<OngoingRewardAssignment>, ReadDbError>;
 
         async fn update_snapshot(
             &self,
             campaign: &Campaign,
+            claims: Vec<Claim>,
             merkle_tree: Option<MerkleTree>
         ) -> Result<(), WriteDbError>;
     }

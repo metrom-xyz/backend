@@ -24,6 +24,7 @@ pub use models::CampaignWithPool;
 pub use models::Checkpoint;
 pub use models::Claim;
 pub use models::MerkleTree;
+pub use models::OngoingRewardAssignment;
 pub use models::Pool;
 pub use models::Position;
 pub use models::Reward;

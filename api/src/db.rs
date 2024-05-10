@@ -1,4 +1,4 @@
-use std::{fs, io};
+use std::{collections::HashMap, fs, io};
 
 use async_trait::async_trait;
 use diesel::prelude::*;
@@ -7,9 +7,13 @@ use diesel_async::{
         deadpool::{BuildError, Pool, PoolError},
         AsyncDieselConnectionManager, ManagerConfig,
     },
-    AsyncPgConnection,
+    AsyncPgConnection, RunQueryDsl,
 };
 use futures::FutureExt;
+use metrom_commons::{
+    db_schema::{claims, merkle_trees},
+    Address, BigUint, Bytes32, Claim, MerkleTree,
+};
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
@@ -17,23 +21,23 @@ use thiserror::Error;
 use crate::types::DbConfig;
 
 #[derive(Error, Debug)]
-pub enum ReadDbError {
+pub enum GetClaimsDataInChainByAddressError {
     #[error("Could not get database connection")]
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-}
-
-#[derive(Error, Debug)]
-pub enum WriteDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] PoolError),
-    #[error("Could not write to the database")]
-    Write(#[source] diesel::result::Error),
+    #[error("Could not find Merkle tree for campaign with id {0}")]
+    NoMerkleTree(Bytes32),
 }
 
 #[async_trait]
-pub trait MetromDb: Clone + Send + 'static {}
+pub trait MetromDb: Clone + Send + 'static {
+    async fn get_claims_data_in_chain_by_address(
+        &self,
+        chain_id: &BigUint,
+        address: &Address,
+    ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError>;
+}
 
 #[derive(Error, Debug)]
 pub enum ConnectError {
@@ -107,4 +111,69 @@ impl Db {
 }
 
 #[async_trait]
-impl MetromDb for Db {}
+impl MetromDb for Db {
+    async fn get_claims_data_in_chain_by_address(
+        &self,
+        chain_id: &BigUint,
+        address: &Address,
+    ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(GetClaimsDataInChainByAddressError::Connect)?;
+
+        let user_claims: Vec<Claim> = claims::table
+            .filter(
+                claims::chain_id
+                    .eq(chain_id)
+                    .and(claims::account.eq(address)),
+            )
+            .select(Claim::as_select())
+            .load(&mut connection)
+            .await
+            .map_err(GetClaimsDataInChainByAddressError::Fetch)?;
+
+        let claims_by_campaign_id = user_claims.into_iter().fold(
+            HashMap::<Bytes32, Vec<Claim>>::new(),
+            |mut map, user_claim| {
+                let entry = map.entry(user_claim.campaign_id.clone()).or_default();
+                entry.push(user_claim);
+                map
+            },
+        );
+
+        let merkle_trees: Vec<MerkleTree> = merkle_trees::table
+            .filter(
+                merkle_trees::chain_id
+                    .eq(chain_id)
+                    .and(merkle_trees::campaign_id.eq_any(claims_by_campaign_id.keys())),
+            )
+            .select(MerkleTree::as_select())
+            .load(&mut connection)
+            .await
+            .map_err(GetClaimsDataInChainByAddressError::Fetch)?;
+
+        let mut merkle_trees_by_campaign_id = merkle_trees.into_iter().fold(
+            HashMap::<Bytes32, MerkleTree>::new(),
+            |mut map, merkle_tree| {
+                map.insert(merkle_tree.campaign_id.clone(), merkle_tree);
+                map
+            },
+        );
+
+        let mut out = vec![];
+        for (campaign_id, claims) in claims_by_campaign_id.into_iter() {
+            let merkle_tree = merkle_trees_by_campaign_id.remove(&campaign_id);
+            if let Some(merkle_tree) = merkle_tree {
+                out.push((merkle_tree, claims));
+            } else {
+                return Err(GetClaimsDataInChainByAddressError::NoMerkleTree(
+                    campaign_id,
+                ));
+            }
+        }
+
+        Ok(out)
+    }
+}

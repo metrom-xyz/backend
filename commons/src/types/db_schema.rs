@@ -37,6 +37,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    ongoing_reward_assignments (chain_id, campaign_id, account, token) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        account -> Bytea,
+        token -> Bytea,
+        amount -> Numeric,
+    }
+}
+
+diesel::table! {
     pools (chain_id, campaign_id, address) {
         campaign_chain_id -> Numeric,
         campaign_id -> Bytea,
@@ -75,6 +85,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     checkpoints,
     claims,
     merkle_trees,
+    ongoing_reward_assignments,
     pools,
     positions,
     rewards,

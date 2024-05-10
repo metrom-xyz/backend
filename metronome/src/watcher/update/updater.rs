@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    Address, BigInt, BigUint, Bytes, Campaign, CampaignWithPool, Claim, Pool, Position, Reward,
+    Address, BigInt, BigUint, Bytes, Campaign, CampaignWithPool, OngoingRewardAssignment, Pool,
+    Position, Reward,
 };
 use num_traits::{CheckedSub, Signed, Zero};
 use thiserror::Error;
@@ -303,7 +304,15 @@ impl CampaignStateUpdater {
     pub fn finalize(
         mut self,
         timestamp: NaiveDateTime,
-    ) -> Result<(CampaignWithPool, Vec<Reward>, Vec<Position>, Vec<Claim>), FinalizeError> {
+    ) -> Result<
+        (
+            CampaignWithPool,
+            Vec<Reward>,
+            Vec<Position>,
+            Vec<OngoingRewardAssignment>,
+        ),
+        FinalizeError,
+    > {
         self.consolidate_rewards(timestamp)
             .map_err(FinalizeError::ConsolidateRewards)?;
 
@@ -313,7 +322,8 @@ impl CampaignStateUpdater {
         );
 
         let mut updated_positions = vec![];
-        let mut update_period_claims_by_lp = HashMap::<Address, Claim>::new();
+        let mut update_period_reward_assignments_by_lp =
+            HashMap::<Address, OngoingRewardAssignment>::new();
         for mut position_with_earnings in self.position_with_earnings_by_id.into_values() {
             for (reward_token, position_earning) in
                 position_with_earnings.earning_by_reward.iter_mut()
@@ -322,16 +332,16 @@ impl CampaignStateUpdater {
                     continue;
                 }
 
-                let claim = update_period_claims_by_lp
+                let reward_assignment = update_period_reward_assignments_by_lp
                     .entry(position_with_earnings.position.owner)
-                    .or_insert_with(|| Claim {
+                    .or_insert_with(|| OngoingRewardAssignment {
                         chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id.clone(),
                         account: position_with_earnings.position.owner,
                         token: *reward_token,
                         amount: BigUint::zero(),
                     });
-                claim.amount += position_earning.earned.clone();
+                reward_assignment.amount += position_earning.earned.clone();
             }
 
             updated_positions.push(position_with_earnings.position);
@@ -340,16 +350,16 @@ impl CampaignStateUpdater {
         let mut rewards = vec![];
         for reward_with_accounting in self.rewards_with_accounting.into_iter() {
             if !reward_with_accounting.recoverable.is_zero() {
-                let claim = update_period_claims_by_lp
+                let reward_assignment = update_period_reward_assignments_by_lp
                     .entry(Address::zero())
-                    .or_insert_with(|| Claim {
+                    .or_insert_with(|| OngoingRewardAssignment {
                         chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id.clone(),
                         account: Address::zero(),
                         token: reward_with_accounting.reward.token,
                         amount: BigUint::zero(),
                     });
-                claim.amount += reward_with_accounting.recoverable;
+                reward_assignment.amount += reward_with_accounting.recoverable;
             }
 
             rewards.push(reward_with_accounting.reward);
@@ -361,7 +371,9 @@ impl CampaignStateUpdater {
             (self.campaign, self.pool),
             rewards,
             updated_positions,
-            update_period_claims_by_lp.into_values().collect(),
+            update_period_reward_assignments_by_lp
+                .into_values()
+                .collect(),
         ))
     }
 }
@@ -430,27 +442,33 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, _, mut claims) = updater
+        let (_, _, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
-        assert_eq!(claims.len(), 2);
+        assert_eq!(reward_assignments.len(), 2);
 
-        claims.sort_by(|a, b| a.account.cmp(&b.account));
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
-        let first_claim = claims.first().unwrap();
-        assert_eq!(first_claim.campaign_id, campaign.id.clone());
-        assert_eq!(first_claim.chain_id, campaign.chain_id.clone());
-        assert_eq!(first_claim.account, Address::zero());
-        assert_eq!(first_claim.token, reward_token);
-        assert_eq!(first_claim.amount, "5000000000000000000".parse().unwrap());
+        let first_reward_assignment = reward_assignments.first().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.chain_id, campaign.chain_id.clone());
+        assert_eq!(first_reward_assignment.account, Address::zero());
+        assert_eq!(first_reward_assignment.token, reward_token);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "5000000000000000000".parse().unwrap()
+        );
 
-        let second_claim = claims.last().unwrap();
-        assert_eq!(second_claim.campaign_id, campaign.id.clone());
-        assert_eq!(second_claim.chain_id, campaign.chain_id.clone());
-        assert_eq!(second_claim.account, owner);
-        assert_eq!(second_claim.token, reward_token.clone());
-        assert_eq!(second_claim.amount, "5000000000000000000".parse().unwrap());
+        let second_reward_assignment = reward_assignments.last().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.chain_id, campaign.chain_id.clone());
+        assert_eq!(second_reward_assignment.account, owner);
+        assert_eq!(second_reward_assignment.token, reward_token.clone());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "5000000000000000000".parse().unwrap()
+        );
     }
 
     #[test]
@@ -530,26 +548,32 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, _, mut claims) = updater
+        let (_, _, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
-        assert_eq!(claims.len(), 2);
+        assert_eq!(reward_assignments.len(), 2);
 
-        claims.sort_by(|a, b| a.account.cmp(&b.account));
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
-        let first_claim = claims.first().unwrap();
-        assert_eq!(first_claim.campaign_id, campaign.id.clone());
-        assert_eq!(first_claim.chain_id, campaign.chain_id.clone());
-        assert_eq!(first_claim.account, first_owner);
-        assert_eq!(first_claim.token, reward_token);
-        assert_eq!(first_claim.amount, "7500000000000000000".parse().unwrap());
+        let first_reward_assignment = reward_assignments.first().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.chain_id, campaign.chain_id.clone());
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token, reward_token);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "7500000000000000000".parse().unwrap()
+        );
 
-        let second_claim = claims.last().unwrap();
-        assert_eq!(second_claim.campaign_id, campaign.id.clone());
-        assert_eq!(second_claim.chain_id, campaign.chain_id.clone());
-        assert_eq!(second_claim.account, second_owner);
-        assert_eq!(second_claim.token, reward_token.clone());
-        assert_eq!(second_claim.amount, "2500000000000000000".parse().unwrap());
+        let second_reward_assignment = reward_assignments.last().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.chain_id, campaign.chain_id.clone());
+        assert_eq!(second_reward_assignment.account, second_owner);
+        assert_eq!(second_reward_assignment.token, reward_token.clone());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "2500000000000000000".parse().unwrap()
+        );
     }
 }

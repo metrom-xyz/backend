@@ -70,27 +70,6 @@ impl<'de> serde::Deserialize<'de> for Bytes {
                     .parse::<Bytes>()
                     .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
             }
-
-            fn visit_bytes<E>(self, value: &[u8]) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Bytes(value.to_vec()))
-            }
-
-            fn visit_byte_buf<E>(self, value: Vec<u8>) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Bytes(value))
-            }
-
-            fn visit_borrowed_bytes<E>(self, value: &'de [u8]) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Bytes(value.to_vec()))
-            }
         }
 
         deserializer.deserialize_any(BytesVisitor)

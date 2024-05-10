@@ -100,10 +100,10 @@ pub async fn start() {
 
     let db = unwrap_or_exit_with_message!(
         Db::connect(&config.db).await,
-        |err| tracing::error!(error=?err,"Could not get database connection pool")
+        |err| tracing::error!(error=?err, "Could not get database connection pool")
     );
 
-    let base = warp::path!(String).and_then(move |passed_chain_name| {
+    let base = warp::path::param::<String>().and_then(move |passed_chain_name| {
         let supported_chains_clone = supported_chains.clone();
         async move {
             let chain_id = supported_chains_clone.get(&passed_chain_name);

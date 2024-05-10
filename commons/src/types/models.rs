@@ -8,7 +8,10 @@ use super::{
     biguint::BigUint,
     bytes::Bytes,
     bytes32::Bytes32,
-    db_schema::{campaigns, checkpoints, claims, merkle_trees, pools, positions, rewards},
+    db_schema::{
+        campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
+        rewards,
+    },
     raw_merkle_tree::RawMerkleTree,
 };
 
@@ -80,6 +83,30 @@ pub struct Position {
 impl Position {
     pub fn is_active(&self, tick: &BigInt) -> bool {
         return !self.liquidity.is_zero() && self.lower_tick.le(tick) && self.upper_tick.ge(tick);
+    }
+}
+
+#[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
+#[diesel(table_name = ongoing_reward_assignments)]
+#[diesel(primary_key(chain_id, campaign_id, account, token))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct OngoingRewardAssignment {
+    pub chain_id: BigUint,
+    pub campaign_id: Bytes32,
+    pub account: Address,
+    pub token: Address,
+    pub amount: BigUint,
+}
+
+impl OngoingRewardAssignment {
+    pub fn to_claim(self) -> Claim {
+        Claim {
+            chain_id: self.chain_id,
+            campaign_id: self.campaign_id,
+            account: self.account,
+            token: self.token,
+            amount: self.amount,
+        }
     }
 }
 

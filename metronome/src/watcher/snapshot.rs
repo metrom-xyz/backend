@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ethers::contract::ContractError;
 use metrom_commons::{
-    Address, BigUint, Campaign, MerkleTree, NewRawMerkleTreeError, RawMerkleTree,
+    Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError, RawMerkleTree,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -105,8 +105,8 @@ pub async fn snapshot<D: MetromDb>(
 
 #[derive(Error, Debug)]
 pub enum SnapshotCampaignError {
-    #[error("Could not get claims from the database")]
-    GetClaims(#[source] ReadDbError),
+    #[error("Could not get reward assignments from the database")]
+    GetRewardAssignments(#[source] ReadDbError),
     #[error("Could not build a Merkle tree from claims array")]
     BuildMerkleTree(#[source] NewRawMerkleTreeError),
     #[error("Could not update snapshot on the database")]
@@ -120,17 +120,22 @@ async fn snapshot_campaign<D: MetromDb>(
     _s3: Arc<S3Client>,
     campaign: Campaign,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
-    let claims = db
-        .get_campaign_claims(&campaign)
+    let reward_assignments = db
+        .get_campaign_ongoing_reward_assignments(&campaign)
         .await
-        .map_err(SnapshotCampaignError::GetClaims)?;
+        .map_err(SnapshotCampaignError::GetRewardAssignments)?;
 
-    if claims.is_empty() {
-        db.update_snapshot(&campaign, None)
+    if reward_assignments.is_empty() {
+        db.update_snapshot(&campaign, vec![], None)
             .await
             .map_err(SnapshotCampaignError::UpdateDb)?;
         return Ok(None);
     }
+
+    let claims = reward_assignments
+        .into_iter()
+        .map(|assignment| assignment.to_claim())
+        .collect::<Vec<Claim>>();
 
     // FIXME: should we keep this?
     // s3.update_snapshot(&campaign, &snapshot_time, &leaves)
@@ -152,7 +157,7 @@ async fn snapshot_campaign<D: MetromDb>(
         data: BYTES32_1,
     };
 
-    db.update_snapshot(&campaign, Some(merkle_tree))
+    db.update_snapshot(&campaign, claims, Some(merkle_tree))
         .await
         .map_err(SnapshotCampaignError::UpdateDb)?;
     tracing::debug!("Updated campaign snapshot on the database");
