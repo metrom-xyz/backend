@@ -1,5 +1,5 @@
 use std::{
-    fmt::{self, Display, Formatter},
+    fmt::{self, Debug, Display, Formatter},
     str::FromStr,
 };
 
@@ -16,7 +16,7 @@ use serde::de;
 
 use crate::Address;
 
-#[derive(FromSqlRow, AsExpression, Debug, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
+#[derive(FromSqlRow, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]
 pub struct Bytes(Vec<u8>);
 
@@ -111,7 +111,14 @@ impl AsRef<[u8]> for Bytes {
 impl Display for Bytes {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let as_str: String = self.0.as_slice().to_hex();
-        write!(f, "{}", as_str)
+        write!(f, "0x{}", as_str)
+    }
+}
+
+impl Debug for Bytes {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let as_str: String = self.0.as_slice().to_hex();
+        write!(f, "0x{}", as_str)
     }
 }
 
@@ -159,19 +166,37 @@ mod test {
     fn test_display() {
         // empty bytes
         let value = "".parse::<Bytes>().unwrap();
-        assert_eq!(format!("{:#}", value), "");
-        assert_eq!(format!("{}", value), "");
+        assert_eq!(format!("{:#}", value), "0x");
+        assert_eq!(format!("{}", value), "0x");
 
         // with 0x prefix
-        let value = "0x1234".parse::<Bytes>().unwrap();
-        assert_eq!(format!("{:#}", value), "1234");
-        assert_eq!(format!("{}", value), "1234");
+        let value_str = "0x1234";
+        let value = value_str.parse::<Bytes>().unwrap();
+        assert_eq!(format!("{:#}", value), value_str);
+        assert_eq!(format!("{}", value), value_str);
 
         // without 0x prefix
         let value_str = "1234";
         let value = value_str.parse::<Bytes>().unwrap();
-        assert_eq!(format!("{:#}", value), value_str);
-        assert_eq!(format!("{}", value), value_str);
+        assert_eq!(format!("{:#}", value), format!("0x{value_str}"));
+        assert_eq!(format!("{}", value), format!("0x{value_str}"));
+    }
+
+    #[test]
+    fn test_debug() {
+        // empty bytes
+        let value = "".parse::<Bytes>().unwrap();
+        assert_eq!(format!("{:?}", value), "0x");
+
+        // with 0x prefix
+        let value_str = "0x1234";
+        let value = value_str.parse::<Bytes>().unwrap();
+        assert_eq!(format!("{:?}", value), value_str);
+
+        // without 0x prefix
+        let value_str = "1234";
+        let value = value_str.parse::<Bytes>().unwrap();
+        assert_eq!(format!("{:?}", value), format!("0x{value_str}"));
     }
 
     #[test]
@@ -179,17 +204,17 @@ mod test {
         // empty
         let value = "";
         let serialized = serde_json::to_string(&value.parse::<Bytes>().unwrap()).unwrap();
-        assert_eq!(serialized, format!("\"{value}\""));
+        assert_eq!(serialized, format!("\"0x{value}\""));
 
         // non-zero without prefix
         let value = "03";
         let serialized = serde_json::to_string(&value.parse::<Bytes>().unwrap()).unwrap();
-        assert_eq!(serialized, format!("\"{value}\""));
+        assert_eq!(serialized, format!("\"0x{value}\""));
 
         // non-zero with prefix
         let value = "0x01";
         let serialized = serde_json::to_string(&value.parse::<Bytes>().unwrap()).unwrap();
-        assert_eq!(serialized, format!("\"01\""));
+        assert_eq!(serialized, format!("\"{value}\""));
     }
 
     #[test]

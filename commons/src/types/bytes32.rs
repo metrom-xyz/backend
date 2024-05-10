@@ -109,14 +109,14 @@ impl FromStr for Bytes32 {
 impl Display for Bytes32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let as_str: String = self.0.to_hex();
-        write!(f, "{}", as_str)
+        write!(f, "0x{}", as_str)
     }
 }
 
 impl Debug for Bytes32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let as_str: String = self.0.to_hex();
-        write!(f, "{}", as_str)
+        write!(f, "0x{}", as_str)
     }
 }
 
@@ -188,26 +188,26 @@ mod test {
         let value = "".parse::<Bytes32>().unwrap();
         assert_eq!(
             format!("{:#}", value),
-            "0000000000000000000000000000000000000000000000000000000000000000"
+            "0x0000000000000000000000000000000000000000000000000000000000000000"
         );
         assert_eq!(
             format!("{}", value),
-            "0000000000000000000000000000000000000000000000000000000000000000"
+            "0x0000000000000000000000000000000000000000000000000000000000000000"
         );
 
         // with 0x prefix
         let value = "0x1234".parse::<Bytes32>().unwrap();
         assert_eq!(
             format!("{:#}", value),
-            "0000000000000000000000000000000000000000000000000000000000001234"
+            "0x0000000000000000000000000000000000000000000000000000000000001234"
         );
         assert_eq!(
             format!("{}", value),
-            "0000000000000000000000000000000000000000000000000000000000001234"
+            "0x0000000000000000000000000000000000000000000000000000000000001234"
         );
 
         // without 0x prefix
-        let value_str = "0000000000000000000000000000000000000000000000000000000000001234";
+        let value_str = "0x0000000000000000000000000000000000000000000000000000000000001234";
         let value = value_str.parse::<Bytes32>().unwrap();
         assert_eq!(format!("{:#}", value), value_str);
         assert_eq!(format!("{}", value), value_str);
@@ -219,29 +219,56 @@ mod test {
         let value = "".parse::<Bytes32>().unwrap();
         assert_eq!(
             format!("{:?}", value),
-            "0000000000000000000000000000000000000000000000000000000000000000"
+            "0x0000000000000000000000000000000000000000000000000000000000000000"
         );
         assert_eq!(
             format!("{}", value),
-            "0000000000000000000000000000000000000000000000000000000000000000"
+            "0x0000000000000000000000000000000000000000000000000000000000000000"
         );
 
         // with 0x prefix
         let value = "0x1234".parse::<Bytes32>().unwrap();
         assert_eq!(
             format!("{:?}", value),
-            "0000000000000000000000000000000000000000000000000000000000001234"
+            "0x0000000000000000000000000000000000000000000000000000000000001234"
         );
         assert_eq!(
             format!("{}", value),
-            "0000000000000000000000000000000000000000000000000000000000001234"
+            "0x0000000000000000000000000000000000000000000000000000000000001234"
         );
 
         // without 0x prefix
-        let value_str = "0000000000000000000000000000000000000000000000000000000000001234";
+        let value_str = "0x0000000000000000000000000000000000000000000000000000000000001234";
         let value = value_str.parse::<Bytes32>().unwrap();
         assert_eq!(format!("{:?}", value), value_str);
         assert_eq!(format!("{}", value), value_str);
+    }
+
+    #[test]
+    fn test_serialize_json() {
+        // empty
+        let value = "";
+        let serialized = serde_json::to_string(&value.parse::<Bytes32>().unwrap()).unwrap();
+        assert_eq!(
+            serialized,
+            format!("\"0x0000000000000000000000000000000000000000000000000000000000000000\"")
+        );
+
+        // non-zero without prefix
+        let value = "03";
+        let serialized = serde_json::to_string(&value.parse::<Bytes32>().unwrap()).unwrap();
+        assert_eq!(
+            serialized,
+            format!("\"0x0000000000000000000000000000000000000000000000000000000000000003\"")
+        );
+
+        // non-zero with prefix
+        let value = "0x01";
+        let serialized = serde_json::to_string(&value.parse::<Bytes32>().unwrap()).unwrap();
+        assert_eq!(
+            serialized,
+            format!("\"0x0000000000000000000000000000000000000000000000000000000000000001\"")
+        );
     }
 
     #[test]
