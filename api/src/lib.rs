@@ -103,12 +103,6 @@ pub async fn start() {
         |err| tracing::error!(error=?err, "Could not get database connection pool")
     );
 
-    let cors = warp::cors()
-        .allow_any_origin()
-        .allow_method(warp::http::Method::POST)
-        .allow_header("Content-Type")
-        .max_age(600);
-
     let base = warp::path::param::<String>().and_then(move |passed_chain_name| {
         let supported_chains_clone = supported_chains.clone();
         async move {
@@ -127,7 +121,13 @@ pub async fn start() {
         .and(warp::query::<GetClaimsQuery>())
         .and(warp::any().map(move || db.clone()))
         .and_then(routes::claims::get_claims)
-        .with(cors);
+        .with(
+            warp::cors()
+                .allow_any_origin()
+                .allow_method(warp::http::Method::GET)
+                .allow_header("Content-Type")
+                .max_age(600),
+        );
 
     warp::serve(get_claims)
         .run((config.api.host, config.api.port))
