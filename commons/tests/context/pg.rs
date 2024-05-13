@@ -1,7 +1,7 @@
 use diesel::{Connection, PgConnection, RunQueryDsl};
 use testcontainers::{Container, RunnableImage};
 
-use super::{image::pg, CI, DOCKER, DOCKER_NETWORK_NAME};
+use super::{image::pg, CI, DOCKER};
 
 pub struct Db {
     name: String,
@@ -27,7 +27,7 @@ impl Db {
         let password = pg::PASSWORD;
         let port = self.port;
         let name = self.name.clone();
-        format!("postgresql://{user}:{password}@localhost:{port}/{name}")
+        format!("postgresql://{user}:{password}@127.0.0.1:{port}/{name}")
     }
 
     pub fn connection(&self) -> PgConnection {
@@ -41,8 +41,7 @@ pub struct Pg {
 
 impl Pg {
     pub fn new() -> Self {
-        let runnable_image =
-            RunnableImage::from(pg::Image::new()).with_network(DOCKER_NETWORK_NAME);
+        let runnable_image = RunnableImage::from(pg::Image::new());
         let container = DOCKER.run(runnable_image);
         container.start();
 
@@ -65,6 +64,6 @@ impl Pg {
         let user = pg::USER;
         let password = pg::PASSWORD;
         let port = self.resolved_port();
-        format!("postgresql://{user}:{password}@localhost:{port}/{db_name}")
+        format!("postgresql://{user}:{password}@127.0.0.1:{port}/{db_name}")
     }
 }
