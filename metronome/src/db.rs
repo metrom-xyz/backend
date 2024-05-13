@@ -2,7 +2,7 @@ use std::{fs, io};
 
 use async_trait::async_trait;
 use chrono::NaiveDateTime;
-use diesel::prelude::*;
+use diesel::{prelude::*, upsert::excluded};
 use diesel_async::{
     pooled_connection::{
         deadpool::{self, BuildError, PoolError},
@@ -75,7 +75,6 @@ pub trait MetromDb: Clone + Send + 'static {
         &self,
         campaign: &Campaign,
         pool: &Pool,
-        rewards: &Vec<Reward>,
         positions: &Vec<Position>,
         ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
     ) -> Result<(), WriteDbError>;
@@ -321,9 +320,8 @@ impl MetromDb for Db {
         &self,
         campaign: &Campaign,
         pool: &Pool,
-        rewards: &Vec<Reward>,
-        positions: &Vec<Position>,
-        ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
+        updated_positions: &Vec<Position>,
+        updated_ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
             .get()
@@ -331,63 +329,38 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    for reward_assignment in ongoing_reward_assignments.iter() {
-                        diesel::insert_into(ongoing_reward_assignments::table)
-                            .values(ongoing_reward_assignments)
-                            .on_conflict((
-                                ongoing_reward_assignments::chain_id,
-                                ongoing_reward_assignments::campaign_id,
-                                ongoing_reward_assignments::account,
-                                ongoing_reward_assignments::token,
-                            ))
-                            .do_update()
-                            .set(
-                                ongoing_reward_assignments::amount
-                                    .eq(ongoing_reward_assignments::amount
-                                        + &reward_assignment.amount),
-                            )
-                            .execute(tx_connection)
-                            .await?;
-                    }
+                    diesel::insert_into(ongoing_reward_assignments::table)
+                        .values(updated_ongoing_reward_assignments)
+                        .on_conflict((
+                            ongoing_reward_assignments::chain_id,
+                            ongoing_reward_assignments::campaign_id,
+                            ongoing_reward_assignments::account,
+                            ongoing_reward_assignments::token,
+                        ))
+                        .do_update()
+                        .set(
+                            ongoing_reward_assignments::amount
+                                .eq(ongoing_reward_assignments::amount
+                                    + excluded(ongoing_reward_assignments::amount)),
+                        )
+                        .execute(tx_connection)
+                        .await?;
                     tracing::debug!(
-                        reward_assignments_amount = ongoing_reward_assignments.len(),
+                        reward_assignments_amount = updated_ongoing_reward_assignments.len(),
                         "Reward assignments upserted into database"
                     );
 
-                    for position in positions.iter() {
-                        // TODO: if the position has zero liqudiity we
-                        // could delete it from the database
-
-                        diesel::insert_into(positions::table)
-                            .values(position)
-                            .on_conflict((
-                                positions::chain_id,
-                                positions::campaign_id,
-                                positions::id,
-                            ))
-                            .do_update()
-                            .set(position)
-                            .execute(tx_connection)
-                            .await?;
-                        tracing::debug!(
-                            positions_amount = positions.len(),
-                            "Positions upserted into database"
-                        );
-                    }
-
-                    for reward in rewards.iter() {
-                        diesel::insert_into(rewards::table)
-                            .values(reward)
-                            .on_conflict((rewards::chain_id, rewards::campaign_id, rewards::token))
-                            .do_update()
-                            .set(reward)
-                            .execute(tx_connection)
-                            .await?;
-                        tracing::debug!(
-                            positions_amount = positions.len(),
-                            "Rewards upserted into database"
-                        );
-                    }
+                    diesel::insert_into(positions::table)
+                        .values(updated_positions)
+                        .on_conflict((positions::chain_id, positions::campaign_id, positions::id))
+                        .do_update()
+                        .set(positions::liquidity.eq(excluded(positions::liquidity)))
+                        .execute(tx_connection)
+                        .await?;
+                    tracing::debug!(
+                        positions_amount = updated_positions.len(),
+                        "Positions upserted into database"
+                    );
 
                     diesel::update(pools::table)
                         .filter(
@@ -472,7 +445,7 @@ impl MetromDb for Db {
     async fn update_snapshot(
         &self,
         campaign: &Campaign,
-        claims: Vec<Claim>,
+        updated_claims: Vec<Claim>,
         merkle_tree: Option<MerkleTree>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
@@ -481,22 +454,20 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    for claim in claims.iter() {
-                        diesel::insert_into(claims::table)
-                            .values(claim)
-                            .on_conflict((
-                                claims::chain_id,
-                                claims::campaign_id,
-                                claims::account,
-                                claims::token,
-                            ))
-                            .do_update()
-                            .set(claims::amount.eq(claims::amount + &claim.amount))
-                            .execute(tx_connection)
-                            .await?;
-                    }
+                    diesel::insert_into(claims::table)
+                        .values(&updated_claims)
+                        .on_conflict((
+                            claims::chain_id,
+                            claims::campaign_id,
+                            claims::account,
+                            claims::token,
+                        ))
+                        .do_update()
+                        .set(claims::amount.eq(excluded(claims::amount)))
+                        .execute(tx_connection)
+                        .await?;
                     tracing::debug!(
-                        claims_amount = claims.len(),
+                        claims_amount = updated_claims.len(),
                         "Claims upserted into database"
                     );
 
@@ -519,6 +490,25 @@ impl MetromDb for Db {
                         .set(campaigns::snapshotted_at.eq(&campaign.updated_at))
                         .execute(tx_connection)
                         .await?;
+
+                    if let Some(updated_at) = campaign.updated_at {
+                        if updated_at == campaign.to {
+                            // the campaign was finalized, we can AT LEAST remove the ongoing reward
+                            // assignments as the claim have crystallized those
+
+                            diesel::delete(ongoing_reward_assignments::table)
+                                .filter(
+                                    ongoing_reward_assignments::chain_id
+                                        .eq(&campaign.chain_id)
+                                        .and(
+                                            ongoing_reward_assignments::campaign_id
+                                                .eq(&campaign.id),
+                                        ),
+                                )
+                                .execute(tx_connection)
+                                .await?;
+                        }
+                    }
 
                     diesel::result::QueryResult::Ok(())
                 }
@@ -567,7 +557,6 @@ mockall::mock! {
             &self,
             campaign: &Campaign,
             pool: &Pool,
-            rewards: &Vec<Reward>,
             positions: &Vec<Position>,
             ongoing_reward_assignments: &Vec<OngoingRewardAssignment>
         ) -> Result<(), WriteDbError>;

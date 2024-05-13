@@ -48,7 +48,7 @@ pub enum PutJsonObjectError {
 }
 
 #[derive(Error, Debug)]
-pub enum UpdateSnapshotError {
+pub enum UploadSnapshotError {
     #[error("Could not check whether a previous snapshot exists or not")]
     SnapshotExists(#[source] ExistsError),
     #[error("Could not backup old snapshot")]
@@ -88,12 +88,12 @@ impl S3Client {
         })
     }
 
-    pub async fn update_snapshot<J: Serialize>(
+    pub async fn upload_snapshot<J: Serialize>(
         &self,
         campaign: &Campaign,
         timestamp: &NaiveDateTime,
         snapshot: &J,
-    ) -> Result<(), UpdateSnapshotError> {
+    ) -> Result<(), UploadSnapshotError> {
         let env_prefix = self.environment.get_s3_prefix();
         let campaign_chain_id = campaign.chain_id.clone();
         let campaign_id = campaign.id.clone();
@@ -106,20 +106,20 @@ impl S3Client {
         if self
             .exists(snapshot_key.clone())
             .await
-            .map_err(UpdateSnapshotError::SnapshotExists)?
+            .map_err(UploadSnapshotError::SnapshotExists)?
         {
             let backup_key = format!("{base_key}/backups/{timestamp}.json");
             self.copy_object(snapshot_key.clone(), backup_key)
                 .await
-                .map_err(UpdateSnapshotError::BackupSnapshot)?;
+                .map_err(UploadSnapshotError::BackupSnapshot)?;
         }
 
         self.put_json_object(meta_key, &Meta { timestamp })
             .await
-            .map_err(UpdateSnapshotError::UploadMeta)?;
+            .map_err(UploadSnapshotError::UploadMeta)?;
         self.put_json_object(snapshot_key, snapshot)
             .await
-            .map_err(UpdateSnapshotError::UploadSnapshot)
+            .map_err(UploadSnapshotError::UploadSnapshot)
     }
 
     async fn exists(&self, key: String) -> Result<bool, ExistsError> {

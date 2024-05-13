@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::NaiveDateTime;
 use ethers::contract::ContractError;
 use metrom_commons::{
     Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError, RawMerkleTree,
@@ -12,7 +13,7 @@ use tracing_futures::Instrument;
 use crate::{
     contracts::metrom::DistributeRewardsBundle,
     db::{MetromDb, ReadDbError, WriteDbError},
-    s3::S3Client,
+    s3::{S3Client, UploadSnapshotError},
     types::{MetromContract, Signer},
 };
 
@@ -38,6 +39,7 @@ pub async fn snapshot<D: MetromDb>(
     s3: Arc<S3Client>,
     updater_contract: Arc<MetromContract>,
     chain_id: BigUint,
+    timestamp: NaiveDateTime,
 ) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
@@ -58,7 +60,9 @@ pub async fn snapshot<D: MetromDb>(
 
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
-        join_set.spawn(snapshot_campaign(db.clone(), s3.clone(), campaign).in_current_span());
+        join_set.spawn(
+            snapshot_campaign(db.clone(), s3.clone(), campaign, timestamp).in_current_span(),
+        );
     }
 
     let mut on_chain_updates = vec![];
@@ -103,12 +107,21 @@ pub async fn snapshot<D: MetromDb>(
     Ok(())
 }
 
+#[derive(Serialize)]
+struct SerializableClaim {
+    pub account: Address,
+    pub token: Address,
+    pub amount: BigUint,
+}
+
 #[derive(Error, Debug)]
 pub enum SnapshotCampaignError {
     #[error("Could not get reward assignments from the database")]
     GetRewardAssignments(#[source] ReadDbError),
     #[error("Could not build a Merkle tree from claims array")]
     BuildMerkleTree(#[source] NewRawMerkleTreeError),
+    #[error("Could not upload snapshot data to S3")]
+    S3Upload(#[source] UploadSnapshotError),
     #[error("Could not update snapshot on the database")]
     UpdateDb(#[source] WriteDbError),
 }
@@ -116,9 +129,9 @@ pub enum SnapshotCampaignError {
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, snapshot_time))]
 async fn snapshot_campaign<D: MetromDb>(
     db: D,
-    // FIXME: actually back up stuff on S3 if needed
-    _s3: Arc<S3Client>,
+    s3: Arc<S3Client>,
     campaign: Campaign,
+    timestamp: NaiveDateTime,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
     let reward_assignments = db
         .get_campaign_ongoing_reward_assignments(&campaign)
@@ -137,11 +150,6 @@ async fn snapshot_campaign<D: MetromDb>(
         .map(|assignment| assignment.to_claim())
         .collect::<Vec<Claim>>();
 
-    // FIXME: should we keep this?
-    // s3.update_snapshot(&campaign, &snapshot_time, &leaves)
-    //     .await
-    //     .map_err(SnapshotCampaignError::UpdateSnapshot)?;
-
     let merkle_tree = MerkleTree {
         chain_id: campaign.chain_id.clone(),
         campaign_id: campaign.id.clone(),
@@ -156,6 +164,21 @@ async fn snapshot_campaign<D: MetromDb>(
         // this is just placeholder
         data: BYTES32_1,
     };
+
+    s3.upload_snapshot(
+        &campaign,
+        &timestamp,
+        &claims
+            .iter()
+            .map(|claim| SerializableClaim {
+                account: claim.account,
+                token: claim.token,
+                amount: claim.amount.clone(),
+            })
+            .collect::<Vec<SerializableClaim>>(),
+    )
+    .await
+    .map_err(SnapshotCampaignError::S3Upload)?;
 
     db.update_snapshot(&campaign, claims, Some(merkle_tree))
         .await

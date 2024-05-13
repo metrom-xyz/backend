@@ -1,4 +1,7 @@
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    ops::{Deref, DerefMut},
+};
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
@@ -14,6 +17,87 @@ use crate::{
 };
 
 #[derive(Error, Debug)]
+pub enum IncreaseEarningError {
+    #[error("Invalid reward token {0}")]
+    InvalidRewardToken(Address),
+}
+
+struct EarningPosition {
+    inner: Position,
+    earnings: HashMap<Address, BigUint>,
+}
+
+impl Deref for EarningPosition {
+    type Target = Position;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl DerefMut for EarningPosition {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
+    }
+}
+
+impl EarningPosition {
+    pub fn new(position: Position) -> Self {
+        Self {
+            inner: position,
+            earnings: HashMap::new(),
+        }
+    }
+
+    pub fn increase_earning(
+        &mut self,
+        reward_token: Address,
+        delta: BigUint,
+    ) -> Result<(), IncreaseEarningError> {
+        let earning = self
+            .earnings
+            .entry(reward_token)
+            .or_insert_with(|| BigUint::zero());
+        *earning = earning.clone() + delta;
+        Ok(())
+    }
+
+    pub fn final_state(self) -> (Position, HashMap<Address, BigUint>) {
+        (self.inner, self.earnings)
+    }
+}
+
+struct RecoverableReward {
+    inner: Reward,
+    recoverable: BigUint,
+}
+
+impl Deref for RecoverableReward {
+    type Target = Reward;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl RecoverableReward {
+    pub fn new(reward: Reward) -> Self {
+        Self {
+            inner: reward,
+            recoverable: BigUint::zero(),
+        }
+    }
+
+    pub fn increase_recoverable(&mut self, delta: BigUint) {
+        self.recoverable += delta;
+    }
+
+    pub fn final_state(self) -> (Reward, BigUint) {
+        (self.inner, self.recoverable)
+    }
+}
+
+#[derive(Error, Debug)]
 pub enum NewCampaignStateUpdaterError {
     #[error("Pool tick is not set: cannot determine the amount of currently active positions")]
     NoPoolTick,
@@ -27,6 +111,8 @@ pub enum ConsolidateRewardsError {
     UndefinedUpdateBlockTimestamp,
     #[error("Could not get last update interval duration in seconds")]
     GetLastUpdateIntervalDuration(#[source] GetElapsedSecondsError),
+    #[error("Could not increase earning for token {0} in position with id {1}")]
+    IncreaseEarning(Address, Bytes, #[source] IncreaseEarningError),
 }
 
 #[derive(Error, Debug)]
@@ -61,27 +147,13 @@ pub enum FinalizeError {
     ConsolidateRewards(#[source] ConsolidateRewardsError),
 }
 
-struct PositionEarning {
-    earned: BigUint,
-}
-
-struct PositionWithEarnings {
-    position: Position,
-    earning_by_reward: HashMap<Address, PositionEarning>,
-}
-
-struct RewardWithAccounting {
-    reward: Reward,
-    recoverable: BigUint,
-}
-
 pub struct CampaignStateUpdater {
     campaign: Campaign,
     pool: Pool,
-    rewards_with_accounting: Vec<RewardWithAccounting>,
+    recoverable_rewards: Vec<RecoverableReward>,
     campaign_duration: BigUint,
     current_pool_tick: BigInt,
-    position_with_earnings_by_id: HashMap<Bytes, PositionWithEarnings>,
+    earning_positions_by_id: HashMap<Bytes, EarningPosition>,
     total_active_liquidity: BigUint,
 }
 
@@ -97,40 +169,31 @@ impl CampaignStateUpdater {
             .clone()
             .ok_or(NewCampaignStateUpdaterError::NoPoolTick)?;
 
+        let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
+            .map_err(NewCampaignStateUpdaterError::GetCampaignDuration)?;
+
         let mut total_active_liquidity = BigUint::zero();
-        let mut position_with_earnings_by_id = HashMap::new();
+        let mut earning_positions_by_id = HashMap::new();
         for position in positions.into_iter() {
             if position.is_active(&current_pool_tick) {
                 total_active_liquidity += position.liquidity.clone();
             }
 
-            position_with_earnings_by_id.insert(
-                position.id.clone(),
-                PositionWithEarnings {
-                    position,
-                    earning_by_reward: HashMap::new(),
-                },
-            );
+            earning_positions_by_id.insert(position.id.clone(), EarningPosition::new(position));
         }
 
-        let mut rewards_with_accounting = Vec::with_capacity(rewards.len());
-        for reward in rewards.into_iter() {
-            rewards_with_accounting.push(RewardWithAccounting {
-                reward,
-                recoverable: BigUint::zero(),
-            });
-        }
-
-        let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
-            .map_err(NewCampaignStateUpdaterError::GetCampaignDuration)?;
+        let recoverable_rewards = rewards
+            .into_iter()
+            .map(RecoverableReward::new)
+            .collect::<Vec<RecoverableReward>>();
 
         Ok(Self {
             campaign,
             pool,
-            rewards_with_accounting,
+            recoverable_rewards,
             campaign_duration,
             current_pool_tick,
-            position_with_earnings_by_id,
+            earning_positions_by_id,
             total_active_liquidity,
         })
     }
@@ -152,34 +215,31 @@ impl CampaignStateUpdater {
         let period_rewards_percentage =
             update_period_duration * MILLION_BIG_UINT.clone() / self.campaign_duration.clone();
 
-        for reward_with_accounting in self.rewards_with_accounting.iter_mut() {
-            let assignable_reward_amount = reward_with_accounting.reward.amount.clone()
+        for recoverable_reward in self.recoverable_rewards.iter_mut() {
+            let assignable_reward_amount = recoverable_reward.amount.clone()
                 * period_rewards_percentage.clone()
                 / MILLION_BIG_UINT.clone();
 
             if self.total_active_liquidity.is_zero() {
-                // set rewards as unassignable
-                reward_with_accounting.recoverable += assignable_reward_amount;
+                recoverable_reward.increase_recoverable(assignable_reward_amount);
             } else {
-                for position_with_earning in self.position_with_earnings_by_id.values_mut() {
-                    if position_with_earning
-                        .position
-                        .is_active(&self.current_pool_tick)
-                    {
-                        let earning_by_reward = position_with_earning
-                            .earning_by_reward
-                            .entry(reward_with_accounting.reward.token)
-                            .or_insert_with(|| PositionEarning {
-                                earned: BigUint::zero(),
-                            });
-
-                        let liquidity_percentage = position_with_earning.position.liquidity.clone()
+                for earning_position in self.earning_positions_by_id.values_mut() {
+                    if earning_position.is_active(&self.current_pool_tick) {
+                        let liquidity_percentage = earning_position.liquidity.clone()
                             * MILLION_BIG_UINT.clone()
                             / self.total_active_liquidity.clone();
                         let earned_reward = assignable_reward_amount.clone()
                             * liquidity_percentage.clone()
                             / MILLION_BIG_UINT.clone();
-                        earning_by_reward.earned += earned_reward;
+                        earning_position
+                            .increase_earning(recoverable_reward.token, earned_reward)
+                            .map_err(|err| {
+                                ConsolidateRewardsError::IncreaseEarning(
+                                    recoverable_reward.token,
+                                    earning_position.id.clone(),
+                                    err,
+                                )
+                            })?;
                     }
                 }
             }
@@ -211,16 +271,14 @@ impl CampaignStateUpdater {
 
     #[tracing::instrument(skip_all, fields(current_pool_tick = %self.current_pool_tick, new_tick = %update.new_tick))]
     fn process_tick_update(&mut self, update: TickUpdate) -> Result<(), ProcessTickUpdateError> {
-        for position_with_earnings in self.position_with_earnings_by_id.values_mut() {
-            let active_pre_update = position_with_earnings
-                .position
-                .is_active(&self.current_pool_tick);
-            let active_post_update = position_with_earnings.position.is_active(&update.new_tick);
+        for earning_position in self.earning_positions_by_id.values_mut() {
+            let active_pre_update = earning_position.is_active(&self.current_pool_tick);
+            let active_post_update = earning_position.is_active(&update.new_tick);
 
             if active_pre_update && !active_post_update {
-                self.total_active_liquidity -= position_with_earnings.position.liquidity.clone();
+                self.total_active_liquidity -= earning_position.liquidity.clone();
             } else if !active_pre_update && active_post_update {
-                self.total_active_liquidity += position_with_earnings.position.liquidity.clone();
+                self.total_active_liquidity += earning_position.liquidity.clone();
             }
         }
 
@@ -234,30 +292,24 @@ impl CampaignStateUpdater {
         &mut self,
         update: PositionUpdate,
     ) -> Result<(), ProcessPositionUpdateError> {
-        if let Some(updated_position_with_earnings) =
-            self.position_with_earnings_by_id.get_mut(&update.id)
-        {
-            tracing::debug!(position_id = %updated_position_with_earnings.position.id, "Updating previously registered position");
+        if let Some(earning_position) = self.earning_positions_by_id.get_mut(&update.id) {
+            tracing::debug!(position_id = %earning_position.id, "Updating previously registered position");
 
             let absolute_delta = BigUint(update.delta.abs().to_biguint().ok_or(
                 ProcessPositionUpdateError::InvalidDelta(update.delta.clone()),
             )?);
             if update.delta.is_negative() {
-                updated_position_with_earnings.position.liquidity = BigUint(
-                    updated_position_with_earnings
-                        .position
+                earning_position.liquidity = BigUint(
+                    earning_position
                         .liquidity
                         .checked_sub(&absolute_delta)
                         .ok_or(ProcessPositionUpdateError::BurnMoreThanAllowed)?,
                 );
             } else {
-                updated_position_with_earnings.position.liquidity += absolute_delta.clone();
+                earning_position.liquidity += absolute_delta.clone();
             }
 
-            if updated_position_with_earnings
-                .position
-                .is_active(&self.current_pool_tick)
-            {
+            if earning_position.is_active(&self.current_pool_tick) {
                 if update.delta.is_negative() {
                     self.total_active_liquidity -= absolute_delta;
                 } else {
@@ -272,29 +324,23 @@ impl CampaignStateUpdater {
 
             tracing::debug!(position_id = %update.id, "Adding new position");
 
-            let added_position_with_earnings = PositionWithEarnings {
-                position: Position {
-                    chain_id: self.campaign.chain_id.clone(),
-                    campaign_id: self.campaign.id.clone(),
-                    id: update.id.clone(),
-                    owner: update.owner,
-                    lower_tick: update.lower_tick,
-                    upper_tick: update.upper_tick,
-                    liquidity: resolved_delta.clone(),
-                    direct: update.direct,
-                },
-                earning_by_reward: HashMap::new(),
-            };
+            let earning_position = EarningPosition::new(Position {
+                chain_id: self.campaign.chain_id.clone(),
+                campaign_id: self.campaign.id.clone(),
+                id: update.id.clone(),
+                owner: update.owner,
+                lower_tick: update.lower_tick,
+                upper_tick: update.upper_tick,
+                liquidity: resolved_delta.clone(),
+                direct: update.direct,
+            });
 
-            if added_position_with_earnings
-                .position
-                .is_active(&self.current_pool_tick)
-            {
+            if earning_position.is_active(&self.current_pool_tick) {
                 self.total_active_liquidity += resolved_delta;
             }
 
-            self.position_with_earnings_by_id
-                .insert(update.id, added_position_with_earnings);
+            self.earning_positions_by_id
+                .insert(update.id, earning_position);
         }
 
         Ok(())
@@ -307,7 +353,6 @@ impl CampaignStateUpdater {
     ) -> Result<
         (
             CampaignWithPool,
-            Vec<Reward>,
             Vec<Position>,
             Vec<OngoingRewardAssignment>,
         ),
@@ -322,58 +367,50 @@ impl CampaignStateUpdater {
         );
 
         let mut updated_positions = vec![];
-        let mut update_period_reward_assignments_by_lp =
-            HashMap::<Address, OngoingRewardAssignment>::new();
-        for mut position_with_earnings in self.position_with_earnings_by_id.into_values() {
-            for (reward_token, position_earning) in
-                position_with_earnings.earning_by_reward.iter_mut()
-            {
-                if position_earning.earned.is_zero() {
-                    continue;
-                }
+        let mut reward_assignments_by_lp = HashMap::<Address, OngoingRewardAssignment>::new();
 
-                let reward_assignment = update_period_reward_assignments_by_lp
-                    .entry(position_with_earnings.position.owner)
+        for earning_position in self.earning_positions_by_id.into_values() {
+            let (position, earnings) = earning_position.final_state();
+
+            for (reward_token, earned) in earnings.into_iter() {
+                let assignment = reward_assignments_by_lp
+                    .entry(position.owner)
                     .or_insert_with(|| OngoingRewardAssignment {
                         chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id.clone(),
-                        account: position_with_earnings.position.owner,
-                        token: *reward_token,
+                        account: position.owner,
+                        token: reward_token,
                         amount: BigUint::zero(),
                     });
-                reward_assignment.amount += position_earning.earned.clone();
+                assignment.amount += earned;
             }
 
-            updated_positions.push(position_with_earnings.position);
+            updated_positions.push(position);
         }
 
-        let mut rewards = vec![];
-        for reward_with_accounting in self.rewards_with_accounting.into_iter() {
-            if !reward_with_accounting.recoverable.is_zero() {
-                let reward_assignment = update_period_reward_assignments_by_lp
+        for recoverable_reward in self.recoverable_rewards.into_iter() {
+            let (reward, recoverable) = recoverable_reward.final_state();
+
+            if !recoverable.is_zero() {
+                let assignment = reward_assignments_by_lp
                     .entry(Address::zero())
                     .or_insert_with(|| OngoingRewardAssignment {
                         chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id.clone(),
                         account: Address::zero(),
-                        token: reward_with_accounting.reward.token,
+                        token: reward.token,
                         amount: BigUint::zero(),
                     });
-                reward_assignment.amount += reward_with_accounting.recoverable;
+                assignment.amount += recoverable;
             }
-
-            rewards.push(reward_with_accounting.reward);
         }
 
         self.pool.tick = Some(self.current_pool_tick);
 
         Ok((
             (self.campaign, self.pool),
-            rewards,
             updated_positions,
-            update_period_reward_assignments_by_lp
-                .into_values()
-                .collect(),
+            reward_assignments_by_lp.into_values().collect(),
         ))
     }
 }
@@ -442,7 +479,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, _, mut reward_assignments) = updater
+        let (_, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
@@ -548,7 +585,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, _, mut reward_assignments) = updater
+        let (_, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 

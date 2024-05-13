@@ -191,15 +191,13 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             .map_err(UpdateCampaignError::ProcessUpdate)?;
     }
 
-    let ((updated_campaign, updated_pool), updated_rewards, updated_positions, reward_assignments) =
-        updater
-            .finalize(update_to)
-            .map_err(UpdateCampaignError::FinalizeError)?;
+    let ((updated_campaign, updated_pool), updated_positions, reward_assignments) = updater
+        .finalize(update_to)
+        .map_err(UpdateCampaignError::FinalizeError)?;
 
     db.update_campaign(
         &updated_campaign,
         &updated_pool,
-        &updated_rewards,
         &updated_positions,
         &reward_assignments,
     )

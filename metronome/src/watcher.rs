@@ -152,9 +152,14 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             Ok(Some(epoch_time)) => {
                 tracing::debug!(old = %next_epoch_time, new = %epoch_time, "Updating next epoch time");
 
-                if let Err(err) =
-                    snapshot::snapshot(db.clone(), s3.clone(), updater_contract.clone(), chain_id)
-                        .await
+                if let Err(err) = snapshot::snapshot(
+                    db.clone(),
+                    s3.clone(),
+                    updater_contract.clone(),
+                    chain_id,
+                    next_epoch_time,
+                )
+                .await
                 {
                     tracing::error!(error = ?err, "Error while processing epoch");
                 }
