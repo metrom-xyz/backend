@@ -1,7 +1,7 @@
 use diesel::{Connection, PgConnection, RunQueryDsl};
 use testcontainers::{Container, RunnableImage};
 
-use super::{image::pg, DOCKER, DOCKER_NETWORK_NAME};
+use super::{image::pg, CI, DOCKER, DOCKER_NETWORK_NAME};
 
 pub struct Db {
     name: String,
@@ -18,11 +18,11 @@ impl Db {
 
         Self {
             name,
-            port: pg.container.get_host_port_ipv4(pg::PORT),
+            port: pg.resolved_port(),
         }
     }
 
-    pub fn host_connection_string(&self) -> String {
+    pub fn connection_string(&self) -> String {
         let user = pg::USER;
         let password = pg::PASSWORD;
         let port = self.port;
@@ -30,13 +30,13 @@ impl Db {
         format!("postgresql://{user}:{password}@localhost:{port}/{name}")
     }
 
-    pub fn host_connection(&self) -> PgConnection {
-        PgConnection::establish(&self.host_connection_string()).unwrap()
+    pub fn connection(&self) -> PgConnection {
+        PgConnection::establish(&self.connection_string()).unwrap()
     }
 }
 
 pub struct Pg {
-    pub container: Container<'static, pg::Image>,
+    container: Container<'static, pg::Image>,
 }
 
 impl Pg {
@@ -53,10 +53,18 @@ impl Pg {
         Db::new(self, name)
     }
 
+    pub fn resolved_port(&self) -> u16 {
+        if *CI {
+            pg::PORT
+        } else {
+            self.container.get_host_port_ipv4(pg::PORT)
+        }
+    }
+
     fn connection_string(&self, db_name: String) -> String {
         let user = pg::USER;
         let password = pg::PASSWORD;
-        let port = self.container.get_host_port_ipv4(pg::PORT);
+        let port = self.resolved_port();
         format!("postgresql://{user}:{password}@localhost:{port}/{db_name}")
     }
 }
