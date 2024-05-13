@@ -1,7 +1,7 @@
 use diesel::{Connection, PgConnection, RunQueryDsl};
 use testcontainers::{Container, RunnableImage};
 
-use super::{image::pg, CI, DOCKER};
+use super::{image::pg, DOCKER};
 
 pub struct Db {
     name: String,
@@ -18,7 +18,7 @@ impl Db {
 
         Self {
             name,
-            port: pg.resolved_port(),
+            port: pg.container.get_host_port_ipv4(pg::PORT),
         }
     }
 
@@ -52,18 +52,10 @@ impl Pg {
         Db::new(self, name)
     }
 
-    pub fn resolved_port(&self) -> u16 {
-        if *CI {
-            pg::PORT
-        } else {
-            self.container.get_host_port_ipv4(pg::PORT)
-        }
-    }
-
     fn connection_string(&self, db_name: String) -> String {
         let user = pg::USER;
         let password = pg::PASSWORD;
-        let port = self.resolved_port();
+        let port = self.container.get_host_port_ipv4(pg::PORT);
         format!("postgresql://{user}:{password}@127.0.0.1:{port}/{db_name}")
     }
 }
