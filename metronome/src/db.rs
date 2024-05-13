@@ -217,10 +217,17 @@ impl MetromDb for Db {
                         .on_conflict_do_nothing()
                         .execute(tx_connection)
                         .await?;
-                    tracing::info!(
-                        campaigns_amount = new_campaigns.len(),
-                        "Inserted new campaigns into the database"
-                    );
+                    if new_campaigns.len() > 0 {
+                        tracing::info!(
+                            campaigns_amount = new_campaigns.len(),
+                            "Inserted new campaigns into the database"
+                        );
+                    } else {
+                        tracing::info!(
+                            campaigns_amount = new_campaigns.len(),
+                            "No new campaigns to insert into the database"
+                        );
+                    }
 
                     diesel::insert_into(checkpoints::table)
                         .values((
