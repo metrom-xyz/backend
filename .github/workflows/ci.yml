@@ -15,6 +15,14 @@ jobs:
       matrix:
         toolchain:
           - stable
+    services:
+      postgres:
+        image: postgres:latest
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
     steps:
       - name: Checkout
         uses: actions/checkout@v3
