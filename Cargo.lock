@@ -2746,14 +2746,18 @@ name = "metrom-api"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "diesel",
  "diesel-async",
  "directories",
  "futures",
+ "governor",
  "graphql_client",
  "metrom-commons",
  "native-tls",
  "postgres-native-tls",
+ "reqwest",
+ "rustc-hex",
  "serde",
  "serde_json",
  "serde_yaml",

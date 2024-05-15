@@ -5,14 +5,18 @@ edition = "2021"
 
 [dependencies]
 async-trait = "0.1.80"
+chrono = "0.4.38"
 diesel = { version = "2.1.3", features = ["postgres", "serde_json", "numeric", "chrono"] }
 diesel-async = { version = "0.4.1", features = ["postgres", "deadpool", "async-connection-wrapper"] }
 directories = "5.0.1"
 futures = "0.3.30"
+governor = "0.6.3"
 graphql_client = { version = "0.13.0", features = ["reqwest"] }
 metrom-commons = { path = "../commons" }
 native-tls = "0.2.11"
 postgres-native-tls = "0.5.0"
+reqwest = { version = "0.11.22", features = ["serde_json"] }
+rustc-hex = "2.1.0"
 serde = { version = "1.0.188", features = ["derive"] }
 serde_json = "1.0.107"
 serde_yaml = "0.9.34"
