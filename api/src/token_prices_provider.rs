@@ -1,4 +1,4 @@
-use std::{collections::HashMap, num::NonZeroU32, time::Duration};
+use std::{collections::HashMap, num::NonZeroU32, sync::Arc, time::Duration};
 
 use governor::{
     clock::{QuantaClock, QuantaInstant},
@@ -9,6 +9,7 @@ use governor::{
 use metrom_commons::Address;
 use serde::Deserialize;
 use thiserror::Error;
+use tokio::sync::Mutex;
 
 use crate::cache::Cache;
 
@@ -43,23 +44,32 @@ struct TokenPricesResponse {
     coins: HashMap<String, TokenPriceResponse>,
 }
 
+// FIXME: super important, this currently only works properly on ONE CHAIN. I.e. it
+// caches all the pool info by address without regard of the chain where the pool lives in,
+// so it could be a problem. Refactor this so that it takes in all the subgraph clients for all the chains
+// and so that the cache is multi-layered (chain id -> pool address -> pool info)
+
+#[derive(Clone)]
 pub struct TokenPricesProvider {
-    client: reqwest::Client,
-    rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
-    cache: Cache<Address, f32>,
+    client: Arc<reqwest::Client>,
+    rate_limiter:
+        Arc<RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>>,
+    cache: Arc<Mutex<Cache<Address, f32>>>,
 }
 
 impl TokenPricesProvider {
     pub fn new() -> Result<Self, NewProviderError> {
         Ok(Self {
-            client: reqwest::Client::builder()
-                .timeout(DEFILLAMA_API_TIMEOUT)
-                .build()
-                .map_err(NewProviderError::Client)?,
-            rate_limiter: RateLimiter::direct(Quota::per_second(
+            client: Arc::new(
+                reqwest::Client::builder()
+                    .timeout(DEFILLAMA_API_TIMEOUT)
+                    .build()
+                    .map_err(NewProviderError::Client)?,
+            ),
+            rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(DEFILLAMA_API_RPS).unwrap(),
-            )),
-            cache: Cache::new(DEFILLAMA_CACHE_DURATION),
+            ))),
+            cache: Arc::new(Mutex::new(Cache::new(DEFILLAMA_CACHE_DURATION))),
         })
     }
 
@@ -72,7 +82,7 @@ impl TokenPricesProvider {
 
         let mut path_segments = Vec::new();
         for address in addresses.into_iter() {
-            if let Some(cached_price) = self.cache.get(&address) {
+            if let Some(cached_price) = self.cache.lock().await.get(&address) {
                 prices.insert(address, cached_price);
             } else {
                 path_segments.push(format!("{chain_name}:{address}"));
@@ -105,7 +115,7 @@ impl TokenPricesProvider {
                 let address = address
                     .parse::<Address>()
                     .map_err(|err| GetMultipleTokenPricesError::ParseAddress(address, err))?;
-                self.cache.set(address, wrapped_price.price);
+                self.cache.lock().await.set(address, wrapped_price.price);
                 prices.insert(address, wrapped_price.price);
             }
 

@@ -4,10 +4,22 @@ use metrom_commons::BigUint;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
+pub struct SubgraphsConfig {
+    pub metrom: String,
+    pub amms: HashMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChainConfig {
+    pub name: String,
+    pub subgraphs: SubgraphsConfig,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ApiConfig {
     pub host: IpAddr,
     pub port: u16,
-    pub supported_chains: HashMap<BigUint, String>,
+    pub chain_configs: HashMap<BigUint, ChainConfig>,
 }
 
 #[derive(Debug, Deserialize)]

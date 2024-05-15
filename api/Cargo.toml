@@ -14,6 +14,7 @@ governor = "0.6.3"
 graphql_client = { version = "0.13.0", features = ["reqwest"] }
 metrom-commons = { path = "../commons" }
 native-tls = "0.2.11"
+num-traits = "0.2.19"
 postgres-native-tls = "0.5.0"
 reqwest = { version = "0.11.22", features = ["serde_json"] }
 rustc-hex = "2.1.0"

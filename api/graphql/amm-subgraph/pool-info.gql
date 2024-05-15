@@ -1,0 +1,16 @@
+query PoolInfo($pool: Bytes!) {
+  pool(id: $pool) {
+    token0 {
+      address: id
+      symbol
+      name
+      decimals
+    }
+    token1 {
+      address: id
+      symbol
+      name
+      decimals
+    }
+  }
+}

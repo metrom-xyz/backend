@@ -2,7 +2,7 @@ use metrom_commons::{Address, BigUint, Bytes32};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::{db::MetromDb, types::ChainInfo};
+use crate::{db::MetromDb, types::CallContext};
 
 #[derive(Deserialize)]
 pub struct GetClaimsQuery {
@@ -26,13 +26,13 @@ pub struct CampaignClaims {
 
 pub type Response = Vec<CampaignClaims>;
 
-pub async fn get_claims<D: MetromDb>(
-    chain_info: ChainInfo,
+pub async fn get_claims(
+    call_context: CallContext,
     query: GetClaimsQuery,
-    db: D,
 ) -> Result<Box<dyn Reply>, Rejection> {
-    let claims_data = match db
-        .get_claims_data_in_chain_by_address(&chain_info.id, &query.address)
+    let claims_data = match call_context
+        .db
+        .get_claims_data_in_chain_by_address(&call_context.chain.id, &query.address)
         .await
     {
         Ok(data) => data,

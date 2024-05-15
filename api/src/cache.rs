@@ -7,12 +7,12 @@ struct CachedItem<V> {
     pub data: V,
 }
 
-pub struct Cache<K: Hash + Eq, V: Copy> {
+pub struct Cache<K: Hash + Eq, V: Clone> {
     inner: HashMap<K, CachedItem<V>>,
     duration: Duration,
 }
 
-impl<K: Hash + Eq, V: Copy> Cache<K, V> {
+impl<K: Hash + Eq, V: Clone> Cache<K, V> {
     pub fn new(duration: Duration) -> Self {
         Self {
             inner: HashMap::new(),
@@ -35,7 +35,7 @@ impl<K: Hash + Eq, V: Copy> Cache<K, V> {
             if cached.valid_until < Utc::now().to_utc() {
                 None
             } else {
-                Some(cached.data)
+                Some(cached.data.clone())
             }
         } else {
             None

@@ -1,11 +1,8 @@
-use std::sync::Arc;
-
 use metrom_commons::Address;
 use serde::Deserialize;
-use tokio::sync::Mutex;
 use warp::{Rejection, Reply};
 
-use crate::{token_prices_provider::TokenPricesProvider, types::ChainInfo};
+use crate::types::CallContext;
 
 #[derive(Deserialize)]
 pub struct GetTokenPricesQuery {
@@ -13,9 +10,8 @@ pub struct GetTokenPricesQuery {
 }
 
 pub async fn get_token_prices(
-    chain_info: ChainInfo,
+    mut call_context: CallContext,
     query: GetTokenPricesQuery,
-    token_prices_provider: Arc<Mutex<TokenPricesProvider>>,
 ) -> Result<Box<dyn Reply>, Rejection> {
     let mut addresses = vec![];
     for address in query.addresses.split(",") {
@@ -33,10 +29,9 @@ pub async fn get_token_prices(
         }
     }
 
-    match token_prices_provider
-        .lock()
-        .await
-        .get_multiple_token_prices(chain_info.name, addresses)
+    match call_context
+        .token_prices_provider
+        .get_multiple_token_prices(call_context.chain.name, addresses)
         .await
     {
         Ok(prices) => Ok(Box::new(warp::reply::json(&prices))),

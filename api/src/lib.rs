@@ -1,14 +1,15 @@
 mod cache;
+mod constants;
 mod db;
+mod pool_info_provider;
 mod routes;
+mod subgraph;
 mod token_prices_provider;
 mod types;
 
 use std::{collections::HashMap, env, fs::File, io, path::PathBuf, sync::Arc};
 
-use metrom_commons::BigUint;
 use thiserror::Error;
-use tokio::sync::Mutex;
 use tracing::subscriber::SetGlobalDefaultError;
 use tracing_subscriber::{
     filter::{FromEnvError, LevelFilter},
@@ -19,9 +20,13 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    routes::{claims::GetClaimsQuery, token_prices::GetTokenPricesQuery},
+    pool_info_provider::PoolInfoProvider,
+    routes::{
+        campaigns::GetCampaignsQuery, claims::GetClaimsQuery, token_prices::GetTokenPricesQuery,
+    },
+    subgraph::{AmmSubgraphClient, MetromSubgraphClient},
     token_prices_provider::TokenPricesProvider,
-    types::ChainInfo,
+    types::{CallContext, ChainContext},
 };
 
 macro_rules! unwrap_or_exit_with_message {
@@ -100,31 +105,53 @@ pub async fn start() {
         |err| tracing::error!(error=?err,"Could not read config")
     );
 
-    let mut supported_chains = HashMap::<String, BigUint>::new();
-    for (chain_id, chain_name) in config.api.supported_chains {
-        supported_chains.insert(chain_name, chain_id);
-    }
-    let supported_chains = Arc::new(supported_chains);
-
     let db = unwrap_or_exit_with_message!(
         Db::connect(&config.db).await,
         |err| tracing::error!(error=?err, "Could not get database connection pool")
     );
 
     let token_prices_provider = unwrap_or_exit_with_message!(
-        TokenPricesProvider::new().map(Mutex::new).map(Arc::new),
+        TokenPricesProvider::new(),
         |err| tracing::error!(error=?err, "Could not get token prices provider")
     );
 
+    let mut chain_call_contexts = HashMap::<String, CallContext>::new();
+    for (chain_id, chain_config) in config.api.chain_configs {
+        let metrom_subgraph_client = unwrap_or_exit_with_message!(
+            MetromSubgraphClient::new(chain_config.subgraphs.metrom).map(Arc::new),
+            |err| tracing::error!(error= ?err, "Could not instantiate Metrom subgraph client")
+        );
+
+        let mut amm_subgraph_clients = vec![];
+        for (amm, url) in chain_config.subgraphs.amms.into_iter() {
+            amm_subgraph_clients.push(
+                unwrap_or_exit_with_message!(
+                    AmmSubgraphClient::new(amm.clone(), url.clone()).map(Arc::new),
+                    |err| tracing::error!(error = ?err, amm, "Could not instantiate subgraph client for AMM")
+                ),
+            );
+        }
+
+        chain_call_contexts.insert(
+            chain_config.name.clone(),
+            CallContext {
+                chain: ChainContext {
+                    id: chain_id,
+                    name: chain_config.name,
+                },
+                db: db.clone(),
+                metrom_subgraph_client,
+                pool_info_provider: PoolInfoProvider::new(amm_subgraph_clients),
+                token_prices_provider: token_prices_provider.clone(),
+            },
+        );
+    }
+
     let base = warp::path::param::<String>().and_then(move |passed_chain_name| {
-        let supported_chains_clone = supported_chains.clone();
+        let maybe_call_context = chain_call_contexts.get(&passed_chain_name).cloned();
         async move {
-            let chain_id = supported_chains_clone.get(&passed_chain_name);
-            if let Some(chain_id) = chain_id {
-                Ok(ChainInfo {
-                    id: chain_id.clone(),
-                    name: passed_chain_name,
-                })
+            if let Some(call_context) = maybe_call_context {
+                Ok(call_context)
             } else {
                 Err(warp::reject::not_found())
             }
@@ -143,19 +170,25 @@ pub async fn start() {
         .and(warp::path("claims"))
         .and(warp::path::end())
         .and(warp::query::<GetClaimsQuery>())
-        .and(warp::any().map(move || db.clone()))
         .and_then(routes::claims::get_claims);
 
     let get_token_prices = base
+        .clone()
         .and(warp::get())
         .and(warp::path("tokens"))
         .and(warp::path("prices"))
         .and(warp::path::end())
         .and(warp::query::<GetTokenPricesQuery>())
-        .and(warp::any().map(move || token_prices_provider.clone()))
         .and_then(routes::token_prices::get_token_prices);
 
-    warp::serve(get_claims.or(get_token_prices).with(cors))
+    let get_campaigns = base
+        .and(warp::get())
+        .and(warp::path("campaigns"))
+        .and(warp::path::end())
+        .and(warp::query::<GetCampaignsQuery>())
+        .and_then(routes::campaigns::get_campaigns);
+
+    warp::serve(get_claims.or(get_token_prices).or(get_campaigns).with(cors))
         .run((config.api.host, config.api.port))
         .await;
 }
