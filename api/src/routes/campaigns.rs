@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use metrom_commons::{Address, BigUint, Bytes32};
+use metrom_commons::{Address, BigUint, Bytes32, BigDecimal};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -22,6 +22,7 @@ pub struct GetCampaignsQuery {
 #[serde(rename_all = "camelCase")]
 pub struct Reward {
     pub amount: BigUint,
+    pub usd_value: Option<BigDecimal>,
     pub claimed: BigUint,
     pub unclaimed: BigUint,
     pub token: Token,
@@ -93,13 +94,42 @@ pub async fn get_campaigns(
         }
     };
 
+    let mut unique_reward_tokens = HashSet::new();
+    for subgraph_campaign in subgraph_campaigns.iter() {
+        for subgraph_reward in subgraph_campaign.rewards.iter() {
+            unique_reward_tokens.insert(subgraph_reward.address);
+        }
+    }
+    let reward_token_prices = match call_context
+        .token_prices_provider
+        .fetch_multiple_unique_token_prices(call_context.chain.name, unique_reward_tokens)
+        .await
+    {
+        Ok(prices) => prices,
+        Err(err) => {
+            tracing::error!(error = ?err, "Could not fetch unique reward token prices");
+            return Ok(Box::new(warp::reply::with_status(
+                warp::reply::reply(),
+                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
+            )));
+        }
+    };
+
     let mut campaigns = vec![];
     for subgraph_campaign in subgraph_campaigns.into_iter() {
-        let rewards = subgraph_campaign
-            .rewards
-            .into_iter()
-            .map(|subgraph_reward| Reward {
+        let mut rewards = vec![];
+        for subgraph_reward in subgraph_campaign.rewards.into_iter() {
+            let usd_value =
+                if let Some(token_price) = reward_token_prices.get(&subgraph_reward.address) {
+                    let reward_amount = subgraph_reward.amount.to_bigdecimal();
+                    Some(reward_amount * token_price)
+                } else {
+                    None
+                };
+
+            rewards.push(Reward {
                 amount: subgraph_reward.amount,
+                usd_value,
                 claimed: subgraph_reward.claimed,
                 unclaimed: subgraph_reward.unclaimed,
                 token: Token {
@@ -108,8 +138,8 @@ pub async fn get_campaigns(
                     name: subgraph_reward.name,
                     decimals: subgraph_reward.decimals,
                 },
-            })
-            .collect::<Vec<Reward>>();
+            });
+        }
 
         if let Some(pool_info) = pool_infos.get(&subgraph_campaign.pool) {
             campaigns.push(Campaign {

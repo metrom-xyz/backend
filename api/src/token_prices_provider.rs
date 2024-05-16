@@ -1,4 +1,9 @@
-use std::{collections::HashMap, num::NonZeroU32, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    num::NonZeroU32,
+    sync::Arc,
+    time::Duration,
+};
 
 use governor::{
     clock::{QuantaClock, QuantaInstant},
@@ -6,7 +11,7 @@ use governor::{
     state::{InMemoryState, NotKeyed},
     Quota, RateLimiter,
 };
-use metrom_commons::Address;
+use metrom_commons::{Address, BigDecimal};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::sync::Mutex;
@@ -36,7 +41,7 @@ pub enum GetMultipleTokenPricesError {
 
 #[derive(Deserialize)]
 struct TokenPriceResponse {
-    price: f32,
+    price: BigDecimal,
 }
 
 #[derive(Deserialize)]
@@ -54,7 +59,7 @@ pub struct TokenPricesProvider {
     client: Arc<reqwest::Client>,
     rate_limiter:
         Arc<RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>>,
-    cache: Arc<Mutex<Cache<Address, f32>>>,
+    cache: Arc<Mutex<Cache<Address, BigDecimal>>>,
 }
 
 impl TokenPricesProvider {
@@ -73,11 +78,11 @@ impl TokenPricesProvider {
         })
     }
 
-    pub async fn get_multiple_token_prices(
+    pub async fn fetch_multiple_unique_token_prices(
         &mut self,
         chain_name: String,
-        addresses: Vec<Address>,
-    ) -> Result<HashMap<Address, f32>, GetMultipleTokenPricesError> {
+        addresses: HashSet<Address>,
+    ) -> Result<HashMap<Address, BigDecimal>, GetMultipleTokenPricesError> {
         let mut prices = HashMap::new();
 
         let mut path_segments = Vec::new();
@@ -115,7 +120,10 @@ impl TokenPricesProvider {
                 let address = address
                     .parse::<Address>()
                     .map_err(|err| GetMultipleTokenPricesError::ParseAddress(address, err))?;
-                self.cache.lock().await.set(address, wrapped_price.price);
+                self.cache
+                    .lock()
+                    .await
+                    .set(address, wrapped_price.price.clone());
                 prices.insert(address, wrapped_price.price);
             }
 
