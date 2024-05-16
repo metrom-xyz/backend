@@ -54,6 +54,10 @@ pub enum FetchSortedPaginatedCampaignsError {
     Errors(Vec<graphql_client::Error>),
     #[error("No data in GraphQL response")]
     NoData,
+    #[error("Inconsistent Metroms amount {0} in in GraphQL response")]
+    InconsistentMetroms(usize),
+    #[error("Could not convert bigint to usize")]
+    ConvertUsize,
     #[error("Could not convert bigint to biguint")]
     ConvertBigUint,
     #[error("Could not convert bytes to address")]
@@ -100,7 +104,7 @@ impl MetromSubgraphClient {
         page_size: usize,
         order_by: CampaignsOrderBy,
         order_direction: CampaignsOrderDirection,
-    ) -> Result<Vec<SubgraphCampaign>, FetchSortedPaginatedCampaignsError> {
+    ) -> Result<(usize, Vec<SubgraphCampaign>), FetchSortedPaginatedCampaignsError> {
         self.rate_limiter.until_ready().await;
 
         let response = post_graphql::<SortedPaginatedCampaigns, _>(
@@ -120,10 +124,26 @@ impl MetromSubgraphClient {
             Err(FetchSortedPaginatedCampaignsError::Errors(errors))?;
         }
 
-        let raw_campaigns = response
+        let raw_data = response
             .data
-            .ok_or(FetchSortedPaginatedCampaignsError::NoData)?
-            .campaigns;
+            .ok_or(FetchSortedPaginatedCampaignsError::NoData)?;
+
+        let raw_metroms = raw_data.metroms;
+        let raw_campaigns = raw_data.campaigns;
+
+        let raw_metroms_len = raw_metroms.len();
+        if raw_metroms_len != 1 {
+            Err(FetchSortedPaginatedCampaignsError::InconsistentMetroms(
+                raw_metroms_len,
+            ))?
+        }
+
+        let campaigns_amount = raw_metroms
+            .first()
+            .unwrap()
+            .campaigns_amount
+            .to_usize()
+            .ok_or(FetchSortedPaginatedCampaignsError::ConvertUsize)?;
 
         let mut campaigns = vec![];
         for raw_campaign in raw_campaigns.into_iter() {
@@ -219,6 +239,6 @@ impl MetromSubgraphClient {
             })
         }
 
-        Ok(campaigns)
+        Ok((campaigns_amount, campaigns))
     }
 }

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use metrom_commons::{Address, BigUint, Bytes32, BigDecimal};
+use metrom_commons::{Address, BigDecimal, BigUint, Bytes32};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -20,7 +20,7 @@ pub struct GetCampaignsQuery {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Reward {
+struct Reward {
     pub amount: BigUint,
     pub usd_value: Option<BigDecimal>,
     pub claimed: BigUint,
@@ -30,7 +30,7 @@ pub struct Reward {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Campaign {
+struct Campaign {
     pub id: Bytes32,
     pub created_at: i64,
     pub owner: Address,
@@ -44,6 +44,13 @@ pub struct Campaign {
     pub rewards: Vec<Reward>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Response {
+    pub campaigns: Vec<Campaign>,
+    pub amount: usize,
+}
+
 pub async fn get_campaigns(
     mut call_context: CallContext,
     query: GetCampaignsQuery,
@@ -55,7 +62,7 @@ pub async fn get_campaigns(
         )));
     }
 
-    let subgraph_campaigns = match call_context
+    let (campaigns_amount, subgraph_campaigns) = match call_context
         .metrom_subgraph_client
         .fetch_sorted_paginated_campaigns(
             query.page_number,
@@ -164,5 +171,8 @@ pub async fn get_campaigns(
         }
     }
 
-    Ok(Box::new(warp::reply::json(&campaigns)))
+    Ok(Box::new(warp::reply::json(&Response {
+        campaigns,
+        amount: campaigns_amount,
+    })))
 }

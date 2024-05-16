@@ -4,6 +4,9 @@ query SortedPaginatedCampaigns(
   $orderBy: Campaign_orderBy!
   $orderDirection: OrderDirection!
 ) {
+  metroms {
+    campaignsAmount
+  }
   campaigns(
     first: $limit
     skip: $skip
