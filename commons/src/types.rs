@@ -6,12 +6,15 @@ mod bytes32;
 pub mod db_schema;
 mod models;
 mod raw_merkle_tree;
+mod utils;
 
 pub use address::{Address, AddressFromBytesError};
 
-pub use bigint::BigInt;
+pub use bigint::{BigInt, BigIntFromSqlError, BigIntToSqlError};
 
-pub use biguint::BigUint;
+pub use biguint::{BigUint, BigUintFromSqlError, BigUintToSqlError};
+
+pub use bigdecimal::BigDecimal;
 
 pub use bytes::Bytes;
 pub use bytes32::{Bytes32, Bytes32FromBytesError, Bytes32FromSqlError, Bytes32FromStrError};

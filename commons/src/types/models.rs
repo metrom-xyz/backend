@@ -1,6 +1,6 @@
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
-use num_traits::Zero;
+use num::traits::Zero;
 
 use super::{
     address::Address,
