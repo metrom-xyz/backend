@@ -49,17 +49,12 @@ struct TokenPricesResponse {
     coins: HashMap<String, TokenPriceResponse>,
 }
 
-// FIXME: super important, this currently only works properly on ONE CHAIN. I.e. it
-// caches all the pool info by address without regard of the chain where the pool lives in,
-// so it could be a problem. Refactor this so that it takes in all the subgraph clients for all the chains
-// and so that the cache is multi-layered (chain id -> pool address -> pool info)
-
 #[derive(Clone)]
 pub struct TokenPricesProvider {
     client: Arc<reqwest::Client>,
     rate_limiter:
         Arc<RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>>,
-    cache: Arc<Mutex<Cache<Address, BigDecimal>>>,
+    cache: Arc<Mutex<HashMap<String, Cache<Address, BigDecimal>>>>,
 }
 
 impl TokenPricesProvider {
@@ -74,7 +69,7 @@ impl TokenPricesProvider {
             rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(DEFILLAMA_API_RPS).unwrap(),
             ))),
-            cache: Arc::new(Mutex::new(Cache::new(DEFILLAMA_CACHE_DURATION))),
+            cache: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -86,11 +81,20 @@ impl TokenPricesProvider {
         let mut prices = HashMap::new();
 
         let mut path_segments = Vec::new();
-        for address in addresses.into_iter() {
-            if let Some(cached_price) = self.cache.lock().await.get(&address) {
-                prices.insert(address, cached_price);
-            } else {
-                path_segments.push(format!("{chain_name}:{address}"));
+
+        {
+            // block used to drop the mutex guard after the loop is done
+            let mut cache = self.cache.lock().await;
+            for address in addresses.into_iter() {
+                if let Some(cached_price) = cache
+                    .entry(chain_name.clone())
+                    .or_insert(Cache::new(DEFILLAMA_CACHE_DURATION))
+                    .get(&address)
+                {
+                    prices.insert(address, cached_price);
+                } else {
+                    path_segments.push(format!("{chain_name}:{address}"));
+                }
             }
         }
 
@@ -115,15 +119,16 @@ impl TokenPricesProvider {
                 .map_err(GetMultipleTokenPricesError::Deserialize)?;
 
             let prefix = format!("{chain_name}:");
+            let mut cache = self.cache.lock().await;
+            let chain_cache = cache
+                .entry(chain_name.clone())
+                .or_insert(Cache::new(DEFILLAMA_CACHE_DURATION));
             for (prefixed_address, wrapped_price) in response.coins.into_iter() {
                 let address = prefixed_address.replace(&prefix, "");
                 let address = address
                     .parse::<Address>()
                     .map_err(|err| GetMultipleTokenPricesError::ParseAddress(address, err))?;
-                self.cache
-                    .lock()
-                    .await
-                    .set(address, wrapped_price.price.clone());
+                chain_cache.set(address, wrapped_price.price.clone());
                 prices.insert(address, wrapped_price.price);
             }
 
