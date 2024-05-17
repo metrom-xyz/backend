@@ -14,7 +14,7 @@ use diesel::{
 use rustc_hex::{FromHex, ToHex};
 use serde::de;
 
-use crate::Address;
+use crate::{Address, Bytes32};
 
 #[derive(FromSqlRow, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]
@@ -85,6 +85,12 @@ impl From<&Address> for Bytes {
 impl From<Address> for Bytes {
     fn from(value: Address) -> Self {
         Self(value.as_bytes().to_vec())
+    }
+}
+
+impl From<Bytes32> for Bytes {
+    fn from(value: Bytes32) -> Self {
+        Self(value.as_slice().to_vec())
     }
 }
 
