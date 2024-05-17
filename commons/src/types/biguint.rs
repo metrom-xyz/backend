@@ -5,7 +5,6 @@ use derive_more::{
     Add, AddAssign, Deref, Display, Div, DivAssign, FromStr, Mul, MulAssign, Sub, SubAssign,
 };
 use diesel::{
-    data_types::PgNumeric,
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
     pg::{Pg, PgValue},
@@ -13,19 +12,13 @@ use diesel::{
     sql_types::Numeric,
 };
 use num::{
-    bigint::{BigUint as NumBigUint, Sign, ToBigInt},
+    bigint::{BigUint as NumBigUint, ToBigInt},
     traits::{FromPrimitive, Zero},
 };
 use serde::de;
 use thiserror::Error;
 
-use super::{
-    bigint::BigInt,
-    utils::{
-        pg_numeric_to_signed_integer, signed_integer_to_pg_numeric, PgNumericToSignedIntegerError,
-        SignedIntegerToPgNumericError,
-    },
-};
+use super::bigint::BigInt;
 
 #[derive(
     FromSqlRow,
@@ -219,30 +212,37 @@ impl<'de> serde::Deserialize<'de> for BigUint {
 
 #[derive(Error, Debug)]
 pub enum BigUintFromSqlError {
-    #[error("Could not convert PgNumeric to BigInt")]
-    FromPgNumeric(#[source] PgNumericToSignedIntegerError),
+    #[error("Could not convert BigDecimal to BigInt")]
+    ConvertBigInt,
+    #[error("Could not convert BigInt to BigUint")]
+    ConvertBigUint,
 }
 
 impl FromSql<Numeric, Pg> for BigUint {
     fn from_sql(bytes: PgValue) -> deserialize::Result<Self> {
-        let value = <PgNumeric as FromSql<Numeric, Pg>>::from_sql(bytes)?;
-        Ok(BigUint(
-            pg_numeric_to_signed_integer(value).map_err(BigUintFromSqlError::FromPgNumeric)?,
-        ))
+        let value = <BigDecimal as FromSql<Numeric, Pg>>::from_sql(bytes)?;
+        let value = value
+            .to_bigint()
+            .ok_or(BigUintFromSqlError::ConvertBigInt)?
+            .to_biguint()
+            .ok_or(BigUintFromSqlError::ConvertBigUint)?;
+        Ok(BigUint(value))
     }
 }
 
 #[derive(Error, Debug)]
 pub enum BigUintToSqlError {
-    #[error("Could not convert value to PgNumeric")]
-    ConvertPgNumeric(#[source] SignedIntegerToPgNumericError),
+    #[error("Could not convert BigUint to BigInt")]
+    ConvertBigInt,
 }
 
 impl ToSql<Numeric, Pg> for BigUint {
     fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
-        let value = signed_integer_to_pg_numeric(Sign::Plus, self.0.clone())
-            .map_err(BigUintToSqlError::ConvertPgNumeric)?;
-        <PgNumeric as ToSql<Numeric, Pg>>::to_sql(&value, &mut out.reborrow())
+        let value = BigDecimal::new(
+            self.0.to_bigint().ok_or(BigUintToSqlError::ConvertBigInt)?,
+            0,
+        );
+        <BigDecimal as ToSql<Numeric, Pg>>::to_sql(&value, &mut out.reborrow())
     }
 }
 
@@ -312,6 +312,10 @@ mod test {
         let a = "2".parse::<BigUint>().unwrap();
         let b = "1".parse::<BigUint>().unwrap();
         assert_ne!(a, b);
+
+        let a = "17000".parse::<BigUint>().unwrap();
+        let b = a.clone();
+        assert_eq!(a, b);
     }
 
     #[test]

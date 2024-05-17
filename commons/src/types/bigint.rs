@@ -5,7 +5,6 @@ use derive_more::{
     Add, AddAssign, Deref, Display, Div, DivAssign, FromStr, Mul, MulAssign, Sub, SubAssign,
 };
 use diesel::{
-    data_types::PgNumeric,
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
     pg::{Pg, PgValue},
@@ -16,13 +15,7 @@ use num::{bigint::BigInt as NumBigInt, traits::FromPrimitive};
 use serde::de;
 use thiserror::Error;
 
-use super::{
-    biguint::BigUint,
-    utils::{
-        pg_numeric_to_signed_integer, signed_integer_to_pg_numeric, PgNumericToSignedIntegerError,
-        SignedIntegerToPgNumericError,
-    },
-};
+use super::{bigdecimal::num_bigint::ToBigInt, biguint::BigUint};
 
 #[derive(
     FromSqlRow,
@@ -208,30 +201,22 @@ impl serde::Serialize for BigInt {
 
 #[derive(Error, Debug)]
 pub enum BigIntFromSqlError {
-    #[error("Could not convert PgNumeric to BigInt")]
-    FromPgNumeric(#[source] PgNumericToSignedIntegerError),
+    #[error("Could not convert BigDecimal to BigInt")]
+    ConvertBigInt,
 }
 
 impl FromSql<Numeric, Pg> for BigInt {
     fn from_sql(bytes: PgValue) -> deserialize::Result<Self> {
-        let value = <PgNumeric as FromSql<Numeric, Pg>>::from_sql(bytes)?;
-        Ok(BigInt(
-            pg_numeric_to_signed_integer(value).map_err(BigIntFromSqlError::FromPgNumeric)?,
-        ))
+        let value = <BigDecimal as FromSql<Numeric, Pg>>::from_sql(bytes)?;
+        let value = value.to_bigint().ok_or(BigIntFromSqlError::ConvertBigInt)?;
+        Ok(BigInt(value))
     }
-}
-
-#[derive(Error, Debug)]
-pub enum BigIntToSqlError {
-    #[error("Could not convert value to PgNumeric")]
-    ConvertPgNumeric(#[source] SignedIntegerToPgNumericError),
 }
 
 impl ToSql<Numeric, Pg> for BigInt {
     fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
-        let value = signed_integer_to_pg_numeric(self.0.sign(), self.0.clone())
-            .map_err(BigIntToSqlError::ConvertPgNumeric)?;
-        <PgNumeric as ToSql<Numeric, Pg>>::to_sql(&value, &mut out.reborrow())
+        let value = BigDecimal::new(self.0.clone(), 0);
+        <BigDecimal as ToSql<Numeric, Pg>>::to_sql(&value, &mut out.reborrow())
     }
 }
 
