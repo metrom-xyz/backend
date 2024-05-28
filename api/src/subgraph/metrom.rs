@@ -1,4 +1,8 @@
-use std::{num::NonZeroU32, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    num::NonZeroU32,
+    sync::Arc,
+};
 
 use chrono::{DateTime, Utc};
 use governor::{
@@ -8,8 +12,11 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{Address, AddressFromBytesError, BigUint, Bytes32, Bytes32FromBytesError};
+use metrom_commons::{
+    Address, AddressFromBytesError, BigUint, Bytes32, Bytes32FromBytesError, Bytes32FromStrError,
+};
 use num_traits::ToPrimitive;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{
@@ -46,6 +53,42 @@ pub struct SubgraphCampaign {
     pub rewards: Vec<SubgraphReward>,
 }
 
+#[derive(Serialize)]
+pub struct GraphQLQuery {
+    pub query: String,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SubgraphClaimedByAccount {
+    pub amount: BigUint,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SubgraphRewardToken {
+    pub address: Address,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SubgraphClaimedReward {
+    pub token: SubgraphRewardToken,
+    pub claimed_by_account: Vec<SubgraphClaimedByAccount>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SubgraphClaimedRewardByAccount {
+    pub rewards: Vec<SubgraphClaimedReward>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SubgraphClaimedRewardsByCampaignAndAccountResponse {
+    pub data: HashMap<String, SubgraphClaimedRewardByAccount>,
+}
+
 #[derive(Error, Debug)]
 pub enum FetchSortedPaginatedCampaignsError {
     #[error("Network error")]
@@ -70,6 +113,16 @@ pub enum FetchSortedPaginatedCampaignsError {
     ConvertU32,
     #[error("Could not build date time from timestamp")]
     BuildDateTime,
+}
+
+#[derive(Error, Debug)]
+pub enum FetchClaimedRewardsByCampaignAndAccount {
+    #[error("Network error")]
+    Network(#[source] reqwest::Error),
+    #[error("Could not deserialize response")]
+    Deserialize(#[source] reqwest::Error),
+    #[error("Could not parse campaign id")]
+    ParseCampaignId(#[source] Bytes32FromStrError),
 }
 
 pub struct MetromSubgraphClient {
@@ -240,5 +293,65 @@ impl MetromSubgraphClient {
         }
 
         Ok((campaigns_amount, campaigns))
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn fetch_claimed_rewards_by_campaign_and_account(
+        &self,
+        bundles: HashSet<(Bytes32, Address)>,
+    ) -> Result<HashMap<Bytes32, HashMap<Address, BigUint>>, FetchClaimedRewardsByCampaignAndAccount>
+    {
+        let body = bundles
+            .into_iter()
+            .map(|(campaign_id, account)| {
+                format!(
+                    "id_{campaign_id}: campaign(id: \"{campaign_id}\") {{
+                        rewards {{
+                            token {{
+                                address: id
+                            }}
+                            claimedByAccount(where: {{ account: \"{account}\" }}) {{
+                                amount
+                            }}
+                        }}
+                    }}"
+                )
+            })
+            .collect::<String>();
+        let query = format!("query ClaimedRewardsInCampaignByAccount {{ {body} }}");
+
+        self.rate_limiter.until_ready().await;
+
+        let response = self
+            .inner
+            .post(self.url.clone())
+            .json(&GraphQLQuery { query })
+            .send()
+            .await
+            .map_err(FetchClaimedRewardsByCampaignAndAccount::Network)?
+            .json::<SubgraphClaimedRewardsByCampaignAndAccountResponse>()
+            .await
+            .map_err(FetchClaimedRewardsByCampaignAndAccount::Deserialize)?;
+
+        let mut out = HashMap::<Bytes32, HashMap<Address, BigUint>>::new();
+        for (campaign_id_with_prefix, campaign_data) in response.data.into_iter() {
+            let campaign_id = campaign_id_with_prefix
+                .replace("id_", "")
+                .parse::<Bytes32>()
+                .map_err(FetchClaimedRewardsByCampaignAndAccount::ParseCampaignId)?;
+
+            for reward in campaign_data.rewards.into_iter() {
+                for claimed_by_account in reward.claimed_by_account.into_iter() {
+                    let claimed_reward_amount = out
+                        .entry(campaign_id.clone())
+                        .or_default()
+                        .entry(reward.token.address)
+                        .or_insert(BigUint::zero());
+                    *claimed_reward_amount += claimed_by_account.amount;
+                }
+            }
+        }
+
+        Ok(out)
     }
 }

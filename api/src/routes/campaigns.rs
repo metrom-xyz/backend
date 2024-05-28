@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 
-use metrom_commons::{Address, BigDecimal, BigUint, Bytes32};
+use metrom_commons::{bigdecimal::Zero, Address, BigDecimal, BigUint, Bytes32};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
     subgraph::{CampaignsOrderBy, CampaignsOrderDirection},
-    types::{CallContext, PoolInfo, Token},
+    types::{CallContext, Token},
 };
 
 #[derive(Deserialize)]
@@ -30,6 +30,16 @@ struct Reward {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct PoolInfoWithChainId {
+    pub chain_id: u32,
+    pub address: Address,
+    pub amm: String,
+    pub token0: Token,
+    pub token1: Token,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Campaign {
     pub id: Bytes32,
     pub created_at: i64,
@@ -37,10 +47,12 @@ struct Campaign {
     pub pending_owner: Address,
     pub from: i64,
     pub to: i64,
-    pub pool: PoolInfo,
+    pub pool: PoolInfoWithChainId,
     pub specification: Bytes32,
     pub root: Bytes32,
     pub data: Bytes32,
+    pub rewards_usd_value: Option<BigDecimal>,
+    pub apr: Option<BigDecimal>,
     pub rewards: Vec<Reward>,
 }
 
@@ -124,12 +136,15 @@ pub async fn get_campaigns(
 
     let mut campaigns = vec![];
     for subgraph_campaign in subgraph_campaigns.into_iter() {
+        let mut rewards_usd_value = BigDecimal::zero();
         let mut rewards = vec![];
         for subgraph_reward in subgraph_campaign.rewards.into_iter() {
             let usd_value =
                 if let Some(token_price) = reward_token_prices.get(&subgraph_reward.address) {
                     let reward_amount = subgraph_reward.amount.to_bigdecimal();
-                    Some(reward_amount * token_price)
+                    let reward_usd_value = reward_amount * token_price;
+                    rewards_usd_value += &reward_usd_value;
+                    Some(reward_usd_value)
                 } else {
                     None
                 };
@@ -156,10 +171,23 @@ pub async fn get_campaigns(
                 pending_owner: subgraph_campaign.pending_owner,
                 from: subgraph_campaign.from.timestamp(),
                 to: subgraph_campaign.to.timestamp(),
-                pool: pool_info.clone(),
+                pool: PoolInfoWithChainId {
+                    chain_id: subgraph_campaign.chain_id,
+                    address: pool_info.address,
+                    amm: pool_info.amm.clone(),
+                    token0: pool_info.token0.clone(),
+                    token1: pool_info.token1.clone(),
+                },
                 specification: subgraph_campaign.specification,
                 root: subgraph_campaign.root,
                 data: subgraph_campaign.data,
+                rewards_usd_value: if rewards_usd_value.is_zero() {
+                    None
+                } else {
+                    Some(rewards_usd_value)
+                },
+                // TODO: calculate this
+                apr: None,
                 rewards,
             });
         } else {
