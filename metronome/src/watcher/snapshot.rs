@@ -149,7 +149,6 @@ async fn snapshot_campaign<D: MetromDb>(
         .persist_leaves(&claims_to_leaves(&claims))
         .await
         .map_err(SnapshotCampaignError::PersistLeaves)?;
-    println!("{leaves_data_hash}");
 
     let on_chain_update = DistributeRewardsBundle {
         campaign_id: *campaign.id.clone(),
