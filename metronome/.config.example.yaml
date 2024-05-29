@@ -1,12 +1,9 @@
 db:
-  connection_string: postgresql://user:password@localhost:5432/metrom
+  connection_string: postgresql://user:password@localhost:55433/metrom-backend
   ca_certificate_path: /foo/bar
-s3:
-  access_key_id: metrom-backend-test-access-key
-  secret_access_key: metrom-backend-test-secret-key
-  endpoint: http://localhost:9000
-  region: us-east-1
-  bucket: metrom-data
+data_manager:
+  endpoint: http://127.0.0.1:10229
+  jwt: foo
 chain_configs:
   # celo alfajores
   44787:

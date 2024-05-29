@@ -1,7 +1,7 @@
 pub mod constants;
 pub mod contracts;
+pub mod data_manager;
 pub mod db;
-pub mod s3;
 pub mod subgraph;
 pub mod types;
 pub mod utils;
@@ -10,6 +10,7 @@ pub mod watcher;
 use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit, sync::Arc};
 
 use cron::Schedule;
+use data_manager::DataManagerClient;
 use db::MetromDb;
 use ethers::{
     middleware::SignerMiddleware,
@@ -30,7 +31,6 @@ use tracing_subscriber::{
 use crate::{
     contracts::metrom::Metrom,
     db::Db,
-    s3::S3Client,
     subgraph::{
         AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient, SubgraphClientError,
     },
@@ -165,7 +165,7 @@ enum StartChainWatcherError {
 
 async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
     db: D,
-    s3: Arc<S3Client>,
+    data_manager_client: Arc<DataManagerClient>,
     chain_id: BigUint,
     config: ChainConfig,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
@@ -201,7 +201,7 @@ async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
     tracing::info!("Starting chain watcher for chain id {}", chain_id);
     watch(
         db.clone(),
-        s3.clone(),
+        data_manager_client.clone(),
         Arc::new(updater_contract),
         chain_id,
         update_schedule,
@@ -218,7 +218,7 @@ async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
 
 async fn start_chain_watchers<D: MetromDb, A: AmmSubgraphOps>(
     db: D,
-    s3: Arc<S3Client>,
+    data_manager_client: Arc<DataManagerClient>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
     configs: HashMap<BigUint, ChainConfig>,
 ) {
@@ -227,7 +227,7 @@ async fn start_chain_watchers<D: MetromDb, A: AmmSubgraphOps>(
         let cloned_db = db.clone();
         join_set.spawn(start_chain_watcher(
             cloned_db,
-            s3.clone(),
+            data_manager_client.clone(),
             chain_id,
             chain_config,
             amm_subgraph_clients.clone(),
@@ -253,15 +253,21 @@ pub async fn start() {
         get_amm_subgraph_clients(&config),
         |err| tracing::error!(error=?err,"Could not get AMM subgraph clients")
     );
-    let s3 = unwrap_or_exit_with_message!(
-        S3Client::new(config.environment, config.s3)
+    let data_manager_client = unwrap_or_exit_with_message!(
+        DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
             .await
             .map(Arc::new),
-        |err| tracing::error!(error=?err,"Could not get S3 client")
+        |err| tracing::error!(error=?err,"Could not get data manager client")
     );
     let db = unwrap_or_exit_with_message!(
         Db::connect(&config.db).await,
         |err| tracing::error!(error=?err,"Could not get database connection pool")
     );
-    start_chain_watchers(db, s3, amm_subgraph_clients, config.chain_configs).await;
+    start_chain_watchers(
+        db,
+        data_manager_client,
+        amm_subgraph_clients,
+        config.chain_configs,
+    )
+    .await;
 }

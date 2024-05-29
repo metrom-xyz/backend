@@ -28,12 +28,9 @@ impl Environment {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct S3Config {
-    pub access_key_id: String,
-    pub secret_access_key: String,
+pub struct DataManagerConfig {
     pub endpoint: String,
-    pub region: String,
-    pub bucket: String,
+    pub jwt: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,8 +59,7 @@ pub struct ChainConfig {
 
 #[derive(Debug, Deserialize)]
 pub struct Config {
-    pub environment: Environment,
-    pub s3: S3Config,
     pub db: DbConfig,
+    pub data_manager: DataManagerConfig,
     pub chain_configs: HashMap<BigUint, ChainConfig>,
 }

@@ -19,8 +19,8 @@ use tokio::{task::JoinSet, time::sleep};
 use tracing::Instrument;
 
 use crate::{
+    data_manager::DataManagerClient,
     db::MetromDb,
-    s3::S3Client,
     subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraphClient},
     types::MetromContract,
 };
@@ -38,7 +38,7 @@ pub enum ChainTaskError {
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
 pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
-    s3: Arc<S3Client>,
+    data_manager_client: Arc<DataManagerClient>,
     updater_contract: Arc<MetromContract>,
     chain_id: BigUint,
     update_schedule: Schedule,
@@ -154,10 +154,9 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 
                 if let Err(err) = snapshot::snapshot(
                     db.clone(),
-                    s3.clone(),
+                    data_manager_client.clone(),
                     updater_contract.clone(),
                     chain_id,
-                    next_epoch_time,
                 )
                 .await
                 {

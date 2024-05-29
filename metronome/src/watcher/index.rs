@@ -27,6 +27,8 @@ pub enum IndexError {
     Advance(#[source] WriteDbError),
 }
 
+// TODO: implement specification validation and persistence
+
 #[tracing::instrument(skip_all, fields(to_block = %to_block))]
 pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
     db: D,

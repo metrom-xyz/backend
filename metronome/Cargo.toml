@@ -8,9 +8,6 @@ cli = ["dep:clap"]
 
 [dependencies]
 async-trait = "0.1.79"
-aws-config = "1.1.9"
-aws-credential-types = { version = "1.1.8", features = ["hardcoded-credentials"] }
-aws-sdk-s3 = { version = "1.21.0", features = ["behavior-version-latest"] }
 backoff = { version = "0.4.0", features = ["tokio"] }
 bigdecimal = "0.4.3"
 chrono = "0.4.35"

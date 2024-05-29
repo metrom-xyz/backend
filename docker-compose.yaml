@@ -3,16 +3,8 @@ services:
   postgres:
     image: postgres:latest
     ports:
-      - 5432:5432
+      - 55433:5432
     environment:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
-  minio:
-    image: bitnami/minio:latest
-    ports:
-      - 9000:9000
-      - 9001:9001
-    environment:
-      - MINIO_ROOT_USER=metrom-backend-test-access-key
-      - MINIO_ROOT_PASSWORD=metrom-backend-test-secret-key
-      - MINIO_DEFAULT_BUCKETS=metrom-data
+      POSTGRES_DB: metrom-backend

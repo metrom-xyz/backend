@@ -19,7 +19,8 @@ pub use bigdecimal::BigDecimal;
 pub use bytes::Bytes;
 pub use bytes32::{Bytes32, Bytes32FromBytesError, Bytes32FromSqlError, Bytes32FromStrError};
 pub use raw_merkle_tree::{
-    GetMerkleProofError, NewRawMerkleTreeError, RawMerkleTree, RawMerkleTreeFromSqlError,
+    claims_to_leaves, GetMerkleProofError, Leaf, NewRawMerkleTreeError, RawMerkleTree,
+    RawMerkleTreeFromSqlError,
 };
 
 pub use models::Campaign;

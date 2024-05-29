@@ -3,9 +3,9 @@ mod misc;
 
 pub use config::ChainConfig;
 pub use config::Config;
+pub use config::DataManagerConfig;
 pub use config::DbConfig;
 pub use config::Environment;
-pub use config::S3Config;
 pub use config::SubgraphsConfig;
 
 pub use misc::LightBlock;

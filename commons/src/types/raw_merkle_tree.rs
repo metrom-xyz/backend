@@ -12,9 +12,28 @@ use ethers::{
     types::U256,
     utils::keccak256,
 };
+use serde::Serialize;
 use thiserror::Error;
 
-use crate::{Bytes32, Claim};
+use crate::{Address, BigUint, Bytes32, Claim};
+
+#[derive(Serialize)]
+pub struct Leaf {
+    pub account: Address,
+    pub token: Address,
+    pub amount: BigUint,
+}
+
+pub fn claims_to_leaves(claims: &Vec<Claim>) -> Vec<Leaf> {
+    claims
+        .iter()
+        .map(|claim| Leaf {
+            account: claim.account,
+            token: claim.token,
+            amount: claim.amount.clone(),
+        })
+        .collect::<Vec<Leaf>>()
+}
 
 fn hash_claim(claim: &Claim) -> Bytes32 {
     let encoded = [
@@ -173,8 +192,6 @@ impl ToSql<Bytea, Pg> for RawMerkleTree {
 
 #[cfg(test)]
 mod test {
-    use crate::{Address, BigUint};
-
     use super::*;
 
     #[test]
