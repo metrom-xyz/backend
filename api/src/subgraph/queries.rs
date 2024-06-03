@@ -20,3 +20,12 @@ pub struct PoolInfo;
     query_path = "graphql/metrom-subgraph/sorted-paginated-campaigns.gql"
 )]
 pub struct SortedPaginatedCampaigns;
+
+// Metrom subgraph queries
+
+#[derive(GraphQLQuery)]
+#[graphql(
+    schema_path = "graphql/metrom-subgraph/schema.json",
+    query_path = "graphql/metrom-subgraph/whitelisted-reward-tokens.gql"
+)]
+pub struct WhitelistedRewardTokens;

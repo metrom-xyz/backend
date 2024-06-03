@@ -182,13 +182,26 @@ pub async fn start() {
         .and_then(routes::token_prices::get_token_prices);
 
     let get_campaigns = base
+        .clone()
         .and(warp::get())
         .and(warp::path("campaigns"))
         .and(warp::path::end())
         .and(warp::query::<GetCampaignsQuery>())
         .and_then(routes::campaigns::get_campaigns);
 
-    warp::serve(get_claims.or(get_token_prices).or(get_campaigns).with(cors))
-        .run((config.api.host, config.api.port))
-        .await;
+    let get_whitelisted_reward_token = base
+        .and(warp::get())
+        .and(warp::path("whitelisted-reward-tokens"))
+        .and(warp::path::end())
+        .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
+
+    warp::serve(
+        get_claims
+            .or(get_token_prices)
+            .or(get_campaigns)
+            .or(get_whitelisted_reward_token)
+            .with(cors),
+    )
+    .run((config.api.host, config.api.port))
+    .await;
 }

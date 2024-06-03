@@ -1,0 +1,11 @@
+query WhitelistedRewardTokens {
+  whitelistedRewardTokens {
+    token {
+      address: id
+      symbol
+      name
+      decimals
+    }
+    minimumRate
+  }
+}

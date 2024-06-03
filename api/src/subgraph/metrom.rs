@@ -20,10 +20,16 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{
-    queries::{sorted_paginated_campaigns, SortedPaginatedCampaigns},
+    queries::{
+        sorted_paginated_campaigns, whitelisted_reward_tokens, SortedPaginatedCampaigns,
+        WhitelistedRewardTokens,
+    },
     SubgraphClientError,
 };
-use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
+use crate::{
+    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
+    types::Token,
+};
 
 pub type CampaignsOrderDirection = sorted_paginated_campaigns::OrderDirection;
 pub type CampaignsOrderBy = sorted_paginated_campaigns::Campaign_orderBy;
@@ -51,6 +57,11 @@ pub struct SubgraphCampaign {
     pub root: Bytes32,
     pub data: Bytes32,
     pub rewards: Vec<SubgraphReward>,
+}
+
+pub struct SubgraphWhitelistedRewardToken {
+    pub token: Token,
+    pub minimum_rate: u32,
 }
 
 #[derive(Serialize)]
@@ -113,6 +124,20 @@ pub enum FetchSortedPaginatedCampaignsError {
     ConvertU32,
     #[error("Could not build date time from timestamp")]
     BuildDateTime,
+}
+
+#[derive(Error, Debug)]
+pub enum FetchWhitelistedRewardTokensError {
+    #[error("Network error")]
+    Network(#[source] reqwest::Error),
+    #[error("Errors in GraphQL response: {0:#?}")]
+    Errors(Vec<graphql_client::Error>),
+    #[error("No data in GraphQL response")]
+    NoData,
+    #[error("Could not convert bytes to address")]
+    ConvertAddress(#[source] AddressFromBytesError),
+    #[error("Could not convert biguint to u32")]
+    ConvertU32,
 }
 
 #[derive(Error, Debug)]
@@ -353,5 +378,56 @@ impl MetromSubgraphClient {
         }
 
         Ok(out)
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn fetch_whitelisted_reward_tokens(
+        &self,
+    ) -> Result<Vec<SubgraphWhitelistedRewardToken>, FetchWhitelistedRewardTokensError> {
+        self.rate_limiter.until_ready().await;
+
+        let response = post_graphql::<WhitelistedRewardTokens, _>(
+            &self.inner,
+            self.url.clone(),
+            whitelisted_reward_tokens::Variables {},
+        )
+        .await
+        .map_err(|err| FetchWhitelistedRewardTokensError::Network(err))?;
+
+        if let Some(errors) = response.errors {
+            Err(FetchWhitelistedRewardTokensError::Errors(errors))?;
+        }
+
+        let raw_data = response
+            .data
+            .ok_or(FetchWhitelistedRewardTokensError::NoData)?;
+
+        let raw_whitelisted_reward_tokens = raw_data.whitelisted_reward_tokens;
+
+        let mut whitelisted_reward_tokens = vec![];
+        for raw_whitelisted_reward_token in raw_whitelisted_reward_tokens.into_iter() {
+            whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
+                token: Token {
+                    address: raw_whitelisted_reward_token
+                        .token
+                        .address
+                        .try_into()
+                        .map_err(FetchWhitelistedRewardTokensError::ConvertAddress)?,
+                    symbol: raw_whitelisted_reward_token.token.symbol,
+                    name: raw_whitelisted_reward_token.token.name,
+                    decimals: raw_whitelisted_reward_token
+                        .token
+                        .decimals
+                        .to_u32()
+                        .ok_or(FetchWhitelistedRewardTokensError::ConvertU32)?,
+                },
+                minimum_rate: raw_whitelisted_reward_token
+                    .minimum_rate
+                    .to_u32()
+                    .ok_or(FetchWhitelistedRewardTokensError::ConvertU32)?,
+            });
+        }
+
+        Ok(whitelisted_reward_tokens)
     }
 }
