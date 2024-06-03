@@ -61,7 +61,7 @@ pub struct SubgraphCampaign {
 
 pub struct SubgraphWhitelistedRewardToken {
     pub token: Token,
-    pub minimum_rate: u32,
+    pub minimum_rate: BigUint,
 }
 
 #[derive(Serialize)]
@@ -136,6 +136,8 @@ pub enum FetchWhitelistedRewardTokensError {
     NoData,
     #[error("Could not convert bytes to address")]
     ConvertAddress(#[source] AddressFromBytesError),
+    #[error("Could not convert bigint to biguint")]
+    ConvertBigUint,
     #[error("Could not convert biguint to u32")]
     ConvertU32,
 }
@@ -423,8 +425,8 @@ impl MetromSubgraphClient {
                 },
                 minimum_rate: raw_whitelisted_reward_token
                     .minimum_rate
-                    .to_u32()
-                    .ok_or(FetchWhitelistedRewardTokensError::ConvertU32)?,
+                    .to_biguint()
+                    .ok_or(FetchWhitelistedRewardTokensError::ConvertBigUint)?,
             });
         }
 

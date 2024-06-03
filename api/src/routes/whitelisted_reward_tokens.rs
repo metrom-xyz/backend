@@ -1,4 +1,4 @@
-use metrom_commons::Address;
+use metrom_commons::{Address, BigUint};
 use serde::Serialize;
 use warp::{Rejection, Reply};
 
@@ -11,7 +11,7 @@ pub struct WhitelistedRewardToken {
     pub symbol: String,
     pub name: String,
     pub decimals: u32,
-    pub minimum_rate: u32,
+    pub minimum_rate: BigUint,
 }
 
 #[derive(Serialize)]
