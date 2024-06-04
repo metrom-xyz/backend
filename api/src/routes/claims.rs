@@ -60,7 +60,7 @@ pub async fn get_claims(
     {
         Ok(data) => data,
         Err(err) => {
-            tracing::error!("Could not fetch claims data from the database: {:?}", err);
+            tracing::error!("Could not fetch claims data from the subgraph: {:?}", err);
             return Ok(Box::new(warp::reply::with_status(
                 warp::reply::reply(),
                 warp::http::StatusCode::INTERNAL_SERVER_ERROR,

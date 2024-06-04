@@ -335,6 +335,10 @@ impl MetromSubgraphClient {
         bundles: HashSet<(Bytes32, Address)>,
     ) -> Result<HashMap<Bytes32, HashMap<Address, BigUint>>, FetchClaimedRewardsByCampaignAndAccount>
     {
+        if bundles.is_empty() {
+            return Ok(HashMap::new());
+        }
+
         let body = bundles
             .into_iter()
             .map(|(campaign_id, account)| {
