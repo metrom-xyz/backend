@@ -31,7 +31,7 @@ pub use blocks::{
 pub use blocks::MockBlocksSubgraphClient;
 
 pub use metrom::{
-    FetchFactoryDeploymentBlockError, FetchNewCampaingsInBlocksRangeError, MetromSubgraphClient,
+    FetchMetromDeploymentBlockError, FetchNewCampaingsInBlocksRangeError, MetromSubgraphClient,
     MetromSubgraphOps,
 };
 

@@ -1,7 +1,7 @@
 use graphql_client::GraphQLQuery;
 
-type BigInt = metrom_commons::BigInt;
-type Bytes = metrom_commons::Bytes;
+type BigInt = metrom_commons::types::BigInt;
+type Bytes = metrom_commons::types::Bytes;
 
 // AMM subgraph queries
 

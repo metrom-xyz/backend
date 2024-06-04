@@ -1,4 +1,4 @@
-use metrom_commons::{Address, BigUint};
+use metrom_commons::types::{Address, BigUint};
 use serde::Serialize;
 use warp::{Rejection, Reply};
 

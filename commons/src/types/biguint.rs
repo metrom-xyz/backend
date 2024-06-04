@@ -1,9 +1,10 @@
-use std::fmt::{self};
-
-use bigdecimal::BigDecimal;
-use derive_more::{
-    Add, AddAssign, Deref, Display, Div, DivAssign, FromStr, Mul, MulAssign, Sub, SubAssign,
+use std::{
+    fmt,
+    ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign},
 };
+
+use bigdecimal::BigDecimal as DieselBigDecimal;
+use derive_more::{Deref, Display, FromStr};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
@@ -22,8 +23,9 @@ use super::bigint::BigInt;
 
 #[derive(
     FromSqlRow,
-    AsExpression,
+    Hash,
     Deref,
+    AsExpression,
     Display,
     FromStr,
     Debug,
@@ -31,36 +33,74 @@ use super::bigint::BigInt;
     Eq,
     PartialOrd,
     Ord,
-    Hash,
     Clone,
-    Add,
-    Sub,
-    SubAssign,
-    Mul,
-    Div,
-    DivAssign,
-    AddAssign,
-    MulAssign,
 )]
-#[mul(forward)]
-#[mul_assign(forward)]
-#[div(forward)]
-#[div_assign(forward)]
 #[diesel(sql_type = Numeric)]
-pub struct BigUint(pub NumBigUint);
+pub struct BigUint(NumBigUint);
 
 impl BigUint {
+    pub fn new(biguint: NumBigUint) -> Self {
+        BigUint(biguint)
+    }
+
     pub fn zero() -> Self {
         BigUint(NumBigUint::zero())
     }
+}
 
-    pub fn to_bigdecimal(&self) -> BigDecimal {
-        BigDecimal::from(self.to_bigint().0)
+impl Add for BigUint {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        Self(self.0 + rhs.0)
     }
+}
 
-    pub fn to_bigint(&self) -> BigInt {
-        // to_bigint never returns none
-        BigInt(self.0.to_bigint().unwrap())
+impl AddAssign for BigUint {
+    fn add_assign(&mut self, rhs: Self) {
+        self.0.add_assign(rhs.0);
+    }
+}
+
+impl Mul for BigUint {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self::Output {
+        Self(self.0 * rhs.0)
+    }
+}
+
+impl MulAssign for BigUint {
+    fn mul_assign(&mut self, rhs: Self) {
+        self.0.mul_assign(rhs.0);
+    }
+}
+
+impl Sub<Self> for BigUint {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        Self(self.0 - rhs.0)
+    }
+}
+
+impl SubAssign for BigUint {
+    fn sub_assign(&mut self, rhs: Self) {
+        self.0.sub_assign(rhs.0);
+    }
+}
+
+impl Div for BigUint {
+    type Output = Self;
+
+    fn div(self, rhs: Self) -> Self::Output {
+        Self(self.0 / rhs.0)
+    }
+}
+
+impl DivAssign for BigUint {
+    fn div_assign(&mut self, rhs: Self) {
+        self.0.div_assign(rhs.0);
     }
 }
 
@@ -70,6 +110,22 @@ impl serde::Serialize for BigUint {
         S: serde::Serializer,
     {
         serializer.serialize_str(&self.0.to_string())
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum BigUintFromBigIntError {
+    #[error("The number is negative")]
+    Negative,
+}
+
+impl TryFrom<BigInt> for BigUint {
+    type Error = BigUintFromBigIntError;
+
+    fn try_from(value: BigInt) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            value.to_biguint().ok_or(BigUintFromBigIntError::Negative)?,
+        ))
     }
 }
 
@@ -220,7 +276,7 @@ pub enum BigUintFromSqlError {
 
 impl FromSql<Numeric, Pg> for BigUint {
     fn from_sql(bytes: PgValue) -> deserialize::Result<Self> {
-        let value = <BigDecimal as FromSql<Numeric, Pg>>::from_sql(bytes)?;
+        let value = <DieselBigDecimal as FromSql<Numeric, Pg>>::from_sql(bytes)?;
         let value = value
             .to_bigint()
             .ok_or(BigUintFromSqlError::ConvertBigInt)?
@@ -238,11 +294,9 @@ pub enum BigUintToSqlError {
 
 impl ToSql<Numeric, Pg> for BigUint {
     fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
-        let value = BigDecimal::new(
-            self.0.to_bigint().ok_or(BigUintToSqlError::ConvertBigInt)?,
-            0,
-        );
-        <BigDecimal as ToSql<Numeric, Pg>>::to_sql(&value, &mut out.reborrow())
+        let value =
+            DieselBigDecimal::from(self.0.to_bigint().ok_or(BigUintToSqlError::ConvertBigInt)?);
+        <DieselBigDecimal as ToSql<Numeric, Pg>>::to_sql(&value, &mut out.reborrow())
     }
 }
 

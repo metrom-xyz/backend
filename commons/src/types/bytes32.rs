@@ -14,7 +14,7 @@ use diesel::{
 use rustc_hex::{FromHex, ToHex};
 use thiserror::Error;
 
-use crate::Bytes;
+use crate::types::Bytes;
 
 #[derive(FromSqlRow, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]

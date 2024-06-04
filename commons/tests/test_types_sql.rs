@@ -5,7 +5,7 @@ use diesel::{
     IntoSql, PgConnection, RunQueryDsl,
 };
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
-use metrom_commons::{Address, BigInt, BigUint, Bytes32, RawMerkleTree};
+use metrom_commons::types::{Address, BigInt, BigUint, Bytes32, RawMerkleTree};
 
 use context::Pg;
 

@@ -1,4 +1,5 @@
 mod address;
+mod bigdecimal;
 mod bigint;
 mod biguint;
 mod bytes;
@@ -11,9 +12,8 @@ pub use address::{Address, AddressFromBytesError};
 
 pub use bigint::{BigInt, BigIntFromSqlError};
 
-pub use biguint::{BigUint, BigUintFromSqlError, BigUintToSqlError};
+pub use biguint::{BigUint, BigUintFromSqlError, BigUintToSqlError, BigUintFromBigIntError};
 
-pub use bigdecimal;
 pub use bigdecimal::BigDecimal;
 
 pub use bytes::Bytes;

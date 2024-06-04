@@ -9,7 +9,6 @@ cli = ["dep:clap"]
 [dependencies]
 async-trait = "0.1.79"
 backoff = { version = "0.4.0", features = ["tokio"] }
-bigdecimal = "0.4.3"
 chrono = "0.4.35"
 clap = { version = "4.5.4", features = ["derive"], optional = true }
 cron = "0.12.1"

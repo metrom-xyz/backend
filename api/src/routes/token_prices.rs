@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use metrom_commons::Address;
+use metrom_commons::types::Address;
 use serde::Deserialize;
 use warp::{Rejection, Reply};
 

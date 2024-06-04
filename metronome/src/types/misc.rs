@@ -1,15 +1,17 @@
 use chrono::NaiveDateTime;
 use ethers::{
+    contract::Multicall,
     middleware::SignerMiddleware,
     providers::{Http, Provider},
     signers::LocalWallet,
 };
-use metrom_commons::{Address, BigInt, BigUint, Bytes};
+use metrom_commons::types::{Address, BigInt, BigUint, Bytes};
 
 use crate::contracts::metrom::Metrom;
 
 pub type Signer = SignerMiddleware<Provider<Http>, LocalWallet>;
 pub type MetromContract = Metrom<Signer>;
+pub type MulticallContract = Multicall<Signer>;
 
 #[derive(Clone, Debug)]
 pub struct LightBlock {

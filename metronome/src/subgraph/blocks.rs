@@ -9,7 +9,7 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{BigInt, BigUint};
+use metrom_commons::types::{BigUint, BigUintFromBigIntError};
 use num_traits::cast::ToPrimitive;
 use thiserror::Error;
 
@@ -36,8 +36,8 @@ pub enum FetchLatestBlockError {
     NoData,
     #[error("Expected {0} blocks to be returned, but {1} were received")]
     InconsistentBlocksAmount(BigUint, usize),
-    #[error("Error while converting negative value {0} to block number")]
-    NegativeNumber(BigInt),
+    #[error("Error while converting bigint to biguint")]
+    ConvertBigInt(#[source] BigUintFromBigIntError),
     #[error("Error while parsing string {0} to block time")]
     ParseTime(String, #[source] chrono::ParseError),
 }
@@ -52,8 +52,8 @@ pub enum FetchBlockAtError {
     NoData,
     #[error("Expected 1 block to be returned, but {0} were received")]
     InconsistentBlocksAmount(usize),
-    #[error("Error while parsing negative value {0} to block number")]
-    NegativeNumber(BigInt),
+    #[error("Error while converting bigint to biguint")]
+    ConvertBigInt(#[source] BigUintFromBigIntError),
     #[error("Error while parsing string {0} to block time")]
     ParseTime(String, #[source] chrono::ParseError),
 }
@@ -144,7 +144,7 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
             Err(FetchLatestBlockError::Errors(errors))?;
         }
 
-        let raw_blocks = response.data.ok_or(FetchLatestBlockError::NoData)?.blocks;
+        let mut raw_blocks = response.data.ok_or(FetchLatestBlockError::NoData)?.blocks;
 
         let raw_blocks_len = raw_blocks.len();
         if raw_blocks_len == 0
@@ -159,14 +159,12 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
             ))?;
         }
 
-        let raw_block = raw_blocks.last().unwrap();
+        let raw_block = raw_blocks.pop().unwrap();
 
-        let number = raw_block
+        let number: BigUint = raw_block
             .number
-            .to_biguint()
-            .ok_or(FetchLatestBlockError::NegativeNumber(
-                raw_block.number.clone(),
-            ))?;
+            .try_into()
+            .map_err(FetchLatestBlockError::ConvertBigInt)?;
 
         let raw_timestamp = raw_block.timestamp.to_string();
         let timestamp = NaiveDateTime::parse_from_str(&raw_timestamp, "%s")
@@ -195,19 +193,19 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
             Err(FetchBlockAtError::Errors(errors))?;
         }
 
-        let raw_blocks = response.data.ok_or(FetchBlockAtError::NoData)?.blocks;
+        let mut raw_blocks = response.data.ok_or(FetchBlockAtError::NoData)?.blocks;
 
         let raw_blocks_len = raw_blocks.len();
         if raw_blocks_len != 1 {
             Err(FetchBlockAtError::InconsistentBlocksAmount(raw_blocks_len))?;
         }
 
-        let raw_block = raw_blocks.first().unwrap();
+        let raw_block = raw_blocks.pop().unwrap();
 
-        let number = raw_block
+        let number: BigUint = raw_block
             .number
-            .to_biguint()
-            .ok_or(FetchBlockAtError::NegativeNumber(raw_block.number.clone()))?;
+            .try_into()
+            .map_err(FetchBlockAtError::ConvertBigInt)?;
 
         let raw_timestamp = raw_block.timestamp.to_string();
         let timestamp = NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")

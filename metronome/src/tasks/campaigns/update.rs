@@ -8,7 +8,7 @@ pub use position::update_position_weights;
 use std::sync::Arc;
 
 use futures::TryFutureExt;
-use metrom_commons::{BigUint, Bytes32, Campaign, Pool, Position};
+use metrom_commons::types::{BigUint, Bytes32, Campaign, Pool, Position};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;

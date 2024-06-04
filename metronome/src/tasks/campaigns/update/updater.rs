@@ -4,9 +4,9 @@ use std::{
 };
 
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    Address, BigInt, BigUint, Bytes, Campaign, CampaignWithPool, OngoingRewardAssignment, Pool,
-    Position, Reward,
+use metrom_commons::types::{
+    Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, CampaignWithPool,
+    OngoingRewardAssignment, Pool, Position, Reward,
 };
 use num_traits::{CheckedSub, Signed, Zero};
 use thiserror::Error;
@@ -15,12 +15,6 @@ use crate::{
     types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
     utils::{get_elapsed_seconds, GetElapsedSecondsError, MILLION_BIG_UINT},
 };
-
-#[derive(Error, Debug)]
-pub enum IncreaseEarningError {
-    #[error("Invalid reward token {0}")]
-    InvalidRewardToken(Address),
-}
 
 struct EarningPosition {
     inner: Position,
@@ -49,17 +43,12 @@ impl EarningPosition {
         }
     }
 
-    pub fn increase_earning(
-        &mut self,
-        reward_token: Address,
-        delta: BigUint,
-    ) -> Result<(), IncreaseEarningError> {
+    pub fn increase_earning(&mut self, reward_token: Address, delta: BigUint) {
         let earning = self
             .earnings
             .entry(reward_token)
             .or_insert_with(|| BigUint::zero());
         *earning = earning.clone() + delta;
-        Ok(())
     }
 
     pub fn final_state(self) -> (Position, HashMap<Address, BigUint>) {
@@ -111,8 +100,6 @@ pub enum ConsolidateRewardsError {
     UndefinedUpdateBlockTimestamp,
     #[error("Could not get last update interval duration in seconds")]
     GetLastUpdateIntervalDuration(#[source] GetElapsedSecondsError),
-    #[error("Could not increase earning for token {0} in position with id {1}")]
-    IncreaseEarning(Address, Bytes, #[source] IncreaseEarningError),
 }
 
 #[derive(Error, Debug)]
@@ -121,14 +108,6 @@ pub enum ProcessUpdateError {
     ConsolidateRewards(#[source] ConsolidateRewardsError),
     #[error("Could not process position update")]
     PositionUpdate(#[source] ProcessPositionUpdateError),
-    #[error("Could not process tick update")]
-    TickUpdate(#[source] ProcessTickUpdateError),
-}
-
-#[derive(Error, Debug)]
-pub enum ProcessTickUpdateError {
-    #[error("No resolved pool tick for supposedly active campaign")]
-    NoPoolTick,
 }
 
 #[derive(Error, Debug)]
@@ -136,7 +115,7 @@ pub enum ProcessPositionUpdateError {
     #[error("Invalid delta {0}")]
     InvalidDelta(BigInt),
     #[error("Tried to burn from non existing position")]
-    NegativeBurn,
+    NegativeBurn(#[source] BigUintFromBigIntError),
     #[error("Tried to burn more than allowed on position")]
     BurnMoreThanAllowed,
 }
@@ -231,15 +210,7 @@ impl CampaignStateUpdater {
                         let earned_reward = assignable_reward_amount.clone()
                             * liquidity_percentage.clone()
                             / MILLION_BIG_UINT.clone();
-                        earning_position
-                            .increase_earning(recoverable_reward.token, earned_reward)
-                            .map_err(|err| {
-                                ConsolidateRewardsError::IncreaseEarning(
-                                    recoverable_reward.token,
-                                    earning_position.id.clone(),
-                                    err,
-                                )
-                            })?;
+                        earning_position.increase_earning(recoverable_reward.token, earned_reward)
                     }
                 }
             }
@@ -261,8 +232,7 @@ impl CampaignStateUpdater {
                     .map_err(ProcessUpdateError::PositionUpdate)?;
             }
             PoolUpdatePayload::Tick(tick_update) => {
-                self.process_tick_update(tick_update)
-                    .map_err(ProcessUpdateError::TickUpdate)?;
+                self.process_tick_update(tick_update);
             }
         };
 
@@ -270,7 +240,7 @@ impl CampaignStateUpdater {
     }
 
     #[tracing::instrument(skip_all, fields(current_pool_tick = %self.current_pool_tick, new_tick = %update.new_tick))]
-    fn process_tick_update(&mut self, update: TickUpdate) -> Result<(), ProcessTickUpdateError> {
+    fn process_tick_update(&mut self, update: TickUpdate) {
         for earning_position in self.earning_positions_by_id.values_mut() {
             let active_pre_update = earning_position.is_active(&self.current_pool_tick);
             let active_post_update = earning_position.is_active(&update.new_tick);
@@ -283,8 +253,6 @@ impl CampaignStateUpdater {
         }
 
         self.current_pool_tick = update.new_tick;
-
-        Ok(())
     }
 
     #[tracing::instrument(skip_all)]
@@ -295,11 +263,11 @@ impl CampaignStateUpdater {
         if let Some(earning_position) = self.earning_positions_by_id.get_mut(&update.id) {
             tracing::debug!(position_id = %earning_position.id, "Updating previously registered position");
 
-            let absolute_delta = BigUint(update.delta.abs().to_biguint().ok_or(
+            let absolute_delta = BigUint::new(update.delta.abs().to_biguint().ok_or(
                 ProcessPositionUpdateError::InvalidDelta(update.delta.clone()),
             )?);
             if update.delta.is_negative() {
-                earning_position.liquidity = BigUint(
+                earning_position.liquidity = BigUint::new(
                     earning_position
                         .liquidity
                         .checked_sub(&absolute_delta)
@@ -317,10 +285,10 @@ impl CampaignStateUpdater {
                 }
             }
         } else {
-            let resolved_delta = update
+            let resolved_delta: BigUint = update
                 .delta
-                .to_biguint()
-                .ok_or(ProcessPositionUpdateError::NegativeBurn)?;
+                .try_into()
+                .map_err(ProcessPositionUpdateError::NegativeBurn)?;
 
             tracing::debug!(position_id = %update.id, "Adding new position");
 
@@ -738,17 +706,14 @@ mod test {
             first_reward_assignment.amount,
             "7500000000000000000".parse().unwrap()
         );
-        
+
         let second_reward_assignment = reward_assignments.get(1).unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(second_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.token, reward_token_2);
-        assert_eq!(
-            second_reward_assignment.amount,
-            "1500000".parse().unwrap()
-        );
-        
+        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+
         let third_reward_assignment = reward_assignments.get(2).unwrap();
         assert_eq!(third_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(third_reward_assignment.chain_id, campaign.chain_id.clone());
@@ -758,15 +723,12 @@ mod test {
             third_reward_assignment.amount,
             "2500000000000000000".parse().unwrap()
         );
-        
+
         let fourth_reward_assignment = reward_assignments.get(3).unwrap();
         assert_eq!(fourth_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(fourth_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.token, reward_token_2);
-        assert_eq!(
-            fourth_reward_assignment.amount,
-            "500000".parse().unwrap()
-        );
+        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
     }
 }

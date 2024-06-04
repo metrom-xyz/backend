@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use metrom_commons::{Address, BigUint, Pool};
+use metrom_commons::types::{Address, Pool};
 use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
 
@@ -8,8 +8,6 @@ use crate::subgraph::AmmSubgraphOps;
 
 #[derive(Error, Debug)]
 pub enum ResolveAmmSubgraphClientError {
-    #[error("No subgraph client available for target chain with id {0}")]
-    InvalidTargetChain(BigUint),
     #[error("No subgraph client available for resolved AMM {0}")]
     Invalid(String),
     #[error("No subgraph client available for pool 0x{0}")]

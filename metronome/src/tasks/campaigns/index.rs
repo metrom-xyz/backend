@@ -1,20 +1,17 @@
 use std::sync::Arc;
 
-use diesel_async::pooled_connection::deadpool::PoolError;
-use metrom_commons::BigUint;
+use metrom_commons::types::BigUint;
 use thiserror::Error;
 
 use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
     subgraph::{
-        FetchFactoryDeploymentBlockError, FetchNewCampaingsInBlocksRangeError, MetromSubgraphOps,
+        FetchMetromDeploymentBlockError, FetchNewCampaingsInBlocksRangeError, MetromSubgraphOps,
     },
 };
 
 #[derive(Error, Debug)]
 pub enum IndexError {
-    #[error("Could not get database connection from pool")]
-    DbConnection(#[source] PoolError),
     #[error("Could not resolve from block")]
     ResolveFromBlock(#[source] ResolveFromBlockError),
     #[error("Could not get new campaigns from block {0} to {1}")]
@@ -88,7 +85,7 @@ pub enum ResolveFromBlockError {
     #[error("Could not get chain checkpoint from the database")]
     GetCheckpoint(#[source] ReadDbError),
     #[error("Could not fetch factory deployment block")]
-    FetchFactoryDeploymentBlock(#[source] FetchFactoryDeploymentBlockError),
+    FetchMetromDeploymentBlock(#[source] FetchMetromDeploymentBlockError),
 }
 
 pub async fn resolve_from_block<D: MetromDb, M: MetromSubgraphOps>(
@@ -105,11 +102,11 @@ pub async fn resolve_from_block<D: MetromDb, M: MetromSubgraphOps>(
         tracing::debug!("Checkpoint entity found in the database, using it");
         checkpoint.block_number.clone()
     } else {
-        tracing::debug!("No checkpoint entity found in the database, fetching factory's deployment block in target chain");
+        tracing::debug!("No checkpoint entity found in the database, fetching Metrom's deployment block in target chain");
         metrom_subgraph_client
-            .fetch_factory_deployment_block()
+            .fetch_metrom_deployment_block()
             .await
-            .map_err(ResolveFromBlockError::FetchFactoryDeploymentBlock)?
+            .map_err(ResolveFromBlockError::FetchMetromDeploymentBlock)?
             .number
     };
 
@@ -120,7 +117,7 @@ pub async fn resolve_from_block<D: MetromDb, M: MetromSubgraphOps>(
 mod test {
     use assert_matches::assert_matches;
     use chrono::DateTime;
-    use metrom_commons::Checkpoint;
+    use metrom_commons::types::Checkpoint;
     use mockall::predicate;
 
     use crate::{db::MockDb, subgraph::MockMetromSubgraphClient, types::LightBlock};
@@ -253,7 +250,7 @@ mod test {
             timestamp: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
         };
         mocked_metrom_sugbraph_client
-            .expect_fetch_factory_deployment_block()
+            .expect_fetch_metrom_deployment_block()
             .times(1)
             .return_once(|| Ok(returned_from_block));
 

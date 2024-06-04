@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use ethers::contract::ContractError;
-use metrom_commons::{
+use metrom_commons::types::{
     claims_to_leaves, Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError,
     RawMerkleTree,
 };
@@ -35,7 +35,7 @@ pub enum SnapshotError {
 pub async fn snapshot<D: MetromDb>(
     db: D,
     data_manager_client: Arc<DataManagerClient>,
-    updater_contract: Arc<MetromContract>,
+    metrom_contract: Arc<MetromContract>,
     chain_id: BigUint,
 ) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
@@ -91,7 +91,7 @@ pub async fn snapshot<D: MetromDb>(
     if on_chain_updates_len > 0 {
         tracing::info!(amount = on_chain_updates_len, "Updating campaigns on-chain");
         // FIXME: this should probably be automatically retried in case an error happens
-        updater_contract
+        metrom_contract
             .distribute_rewards(on_chain_updates)
             .send()
             .await

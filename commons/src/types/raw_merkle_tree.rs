@@ -15,7 +15,7 @@ use ethers::{
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::{Address, BigUint, Bytes32, Claim};
+use crate::types::{Address, BigUint, Bytes32, Claim};
 
 #[derive(Serialize)]
 pub struct Leaf {

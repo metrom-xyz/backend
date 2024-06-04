@@ -1,0 +1,126 @@
+use std::{collections::HashSet, sync::Arc};
+
+use ethers::{
+    contract::{ContractError, MulticallError},
+    types::U256,
+    utils::{parse_units, ConversionError},
+};
+use metrom_commons::{
+    clients::defillama::{DefiLlamaClient, FetchPricesError},
+    types::BigDecimal,
+};
+use thiserror::Error;
+use tokio::sync::Mutex;
+
+use crate::{
+    contracts::metrom::SetMinimumRewardTokenRateBundle,
+    types::{MetromContract, MulticallContract, Signer, WhitelistedRewardToken},
+};
+
+#[derive(Error, Debug)]
+pub enum UpdateError {
+    #[error("Could not fetch current whitelisted reward token prices from DefiLlama")]
+    FetchCurrentRates(#[source] MulticallError<Signer>),
+    #[error("Could not fetch current on-chain whitelisted reward token rates")]
+    FetchPrices(#[source] FetchPricesError),
+    #[error("Could not convert human readable rate to on-chain rate")]
+    ParseUnits(#[source] ConversionError),
+    #[error("Could not get current on-chain rate at index {0}")]
+    GetCurrentRateAtIndex(usize),
+    #[error("Could not send on-chain update to the blockchain")]
+    SendTx(#[source] ContractError<Signer>),
+}
+
+#[tracing::instrument(skip_all)]
+pub async fn update(
+    multicall_contract: Arc<Mutex<MulticallContract>>,
+    metrom_contract: Arc<MetromContract>,
+    whitelisted_reward_tokens: Arc<Vec<WhitelistedRewardToken>>,
+    defillama_client: Arc<DefiLlamaClient>,
+) -> Result<(), UpdateError> {
+    let mut locked_multicall = multicall_contract.lock().await;
+    let mut current_rates_iter = locked_multicall
+        .add_calls(
+            false,
+            whitelisted_reward_tokens
+                .iter()
+                .map(|token| metrom_contract.minimum_reward_token_rate(*token.address)),
+        )
+        .call_array::<U256>()
+        .await
+        .map_err(UpdateError::FetchCurrentRates)?
+        .into_iter();
+    locked_multicall.clear_calls();
+    // manually release the mutex
+    drop(locked_multicall);
+
+    let mut updated_prices = defillama_client
+        .fetch_prices(
+            whitelisted_reward_tokens
+                .iter()
+                .map(|token| token.defillama_id.clone())
+                .collect::<HashSet<String>>(),
+        )
+        .await
+        .map_err(UpdateError::FetchPrices)?;
+
+    // determine which prices have to be updated on-chain based on the new prices
+    // and the set thresholds
+    let mut updates = vec![];
+    for (i, token) in whitelisted_reward_tokens.iter().enumerate() {
+        if let Some(updated_price) = updated_prices.remove(&token.defillama_id) {
+            let updated_rate: U256 = parse_units(
+                (token.desired_usd_hourly_rate.clone() / updated_price).to_string(),
+                token.decimals,
+            )
+            .map_err(UpdateError::ParseUnits)?
+            .into();
+
+            let current_rate = current_rates_iter
+                .next()
+                .ok_or(UpdateError::GetCurrentRateAtIndex(i))?;
+
+            if current_rate.is_zero() {
+                tracing::debug!(
+                    "Updating rate for token {} as its current on-chain rate value is 0",
+                    token.address
+                );
+                updates.push(SetMinimumRewardTokenRateBundle {
+                    token: *token.address,
+                    minimum_rate: updated_rate,
+                });
+            } else {
+                let difference = percentage_difference(current_rate, updated_rate).with_scale(4);
+                if difference > token.minimum_update_percentage_change {
+                    tracing::debug!(
+                        "Updating rate for token {} as the %age difference is {}",
+                        token.address,
+                        difference
+                    );
+                } else {
+                    tracing::debug!("Not updating whitelisted reward minimum token rate as the previous and current rate %age difference is {difference}")
+                }
+            }
+        } else {
+            tracing::warn!(
+                "Could not fetch updated price from DefiLlama for token with id {}",
+                token.defillama_id
+            );
+        }
+    }
+
+    tracing::info!("Updating {} reward token minimum rates", updates.len());
+    // TODO: handle pending transactions and nonces and minimum rate update txs
+    // potentially blocking campaign snapshot updates based on nonces and vice versa
+    let tx = metrom_contract.set_minimum_reward_token_rates(updates);
+    tx.send().await.map_err(UpdateError::SendTx)?;
+
+    Ok(())
+}
+
+fn percentage_difference(a: U256, b: U256) -> BigDecimal {
+    let (a, b) = if a >= b { (a, b) } else { (b, a) };
+    let numerator: BigDecimal = (a - b).into();
+    let denominator: BigDecimal = ((a + b) / 2).into();
+    numerator / denominator
+}

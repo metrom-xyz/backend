@@ -7,7 +7,7 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{Address, AddressFromBytesError};
+use metrom_commons::types::{Address, AddressFromBytesError};
 use num_traits::ToPrimitive;
 use thiserror::Error;
 

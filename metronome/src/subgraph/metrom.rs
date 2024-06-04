@@ -9,9 +9,9 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{
-    Address, AddressFromBytesError, BigInt, BigUint, Bytes, Bytes32, Bytes32FromBytesError,
-    Campaign, CampaignWithPool, Pool, Reward,
+use metrom_commons::types::{
+    Address, AddressFromBytesError, BigInt, BigUint, BigUintFromBigIntError, Bytes, Bytes32,
+    Bytes32FromBytesError, Campaign, CampaignWithPool, Pool, Reward,
 };
 use thiserror::Error;
 
@@ -28,7 +28,7 @@ use crate::{
 };
 
 #[derive(Error, Debug)]
-pub enum FetchFactoryDeploymentBlockError {
+pub enum FetchMetromDeploymentBlockError {
     #[error("Network error")]
     Network(#[source] reqwest::Error),
     #[error("Errors in GraphQL response: {0:#?}")]
@@ -36,9 +36,9 @@ pub enum FetchFactoryDeploymentBlockError {
     #[error("No data in GraphQL response")]
     NoData,
     #[error("Expected 1 Metrom to be returned, but {0} were received")]
-    InconsistentFactoriesAmount(usize),
-    #[error("Error while parsing negative value {0} to block number")]
-    NegativeNumber(BigInt),
+    InconsistentMetromsAmount(usize),
+    #[error("Error while converting bigint to biguint")]
+    ConvertBigInt(#[source] BigUintFromBigIntError),
     #[error("Error while parsing value {0} to block time")]
     ParseTime(BigInt, #[source] chrono::ParseError),
 }
@@ -53,16 +53,12 @@ pub enum FetchNewCampaingsInBlocksRangeError {
     NoData,
     #[error("No rewards for campaign")]
     NoRewards,
-    #[error("Inconsistent reward tokens and amounts for campaign")]
-    InvalidRewards,
     #[error("Error while converting bytes to subgraph id")]
     ConvertSubgraphId(#[source] Bytes32FromBytesError),
-    #[error("Error while converting bigint target chain id to")]
-    ConvertTargetChainId,
     #[error("Error while converting bytes to reward token address")]
     ConvertRewardToken(#[source] AddressFromBytesError),
-    #[error("Error while converting negative reward value {0}")]
-    NegativeRewardAmount(BigInt),
+    #[error("Error while converting bigint to biguint")]
+    ConvertBigInt(#[source] BigUintFromBigIntError),
     #[error("Error while parsing string {0} to campaign from")]
     ParseFrom(String, #[source] chrono::ParseError),
     #[error("Error while parsing string {0} to campaign to")]
@@ -73,9 +69,9 @@ pub enum FetchNewCampaingsInBlocksRangeError {
 
 #[async_trait]
 pub trait AsyncMetromSubgraphOps {
-    async fn fetch_factory_deployment_block(
+    async fn fetch_metrom_deployment_block(
         &self,
-    ) -> Result<LightBlock, FetchFactoryDeploymentBlockError>;
+    ) -> Result<LightBlock, FetchMetromDeploymentBlockError>;
 
     async fn fetch_new_campaigns_in_blocks_range(
         &self,
@@ -122,9 +118,9 @@ impl MetromSubgraphOps for MetromSubgraphClient {}
 #[async_trait]
 impl AsyncMetromSubgraphOps for MetromSubgraphClient {
     #[tracing::instrument(skip_all)]
-    async fn fetch_factory_deployment_block(
+    async fn fetch_metrom_deployment_block(
         &self,
-    ) -> Result<LightBlock, FetchFactoryDeploymentBlockError> {
+    ) -> Result<LightBlock, FetchMetromDeploymentBlockError> {
         self.rate_limiter.until_ready().await;
 
         let response = post_graphql::<MetromDeploymentBlock, _>(
@@ -133,33 +129,35 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
             metrom_deployment_block::Variables {},
         )
         .await
-        .map_err(|err| FetchFactoryDeploymentBlockError::Network(err))?;
+        .map_err(|err| FetchMetromDeploymentBlockError::Network(err))?;
 
         if let Some(errors) = response.errors {
-            Err(FetchFactoryDeploymentBlockError::Errors(errors))?;
+            Err(FetchMetromDeploymentBlockError::Errors(errors))?;
         }
 
-        let raw_metroms = response
+        let mut raw_metroms = response
             .data
-            .ok_or(FetchFactoryDeploymentBlockError::NoData)?
+            .ok_or(FetchMetromDeploymentBlockError::NoData)?
             .metroms;
-        let raw_factories_len = raw_metroms.len();
-        if raw_factories_len == 0 || raw_factories_len > 1 {
-            Err(FetchFactoryDeploymentBlockError::InconsistentFactoriesAmount(raw_factories_len))?
+        let raw_metroms_len = raw_metroms.len();
+        if raw_metroms_len == 0 || raw_metroms_len > 1 {
+            Err(FetchMetromDeploymentBlockError::InconsistentMetromsAmount(
+                raw_metroms_len,
+            ))?
         }
 
-        let raw_metrom = raw_metroms.first().unwrap();
+        let raw_metrom = raw_metroms.pop().unwrap();
 
-        let number = raw_metrom.transaction.block_number.to_biguint().ok_or(
-            FetchFactoryDeploymentBlockError::NegativeNumber(
-                raw_metrom.transaction.block_number.clone(),
-            ),
-        )?;
+        let number: BigUint = raw_metrom
+            .transaction
+            .block_number
+            .try_into()
+            .map_err(FetchMetromDeploymentBlockError::ConvertBigInt)?;
 
         let timestamp =
             NaiveDateTime::parse_from_str(&raw_metrom.transaction.timestamp.to_string(), "%s")
                 .map_err(|err| {
-                    FetchFactoryDeploymentBlockError::ParseTime(
+                    FetchMetromDeploymentBlockError::ParseTime(
                         raw_metrom.transaction.timestamp.clone(),
                         err,
                     )
@@ -184,8 +182,8 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                 &self.inner,
                 self.url.clone(),
                 new_campaigns_in_blocks_range::Variables {
-                    from_block: from_block.to_bigint(),
-                    to_block: to_block.to_bigint(),
+                    from_block: from_block.clone().into(),
+                    to_block: to_block.clone().into(),
                     page_size: SUBGRAPH_PAGE_SIZE,
                     last_id: last_id.clone(),
                 },
@@ -210,14 +208,8 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
             };
 
             for raw_campaign in raw_campaigns.into_iter() {
-                if raw_campaign.create_event.reward_tokens.is_empty() {
+                if raw_campaign.create_event.rewards.is_empty() {
                     Err(FetchNewCampaingsInBlocksRangeError::NoRewards)?;
-                }
-
-                if raw_campaign.create_event.reward_tokens.len()
-                    != raw_campaign.create_event.reward_amounts.len()
-                {
-                    Err(FetchNewCampaingsInBlocksRangeError::InvalidRewards)?;
                 }
 
                 let campaign_id: Bytes32 = raw_campaign
@@ -228,23 +220,21 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                 let target_chain_id = raw_campaign
                     .create_event
                     .chain_id
-                    .to_biguint()
-                    .ok_or(FetchNewCampaingsInBlocksRangeError::ConvertTargetChainId)?;
+                    .try_into()
+                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertBigInt)?;
 
                 let mut rewards = vec![];
-                for (raw_token, raw_amount) in raw_campaign
-                    .create_event
-                    .reward_tokens
-                    .into_iter()
-                    .zip(raw_campaign.create_event.reward_amounts.into_iter())
-                {
-                    let token: Address = raw_token
+                for raw_reward in raw_campaign.create_event.rewards.into_iter() {
+                    let token: Address = raw_reward
+                        .token
+                        .address
                         .try_into()
                         .map_err(FetchNewCampaingsInBlocksRangeError::ConvertRewardToken)?;
 
-                    let amount = raw_amount.to_biguint().ok_or(
-                        FetchNewCampaingsInBlocksRangeError::NegativeRewardAmount(raw_amount),
-                    )?;
+                    let amount: BigUint = raw_reward
+                        .amount
+                        .try_into()
+                        .map_err(FetchNewCampaingsInBlocksRangeError::ConvertBigInt)?;
 
                     rewards.push(Reward {
                         chain_id: self.chain_id.clone(),
@@ -306,9 +296,9 @@ mockall::mock! {
 
     #[async_trait]
     impl AsyncMetromSubgraphOps for MetromSubgraphClient {
-        async fn fetch_factory_deployment_block(
+        async fn fetch_metrom_deployment_block(
             &self,
-        ) -> Result<LightBlock, FetchFactoryDeploymentBlockError>;
+        ) -> Result<LightBlock, FetchMetromDeploymentBlockError>;
 
         async fn fetch_new_campaigns_in_blocks_range(
             &self,

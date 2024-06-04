@@ -1,31 +1,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
-use metrom_commons::{Address, BigUint};
-
-#[derive(Debug, Deserialize)]
-pub enum Environment {
-    #[serde(alias = "local")]
-    Local,
-    #[serde(alias = "development")]
-    Development,
-    #[serde(alias = "staging")]
-    Staging,
-    #[serde(alias = "production")]
-    Production,
-}
-
-impl Environment {
-    pub fn get_s3_prefix(&self) -> String {
-        match self {
-            Environment::Local => "local",
-            Environment::Development => "development",
-            Environment::Staging => "staging",
-            Environment::Production => "production",
-        }
-        .to_owned()
-    }
-}
+use metrom_commons::types::{Address, BigDecimal, BigUint};
 
 #[derive(Debug, Deserialize)]
 pub struct DataManagerConfig {
@@ -33,28 +9,45 @@ pub struct DataManagerConfig {
     pub jwt: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct SubgraphsConfig {
     pub blocks: String,
     pub metrom: String,
     pub amms: HashMap<String, String>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct DbConfig {
-    pub connection_string: String,
-    pub ca_certificate_path: Option<String>,
+#[derive(Debug, Deserialize, Clone)]
+pub struct WhitelistedRewardToken {
+    pub address: Address,
+    pub decimals: u32,
+    pub defillama_id: String,
+    pub minimum_update_percentage_change: BigDecimal,
+    pub desired_usd_hourly_rate: BigDecimal,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
+pub struct WhitelistedRewardsConfig {
+    pub update_schedule: String,
+    pub multicall_address: Address,
+    pub tokens: Vec<WhitelistedRewardToken>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
 pub struct ChainConfig {
     pub update_schedule: String,
-    pub epoch_schedule: String,
+    pub snapshot_schedule: String,
     pub reorg_offset: BigUint,
     pub rpc_url: String,
     pub metrom_contract_address: Address,
     pub updater_private_key: String,
     pub subgraphs: SubgraphsConfig,
+    pub whitelisted_rewards: WhitelistedRewardsConfig,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DbConfig {
+    pub connection_string: String,
+    pub ca_certificate_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

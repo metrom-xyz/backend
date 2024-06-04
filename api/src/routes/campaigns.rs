@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use metrom_commons::{bigdecimal::Zero, Address, BigDecimal, BigUint, Bytes32};
+use metrom_commons::types::{Address, BigDecimal, BigUint, Bytes32};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -24,7 +24,8 @@ struct Reward {
     pub amount: BigUint,
     pub usd_value: Option<BigDecimal>,
     pub claimed: BigUint,
-    pub unclaimed: BigUint,
+    pub recovered: BigUint,
+    pub remaining: BigUint,
     pub token: Token,
 }
 
@@ -119,7 +120,7 @@ pub async fn get_campaigns(
             unique_reward_tokens.insert(subgraph_reward.address);
         }
     }
-    let reward_token_prices = match call_context
+    let mut reward_token_prices = match call_context
         .token_prices_provider
         .fetch_multiple_unique_token_prices(call_context.chain.name, unique_reward_tokens)
         .await
@@ -140,11 +141,11 @@ pub async fn get_campaigns(
         let mut rewards = vec![];
         for subgraph_reward in subgraph_campaign.rewards.into_iter() {
             let usd_value =
-                if let Some(token_price) = reward_token_prices.get(&subgraph_reward.address) {
-                    let reward_amount = subgraph_reward.amount.to_bigdecimal();
-                    let reward_usd_value = reward_amount * token_price;
-                    rewards_usd_value += &reward_usd_value;
-                    Some(reward_usd_value)
+                if let Some(token_price) = reward_token_prices.remove(&subgraph_reward.address) {
+                    let reward_amount: BigDecimal = subgraph_reward.amount.clone().into();
+                    let reward_amount_usd_value = reward_amount * token_price;
+                    rewards_usd_value += reward_amount_usd_value.clone();
+                    Some(reward_amount_usd_value)
                 } else {
                     None
                 };
@@ -153,7 +154,8 @@ pub async fn get_campaigns(
                 amount: subgraph_reward.amount,
                 usd_value,
                 claimed: subgraph_reward.claimed,
-                unclaimed: subgraph_reward.unclaimed,
+                recovered: subgraph_reward.recovered,
+                remaining: subgraph_reward.remaining,
                 token: Token {
                     address: subgraph_reward.address,
                     symbol: subgraph_reward.symbol,

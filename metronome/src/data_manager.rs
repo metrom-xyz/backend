@@ -6,7 +6,7 @@ use governor::{
     state::{InMemoryState, NotKeyed},
     Quota, RateLimiter,
 };
-use metrom_commons::{Bytes, Bytes32, Bytes32FromBytesError, Leaf};
+use metrom_commons::types::{Bytes, Bytes32, Bytes32FromBytesError, Leaf};
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

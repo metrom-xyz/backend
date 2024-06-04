@@ -1,6 +1,6 @@
 use std::{collections::HashMap, net::IpAddr};
 
-use metrom_commons::BigUint;
+use metrom_commons::types::BigUint;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]

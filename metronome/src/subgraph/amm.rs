@@ -10,8 +10,9 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{
-    Address, AddressFromBytesError, BigInt, BigUint, Bytes, Campaign, Pool, Position,
+use metrom_commons::types::{
+    Address, AddressFromBytesError, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, Pool,
+    Position,
 };
 use num_traits::ToPrimitive;
 use thiserror::Error;
@@ -67,8 +68,8 @@ pub enum FetchInitialCampaignPositionsAtBlockError {
     NoData,
     #[error("Error while converting bytes to owner address")]
     ConvertOwner(#[source] AddressFromBytesError),
-    #[error("Error while converting negative liquidity value {0} to big uint")]
-    NegativeLiquidity(BigInt),
+    #[error("Error while bigint to biguint")]
+    ConvertBigUint(#[source] BigUintFromBigIntError),
 }
 
 #[derive(Error, Debug)]
@@ -263,11 +264,10 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                     .try_into()
                     .map_err(FetchInitialCampaignPositionsAtBlockError::ConvertOwner)?;
 
-                let liquidity = raw_position.liquidity.to_biguint().ok_or(
-                    FetchInitialCampaignPositionsAtBlockError::NegativeLiquidity(
-                        raw_position.liquidity,
-                    ),
-                )?;
+                let liquidity: BigUint = raw_position
+                    .liquidity
+                    .try_into()
+                    .map_err(FetchInitialCampaignPositionsAtBlockError::ConvertBigUint)?;
 
                 positions.push(Position {
                     chain_id: self.chain_id.clone(),

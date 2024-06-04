@@ -2,8 +2,7 @@ mod config;
 
 use std::sync::Arc;
 
-use metrom_commons::Address;
-use metrom_commons::BigUint;
+use metrom_commons::types::{Address, BigUint};
 
 pub use config::Config;
 pub use config::DbConfig;

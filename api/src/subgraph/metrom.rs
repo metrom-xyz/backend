@@ -12,8 +12,9 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::{
-    Address, AddressFromBytesError, BigUint, Bytes32, Bytes32FromBytesError, Bytes32FromStrError,
+use metrom_commons::types::{
+    Address, AddressFromBytesError, BigUint, BigUintFromBigIntError, Bytes32,
+    Bytes32FromBytesError, Bytes32FromStrError,
 };
 use num_traits::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -37,7 +38,8 @@ pub type CampaignsOrderBy = sorted_paginated_campaigns::Campaign_orderBy;
 pub struct SubgraphReward {
     pub amount: BigUint,
     pub claimed: BigUint,
-    pub unclaimed: BigUint,
+    pub recovered: BigUint,
+    pub remaining: BigUint,
     pub address: Address,
     pub symbol: String,
     pub name: String,
@@ -113,7 +115,7 @@ pub enum FetchSortedPaginatedCampaignsError {
     #[error("Could not convert bigint to usize")]
     ConvertUsize,
     #[error("Could not convert bigint to biguint")]
-    ConvertBigUint,
+    ConvertBigUint(#[source] BigUintFromBigIntError),
     #[error("Could not convert bytes to address")]
     ConvertAddress(#[source] AddressFromBytesError),
     #[error("Could not convert bytes to bytes32")]
@@ -137,7 +139,7 @@ pub enum FetchWhitelistedRewardTokensError {
     #[error("Could not convert bytes to address")]
     ConvertAddress(#[source] AddressFromBytesError),
     #[error("Could not convert bigint to biguint")]
-    ConvertBigUint,
+    ConvertBigUint(#[source] BigUintFromBigIntError),
     #[error("Could not convert biguint to u32")]
     ConvertU32,
 }
@@ -229,20 +231,25 @@ impl MetromSubgraphClient {
         for raw_campaign in raw_campaigns.into_iter() {
             let mut rewards = vec![];
             for wrapped_raw_reward in raw_campaign.rewards.into_iter() {
-                let amount = wrapped_raw_reward
+                let amount: BigUint = wrapped_raw_reward
                     .amount
-                    .to_biguint()
-                    .ok_or(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
-                let unclaimed = wrapped_raw_reward
-                    .unclaimed
-                    .to_biguint()
-                    .ok_or(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
-                let claimed = amount.clone() - unclaimed.clone();
+                    .try_into()
+                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
+                let claimed: BigUint = wrapped_raw_reward
+                    .claimed
+                    .try_into()
+                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
+                let recovered: BigUint = wrapped_raw_reward
+                    .recovered
+                    .try_into()
+                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
+                let remaining = amount.clone() - claimed.clone() - recovered.clone();
 
                 rewards.push(SubgraphReward {
                     amount,
-                    unclaimed,
                     claimed,
+                    recovered,
+                    remaining,
                     address: wrapped_raw_reward
                         .token
                         .address
@@ -425,8 +432,8 @@ impl MetromSubgraphClient {
                 },
                 minimum_rate: raw_whitelisted_reward_token
                     .minimum_rate
-                    .to_biguint()
-                    .ok_or(FetchWhitelistedRewardTokensError::ConvertBigUint)?,
+                    .try_into()
+                    .map_err(FetchWhitelistedRewardTokensError::ConvertBigUint)?,
             });
         }
 

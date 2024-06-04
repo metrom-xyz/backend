@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use metrom_commons::Address;
+use metrom_commons::types::Address;
 use thiserror::Error;
 use tokio::{
     sync::Mutex,

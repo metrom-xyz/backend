@@ -9735,7 +9735,7 @@
               "deprecationReason": null,
               "description": null,
               "isDeprecated": false,
-              "name": "reward__unclaimed"
+              "name": "reward__claimed"
             },
             {
               "deprecationReason": null,
@@ -26908,7 +26908,7 @@
               "deprecationReason": null,
               "description": null,
               "isDeprecated": false,
-              "name": "reward__unclaimed"
+              "name": "reward__claimed"
             },
             {
               "deprecationReason": null,
@@ -27009,7 +27009,7 @@
               "deprecationReason": null,
               "description": null,
               "isDeprecated": false,
-              "name": "unclaimed",
+              "name": "claimed",
               "type": {
                 "kind": "NON_NULL",
                 "name": null,
@@ -27865,7 +27865,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed",
+              "name": "claimed",
               "type": {
                 "kind": "SCALAR",
                 "name": "BigInt",
@@ -27875,7 +27875,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed_not",
+              "name": "claimed_not",
               "type": {
                 "kind": "SCALAR",
                 "name": "BigInt",
@@ -27885,7 +27885,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed_gt",
+              "name": "claimed_gt",
               "type": {
                 "kind": "SCALAR",
                 "name": "BigInt",
@@ -27895,7 +27895,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed_lt",
+              "name": "claimed_lt",
               "type": {
                 "kind": "SCALAR",
                 "name": "BigInt",
@@ -27905,7 +27905,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed_gte",
+              "name": "claimed_gte",
               "type": {
                 "kind": "SCALAR",
                 "name": "BigInt",
@@ -27915,7 +27915,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed_lte",
+              "name": "claimed_lte",
               "type": {
                 "kind": "SCALAR",
                 "name": "BigInt",
@@ -27925,7 +27925,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed_in",
+              "name": "claimed_in",
               "type": {
                 "kind": "LIST",
                 "name": null,
@@ -27943,7 +27943,7 @@
             {
               "defaultValue": null,
               "description": null,
-              "name": "unclaimed_not_in",
+              "name": "claimed_not_in",
               "type": {
                 "kind": "LIST",
                 "name": null,
@@ -28245,7 +28245,7 @@
               "deprecationReason": null,
               "description": null,
               "isDeprecated": false,
-              "name": "unclaimed"
+              "name": "claimed"
             },
             {
               "deprecationReason": null,

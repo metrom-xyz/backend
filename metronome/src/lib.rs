@@ -3,9 +3,9 @@ pub mod contracts;
 pub mod data_manager;
 pub mod db;
 pub mod subgraph;
+pub mod tasks;
 pub mod types;
 pub mod utils;
-pub mod watcher;
 
 use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit, sync::Arc};
 
@@ -13,20 +13,25 @@ use cron::Schedule;
 use data_manager::DataManagerClient;
 use db::MetromDb;
 use ethers::{
+    contract::{Multicall, MulticallError, MulticallVersion},
     middleware::SignerMiddleware,
     providers::{Http, Provider},
-    signers::{LocalWallet, Signer, WalletError},
+    signers::{LocalWallet, Signer as EthersSigner, WalletError},
 };
-use metrom_commons::{Address, BigUint};
+use metrom_commons::{
+    clients::defillama::DefiLlamaClient,
+    types::{Address, BigUint},
+};
 use num_traits::ToPrimitive;
 use subgraph::AmmSubgraphOps;
 use thiserror::Error;
-use tokio::task::JoinSet;
+use tokio::{sync::Mutex, task::JoinSet};
 use tracing::subscriber::SetGlobalDefaultError;
 use tracing_subscriber::{
     filter::{FromEnvError, LevelFilter},
     EnvFilter, FmtSubscriber,
 };
+use types::{MulticallContract, Signer, WhitelistedRewardToken};
 
 use crate::{
     contracts::metrom::Metrom,
@@ -35,7 +40,6 @@ use crate::{
         AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient, SubgraphClientError,
     },
     types::{ChainConfig, Config, MetromContract},
-    watcher::watch,
 };
 
 macro_rules! unwrap_or_exit_with_message {
@@ -150,6 +154,41 @@ async fn get_metrom_contract(
 }
 
 #[derive(Error, Debug)]
+enum GetMulticallContractError {
+    #[error("Could not build random wallet from private key")]
+    RandomWallet(#[source] WalletError),
+    #[error("Could not build RPC provider")]
+    Provider(#[source] url::ParseError),
+    #[error("Could not build multicall contract")]
+    Build(#[source] MulticallError<Signer>),
+}
+
+async fn get_multicall_contract(
+    chain_id: &BigUint,
+    rpc_url: String,
+    address: Address,
+) -> Result<MulticallContract, GetMulticallContractError> {
+    tracing::info!("Getting multicall contract");
+
+    // we use a random pk because we need a signer for typing reasons even though
+    // we don't actually to post anything on-chain through the multicall
+    let updater_wallet = "0000000000000000000000000000000000000000000000000000000000000001"
+        .parse::<LocalWallet>()
+        .map_err(GetMulticallContractError::RandomWallet)?
+        .with_chain_id(chain_id.to_u64().unwrap());
+
+    let provider =
+        Provider::<Http>::try_from(rpc_url.clone()).map_err(GetMulticallContractError::Provider)?;
+
+    let signer = Arc::new(SignerMiddleware::new(provider, updater_wallet));
+
+    Ok(Multicall::new(signer, Some(*address))
+        .await
+        .map_err(GetMulticallContractError::Build)?
+        .version(MulticallVersion::Multicall3))
+}
+
+#[derive(Error, Debug)]
 enum StartChainWatcherError {
     #[error("Could not build blocks subgraph client")]
     BlocksSubgraphClient(#[source] SubgraphClientError),
@@ -159,15 +198,14 @@ enum StartChainWatcherError {
     UpdateSchedule(#[source] cron::error::Error),
     #[error("Could not parse epoch schedule")]
     EpochSchedule(#[source] cron::error::Error),
-    #[error("Could not get updater contract")]
-    UpdaterContract(#[source] GetMetromContractError),
 }
 
-async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
+async fn start_chain_campaigns_updater<D: MetromDb, A: AmmSubgraphOps>(
     db: D,
     data_manager_client: Arc<DataManagerClient>,
     chain_id: BigUint,
     config: ChainConfig,
+    metrom_contract: Arc<MetromContract>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), StartChainWatcherError> {
     let blocks_subgraph_client = BlocksSubgraphClient::new(config.subgraphs.blocks)
@@ -184,28 +222,19 @@ async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
         .parse::<Schedule>()
         .map_err(StartChainWatcherError::UpdateSchedule)?;
 
-    let epoch_schedule = config
-        .epoch_schedule
+    let snapshot_schedule = config
+        .snapshot_schedule
         .parse::<Schedule>()
         .map_err(StartChainWatcherError::EpochSchedule)?;
 
-    let updater_contract = get_metrom_contract(
-        &chain_id,
-        config.rpc_url,
-        config.updater_private_key,
-        config.metrom_contract_address,
-    )
-    .await
-    .map_err(StartChainWatcherError::UpdaterContract)?;
-
-    tracing::info!("Starting chain watcher for chain id {}", chain_id);
-    watch(
+    tracing::info!("Starting chain campaigns watcher for chain id {}", chain_id);
+    tasks::update_campaigns(
         db.clone(),
         data_manager_client.clone(),
-        Arc::new(updater_contract),
+        metrom_contract,
         chain_id,
         update_schedule,
-        epoch_schedule,
+        snapshot_schedule,
         config.reorg_offset,
         blocks_subgraph_client,
         metrom_subgraph_client,
@@ -216,21 +245,83 @@ async fn start_chain_watcher<D: MetromDb, A: AmmSubgraphOps>(
     Ok(())
 }
 
-async fn start_chain_watchers<D: MetromDb, A: AmmSubgraphOps>(
+async fn start_chain_whitelisted_reward_tokens_updater(
+    chain_id: BigUint,
+    raw_update_schedule: String,
+    whitelisted_reward_tokens: Arc<Vec<WhitelistedRewardToken>>,
+    multicall_contract: Arc<Mutex<MulticallContract>>,
+    metrom_contract: Arc<MetromContract>,
+    defillama_client: Arc<DefiLlamaClient>,
+) -> Result<(), StartChainWatcherError> {
+    let update_schedule = raw_update_schedule
+        .parse::<Schedule>()
+        .map_err(StartChainWatcherError::UpdateSchedule)?;
+
+    tracing::info!(
+        "Starting chain whitelisted reward tokens updater for chain id {}",
+        chain_id
+    );
+    tasks::update_whitelisted_reward_tokens(
+        multicall_contract,
+        metrom_contract,
+        update_schedule,
+        whitelisted_reward_tokens,
+        defillama_client,
+    )
+    .await;
+
+    Ok(())
+}
+
+async fn start_chain_tasks<D: MetromDb, A: AmmSubgraphOps>(
     db: D,
     data_manager_client: Arc<DataManagerClient>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
+    defillama_client: Arc<DefiLlamaClient>,
     configs: HashMap<BigUint, ChainConfig>,
 ) {
     let mut join_set = JoinSet::new();
     for (chain_id, chain_config) in configs.into_iter() {
+        let metrom_contract = unwrap_or_exit_with_message!(
+            get_metrom_contract(
+                &chain_id,
+                chain_config.rpc_url.clone(),
+                chain_config.updater_private_key.clone(),
+                chain_config.metrom_contract_address.clone(),
+            )
+            .await
+            .map(Arc::new),
+            |err| tracing::error!(error = ?err, "Could not setup Metrom contract")
+        );
+
+        let multicall_contract = unwrap_or_exit_with_message!(
+            get_multicall_contract(
+                &chain_id,
+                chain_config.rpc_url.clone(),
+                chain_config.whitelisted_rewards.multicall_address
+            )
+            .await
+            .map(Mutex::new)
+            .map(Arc::new),
+            |err| tracing::error!(error = ?err, "Could not setup Metrom contract")
+        );
+
         let cloned_db = db.clone();
-        join_set.spawn(start_chain_watcher(
+        join_set.spawn(start_chain_campaigns_updater(
             cloned_db,
             data_manager_client.clone(),
-            chain_id,
-            chain_config,
+            chain_id.clone(),
+            chain_config.clone(),
+            metrom_contract.clone(),
             amm_subgraph_clients.clone(),
+        ));
+        join_set.spawn(start_chain_whitelisted_reward_tokens_updater(
+            chain_id,
+            chain_config.whitelisted_rewards.update_schedule,
+            Arc::new(chain_config.whitelisted_rewards.tokens.clone()),
+            multicall_contract,
+            metrom_contract,
+            defillama_client.clone(),
         ));
     }
 
@@ -263,10 +354,15 @@ pub async fn start() {
         Db::connect(&config.db).await,
         |err| tracing::error!(error=?err,"Could not get database connection pool")
     );
-    start_chain_watchers(
+    let defillama_client = unwrap_or_exit_with_message!(
+        DefiLlamaClient::new().map(Arc::new),
+        |err| tracing::error!(error = ?err,"Could not build DefiLlama client")
+    );
+    start_chain_tasks(
         db,
         data_manager_client,
         amm_subgraph_clients,
+        defillama_client,
         config.chain_configs,
     )
     .await;

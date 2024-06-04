@@ -10,12 +10,12 @@ pub use snapshot::get_weighted_lps;
 
 use std::{process::exit, sync::Arc};
 
-use chrono::{NaiveDateTime, Utc};
+use chrono::Utc;
 use cron::Schedule;
 use futures::TryFutureExt;
-use metrom_commons::BigUint;
+use metrom_commons::types::BigUint;
 use thiserror::Error;
-use tokio::{task::JoinSet, time::sleep};
+use tokio::task::JoinSet;
 use tracing::Instrument;
 
 use crate::{
@@ -23,12 +23,13 @@ use crate::{
     db::MetromDb,
     subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraphClient},
     types::MetromContract,
+    utils::should_process_schedule,
 };
 
 use self::{index::IndexError, update::UpdateError};
 
 #[derive(Error, Debug)]
-pub enum ChainTaskError {
+pub enum InnerTaskError {
     #[error("Could not finish the indexing task")]
     Index(#[source] IndexError),
     #[error("Could not finish the update task")]
@@ -36,13 +37,13 @@ pub enum ChainTaskError {
 }
 
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
-pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
+pub async fn update_campaigns<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     db: D,
     data_manager_client: Arc<DataManagerClient>,
-    updater_contract: Arc<MetromContract>,
+    metrom_contract: Arc<MetromContract>,
     chain_id: BigUint,
     update_schedule: Schedule,
-    epoch_schedule: Schedule,
+    snapshot_schedule: Schedule,
     reorg_offset: BigUint,
     blocks_subgraph_client: Arc<B>,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
@@ -57,14 +58,14 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     };
     tracing::debug!(time = %next_update_time, "Next update time resolved");
 
-    let mut next_epoch_time = match epoch_schedule.upcoming(Utc).next() {
+    let mut next_snapshot_time = match snapshot_schedule.upcoming(Utc).next() {
         Some(res) => res.naive_utc(),
         None => {
-            tracing::error!("Could not get upoming epoch timestamp");
+            tracing::error!("Could not get upoming snapshot timestamp");
             exit(1);
         }
     };
-    tracing::debug!(time = %next_epoch_time, "Next epoch time resolved");
+    tracing::debug!(time = %next_snapshot_time, "Next snapshot time resolved");
 
     let mut join_set = JoinSet::new();
     loop {
@@ -116,7 +117,7 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
                 metrom_subgraph_client.clone(),
             )
             .in_current_span()
-            .map_err(|err| ChainTaskError::Index(err)),
+            .map_err(|err| InnerTaskError::Index(err)),
         );
 
         join_set.spawn(
@@ -128,7 +129,7 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
                 amm_subgraph_clients.clone(),
             )
             .in_current_span()
-            .map_err(|err| ChainTaskError::Update(err)),
+            .map_err(|err| InnerTaskError::Update(err)),
         );
 
         while let Some(join_result) = join_set.join_next().await {
@@ -147,62 +148,28 @@ pub async fn watch<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
             };
         }
 
-        tracing::debug!("Checking if next epoch should be processed");
-        match should_process_schedule(next_epoch_time, &epoch_schedule, false).await {
-            Ok(Some(epoch_time)) => {
-                tracing::debug!(old = %next_epoch_time, new = %epoch_time, "Updating next epoch time");
+        tracing::debug!("Checking if next snapshot should be processed");
+        match should_process_schedule(next_snapshot_time, &snapshot_schedule, false).await {
+            Ok(Some(snapshot_time)) => {
+                tracing::debug!(old = %next_snapshot_time, new = %snapshot_time, "Updating next snapshot time");
 
                 if let Err(err) = snapshot::snapshot(
                     db.clone(),
                     data_manager_client.clone(),
-                    updater_contract.clone(),
+                    metrom_contract.clone(),
                     chain_id,
                 )
                 .await
                 {
-                    tracing::error!(error = ?err, "Error while processing epoch");
+                    tracing::error!(error = ?err, "Error while processing snapshot");
                 }
 
-                next_epoch_time = epoch_time;
+                next_snapshot_time = snapshot_time;
             }
             Err(err) => {
-                tracing::error!(error = ?err, "An error occurred while checking if the next epoch should be processed");
+                tracing::error!(error = ?err, "An error occurred while checking if the next snapshot should be processed");
             }
             _ => {}
         }
-    }
-}
-
-#[derive(Error, Debug)]
-pub enum ShouldProcessSchedule {
-    #[error("No upcoming time for given schedule")]
-    NoUpcoming,
-    #[error("Could not convert chrono signed duration to standard library duration")]
-    ConvertDuration(#[source] chrono::OutOfRangeError),
-}
-
-async fn should_process_schedule(
-    next: NaiveDateTime,
-    schedule: &Schedule,
-    wait_until_next: bool,
-) -> Result<Option<NaiveDateTime>, ShouldProcessSchedule> {
-    let next_duration = next.signed_duration_since(Utc::now().naive_utc());
-
-    let scheduled_time = schedule
-        .after(&next.and_utc())
-        .next()
-        .ok_or(ShouldProcessSchedule::NoUpcoming)?
-        .naive_utc();
-
-    if next_duration.num_seconds() <= 0 {
-        Ok(Some(scheduled_time))
-    } else if wait_until_next {
-        let duration = next_duration
-            .to_std()
-            .map_err(ShouldProcessSchedule::ConvertDuration)?;
-        sleep(duration).await;
-        Ok(Some(scheduled_time))
-    } else {
-        Ok(None)
     }
 }

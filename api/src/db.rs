@@ -10,7 +10,7 @@ use diesel_async::{
     AsyncPgConnection, RunQueryDsl,
 };
 use futures::FutureExt;
-use metrom_commons::{
+use metrom_commons::types::{
     db_schema::{claims, merkle_trees},
     Address, BigUint, Bytes32, Claim, MerkleTree,
 };

@@ -1,9 +1,10 @@
-use std::fmt;
-
-use bigdecimal::BigDecimal;
-use derive_more::{
-    Add, AddAssign, Deref, Display, Div, DivAssign, FromStr, Mul, MulAssign, Sub, SubAssign,
+use std::{
+    fmt,
+    ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign},
 };
+
+use bigdecimal::{num_bigint::ToBigInt, BigDecimal};
+use derive_more::{Deref, Display, FromStr};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
@@ -11,47 +12,89 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Numeric,
 };
-use num::{bigint::BigInt as NumBigInt, traits::FromPrimitive};
+use ethers::types::U256;
+use num::{
+    bigint::BigInt as NumBigInt,
+    traits::{FromBytes, FromPrimitive},
+};
 use serde::de;
 use thiserror::Error;
 
-use super::{bigdecimal::num_bigint::ToBigInt, biguint::BigUint};
+use super::biguint::BigUint;
 
 #[derive(
-    FromSqlRow,
-    AsExpression,
-    Deref,
-    Display,
-    FromStr,
-    Debug,
-    Clone,
-    Add,
-    Sub,
-    Mul,
-    Div,
-    AddAssign,
-    SubAssign,
-    MulAssign,
-    DivAssign,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
+    FromSqlRow, AsExpression, Deref, Display, FromStr, Debug, Clone, PartialEq, Eq, PartialOrd, Ord,
 )]
-#[mul(forward)]
-#[mul_assign(forward)]
-#[div(forward)]
-#[div_assign(forward)]
 #[diesel(sql_type = Numeric)]
 pub struct BigInt(pub NumBigInt);
 
-impl BigInt {
-    pub fn to_biguint(&self) -> Option<BigUint> {
-        self.0.to_biguint().map(|bu| BigUint(bu))
-    }
+impl Add for BigInt {
+    type Output = Self;
 
-    pub fn to_bigdecimal(&self) -> BigDecimal {
-        BigDecimal::from(self.0.clone())
+    fn add(self, rhs: Self) -> Self::Output {
+        Self(self.0 + rhs.0)
+    }
+}
+
+impl AddAssign for BigInt {
+    fn add_assign(&mut self, rhs: Self) {
+        self.0.add_assign(rhs.0);
+    }
+}
+
+impl Mul for BigInt {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self::Output {
+        Self(self.0 * rhs.0)
+    }
+}
+
+impl MulAssign for BigInt {
+    fn mul_assign(&mut self, rhs: Self) {
+        self.0.mul_assign(rhs.0);
+    }
+}
+
+impl Sub for BigInt {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        Self(self.0 - rhs.0)
+    }
+}
+
+impl SubAssign for BigInt {
+    fn sub_assign(&mut self, rhs: Self) {
+        self.0.sub_assign(rhs.0);
+    }
+}
+
+impl Div for BigInt {
+    type Output = Self;
+
+    fn div(self, rhs: Self) -> Self::Output {
+        Self(self.0 / rhs.0)
+    }
+}
+
+impl DivAssign for BigInt {
+    fn div_assign(&mut self, rhs: Self) {
+        self.0.div_assign(rhs.0);
+    }
+}
+
+impl From<BigUint> for BigInt {
+    fn from(value: BigUint) -> Self {
+        BigInt(value.to_bigint().unwrap())
+    }
+}
+
+impl From<U256> for BigInt {
+    fn from(value: U256) -> Self {
+        let mut bytes = [0u8; 32];
+        value.to_big_endian(&mut bytes);
+        Self(NumBigInt::from_be_bytes(&bytes))
     }
 }
 
@@ -469,5 +512,16 @@ mod test {
         let b = "-3".parse::<BigInt>().unwrap();
         a /= b;
         assert_eq!(a, "2".parse::<BigInt>().unwrap());
+    }
+
+    #[test]
+    fn test_from_u256() {
+        let a = "0".parse::<U256>().unwrap();
+        let a: BigInt = a.into();
+        assert_eq!(a, "0".parse::<BigInt>().unwrap());
+
+        let a = "1".parse::<U256>().unwrap();
+        let a: BigInt = a.into();
+        assert_eq!(a, "1".parse::<BigInt>().unwrap());
     }
 }

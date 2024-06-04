@@ -2242,14 +2242,17 @@ dependencies = [
  "diesel",
  "diesel_migrations",
  "ethers",
+ "governor",
  "lazy_static",
  "mockall",
  "num",
+ "reqwest",
  "rustc-hex",
  "serde",
  "serde_json",
  "testcontainers",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -2259,7 +2262,6 @@ dependencies = [
  "assert_matches",
  "async-trait",
  "backoff",
- "bigdecimal",
  "chrono",
  "clap",
  "cron",

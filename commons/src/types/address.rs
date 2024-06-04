@@ -12,7 +12,7 @@ use ethers::{types::Address as EthersAddress, utils::hex::ToHexExt};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::Bytes;
+use crate::types::Bytes;
 
 #[derive(
     Serialize,

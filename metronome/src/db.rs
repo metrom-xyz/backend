@@ -12,7 +12,7 @@ use diesel_async::{
     AsyncConnection, AsyncPgConnection, RunQueryDsl,
 };
 use futures::FutureExt;
-use metrom_commons::{
+use metrom_commons::types::{
     db_schema::{
         campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
         rewards,

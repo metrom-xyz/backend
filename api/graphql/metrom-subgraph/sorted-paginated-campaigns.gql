@@ -26,7 +26,8 @@ query SortedPaginatedCampaigns(
     data
     rewards {
       amount
-      unclaimed
+      claimed
+      recovered
       token {
         address: id
         symbol
