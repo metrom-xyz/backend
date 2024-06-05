@@ -103,6 +103,10 @@ pub async fn update(
                         token.address,
                         difference
                     );
+                    updates.push(SetMinimumRewardTokenRateBundle {
+                        token: *token.address,
+                        minimum_rate: updated_rate,
+                    });
                 } else {
                     tracing::info!("Not updating whitelisted reward minimum token rate as the previous and current rate %age difference is {difference}")
                 }
