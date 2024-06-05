@@ -219,14 +219,11 @@ impl MetromDb for Db {
                         .await?;
                     if new_campaigns.len() > 0 {
                         tracing::info!(
-                            campaigns_amount = new_campaigns.len(),
-                            "Inserted new campaigns into the database"
+                            "Inserted {} new campaigns into the database",
+                            new_campaigns.len()
                         );
                     } else {
-                        tracing::info!(
-                            campaigns_amount = new_campaigns.len(),
-                            "No new campaigns to insert into the database"
-                        );
+                        tracing::info!("No new campaigns to insert into the database");
                     }
 
                     diesel::insert_into(checkpoints::table)
@@ -236,7 +233,7 @@ impl MetromDb for Db {
                         ))
                         .on_conflict(checkpoints::chain_id)
                         .do_update()
-                        .set(checkpoints::block_number.eq(checkpoint_block))
+                        .set(checkpoints::block_number.eq(excluded(checkpoints::block_number)))
                         .execute(tx_connection)
                         .await?;
                     tracing::info!(block = %checkpoint_block, "Updated chain checkpointing block");

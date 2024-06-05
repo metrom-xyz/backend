@@ -26,7 +26,7 @@ pub enum IndexError {
 
 // TODO: implement specification validation and persistence
 
-#[tracing::instrument(skip_all, fields(to_block = %to_block))]
+#[tracing::instrument(skip_all)]
 pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
     db: D,
     chain_id: BigUint,
@@ -38,7 +38,7 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
     let from_block = resolve_from_block(db.clone(), &chain_id, metrom_subgraph_client.clone())
         .await
         .map_err(IndexError::ResolveFromBlock)?;
-    tracing::debug!("Resolved latest checkpoint block: {}", from_block);
+    tracing::debug!("Resolved last checkpoint block: {}", from_block);
 
     let mut new_campaigns = vec![];
     let mut new_pools = vec![];
@@ -50,12 +50,6 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
         .map_err(|err| {
             IndexError::FetchNewCampaignsInBlocksRange(from_block.clone(), to_block.clone(), err)
         })?;
-    tracing::debug!(
-        from_block = %from_block,
-        to_block = %to_block,
-        campaigns_amount = campaigns.len(),
-        "Fetched new campaigns in block range",
-    );
 
     for ((new_campaign, new_pool), new_campaign_rewards) in campaigns.into_iter() {
         new_campaigns.push(new_campaign);
@@ -73,8 +67,19 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
     .await
     .map_err(IndexError::Advance)?;
 
-    if new_campaigns.len() > 0 {
-        tracing::info!("{} campaigns indexed", new_campaigns.len());
+    if new_campaigns.is_empty() {
+        tracing::info!(
+            "No new campaigns indexed in range {} to {}",
+            from_block,
+            to_block
+        );
+    } else {
+        tracing::info!(
+            "{} new campaigns indexed in range {} to {}",
+            new_campaigns.len(),
+            from_block,
+            to_block
+        );
     }
 
     Ok(())
