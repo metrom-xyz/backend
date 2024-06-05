@@ -5,6 +5,7 @@ use ethers::{
     types::U256,
     utils::{parse_units, ConversionError},
 };
+use lazy_static::lazy_static;
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
     types::BigDecimal,
@@ -16,6 +17,10 @@ use crate::{
     contracts::metrom::SetMinimumRewardTokenRateBundle,
     types::{MetromContract, MulticallContract, Signer, WhitelistedRewardToken},
 };
+
+lazy_static! {
+    pub static ref BD_2: BigDecimal = "2".parse::<BigDecimal>().unwrap();
+}
 
 #[derive(Error, Debug)]
 pub enum UpdateError {
@@ -81,7 +86,7 @@ pub async fn update(
                 .ok_or(UpdateError::GetCurrentRateAtIndex(i))?;
 
             if current_rate.is_zero() {
-                tracing::debug!(
+                tracing::info!(
                     "Updating rate for token {} as its current on-chain rate value is 0",
                     token.address
                 );
@@ -90,15 +95,16 @@ pub async fn update(
                     minimum_rate: updated_rate,
                 });
             } else {
-                let difference = percentage_difference(current_rate, updated_rate).with_scale(4);
+                let difference =
+                    absolute_percentage_difference(current_rate, updated_rate).with_scale(4);
                 if difference > token.minimum_update_percentage_change {
-                    tracing::debug!(
+                    tracing::info!(
                         "Updating rate for token {} as the %age difference is {}",
                         token.address,
                         difference
                     );
                 } else {
-                    tracing::debug!("Not updating whitelisted reward minimum token rate as the previous and current rate %age difference is {difference}")
+                    tracing::info!("Not updating whitelisted reward minimum token rate as the previous and current rate %age difference is {difference}")
                 }
             }
         } else {
@@ -109,18 +115,48 @@ pub async fn update(
         }
     }
 
-    tracing::info!("Updating {} reward token minimum rates", updates.len());
-    // TODO: handle pending transactions and nonces and minimum rate update txs
-    // potentially blocking campaign snapshot updates based on nonces and vice versa
-    let tx = metrom_contract.set_minimum_reward_token_rates(updates);
-    tx.send().await.map_err(UpdateError::SendTx)?;
+    if updates.is_empty() {
+        tracing::info!("No reward token minimum rate updates available, skipping");
+    } else {
+        tracing::info!("Updating {} reward token minimum rates", updates.len());
+        // TODO: handle pending transactions and nonces and minimum rate update txs
+        // potentially blocking campaign snapshot updates based on nonces and vice versa
+        let tx = metrom_contract.set_minimum_reward_token_rates(updates);
+        tx.send().await.map_err(UpdateError::SendTx)?;
+    }
 
     Ok(())
 }
 
-fn percentage_difference(a: U256, b: U256) -> BigDecimal {
-    let (a, b) = if a >= b { (a, b) } else { (b, a) };
-    let numerator: BigDecimal = (a - b).into();
-    let denominator: BigDecimal = ((a + b) / 2).into();
-    numerator / denominator
+fn absolute_percentage_difference(a: U256, b: U256) -> BigDecimal {
+    let mut a: BigDecimal = a.into();
+    let mut b: BigDecimal = b.into();
+    (a, b) = if a >= b { (a, b) } else { (b, a) };
+    ((a.clone() - b.clone()) / ((a + b) / BD_2.clone())).abs()
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_absolute_percentage_difference() {
+        assert_eq!(
+            absolute_percentage_difference(
+                U256::from_dec_str("80").unwrap(),
+                U256::from_dec_str("81").unwrap()
+            )
+            .with_scale(6),
+            "0.012422".parse::<BigDecimal>().unwrap()
+        );
+
+        assert_eq!(
+            absolute_percentage_difference(
+                U256::from_dec_str("1").unwrap(),
+                U256::from_dec_str("200").unwrap()
+            )
+            .with_scale(4),
+            "1.9800".parse::<BigDecimal>().unwrap()
+        );
+    }
 }
