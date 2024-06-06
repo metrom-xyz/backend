@@ -11,8 +11,10 @@ use governor::{
 use graphql_client::reqwest::post_graphql;
 use metrom_commons::types::{
     Address, AddressFromBytesError, BigInt, BigUint, BigUintFromBigIntError, Bytes, Bytes32,
-    Bytes32FromBytesError, Campaign, CampaignWithPool, Pool, Reward,
+    Bytes32FromBytesError,
 };
+#[cfg(test)]
+use mockall::automock;
 use thiserror::Error;
 
 use super::{
@@ -24,7 +26,7 @@ use super::{
 };
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::LightBlock,
+    types::{IndexedSubgraphCampaign, IndexedSubgraphReward, LightBlock},
 };
 
 #[derive(Error, Debug)]
@@ -65,10 +67,13 @@ pub enum FetchNewCampaingsInBlocksRangeError {
     ParseTo(String, #[source] chrono::ParseError),
     #[error("Error while converting bytes to campaign pool address")]
     ConvertPoolAddress(#[source] AddressFromBytesError),
+    #[error("Error while converting bytes to campaign specification")]
+    ConvertSpecification(#[source] Bytes32FromBytesError),
 }
 
 #[async_trait]
-pub trait AsyncMetromSubgraphOps {
+#[cfg_attr(test, automock)]
+pub trait MetromSubgraph: Send + Sync + 'static {
     async fn fetch_metrom_deployment_block(
         &self,
     ) -> Result<LightBlock, FetchMetromDeploymentBlockError>;
@@ -77,10 +82,8 @@ pub trait AsyncMetromSubgraphOps {
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<(CampaignWithPool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
+    ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaingsInBlocksRangeError>;
 }
-
-pub trait MetromSubgraphOps: AsyncMetromSubgraphOps + Send + Sync + 'static {}
 
 pub struct MetromSubgraphClient {
     pub chain_id: BigUint,
@@ -113,10 +116,8 @@ impl MetromSubgraphClient {
     }
 }
 
-impl MetromSubgraphOps for MetromSubgraphClient {}
-
 #[async_trait]
-impl AsyncMetromSubgraphOps for MetromSubgraphClient {
+impl MetromSubgraph for MetromSubgraphClient {
     #[tracing::instrument(skip_all)]
     async fn fetch_metrom_deployment_block(
         &self,
@@ -171,8 +172,8 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<(CampaignWithPool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError> {
-        let mut campaigns_with_rewards = vec![];
+    ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaingsInBlocksRangeError> {
+        let mut indexed_subgraph_campaigns = vec![];
         let mut last_id = Bytes::empty();
 
         loop {
@@ -217,30 +218,18 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                     .try_into()
                     .map_err(FetchNewCampaingsInBlocksRangeError::ConvertSubgraphId)?;
 
-                let target_chain_id = raw_campaign
-                    .create_event
-                    .chain_id
-                    .try_into()
-                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertBigInt)?;
-
                 let mut rewards = vec![];
                 for raw_reward in raw_campaign.create_event.rewards.into_iter() {
-                    let token: Address = raw_reward
-                        .token
-                        .address
-                        .try_into()
-                        .map_err(FetchNewCampaingsInBlocksRangeError::ConvertRewardToken)?;
-
-                    let amount: BigUint = raw_reward
-                        .amount
-                        .try_into()
-                        .map_err(FetchNewCampaingsInBlocksRangeError::ConvertBigInt)?;
-
-                    rewards.push(Reward {
-                        chain_id: self.chain_id.clone(),
-                        campaign_id: campaign_id.clone(),
-                        token,
-                        amount,
+                    rewards.push(IndexedSubgraphReward {
+                        token: raw_reward
+                            .token
+                            .address
+                            .try_into()
+                            .map_err(FetchNewCampaingsInBlocksRangeError::ConvertRewardToken)?,
+                        amount: raw_reward
+                            .amount
+                            .try_into()
+                            .map_err(FetchNewCampaingsInBlocksRangeError::ConvertBigInt)?,
                     });
                 }
 
@@ -258,25 +247,21 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
                     .try_into()
                     .map_err(FetchNewCampaingsInBlocksRangeError::ConvertPoolAddress)?;
 
-                let campaign_with_pool = (
-                    Campaign {
-                        chain_id: self.chain_id.clone(),
-                        id: campaign_id.clone(),
-                        from,
-                        to,
-                        updated_at: None,
-                        snapshotted_at: None,
-                    },
-                    Pool {
-                        campaign_chain_id: self.chain_id.clone(),
-                        campaign_id,
-                        address: pool_address,
-                        chain_id: target_chain_id,
-                        tick: None,
-                        amm: None,
-                    },
-                );
-                campaigns_with_rewards.push((campaign_with_pool, rewards));
+                let specification: Bytes32 = raw_campaign
+                    .create_event
+                    .specification
+                    .try_into()
+                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertSpecification)?;
+
+                indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
+                    chain_id: self.chain_id.clone(),
+                    id: campaign_id,
+                    from: from,
+                    to: to,
+                    specification,
+                    pool_address,
+                    rewards,
+                });
             }
 
             if last_id.is_empty() {
@@ -284,26 +269,6 @@ impl AsyncMetromSubgraphOps for MetromSubgraphClient {
             }
         }
 
-        Ok(campaigns_with_rewards)
-    }
-}
-
-#[cfg(test)]
-mockall::mock! {
-    pub MetromSubgraphClient {}
-
-    impl MetromSubgraphOps for MetromSubgraphClient {}
-
-    #[async_trait]
-    impl AsyncMetromSubgraphOps for MetromSubgraphClient {
-        async fn fetch_metrom_deployment_block(
-            &self,
-        ) -> Result<LightBlock, FetchMetromDeploymentBlockError>;
-
-        async fn fetch_new_campaigns_in_blocks_range(
-            &self,
-            from_block: &BigUint,
-            to_block: &BigUint,
-        ) -> Result<Vec<(CampaignWithPool, Vec<Reward>)>, FetchNewCampaingsInBlocksRangeError>;
+        Ok(indexed_subgraph_campaigns)
     }
 }

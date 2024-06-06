@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::types::Bytes;
 
-#[derive(FromSqlRow, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
+#[derive(FromSqlRow, Copy, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]
 pub struct Bytes32([u8; 32]);
 
@@ -29,6 +29,10 @@ impl Bytes32 {
         Self([0; 32])
     }
 
+    pub fn is_zero(&self) -> bool {
+        self.0 == [0u8; 32]
+    }
+
     pub fn concat(&self, other: &Bytes32) -> Bytes {
         let out: Vec<u8> = [self.0, other.0].concat();
         Bytes::new(out)
@@ -36,6 +40,12 @@ impl Bytes32 {
 
     pub fn as_slice(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+impl Into<String> for Bytes32 {
+    fn into(self) -> String {
+        self.to_string()
     }
 }
 
@@ -74,7 +84,7 @@ impl TryFrom<Bytes> for Bytes32 {
 }
 
 #[derive(Error, Debug)]
-pub enum Bytes32FromStrError {
+pub enum Bytes32FromStringError {
     #[error("Malformed hex string")]
     FromHex(#[source] rustc_hex::FromHexError),
     #[error("Invalid bytes length {0}")]
@@ -82,7 +92,7 @@ pub enum Bytes32FromStrError {
 }
 
 impl FromStr for Bytes32 {
-    type Err = Bytes32FromStrError;
+    type Err = Bytes32FromStringError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let value = if value.starts_with("0x") {
@@ -91,12 +101,12 @@ impl FromStr for Bytes32 {
             value
         };
 
-        let mut value: Vec<u8> = value.from_hex().map_err(Bytes32FromStrError::FromHex)?;
+        let mut value: Vec<u8> = value.from_hex().map_err(Bytes32FromStringError::FromHex)?;
         let value_len = value.len();
         if value_len == 0 {
             Ok(Self([0u8; 32]))
         } else if value_len > 32 {
-            Err(Bytes32FromStrError::InvalidLength(value_len))?
+            Err(Bytes32FromStringError::InvalidLength(value_len))?
         } else {
             for _ in 0..32 - value_len {
                 value.insert(0, 0)

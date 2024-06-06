@@ -408,6 +408,7 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            valid: true,
             updated_at: Some(from),
             snapshotted_at: None,
         };
@@ -415,9 +416,8 @@ mod test {
         let pool = Pool {
             campaign_chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
-            chain_id: campaign.chain_id.clone(),
             address: Address::random(),
-            amm: None,
+            amm: "test".into(),
             tick: Some("0".parse().unwrap()),
         };
 
@@ -495,6 +495,7 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            valid: true,
             updated_at: Some(from),
             snapshotted_at: None,
         };
@@ -502,9 +503,8 @@ mod test {
         let pool = Pool {
             campaign_chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
-            chain_id: campaign.chain_id.clone(),
             address: Address::random(),
-            amm: None,
+            amm: "test".into(),
             tick: Some("0".parse().unwrap()),
         };
 
@@ -601,6 +601,7 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            valid: true,
             updated_at: Some(from),
             snapshotted_at: None,
         };
@@ -608,9 +609,8 @@ mod test {
         let pool = Pool {
             campaign_chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
-            chain_id: campaign.chain_id.clone(),
             address: Address::random(),
-            amm: None,
+            amm: "test".into(),
             tick: Some("0".parse().unwrap()),
         };
 

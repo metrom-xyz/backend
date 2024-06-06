@@ -3,6 +3,7 @@ CREATE TABLE campaigns (
     id BYTEA NOT NULL,
     "from" TIMESTAMP(0) NOT NULL,
     "to" TIMESTAMP(0) NOT NULL,
+    valid BOOLEAN NOT NULL,
     updated_at TIMESTAMP(0),
     snapshotted_at TIMESTAMP(0),
 

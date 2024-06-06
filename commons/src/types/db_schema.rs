@@ -1,11 +1,20 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
+    blacklisted_accounts (chain_id, campaign_id, address) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        address -> Bytea,
+    }
+}
+
+diesel::table! {
     campaigns (chain_id, id) {
         chain_id -> Numeric,
         id -> Bytea,
         from -> Timestamp,
         to -> Timestamp,
+        valid -> Bool,
         updated_at -> Nullable<Timestamp>,
         snapshotted_at -> Nullable<Timestamp>,
     }
@@ -47,14 +56,13 @@ diesel::table! {
 }
 
 diesel::table! {
-    pools (chain_id, campaign_id, address) {
+    pools (campaign_chain_id, campaign_id, address) {
         campaign_chain_id -> Numeric,
         campaign_id -> Bytea,
-        chain_id -> Numeric,
         address -> Bytea,
-        tick -> Nullable<Numeric>,
         #[max_length = 32]
-        amm -> Nullable<Varchar>,
+        amm -> Varchar,
+        tick -> Nullable<Numeric>,
     }
 }
 
@@ -80,7 +88,16 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    whitelisted_accounts (chain_id, campaign_id, address) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        address -> Bytea,
+    }
+}
+
 diesel::allow_tables_to_appear_in_same_query!(
+    blacklisted_accounts,
     campaigns,
     checkpoints,
     claims,
@@ -89,4 +106,5 @@ diesel::allow_tables_to_appear_in_same_query!(
     pools,
     positions,
     rewards,
+    whitelisted_accounts,
 );

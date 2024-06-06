@@ -9,8 +9,8 @@ use super::{
     bytes::Bytes,
     bytes32::Bytes32,
     db_schema::{
-        campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
-        rewards,
+        blacklisted_accounts, campaigns, checkpoints, claims, merkle_trees,
+        ongoing_reward_assignments, pools, positions, rewards, whitelisted_accounts,
     },
     raw_merkle_tree::RawMerkleTree,
 };
@@ -34,6 +34,7 @@ pub struct Campaign {
     pub id: Bytes32,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
+    pub valid: bool,
     pub updated_at: Option<NaiveDateTime>,
     pub snapshotted_at: Option<NaiveDateTime>,
 }
@@ -47,9 +48,8 @@ pub struct Pool {
     pub campaign_chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub address: Address,
-    pub chain_id: BigUint,
+    pub amm: String,
     pub tick: Option<BigInt>,
-    pub amm: Option<String>,
 }
 
 pub type CampaignWithPool = (Campaign, Pool);
@@ -63,6 +63,18 @@ pub struct Reward {
     pub campaign_id: Bytes32,
     pub token: Address,
     pub amount: BigUint,
+}
+
+impl Reward {
+    pub fn to_owner_claim(self) -> Claim {
+        Claim {
+            chain_id: self.chain_id,
+            campaign_id: self.campaign_id,
+            account: Address::zero(),
+            token: self.token,
+            amount: self.amount,
+        }
+    }
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
@@ -130,4 +142,24 @@ pub struct MerkleTree {
     pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub data: RawMerkleTree,
+}
+
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = whitelisted_accounts)]
+#[diesel(primary_key(chain_id, campaign_id, address))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct WhitelistedAccount {
+    pub chain_id: BigUint,
+    pub campaign_id: Bytes32,
+    pub address: Address,
+}
+
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = blacklisted_accounts)]
+#[diesel(primary_key(chain_id, campaign_id, address))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct BlacklistedAccount {
+    pub chain_id: BigUint,
+    pub campaign_id: Bytes32,
+    pub address: Address,
 }
