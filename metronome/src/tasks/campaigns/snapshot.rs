@@ -13,7 +13,7 @@ use tracing_futures::Instrument;
 
 use crate::{
     contracts::metrom::DistributeRewardsBundle,
-    data_manager::{DataManagerClient, PersistLeavesError},
+    data_manager::{DataManager, PersistLeavesError},
     db::{MetromDb, ReadDbError, WriteDbError},
     types::{MetromContract, Signer},
 };
@@ -33,10 +33,10 @@ pub enum SnapshotError {
 }
 
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id, snapshot_time))]
-pub async fn snapshot<D: MetromDb>(
+pub async fn snapshot<D: MetromDb, DM: DataManager>(
     time: NaiveDateTime,
     db: D,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
     chain_id: BigUint,
 ) -> Result<(), SnapshotError> {
@@ -121,10 +121,10 @@ pub enum SnapshotCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, snapshot_time))]
-async fn snapshot_campaign<D: MetromDb>(
+async fn snapshot_campaign<D: MetromDb, DM: DataManager>(
     time: NaiveDateTime,
     db: D,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager_client: Arc<DM>,
     campaign: Campaign,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
     // in case the campaign is invalid we reimbourse its creator for

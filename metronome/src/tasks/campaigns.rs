@@ -19,7 +19,7 @@ use tokio::task::JoinSet;
 use tracing::Instrument;
 
 use crate::{
-    data_manager::DataManagerClient,
+    data_manager::DataManager,
     db::MetromDb,
     s3::S3,
     subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraph},
@@ -41,13 +41,14 @@ pub enum InnerTaskError {
 pub async fn update_campaigns<
     D: MetromDb,
     S: S3,
+    DM: DataManager,
     A: AmmSubgraphOps,
     B: BlocksSubgraphOps,
     M: MetromSubgraph,
 >(
     db: D,
     s3: Arc<S>,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
     chain_id: BigUint,
     update_schedule: Schedule,
@@ -121,6 +122,7 @@ pub async fn update_campaigns<
             index::index(
                 db.clone(),
                 s3.clone(),
+                data_manager_client.clone(),
                 amm_subgraph_clients.clone(),
                 chain_id.clone(),
                 latest_valid_block.number.clone(),

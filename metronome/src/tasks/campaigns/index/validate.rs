@@ -7,6 +7,7 @@ use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
 
 use crate::{
+    data_manager::DataManager,
     s3::{FetchSpecificationError, S3},
     subgraph::AmmSubgraphOps,
     types::{
@@ -16,8 +17,9 @@ use crate::{
 };
 
 #[tracing::instrument(skip_all)]
-pub async fn validate<S: S3, A: AmmSubgraphOps>(
+pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
     s3: Arc<S>,
+    data_manager_client: Arc<DM>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexedCampaign {
@@ -51,6 +53,13 @@ pub async fn validate<S: S3, A: AmmSubgraphOps>(
                 return mark_indexed_campaign_invalid(indexed_campaign);
             }
         };
+
+        if let Err(err) = data_manager_client
+            .persist_hash(indexed_campaign.specification)
+            .await
+        {
+            tracing::error!(error = ?err, "An error occurred while trying to persist the specification {} for campaign {}, address immediately", indexed_campaign.specification, indexed_campaign.id);
+        }
     }
 
     IndexedCampaign {

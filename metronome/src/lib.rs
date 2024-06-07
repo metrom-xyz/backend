@@ -11,7 +11,7 @@ pub mod utils;
 use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit, sync::Arc};
 
 use cron::Schedule;
-use data_manager::DataManagerClient;
+use data_manager::{DataManager, DataManagerClient};
 use db::MetromDb;
 use ethers::{
     contract::{Multicall, MulticallError, MulticallVersion},
@@ -202,10 +202,10 @@ enum StartChainWatcherError {
     EpochSchedule(#[source] cron::error::Error),
 }
 
-async fn start_chain_campaigns_updater<D: MetromDb, S: S3, A: AmmSubgraphOps>(
+async fn start_chain_campaigns_updater<D: MetromDb, DM: DataManager, S: S3, A: AmmSubgraphOps>(
     db: D,
     s3: Arc<S>,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager_client: Arc<DM>,
     chain_id: BigUint,
     config: ChainConfig,
     metrom_contract: Arc<MetromContract>,
@@ -277,10 +277,10 @@ async fn start_chain_whitelisted_reward_tokens_updater(
     Ok(())
 }
 
-async fn start_chain_tasks<D: MetromDb, S: S3, A: AmmSubgraphOps>(
+async fn start_chain_tasks<D: MetromDb, S: S3, DM: DataManager, A: AmmSubgraphOps>(
     db: D,
     s3: Arc<S>,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager_client: Arc<DM>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
     defillama_client: Arc<DefiLlamaClient>,
     configs: HashMap<BigUint, ChainConfig>,

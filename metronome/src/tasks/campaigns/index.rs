@@ -8,6 +8,7 @@ use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
 use crate::{
+    data_manager::DataManager,
     db::{MetromDb, ReadDbError, WriteDbError},
     s3::S3,
     subgraph::{
@@ -31,9 +32,10 @@ pub enum IndexError {
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn index<D: MetromDb, S: S3, A: AmmSubgraphOps, M: MetromSubgraph>(
+pub async fn index<D: MetromDb, DM: DataManager, S: S3, A: AmmSubgraphOps, M: MetromSubgraph>(
     db: D,
     s3: Arc<S>,
+    data_manager_client: Arc<DM>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
     chain_id: BigUint,
     to_block: BigUint,
@@ -56,8 +58,13 @@ pub async fn index<D: MetromDb, S: S3, A: AmmSubgraphOps, M: MetromSubgraph>(
     let mut join_set = JoinSet::new();
     for indexed_campaign in indexed_campaigns.into_iter() {
         join_set.spawn(
-            validate::validate(s3.clone(), amm_subgraph_clients.clone(), indexed_campaign)
-                .in_current_span(),
+            validate::validate(
+                s3.clone(),
+                data_manager_client.clone(),
+                amm_subgraph_clients.clone(),
+                indexed_campaign,
+            )
+            .in_current_span(),
         );
     }
 
@@ -140,6 +147,7 @@ mod test {
     use mockall::predicate;
 
     use crate::{
+        data_manager::MockDataManager,
         db::MockDb,
         s3::MockS3,
         subgraph::{MockAmmSubgraphClient, MockMetromSubgraph},
@@ -155,6 +163,7 @@ mod test {
         let mocked_s3 = MockS3::new();
         let mocked_metrom_sugbraph_client = MockMetromSubgraph::new();
         let mocked_amm_sugbraph_client = MockAmmSubgraphClient::new();
+        let mocked_data_manager = MockDataManager::new();
 
         let mock_chain_id = chain_id.clone();
         mocked_db.expect_clone().times(1).return_once(|| {
@@ -173,6 +182,7 @@ mod test {
             index(
                 mocked_db,
                 Arc::new(mocked_s3),
+                Arc::new(mocked_data_manager),
                 Arc::new(vec![Arc::new(mocked_amm_sugbraph_client)]),
                 chain_id,
                 "1001".parse::<BigUint>().unwrap(),
@@ -192,6 +202,7 @@ mod test {
         let mocked_s3 = MockS3::new();
         let mut mocked_metrom_sugbraph_client = MockMetromSubgraph::new();
         let mocked_amm_sugbraph_client = MockAmmSubgraphClient::new();
+        let mocked_data_manager = MockDataManager::new();
 
         let from_block = "1234".parse::<BigUint>().unwrap();
         let to_block = "12345".parse::<BigUint>().unwrap();
@@ -226,6 +237,7 @@ mod test {
             index(
                 mocked_db,
                 Arc::new(mocked_s3),
+                Arc::new(mocked_data_manager),
                 Arc::new(vec![Arc::new(mocked_amm_sugbraph_client)]),
                 chain_id,
                 to_block.clone(),
