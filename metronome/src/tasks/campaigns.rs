@@ -19,9 +19,10 @@ use tokio::task::JoinSet;
 use tracing::Instrument;
 
 use crate::{
-    data_manager::DataManagerClient,
+    data_manager::DataManager,
     db::MetromDb,
-    subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraphClient},
+    s3::S3,
+    subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraph},
     types::MetromContract,
     utils::should_process_schedule,
 };
@@ -37,16 +38,24 @@ pub enum InnerTaskError {
 }
 
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
-pub async fn update_campaigns<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
+pub async fn update_campaigns<
+    D: MetromDb,
+    S: S3,
+    DM: DataManager,
+    A: AmmSubgraphOps,
+    B: BlocksSubgraphOps,
+    M: MetromSubgraph,
+>(
     db: D,
-    data_manager_client: Arc<DataManagerClient>,
+    s3: Arc<S>,
+    data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
     chain_id: BigUint,
     update_schedule: Schedule,
     snapshot_schedule: Schedule,
     reorg_offset: BigUint,
     blocks_subgraph_client: Arc<B>,
-    metrom_subgraph_client: Arc<MetromSubgraphClient>,
+    metrom_subgraph_client: Arc<M>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) {
     let mut next_update_time = match update_schedule.upcoming(Utc).next() {
@@ -112,6 +121,9 @@ pub async fn update_campaigns<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphO
         join_set.spawn(
             index::index(
                 db.clone(),
+                s3.clone(),
+                data_manager_client.clone(),
+                amm_subgraph_clients.clone(),
                 chain_id.clone(),
                 latest_valid_block.number.clone(),
                 metrom_subgraph_client.clone(),
@@ -154,6 +166,7 @@ pub async fn update_campaigns<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphO
                 tracing::debug!(old = %next_snapshot_time, new = %snapshot_time, "Updating next snapshot time");
 
                 if let Err(err) = snapshot::snapshot(
+                    next_snapshot_time,
                     db.clone(),
                     data_manager_client.clone(),
                     metrom_contract.clone(),

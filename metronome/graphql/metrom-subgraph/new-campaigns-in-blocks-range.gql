@@ -15,10 +15,10 @@ query NewCampaignsInBlocksRange(
   ) {
     id
     createEvent {
-      chainId
       from
       to
       pool
+      specification
       rewards {
         token {
           address: id

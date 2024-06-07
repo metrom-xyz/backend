@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::NaiveDateTime;
 use ethers::contract::ContractError;
 use metrom_commons::types::{
     claims_to_leaves, Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError,
@@ -12,7 +13,7 @@ use tracing_futures::Instrument;
 
 use crate::{
     contracts::metrom::DistributeRewardsBundle,
-    data_manager::{DataManagerClient, PersistLeavesError},
+    data_manager::{DataManager, PersistLeavesError},
     db::{MetromDb, ReadDbError, WriteDbError},
     types::{MetromContract, Signer},
 };
@@ -32,9 +33,10 @@ pub enum SnapshotError {
 }
 
 #[tracing::instrument(skip_all, fields(chain_id = %chain_id, snapshot_time))]
-pub async fn snapshot<D: MetromDb>(
+pub async fn snapshot<D: MetromDb, DM: DataManager>(
+    time: NaiveDateTime,
     db: D,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
     chain_id: BigUint,
 ) -> Result<(), SnapshotError> {
@@ -58,7 +60,8 @@ pub async fn snapshot<D: MetromDb>(
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
         join_set.spawn(
-            snapshot_campaign(db.clone(), data_manager_client.clone(), campaign).in_current_span(),
+            snapshot_campaign(time, db.clone(), data_manager_client.clone(), campaign)
+                .in_current_span(),
         );
     }
 
@@ -107,6 +110,8 @@ pub async fn snapshot<D: MetromDb>(
 pub enum SnapshotCampaignError {
     #[error("Could not get reward assignments from the database")]
     GetRewardAssignments(#[source] ReadDbError),
+    #[error("Could not get rewards from the database")]
+    GetRewards(#[source] ReadDbError),
     #[error("Could not build a Merkle tree from claims array")]
     BuildMerkleTree(#[source] NewRawMerkleTreeError),
     #[error("Could not persist leaves data through the data manager API")]
@@ -116,27 +121,40 @@ pub enum SnapshotCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, snapshot_time))]
-async fn snapshot_campaign<D: MetromDb>(
+async fn snapshot_campaign<D: MetromDb, DM: DataManager>(
+    time: NaiveDateTime,
     db: D,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager_client: Arc<DM>,
     campaign: Campaign,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
-    let reward_assignments = db
-        .get_campaign_ongoing_reward_assignments(&campaign)
-        .await
-        .map_err(SnapshotCampaignError::GetRewardAssignments)?;
+    // in case the campaign is invalid we reimbourse its creator for
+    // safety reasons
 
-    if reward_assignments.is_empty() {
-        db.update_snapshot(&campaign, vec![], None)
+    let claims = if campaign.valid {
+        let reward_assignments = db
+            .get_campaign_ongoing_reward_assignments(&campaign)
             .await
-            .map_err(SnapshotCampaignError::UpdateDb)?;
-        return Ok(None);
-    }
+            .map_err(SnapshotCampaignError::GetRewardAssignments)?;
 
-    let claims = reward_assignments
-        .into_iter()
-        .map(|assignment| assignment.to_claim())
-        .collect::<Vec<Claim>>();
+        if reward_assignments.is_empty() {
+            db.update_snapshot(time, &campaign, vec![], None)
+                .await
+                .map_err(SnapshotCampaignError::UpdateDb)?;
+            return Ok(None);
+        }
+
+        reward_assignments
+            .into_iter()
+            .map(|assignment| assignment.to_claim())
+            .collect::<Vec<Claim>>()
+    } else {
+        db.get_campaign_rewards(&campaign)
+            .await
+            .map_err(SnapshotCampaignError::GetRewards)?
+            .into_iter()
+            .map(|reward| reward.to_owner_claim())
+            .collect::<Vec<Claim>>()
+    };
 
     let merkle_tree = MerkleTree {
         chain_id: campaign.chain_id.clone(),
@@ -156,7 +174,7 @@ async fn snapshot_campaign<D: MetromDb>(
         data: *leaves_data_hash,
     };
 
-    db.update_snapshot(&campaign, claims, Some(merkle_tree))
+    db.update_snapshot(time, &campaign, claims, Some(merkle_tree))
         .await
         .map_err(SnapshotCampaignError::UpdateDb)?;
     tracing::debug!("Updated campaign snapshot on the database");

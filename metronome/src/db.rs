@@ -14,17 +14,17 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
-        campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
-        rewards,
+        blacklisted_accounts, campaigns, checkpoints, claims, merkle_trees,
+        ongoing_reward_assignments, pools, positions, rewards, whitelisted_accounts,
     },
-    BigUint, Campaign, CampaignWithPool, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment,
-    Pool, Position, Reward,
+    BigUint, BlacklistedAccount, Campaign, CampaignWithPool, Checkpoint, Claim, MerkleTree,
+    OngoingRewardAssignment, Pool, Position, Reward, WhitelistedAccount,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::types::DbConfig;
+use crate::types::{DbConfig, IndexedCampaign};
 
 #[derive(Error, Debug)]
 pub enum ReadDbError {
@@ -42,6 +42,16 @@ pub enum WriteDbError {
     Write(#[source] diesel::result::Error),
 }
 
+struct IndexingAccumulator {
+    pub valid_campaigns: usize,
+    pub invalid_campaigns: usize,
+    pub campaigns: Vec<Campaign>,
+    pub pools: Vec<Pool>,
+    pub rewards: Vec<Reward>,
+    pub whitelisted_accounts: Vec<WhitelistedAccount>,
+    pub blacklisted_accounts: Vec<BlacklistedAccount>,
+}
+
 #[async_trait]
 pub trait MetromDb: Clone + Send + 'static {
     async fn get_chain_checkpoint(
@@ -53,10 +63,8 @@ pub trait MetromDb: Clone + Send + 'static {
         &self,
         chain_id: &BigUint,
         checkpoint_block: &BigUint,
-        new_campaigns: &Vec<Campaign>,
-        new_pools: &Vec<Pool>,
-        new_rewards: &Vec<Reward>,
-    ) -> Result<(), WriteDbError>;
+        indexed_campaigns: Vec<IndexedCampaign>,
+    ) -> Result<(usize, usize), WriteDbError>;
 
     async fn get_updatable_campaign_and_pools(
         &self,
@@ -91,6 +99,7 @@ pub trait MetromDb: Clone + Send + 'static {
 
     async fn update_snapshot(
         &self,
+        time: NaiveDateTime,
         campaign: &Campaign,
         claims: Vec<Claim>,
         merkle_tree: Option<MerkleTree>,
@@ -192,10 +201,41 @@ impl MetromDb for Db {
         &self,
         chain_id: &BigUint,
         checkpoint_block: &BigUint,
-        new_campaigns: &Vec<Campaign>,
-        new_pools: &Vec<Pool>,
-        new_rewards: &Vec<Reward>,
-    ) -> Result<(), WriteDbError> {
+        indexed_campaigns: Vec<IndexedCampaign>,
+    ) -> Result<(usize, usize), WriteDbError> {
+        let accumulator = indexed_campaigns.into_iter().fold(
+            IndexingAccumulator {
+                valid_campaigns: 0,
+                invalid_campaigns: 0,
+                campaigns: vec![],
+                pools: vec![],
+                rewards: vec![],
+                whitelisted_accounts: vec![],
+                blacklisted_accounts: vec![],
+            },
+            |mut accumulator, indexed_campaign| {
+                if indexed_campaign.campaign.valid {
+                    accumulator.valid_campaigns += 1;
+                } else {
+                    accumulator.invalid_campaigns += 1;
+                }
+
+                accumulator.campaigns.push(indexed_campaign.campaign);
+                accumulator.pools.push(indexed_campaign.pool);
+                accumulator
+                    .rewards
+                    .extend(indexed_campaign.rewards.into_iter());
+                accumulator
+                    .whitelisted_accounts
+                    .extend(indexed_campaign.whitelisted_accounts.into_iter());
+                accumulator
+                    .blacklisted_accounts
+                    .extend(indexed_campaign.blacklisted_accounts.into_iter());
+
+                accumulator
+            },
+        );
+
         self.connection_pool
             .get()
             .await
@@ -203,28 +243,30 @@ impl MetromDb for Db {
             .transaction(|tx_connection| {
                 async move {
                     diesel::insert_into(campaigns::table)
-                        .values(new_campaigns)
+                        .values(accumulator.campaigns)
                         .on_conflict_do_nothing()
                         .execute(tx_connection)
                         .await?;
                     diesel::insert_into(pools::table)
-                        .values(new_pools)
+                        .values(accumulator.pools)
                         .on_conflict_do_nothing()
                         .execute(tx_connection)
                         .await?;
                     diesel::insert_into(rewards::table)
-                        .values(new_rewards)
+                        .values(accumulator.rewards)
                         .on_conflict_do_nothing()
                         .execute(tx_connection)
                         .await?;
-                    if new_campaigns.len() > 0 {
-                        tracing::info!(
-                            "Inserted {} new campaigns into the database",
-                            new_campaigns.len()
-                        );
-                    } else {
-                        tracing::info!("No new campaigns to insert into the database");
-                    }
+                    diesel::insert_into(whitelisted_accounts::table)
+                        .values(accumulator.whitelisted_accounts)
+                        .on_conflict_do_nothing()
+                        .execute(tx_connection)
+                        .await?;
+                    diesel::insert_into(blacklisted_accounts::table)
+                        .values(accumulator.blacklisted_accounts)
+                        .on_conflict_do_nothing()
+                        .execute(tx_connection)
+                        .await?;
 
                     diesel::insert_into(checkpoints::table)
                         .values((
@@ -243,7 +285,9 @@ impl MetromDb for Db {
                 .scope_boxed()
             })
             .await
-            .map_err(WriteDbError::Write)
+            .map_err(WriteDbError::Write)?;
+
+        Ok((accumulator.valid_campaigns, accumulator.invalid_campaigns))
     }
 
     async fn get_updatable_campaign_and_pools(
@@ -266,6 +310,7 @@ impl MetromDb for Db {
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
+                    .and(campaigns::valid.eq(true))
                     .and(campaigns::from.le(update_time))
                     .and(
                         campaigns::updated_at
@@ -409,14 +454,19 @@ impl MetromDb for Db {
 
         campaigns::table
             .filter(
-                campaigns::chain_id
-                    .eq(chain_id)
-                    .and(campaigns::updated_at.is_not_null())
-                    .and(
-                        campaigns::snapshotted_at
-                            .is_null()
-                            .or(campaigns::snapshotted_at.lt(campaigns::to.nullable())),
-                    ),
+                campaigns::chain_id.eq(chain_id).and(
+                    (campaigns::valid
+                        .eq(true)
+                        .and(campaigns::updated_at.is_not_null())
+                        .and(
+                            campaigns::snapshotted_at
+                                .is_null()
+                                .or(campaigns::snapshotted_at.lt(campaigns::to.nullable())),
+                        ))
+                    .or(campaigns::valid
+                        .eq(false)
+                        .and(campaigns::snapshotted_at.is_null())),
+                ),
             )
             .select(Campaign::as_select())
             .load(&mut connection)
@@ -448,6 +498,7 @@ impl MetromDb for Db {
 
     async fn update_snapshot(
         &self,
+        snapshot_time: NaiveDateTime,
         campaign: &Campaign,
         updated_claims: Vec<Claim>,
         merkle_tree: Option<MerkleTree>,
@@ -485,13 +536,18 @@ impl MetromDb for Db {
                             .await?;
                     }
 
+                    let invalid_campaign_snapshotted_at = Some(snapshot_time);
                     diesel::update(campaigns::table)
                         .filter(
                             campaigns::chain_id
                                 .eq(&campaign.chain_id)
                                 .and(campaigns::id.eq(&campaign.id)),
                         )
-                        .set(campaigns::snapshotted_at.eq(&campaign.updated_at))
+                        .set(campaigns::snapshotted_at.eq(if campaign.valid {
+                            &campaign.updated_at
+                        } else {
+                            &invalid_campaign_snapshotted_at
+                        }))
                         .execute(tx_connection)
                         .await?;
 
@@ -538,10 +594,8 @@ mockall::mock! {
             &self,
             chain_id: &BigUint,
             checkpoint_block: &BigUint,
-            new_campaigns: &Vec<Campaign>,
-            new_pools: &Vec<Pool>,
-            new_rewards: &Vec<Reward>,
-        ) -> Result<(), WriteDbError>;
+            indexed_campaigns: Vec<IndexedCampaign>
+        ) -> Result<(usize, usize), WriteDbError>;
 
         async fn get_updatable_campaign_and_pools(
             &self,
@@ -577,6 +631,7 @@ mockall::mock! {
 
         async fn update_snapshot(
             &self,
+            snapshot_time: NaiveDateTime,
             campaign: &Campaign,
             claims: Vec<Claim>,
             merkle_tree: Option<MerkleTree>

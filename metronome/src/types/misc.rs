@@ -5,7 +5,10 @@ use ethers::{
     providers::{Http, Provider},
     signers::LocalWallet,
 };
-use metrom_commons::types::{Address, BigInt, BigUint, Bytes};
+use metrom_commons::types::{
+    Address, BigInt, BigUint, BlacklistedAccount, Bytes, Bytes32, Campaign, Pool, Reward,
+    WhitelistedAccount,
+};
 
 use crate::contracts::metrom::Metrom;
 
@@ -17,6 +20,32 @@ pub type MulticallContract = Multicall<Signer>;
 pub struct LightBlock {
     pub number: BigUint,
     pub timestamp: NaiveDateTime,
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexedSubgraphReward {
+    pub token: Address,
+    pub amount: BigUint,
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexedSubgraphCampaign {
+    pub chain_id: BigUint,
+    pub id: Bytes32,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub specification: Bytes32,
+    pub pool_address: Address,
+    pub rewards: Vec<IndexedSubgraphReward>,
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexedCampaign {
+    pub campaign: Campaign,
+    pub pool: Pool,
+    pub rewards: Vec<Reward>,
+    pub whitelisted_accounts: Vec<WhitelistedAccount>,
+    pub blacklisted_accounts: Vec<BlacklistedAccount>,
 }
 
 pub struct PositionUpdate {

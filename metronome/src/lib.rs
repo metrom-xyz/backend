@@ -2,6 +2,7 @@ pub mod constants;
 pub mod contracts;
 pub mod data_manager;
 pub mod db;
+pub mod s3;
 pub mod subgraph;
 pub mod tasks;
 pub mod types;
@@ -10,7 +11,7 @@ pub mod utils;
 use std::{collections::HashMap, env, fs::File, io, path::PathBuf, process::exit, sync::Arc};
 
 use cron::Schedule;
-use data_manager::DataManagerClient;
+use data_manager::{DataManager, DataManagerClient};
 use db::MetromDb;
 use ethers::{
     contract::{Multicall, MulticallError, MulticallVersion},
@@ -23,6 +24,7 @@ use metrom_commons::{
     types::{Address, BigUint},
 };
 use num_traits::ToPrimitive;
+use s3::{S3Client, S3};
 use subgraph::AmmSubgraphOps;
 use thiserror::Error;
 use tokio::{sync::Mutex, task::JoinSet};
@@ -200,9 +202,10 @@ enum StartChainWatcherError {
     EpochSchedule(#[source] cron::error::Error),
 }
 
-async fn start_chain_campaigns_updater<D: MetromDb, A: AmmSubgraphOps>(
+async fn start_chain_campaigns_updater<D: MetromDb, DM: DataManager, S: S3, A: AmmSubgraphOps>(
     db: D,
-    data_manager_client: Arc<DataManagerClient>,
+    s3: Arc<S>,
+    data_manager_client: Arc<DM>,
     chain_id: BigUint,
     config: ChainConfig,
     metrom_contract: Arc<MetromContract>,
@@ -230,6 +233,7 @@ async fn start_chain_campaigns_updater<D: MetromDb, A: AmmSubgraphOps>(
     tracing::info!("Starting chain campaigns watcher for chain id {}", chain_id);
     tasks::update_campaigns(
         db.clone(),
+        s3.clone(),
         data_manager_client.clone(),
         metrom_contract,
         chain_id,
@@ -273,9 +277,10 @@ async fn start_chain_whitelisted_reward_tokens_updater(
     Ok(())
 }
 
-async fn start_chain_tasks<D: MetromDb, A: AmmSubgraphOps>(
+async fn start_chain_tasks<D: MetromDb, S: S3, DM: DataManager, A: AmmSubgraphOps>(
     db: D,
-    data_manager_client: Arc<DataManagerClient>,
+    s3: Arc<S>,
+    data_manager_client: Arc<DM>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
     defillama_client: Arc<DefiLlamaClient>,
     configs: HashMap<BigUint, ChainConfig>,
@@ -306,9 +311,9 @@ async fn start_chain_tasks<D: MetromDb, A: AmmSubgraphOps>(
             |err| tracing::error!(error = ?err, "Could not setup Metrom contract")
         );
 
-        let cloned_db = db.clone();
         join_set.spawn(start_chain_campaigns_updater(
-            cloned_db,
+            db.clone(),
+            s3.clone(),
             data_manager_client.clone(),
             chain_id.clone(),
             chain_config.clone(),
@@ -338,28 +343,30 @@ pub async fn start() {
     ));
     let config = unwrap_or_exit_with_message!(
         get_config().await,
-        |err| tracing::error!(error=?err,"Could not read config")
+        |err| tracing::error!(error = ?err, "Could not read config")
     );
     let amm_subgraph_clients = unwrap_or_exit_with_message!(
         get_amm_subgraph_clients(&config),
-        |err| tracing::error!(error=?err,"Could not get AMM subgraph clients")
+        |err| tracing::error!(error = ?err, "Could not get AMM subgraph clients")
     );
     let data_manager_client = unwrap_or_exit_with_message!(
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
             .await
             .map(Arc::new),
-        |err| tracing::error!(error=?err,"Could not get data manager client")
+        |err| tracing::error!(error = ?err, "Could not get data manager client")
     );
     let db = unwrap_or_exit_with_message!(
         Db::connect(&config.db).await,
-        |err| tracing::error!(error=?err,"Could not get database connection pool")
+        |err| tracing::error!(error = ?err, "Could not get database connection pool")
     );
+    let s3 = Arc::new(S3Client::new(config.s3));
     let defillama_client = unwrap_or_exit_with_message!(
         DefiLlamaClient::new().map(Arc::new),
         |err| tracing::error!(error = ?err,"Could not build DefiLlama client")
     );
     start_chain_tasks(
         db,
+        s3,
         data_manager_client,
         amm_subgraph_clients,
         defillama_client,

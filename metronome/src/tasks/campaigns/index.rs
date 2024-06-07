@@ -1,12 +1,19 @@
+mod validate;
+
 use std::sync::Arc;
 
 use metrom_commons::types::BigUint;
 use thiserror::Error;
+use tokio::task::JoinSet;
+use tracing_futures::Instrument;
 
 use crate::{
+    data_manager::DataManager,
     db::{MetromDb, ReadDbError, WriteDbError},
+    s3::S3,
     subgraph::{
-        FetchMetromDeploymentBlockError, FetchNewCampaingsInBlocksRangeError, MetromSubgraphOps,
+        AmmSubgraphOps, FetchMetromDeploymentBlockError, FetchNewCampaingsInBlocksRangeError,
+        MetromSubgraph,
     },
 };
 
@@ -24,11 +31,12 @@ pub enum IndexError {
     Advance(#[source] WriteDbError),
 }
 
-// TODO: implement specification validation and persistence
-
 #[tracing::instrument(skip_all)]
-pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
+pub async fn index<D: MetromDb, DM: DataManager, S: S3, A: AmmSubgraphOps, M: MetromSubgraph>(
     db: D,
+    s3: Arc<S>,
+    data_manager_client: Arc<DM>,
+    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
     chain_id: BigUint,
     to_block: BigUint,
     metrom_subgraph_client: Arc<M>,
@@ -40,34 +48,45 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
         .map_err(IndexError::ResolveFromBlock)?;
     tracing::debug!("Resolved last checkpoint block: {}", from_block);
 
-    let mut new_campaigns = vec![];
-    let mut new_pools = vec![];
-    let mut new_rewards = vec![];
-
-    let campaigns = metrom_subgraph_client
+    let indexed_campaigns = metrom_subgraph_client
         .fetch_new_campaigns_in_blocks_range(&from_block, &to_block)
         .await
         .map_err(|err| {
             IndexError::FetchNewCampaignsInBlocksRange(from_block.clone(), to_block.clone(), err)
         })?;
 
-    for ((new_campaign, new_pool), new_campaign_rewards) in campaigns.into_iter() {
-        new_campaigns.push(new_campaign);
-        new_pools.push(new_pool);
-        new_rewards.extend(new_campaign_rewards);
+    let mut join_set = JoinSet::new();
+    for indexed_campaign in indexed_campaigns.into_iter() {
+        join_set.spawn(
+            validate::validate(
+                s3.clone(),
+                data_manager_client.clone(),
+                amm_subgraph_clients.clone(),
+                indexed_campaign,
+            )
+            .in_current_span(),
+        );
     }
 
-    db.advance_indexing(
-        &chain_id,
-        &to_block,
-        &new_campaigns,
-        &new_pools,
-        &new_rewards,
-    )
-    .await
-    .map_err(IndexError::Advance)?;
+    let mut indexed_campaigns = vec![];
+    while let Some(join_result) = join_set.join_next().await {
+        match join_result {
+            Err(err) => {
+                tracing::error!(
+                    error = ?err,
+                    "An error occurred while joining a campaign indexing task, address immediately"
+                );
+            }
+            Ok(indexed_campaign) => indexed_campaigns.push(indexed_campaign),
+        };
+    }
 
-    if new_campaigns.is_empty() {
+    let (valid, invalid) = db
+        .advance_indexing(&chain_id, &to_block, indexed_campaigns)
+        .await
+        .map_err(IndexError::Advance)?;
+
+    if valid + invalid == 0 {
         tracing::info!(
             "No new campaigns indexed in range {} to {}",
             from_block,
@@ -75,10 +94,12 @@ pub async fn index<D: MetromDb, M: MetromSubgraphOps>(
         );
     } else {
         tracing::info!(
-            "{} new campaigns indexed in range {} to {}",
-            new_campaigns.len(),
+            "{} new campaigns indexed in range {} to {} ({} valid, {} invalid)",
+            valid + invalid,
             from_block,
-            to_block
+            to_block,
+            valid,
+            invalid
         );
     }
 
@@ -93,7 +114,7 @@ pub enum ResolveFromBlockError {
     FetchMetromDeploymentBlock(#[source] FetchMetromDeploymentBlockError),
 }
 
-pub async fn resolve_from_block<D: MetromDb, M: MetromSubgraphOps>(
+pub async fn resolve_from_block<D: MetromDb, M: MetromSubgraph>(
     db: D,
     chain_id: &BigUint,
     metrom_subgraph_client: Arc<M>,
@@ -125,7 +146,13 @@ mod test {
     use metrom_commons::types::Checkpoint;
     use mockall::predicate;
 
-    use crate::{db::MockDb, subgraph::MockMetromSubgraphClient, types::LightBlock};
+    use crate::{
+        data_manager::MockDataManager,
+        db::MockDb,
+        s3::MockS3,
+        subgraph::{MockAmmSubgraphClient, MockMetromSubgraph},
+        types::LightBlock,
+    };
 
     use super::*;
 
@@ -133,7 +160,10 @@ mod test {
     async fn test_index_resolve_from_block_error() {
         let chain_id = "1".parse::<BigUint>().unwrap();
         let mut mocked_db = MockDb::new();
-        let mocked_metrom_sugbraph_client = MockMetromSubgraphClient::new();
+        let mocked_s3 = MockS3::new();
+        let mocked_metrom_sugbraph_client = MockMetromSubgraph::new();
+        let mocked_amm_sugbraph_client = MockAmmSubgraphClient::new();
+        let mocked_data_manager = MockDataManager::new();
 
         let mock_chain_id = chain_id.clone();
         mocked_db.expect_clone().times(1).return_once(|| {
@@ -151,6 +181,9 @@ mod test {
         assert_matches!(
             index(
                 mocked_db,
+                Arc::new(mocked_s3),
+                Arc::new(mocked_data_manager),
+                Arc::new(vec![Arc::new(mocked_amm_sugbraph_client)]),
                 chain_id,
                 "1001".parse::<BigUint>().unwrap(),
                 Arc::new(mocked_metrom_sugbraph_client),
@@ -166,7 +199,10 @@ mod test {
     async fn test_index_fetch_new_campaigns_in_blocks_range_error() {
         let chain_id = "1".parse::<BigUint>().unwrap();
         let mut mocked_db = MockDb::new();
-        let mut mocked_metrom_sugbraph_client = MockMetromSubgraphClient::new();
+        let mocked_s3 = MockS3::new();
+        let mut mocked_metrom_sugbraph_client = MockMetromSubgraph::new();
+        let mocked_amm_sugbraph_client = MockAmmSubgraphClient::new();
+        let mocked_data_manager = MockDataManager::new();
 
         let from_block = "1234".parse::<BigUint>().unwrap();
         let to_block = "12345".parse::<BigUint>().unwrap();
@@ -193,11 +229,16 @@ mod test {
         mocked_metrom_sugbraph_client
             .expect_fetch_new_campaigns_in_blocks_range()
             .times(1)
-            .return_once(|_, _| Err(FetchNewCampaingsInBlocksRangeError::NoData));
+            .return_once(|_, _| {
+                Box::pin(async { Err(FetchNewCampaingsInBlocksRangeError::NoData) })
+            });
 
         assert_matches!(
             index(
                 mocked_db,
+                Arc::new(mocked_s3),
+                Arc::new(mocked_data_manager),
+                Arc::new(vec![Arc::new(mocked_amm_sugbraph_client)]),
                 chain_id,
                 to_block.clone(),
                 Arc::new(mocked_metrom_sugbraph_client),
@@ -215,7 +256,7 @@ mod test {
     async fn test_resolve_from_block_db_error() {
         let chain_id = "1".parse::<BigUint>().unwrap();
         let mut mocked_db = MockDb::new();
-        let mocked_metrom_sugbraph_client = MockMetromSubgraphClient::new();
+        let mocked_metrom_sugbraph_client = MockMetromSubgraph::new();
 
         mocked_db
             .expect_get_chain_checkpoint()
@@ -240,7 +281,7 @@ mod test {
     async fn test_resolve_from_block_no_checkpoint() {
         let chain_id = "1".parse::<BigUint>().unwrap();
         let mut mocked_db = MockDb::new();
-        let mut mocked_metrom_sugbraph_client = MockMetromSubgraphClient::new();
+        let mut mocked_metrom_sugbraph_client = MockMetromSubgraph::new();
 
         let expected_from_block = "1234".parse::<BigUint>().unwrap();
 
@@ -257,7 +298,7 @@ mod test {
         mocked_metrom_sugbraph_client
             .expect_fetch_metrom_deployment_block()
             .times(1)
-            .return_once(|| Ok(returned_from_block));
+            .return_once(|| Box::pin(async { Ok(returned_from_block) }));
 
         assert_eq!(
             resolve_from_block(
@@ -275,7 +316,7 @@ mod test {
     async fn test_resolve_from_block_with_checkpoint() {
         let chain_id = "1".parse::<BigUint>().unwrap();
         let mut mocked_db = MockDb::new();
-        let mocked_metrom_sugbraph_client = MockMetromSubgraphClient::new();
+        let mocked_metrom_sugbraph_client = MockMetromSubgraph::new();
 
         let expected_from_block = "1234".parse::<BigUint>().unwrap();
 

@@ -140,7 +140,10 @@ mod test {
         // missing quotes
         let value = "1562.19";
         let deserialized: BigDecimal = serde_json::from_str(value).unwrap();
-        assert_eq!(deserialized, value.parse::<BigDecimal>().unwrap());
+        assert_eq!(
+            deserialized.with_scale(2),
+            value.parse::<BigDecimal>().unwrap().with_scale(2)
+        );
 
         // zero
         let value = "0";
@@ -372,22 +375,40 @@ mod test {
         let b = "1".parse::<BigDecimal>().unwrap();
         assert_eq!(a / b, "0".parse::<BigDecimal>().unwrap());
 
-        let a = "0.90".parse::<BigDecimal>().unwrap();
-        let b = "1.00000001".parse::<BigDecimal>().unwrap();
-        assert_eq!(a / b, "0.899999991".parse::<BigDecimal>().unwrap());
+        let a = "0.90".parse::<BigDecimal>().unwrap().with_scale(2);
+        let b = "1.00000001".parse::<BigDecimal>().unwrap().with_scale(8);
+        assert_eq!(
+            (a / b).with_scale(9),
+            "0.899999991".parse::<BigDecimal>().unwrap().with_scale(9)
+        );
 
-        let a = "2.190".parse::<BigDecimal>().unwrap();
-        let b = "1.091".parse::<BigDecimal>().unwrap();
-        assert_eq!(a / b, "1.04734576758".parse::<BigDecimal>().unwrap());
+        let a = "2.190".parse::<BigDecimal>().unwrap().with_scale(3);
+        let b = "1.091".parse::<BigDecimal>().unwrap().with_scale(3);
+        assert_eq!(
+            (a / b).with_scale(11),
+            "2.00733272227"
+                .parse::<BigDecimal>()
+                .unwrap()
+                .with_scale(11)
+        );
 
-        // let mut a = "0.90".parse::<BigDecimal>().unwrap();
-        // let b = "1.00000001".parse::<BigDecimal>().unwrap();
-        // a /= b;
-        // assert_eq!(a, "0.899999991".parse::<BigDecimal>().unwrap());
+        let mut a = "0.90".parse::<BigDecimal>().unwrap().with_scale(2);
+        let b = "1.00000001".parse::<BigDecimal>().unwrap().with_scale(8);
+        a /= b;
+        assert_eq!(
+            a.with_scale(9),
+            "0.899999991".parse::<BigDecimal>().unwrap().with_scale(9)
+        );
 
-        // let mut a = "2.190".parse::<BigDecimal>().unwrap();
-        // let b = "1.091".parse::<BigDecimal>().unwrap();
-        // a /= b;
-        // assert_eq!(a, "1.04734576758".parse::<BigDecimal>().unwrap());
+        let mut a = "2.190".parse::<BigDecimal>().unwrap().with_scale(3);
+        let b = "1.091".parse::<BigDecimal>().unwrap().with_scale(3);
+        a /= b;
+        assert_eq!(
+            a.with_scale(11),
+            "2.00733272227"
+                .parse::<BigDecimal>()
+                .unwrap()
+                .with_scale(11)
+        );
     }
 }

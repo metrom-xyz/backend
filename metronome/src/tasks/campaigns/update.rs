@@ -1,5 +1,4 @@
 mod updater;
-mod utils;
 
 use chrono::NaiveDateTime;
 #[cfg(feature = "cli")]
@@ -13,11 +12,8 @@ use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
 
-use self::{
-    updater::{
-        CampaignStateUpdater, FinalizeError, NewCampaignStateUpdaterError, ProcessUpdateError,
-    },
-    utils::{resolve_amm_subgraph_client, ResolveAmmSubgraphClientError},
+use self::updater::{
+    CampaignStateUpdater, FinalizeError, NewCampaignStateUpdaterError, ProcessUpdateError,
 };
 use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
@@ -105,8 +101,8 @@ pub async fn update<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 
 #[derive(Error, Debug)]
 pub enum UpdateCampaignError {
-    #[error("Could not resolve AMM subgraph client")]
-    ResolveAmmSubgraphClient(#[source] ResolveAmmSubgraphClientError),
+    #[error("Could not resolve AMM subgraph client, invalid AMM {0}")]
+    InvalidAmm(String),
     #[error("Could not activate campaign")]
     ActivateCampaign(#[source] ActivateCampaignError),
     #[error("Could not get positions from database")]
@@ -136,9 +132,11 @@ async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
     blocks_subgraph_client: Arc<B>,
     amm_subgraph_clients: Arc<Vec<Arc<A>>>,
 ) -> Result<(), UpdateCampaignError> {
-    let amm_subgraph_client = resolve_amm_subgraph_client(&pool, amm_subgraph_clients)
-        .await
-        .map_err(UpdateCampaignError::ResolveAmmSubgraphClient)?;
+    let amm_subgraph_client = amm_subgraph_clients
+        .iter()
+        .find(|client| client.amm() == pool.amm)
+        .ok_or(UpdateCampaignError::InvalidAmm(pool.amm.clone()))?
+        .clone();
 
     let (pool_updates_from_timestamp, positions) = if let None = campaign.updated_at {
         activate_campaign(
@@ -254,7 +252,6 @@ async fn activate_campaign<A: AmmSubgraphOps, B: BlocksSubgraphOps>(
 
     campaign.updated_at = Some(campaign.from.clone());
     pool.tick = Some(pool_tick);
-    pool.amm = Some(amm_subgraph_client.amm());
 
     Ok((campaign_activation_block.timestamp, positions))
 }
