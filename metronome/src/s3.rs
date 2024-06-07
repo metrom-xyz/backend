@@ -30,7 +30,7 @@ pub enum FetchSpecificationError {
     Head(Bytes32, #[source] SdkError<HeadObjectError>),
     #[error("Could not fetch content length for existing specification with key {0}")]
     NoContentLength(Bytes32),
-    #[error("The campaign specification is too large: got {0} bytes, expected {MAX_SPECIFICATION_LENGTH}")]
+    #[error("The campaign specification is {0} bytes in size, {MAX_SPECIFICATION_LENGTH} is the maximum allowed")]
     TooLarge(i64),
     #[error("Could not fetch specification with key {0} from S3")]
     Get(Bytes32, #[source] SdkError<GetObjectError>),
