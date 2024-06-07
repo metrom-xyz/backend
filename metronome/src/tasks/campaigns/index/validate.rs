@@ -41,8 +41,13 @@ pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
     if !indexed_campaign.specification.is_zero() {
         match resolve_specification(s3, &indexed_campaign).await {
             Ok(resolved_specification) => {
-                whitelist = resolved_specification.whitelist;
-                blacklist = resolved_specification.blacklist;
+                if let Some(whitelist_set) = resolved_specification.whitelist {
+                    whitelist.extend(whitelist_set.into_iter());
+                }
+
+                if let Some(blacklist_set) = resolved_specification.blacklist {
+                    blacklist.extend(blacklist_set.into_iter());
+                }
             }
             Err(err) => {
                 tracing::error!(
