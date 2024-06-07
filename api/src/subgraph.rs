@@ -12,9 +12,6 @@ pub enum SubgraphClientError {
     InnerClient(#[source] reqwest::Error),
 }
 
-pub use amm::{AmmSubgraphClient, FetchPoolInfoError};
+pub use amm::AmmSubgraphClient;
 
-pub use metrom::{
-    CampaignsOrderBy, CampaignsOrderDirection, FetchSortedPaginatedCampaignsError,
-    MetromSubgraphClient, SubgraphCampaign, SubgraphReward,
-};
+pub use metrom::{CampaignsOrderBy, CampaignsOrderDirection, MetromSubgraphClient};

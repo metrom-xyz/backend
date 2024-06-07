@@ -14,7 +14,7 @@ use governor::{
 use graphql_client::reqwest::post_graphql;
 use metrom_commons::types::{
     Address, AddressFromBytesError, BigUint, BigUintFromBigIntError, Bytes32,
-    Bytes32FromBytesError, Bytes32FromStrError,
+    Bytes32FromBytesError, Bytes32FromStringError,
 };
 use num_traits::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -151,7 +151,7 @@ pub enum FetchClaimedRewardsByCampaignAndAccount {
     #[error("Could not deserialize response")]
     Deserialize(#[source] reqwest::Error),
     #[error("Could not parse campaign id")]
-    ParseCampaignId(#[source] Bytes32FromStrError),
+    ParseCampaignId(#[source] Bytes32FromStringError),
 }
 
 pub struct MetromSubgraphClient {
