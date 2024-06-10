@@ -4,9 +4,24 @@ use std::collections::HashMap;
 use metrom_commons::types::{Address, BigDecimal, BigUint};
 
 #[derive(Debug, Deserialize)]
+pub struct DbConfig {
+    pub connection_string: String,
+    pub ca_certificate_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct DataManagerConfig {
     pub endpoint: String,
     pub jwt: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct S3Config {
+    pub access_key_id: String,
+    pub secret_access_key: String,
+    pub endpoint: String,
+    pub region: String,
+    pub bucket: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -33,7 +48,8 @@ pub struct WhitelistedRewardsConfig {
 }
 
 #[derive(Debug, Deserialize, Clone)]
-pub struct ChainConfig {
+pub struct MetronomeConfig {
+    pub chain_id: BigUint,
     pub update_schedule: String,
     pub snapshot_schedule: String,
     pub reorg_offset: BigUint,
@@ -45,24 +61,9 @@ pub struct ChainConfig {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct DbConfig {
-    pub connection_string: String,
-    pub ca_certificate_path: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct S3Config {
-    pub access_key_id: String,
-    pub secret_access_key: String,
-    pub endpoint: String,
-    pub region: String,
-    pub bucket: String,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct Config {
-    pub s3: S3Config,
     pub db: DbConfig,
     pub data_manager: DataManagerConfig,
-    pub chain_configs: HashMap<BigUint, ChainConfig>,
+    pub s3: S3Config,
+    pub metronome: MetronomeConfig,
 }

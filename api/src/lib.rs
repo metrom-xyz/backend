@@ -7,14 +7,10 @@ mod subgraph;
 mod token_prices_provider;
 mod types;
 
-use std::{collections::HashMap, env, fs::File, io, path::PathBuf, sync::Arc};
+use std::{env, fs::File, path::PathBuf, sync::Arc};
 
-use thiserror::Error;
-use tracing::subscriber::SetGlobalDefaultError;
-use tracing_subscriber::{
-    filter::{FromEnvError, LevelFilter},
-    EnvFilter, FmtSubscriber,
-};
+use subgraph::MetromSubgraphClient;
+use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 use types::Config;
 use warp::Filter;
 
@@ -22,12 +18,12 @@ use crate::{
     db::Db,
     pool_info_provider::PoolInfoProvider,
     routes::{campaigns::GetCampaignsQuery, claims::GetClaimsQuery},
-    subgraph::{AmmSubgraphClient, MetromSubgraphClient},
+    subgraph::AmmSubgraphClient,
     token_prices_provider::TokenPricesProvider,
-    types::{CallContext, ChainContext},
+    types::CallContext,
 };
 
-macro_rules! unwrap_or_exit_with_message {
+macro_rules! unwrap_res_or_exit_with_message {
     ($res:expr, $before_exit:expr) => {{
         let result = $res;
         if let Err(err) = result {
@@ -39,19 +35,25 @@ macro_rules! unwrap_or_exit_with_message {
     }};
 }
 
-#[derive(Error, Debug)]
-enum SetupTracingError {
-    #[error("Could not setup env filter")]
-    EnvFilter(#[source] FromEnvError),
-    #[error("Could not setup global default subscriber")]
-    Subscriber(#[source] SetGlobalDefaultError),
+macro_rules! unwrap_opt_or_exit_with_message {
+    ($res:expr, $before_exit:expr) => {{
+        let result = $res;
+        if let None = result {
+            $before_exit;
+            std::process::exit(1);
+        } else {
+            result.unwrap()
+        }
+    }};
 }
 
-fn setup_tracing() -> Result<(), SetupTracingError> {
-    let tracing_env_filter = EnvFilter::builder()
-        .with_default_directive(LevelFilter::INFO.into())
-        .from_env()
-        .map_err(SetupTracingError::EnvFilter)?;
+fn setup_tracing() {
+    let tracing_env_filter = unwrap_res_or_exit_with_message!(
+        EnvFilter::builder()
+            .with_default_directive(LevelFilter::INFO.into())
+            .from_env(),
+        |err| println!("Could not setup tracing env filter: {err:?}")
+    );
 
     let subscriber = FmtSubscriber::builder()
         .json()
@@ -62,100 +64,81 @@ fn setup_tracing() -> Result<(), SetupTracingError> {
         .with_ansi(true)
         .finish();
 
-    tracing::subscriber::set_global_default(subscriber).map_err(SetupTracingError::Subscriber)
+    unwrap_res_or_exit_with_message!(
+        tracing::subscriber::set_global_default(subscriber),
+        |err| println!("Could not setup global subscriber for tracing purposes: {err:?}")
+    )
 }
 
-#[derive(Error, Debug)]
-enum GetConfigError {
-    #[error("Could not get base project dir")]
-    ProjectDir,
-    #[error("Could not open config file")]
-    Open(#[source] io::Error),
-    #[error("Could not deserialize config")]
-    Deserialize(#[source] serde_yaml::Error),
-}
-
-async fn get_config() -> Result<Config, GetConfigError> {
+async fn get_config() -> Config {
     let path = if let Some(alt_config_path) = env::var("CONFIG_PATH").ok() {
         let mut path = PathBuf::new();
         path.push(alt_config_path);
         path
     } else {
-        directories::ProjectDirs::from("xyz", "metrom", "backend")
-            .map(|dirs| PathBuf::from(dirs.config_dir()))
-            .ok_or(GetConfigError::ProjectDir)?
+        unwrap_opt_or_exit_with_message!(
+            directories::ProjectDirs::from("xyz", "metrom", "backend")
+                .map(|dirs| PathBuf::from(dirs.config_dir())),
+            tracing::error!("Could not get base project directory")
+        )
     };
 
-    tracing::info!(path = path.to_str(), "Reading config");
-    let file = File::open(path).map_err(GetConfigError::Open)?;
+    let path = unwrap_opt_or_exit_with_message!(
+        path.to_str(),
+        tracing::error!("Could not convert config path to string")
+    );
 
-    serde_yaml::from_reader(file).map_err(GetConfigError::Deserialize)
-}
-
-pub async fn start() {
-    unwrap_or_exit_with_message!(setup_tracing(), |err| println!(
-        "Could not setup tracing: {:?}",
+    tracing::info!("Reading config at path {}", path);
+    let file = unwrap_res_or_exit_with_message!(File::open(path), |err| tracing::error!(
+        "Could not open config file at path {}: {:?}",
+        path,
         err
     ));
 
-    let config = unwrap_or_exit_with_message!(
-        get_config().await,
-        |err| tracing::error!(error=?err,"Could not read config")
-    );
+    unwrap_res_or_exit_with_message!(serde_yaml::from_reader(file), |err| tracing::error!(
+        "Could not deserialize config file at path {}: {:?}",
+        path,
+        err
+    ))
+}
 
-    let db = unwrap_or_exit_with_message!(
+pub async fn start() {
+    setup_tracing();
+
+    let config = get_config().await;
+
+    let db = unwrap_res_or_exit_with_message!(
         Db::connect(&config.db).await,
         |err| tracing::error!(error=?err, "Could not get database connection pool")
     );
 
-    let token_prices_provider = unwrap_or_exit_with_message!(
+    let token_prices_provider = unwrap_res_or_exit_with_message!(
         TokenPricesProvider::new(),
         |err| tracing::error!(error=?err, "Could not get token prices provider")
     );
 
-    let mut chain_call_contexts = HashMap::<String, CallContext>::new();
-    for (chain_id, chain_config) in config.chain_configs {
-        let metrom_subgraph_client = unwrap_or_exit_with_message!(
-            MetromSubgraphClient::new(chain_config.subgraphs.metrom).map(Arc::new),
-            |err| tracing::error!(error= ?err, "Could not instantiate Metrom subgraph client")
-        );
+    let metrom_subgraph_client = unwrap_res_or_exit_with_message!(
+        MetromSubgraphClient::new(config.api.subgraphs.metrom).map(Arc::new),
+        |err| tracing::error!(error= ?err, "Could not instantiate Metrom subgraph client")
+    );
 
-        let mut amm_subgraph_clients = vec![];
-        for (amm, url) in chain_config.subgraphs.amms.into_iter() {
-            amm_subgraph_clients.push(
-                unwrap_or_exit_with_message!(
-                    AmmSubgraphClient::new(amm.clone(), url.clone()).map(Arc::new),
-                    |err| tracing::error!(error = ?err, amm, "Could not instantiate subgraph client for AMM")
-                ),
-            );
-        }
-
-        chain_call_contexts.insert(
-            chain_config.name.clone(),
-            CallContext {
-                chain: ChainContext {
-                    id: chain_id,
-                    name: chain_config.name,
-                },
-                db: db.clone(),
-                metrom_subgraph_client,
-                pool_info_provider: PoolInfoProvider::new(amm_subgraph_clients),
-                token_prices_provider: token_prices_provider.clone(),
-                token_defillama_ids: chain_config.token_defillama_ids.unwrap_or(HashMap::new()),
-            },
+    let mut amm_subgraph_clients = vec![];
+    for (amm, url) in config.api.subgraphs.amms.into_iter() {
+        let client = unwrap_res_or_exit_with_message!(
+            AmmSubgraphClient::new(amm.clone(), url.clone()).map(Arc::new),
+            |err| tracing::error!(error = ?err, amm, "Could not instantiate subgraph client for AMM")
         );
+        amm_subgraph_clients.push(client);
     }
 
-    let base = warp::path::param::<String>().and_then(move |passed_chain_name| {
-        let maybe_call_context = chain_call_contexts.get(&passed_chain_name).cloned();
-        async move {
-            if let Some(call_context) = maybe_call_context {
-                Ok(call_context)
-            } else {
-                Err(warp::reject::not_found())
-            }
-        }
-    });
+    let call_context = CallContext {
+        chain: config.api.chain,
+        db,
+        metrom_subgraph_client,
+        pool_info_provider: PoolInfoProvider::new(amm_subgraph_clients),
+        token_prices_provider: token_prices_provider.clone(),
+        token_defillama_ids: config.api.token_defillama_ids,
+    };
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -163,26 +146,27 @@ pub async fn start() {
         .allow_header("Content-Type")
         .max_age(600);
 
-    let get_claims = base
-        .clone()
-        .and(warp::get())
+    let cloned_call_context = call_context.clone();
+    let get_claims = warp::get()
         .and(warp::path("claims"))
         .and(warp::path::end())
+        .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetClaimsQuery>())
         .and_then(routes::claims::get_claims);
 
-    let get_campaigns = base
-        .clone()
-        .and(warp::get())
+    let cloned_call_context = call_context.clone();
+    let get_campaigns = warp::get()
         .and(warp::path("campaigns"))
         .and(warp::path::end())
+        .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetCampaignsQuery>())
         .and_then(routes::campaigns::get_campaigns);
 
-    let get_whitelisted_reward_token = base
-        .and(warp::get())
+    let cloned_call_context = call_context.clone();
+    let get_whitelisted_reward_token = warp::get()
         .and(warp::path("whitelisted-reward-tokens"))
         .and(warp::path::end())
+        .and(warp::any().map(move || cloned_call_context.clone()))
         .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
 
     warp::serve(

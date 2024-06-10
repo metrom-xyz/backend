@@ -12,7 +12,7 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{claims, merkle_trees},
-    Address, BigUint, Bytes32, Claim, MerkleTree,
+    Address, Bytes32, Claim, MerkleTree,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -34,7 +34,6 @@ pub enum GetClaimsDataInChainByAddressError {
 pub trait MetromDb: Clone + Send + 'static {
     async fn get_claims_data_in_chain_by_address(
         &self,
-        chain_id: &BigUint,
         address: &Address,
     ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError>;
 }
@@ -114,7 +113,6 @@ impl Db {
 impl MetromDb for Db {
     async fn get_claims_data_in_chain_by_address(
         &self,
-        chain_id: &BigUint,
         address: &Address,
     ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError> {
         let mut connection = self
@@ -124,11 +122,7 @@ impl MetromDb for Db {
             .map_err(GetClaimsDataInChainByAddressError::Connect)?;
 
         let user_claims: Vec<Claim> = claims::table
-            .filter(
-                claims::chain_id
-                    .eq(chain_id)
-                    .and(claims::account.eq(address)),
-            )
+            .filter(claims::account.eq(address))
             .select(Claim::as_select())
             .load(&mut connection)
             .await
@@ -144,11 +138,7 @@ impl MetromDb for Db {
         );
 
         let merkle_trees: Vec<MerkleTree> = merkle_trees::table
-            .filter(
-                merkle_trees::chain_id
-                    .eq(chain_id)
-                    .and(merkle_trees::campaign_id.eq_any(claims_by_campaign_id.keys())),
-            )
+            .filter(merkle_trees::campaign_id.eq_any(claims_by_campaign_id.keys()))
             .select(MerkleTree::as_select())
             .load(&mut connection)
             .await

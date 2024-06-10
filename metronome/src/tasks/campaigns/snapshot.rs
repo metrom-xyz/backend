@@ -32,18 +32,17 @@ pub enum SnapshotError {
     BatchUpdate(#[source] ContractError<Signer>),
 }
 
-#[tracing::instrument(skip_all, fields(chain_id = %chain_id, snapshot_time))]
+#[tracing::instrument(skip_all, fields(snapshot_time))]
 pub async fn snapshot<D: MetromDb, DM: DataManager>(
     time: NaiveDateTime,
     db: D,
     data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
-    chain_id: BigUint,
 ) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
     let snapshottable_campaigns = db
-        .get_snapshottable_campaigns(&chain_id)
+        .get_snapshottable_campaigns()
         .await
         .map_err(SnapshotError::GetSnapshottableCampaigns)?;
 
@@ -145,19 +144,18 @@ async fn snapshot_campaign<D: MetromDb, DM: DataManager>(
 
         reward_assignments
             .into_iter()
-            .map(|assignment| assignment.to_claim())
+            .map(|assignment| assignment.into())
             .collect::<Vec<Claim>>()
     } else {
         db.get_campaign_rewards(&campaign)
             .await
             .map_err(SnapshotCampaignError::GetRewards)?
             .into_iter()
-            .map(|reward| reward.to_owner_claim())
+            .map(|reward| reward.into())
             .collect::<Vec<Claim>>()
     };
 
     let merkle_tree = MerkleTree {
-        chain_id: campaign.chain_id.clone(),
         campaign_id: campaign.id.clone(),
         data: RawMerkleTree::from_claims(&claims)
             .map_err(SnapshotCampaignError::BuildMerkleTree)?,

@@ -86,7 +86,6 @@ pub trait MetromSubgraph: Send + Sync + 'static {
 }
 
 pub struct MetromSubgraphClient {
-    pub chain_id: BigUint,
     url: reqwest::Url,
     inner: Arc<reqwest::Client>,
     rate_limiter:
@@ -94,12 +93,8 @@ pub struct MetromSubgraphClient {
 }
 
 impl MetromSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(
-        chain_id: BigUint,
-        url: U,
-    ) -> Result<Self, SubgraphClientError> {
+    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
         Ok(Self {
-            chain_id,
             inner: Arc::new(
                 reqwest::Client::builder()
                     .timeout(SUBGRAPH_TIMEOUT)
@@ -254,7 +249,6 @@ impl MetromSubgraph for MetromSubgraphClient {
                     .map_err(FetchNewCampaingsInBlocksRangeError::ConvertSpecification)?;
 
                 indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
-                    chain_id: self.chain_id.clone(),
                     id: campaign_id,
                     from: from,
                     to: to,

@@ -198,7 +198,6 @@ mod test {
     fn test_claim_hash() {
         assert_eq!(
             hash_claim(&Claim {
-                chain_id: "1".parse::<BigUint>().unwrap(),
                 campaign_id: "0x01".parse::<Bytes32>().unwrap(),
                 account: "0x0000000000000000000000000000000000000001"
                     .parse::<Address>()
@@ -217,7 +216,6 @@ mod test {
     #[test]
     fn test_merkle_tree_1_leaf() {
         let claim = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
@@ -242,7 +240,6 @@ mod test {
     #[test]
     fn test_merkle_tree_2_leaves() {
         let claim1 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
@@ -254,7 +251,6 @@ mod test {
         };
 
         let claim2 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
@@ -279,7 +275,6 @@ mod test {
     #[test]
     fn test_merkle_tree_3_leaves() {
         let claim1 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
@@ -291,7 +286,6 @@ mod test {
         };
 
         let claim2 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
@@ -303,7 +297,6 @@ mod test {
         };
 
         let claim3 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
@@ -328,7 +321,6 @@ mod test {
     #[test]
     fn test_merkle_tree_get_proof_1_leaf() {
         let claim1 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
@@ -348,7 +340,6 @@ mod test {
     #[test]
     fn test_merkle_tree_get_proof_2_leaves() {
         let claim1 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
@@ -360,7 +351,6 @@ mod test {
         };
 
         let claim2 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
@@ -381,7 +371,6 @@ mod test {
     #[test]
     fn test_merkle_tree_get_proof_3_leaves() {
         let claim1 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
@@ -393,7 +382,6 @@ mod test {
         };
 
         let claim2 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
@@ -405,7 +393,6 @@ mod test {
         };
 
         let claim3 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
@@ -429,7 +416,6 @@ mod test {
     #[test]
     fn test_merkle_tree_get_proof_4_leaves() {
         let claim1 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
@@ -441,7 +427,6 @@ mod test {
         };
 
         let claim2 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
@@ -453,7 +438,6 @@ mod test {
         };
 
         let claim3 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
@@ -465,7 +449,6 @@ mod test {
         };
 
         let claim4 = Claim {
-            chain_id: "1".parse::<BigUint>().unwrap(),
             campaign_id: "0x01".parse::<Bytes32>().unwrap(),
             account: "0x0000000000000000000000000000000000000007"
                 .parse::<Address>()

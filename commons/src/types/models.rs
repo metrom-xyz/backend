@@ -15,22 +15,23 @@ use super::{
     raw_merkle_tree::RawMerkleTree,
 };
 
+pub const CHECKPOINT_ID: i32 = 1;
+
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = checkpoints)]
-#[diesel(primary_key(chain_id))]
+#[diesel(primary_key(id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Checkpoint {
-    pub chain_id: BigUint,
+    pub id: i32,
     pub block_number: BigUint,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = campaigns)]
-#[diesel(primary_key(chain_id, id))]
+#[diesel(primary_key(id))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Campaign {
-    pub chain_id: BigUint,
     pub id: Bytes32,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
@@ -41,11 +42,10 @@ pub struct Campaign {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = pools)]
-#[diesel(primary_key(campaign_chain_id, campaign_id, address))]
+#[diesel(primary_key(campaign_id, address))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Pool {
-    pub campaign_chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub address: Address,
     pub amm: String,
@@ -56,19 +56,17 @@ pub type CampaignWithPool = (Campaign, Pool);
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = rewards)]
-#[diesel(primary_key(chain_id, campaign_id, token))]
+#[diesel(primary_key(campaign_id, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Reward {
-    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub token: Address,
     pub amount: BigUint,
 }
 
-impl Reward {
-    pub fn to_owner_claim(self) -> Claim {
+impl Into<Claim> for Reward {
+    fn into(self) -> Claim {
         Claim {
-            chain_id: self.chain_id,
             campaign_id: self.campaign_id,
             account: Address::zero(),
             token: self.token,
@@ -79,10 +77,9 @@ impl Reward {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = positions)]
-#[diesel(primary_key(chain_id, campaign_id, id))]
+#[diesel(primary_key(campaign_id, id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Position {
-    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub id: Bytes,
     pub owner: Address,
@@ -100,20 +97,18 @@ impl Position {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = ongoing_reward_assignments)]
-#[diesel(primary_key(chain_id, campaign_id, account, token))]
+#[diesel(primary_key(campaign_id, account, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct OngoingRewardAssignment {
-    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub account: Address,
     pub token: Address,
     pub amount: BigUint,
 }
 
-impl OngoingRewardAssignment {
-    pub fn to_claim(self) -> Claim {
+impl Into<Claim> for OngoingRewardAssignment {
+    fn into(self) -> Claim {
         Claim {
-            chain_id: self.chain_id,
             campaign_id: self.campaign_id,
             account: self.account,
             token: self.token,
@@ -124,10 +119,9 @@ impl OngoingRewardAssignment {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = claims)]
-#[diesel(primary_key(chain_id, campaign_id, account, token))]
+#[diesel(primary_key(campaign_id, account, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Claim {
-    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub account: Address,
     pub token: Address,
@@ -136,30 +130,27 @@ pub struct Claim {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = merkle_trees)]
-#[diesel(primary_key(chain_id, campaign_id))]
+#[diesel(primary_key(campaign_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct MerkleTree {
-    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub data: RawMerkleTree,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = whitelisted_accounts)]
-#[diesel(primary_key(chain_id, campaign_id, address))]
+#[diesel(primary_key(campaign_id, address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct WhitelistedAccount {
-    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub address: Address,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = blacklisted_accounts)]
-#[diesel(primary_key(chain_id, campaign_id, address))]
+#[diesel(primary_key(campaign_id, address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct BlacklistedAccount {
-    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub address: Address,
 }

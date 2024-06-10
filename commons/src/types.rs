@@ -34,3 +34,4 @@ pub use models::Pool;
 pub use models::Position;
 pub use models::Reward;
 pub use models::WhitelistedAccount;
+pub use models::CHECKPOINT_ID;

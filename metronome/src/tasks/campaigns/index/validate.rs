@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use metrom_commons::types::{
     Address, BlacklistedAccount, Campaign, Pool, Reward, WhitelistedAccount,
@@ -9,7 +9,7 @@ use tokio::task::{JoinError, JoinSet};
 use crate::{
     data_manager::DataManager,
     s3::{FetchSpecificationError, S3},
-    subgraph::AmmSubgraphOps,
+    subgraph::AmmSubgraph,
     types::{
         IndexedCampaign, IndexedSubgraphCampaign, ValidateSpecificationError,
         ValidatedSpecification,
@@ -17,10 +17,10 @@ use crate::{
 };
 
 #[tracing::instrument(skip_all)]
-pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
+pub async fn validate<S: S3, DM: DataManager, AS: AmmSubgraph>(
     s3: Arc<S>,
     data_manager_client: Arc<DM>,
-    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
+    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexedCampaign {
     let amm = match resolve_amm(amm_subgraph_clients, &indexed_campaign).await {
@@ -69,7 +69,6 @@ pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
 
     IndexedCampaign {
         campaign: Campaign {
-            chain_id: indexed_campaign.chain_id.clone(),
             id: indexed_campaign.id,
             from: indexed_campaign.from,
             to: indexed_campaign.to,
@@ -78,7 +77,6 @@ pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
             snapshotted_at: None,
         },
         pool: Pool {
-            campaign_chain_id: indexed_campaign.chain_id.clone(),
             campaign_id: indexed_campaign.id.clone(),
             address: indexed_campaign.pool_address,
             amm,
@@ -88,7 +86,6 @@ pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
             .rewards
             .into_iter()
             .map(|reward| Reward {
-                chain_id: indexed_campaign.chain_id.clone(),
                 campaign_id: indexed_campaign.id.clone(),
                 token: reward.token,
                 amount: reward.amount,
@@ -97,7 +94,6 @@ pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
         whitelisted_accounts: whitelist
             .into_iter()
             .map(|address| WhitelistedAccount {
-                chain_id: indexed_campaign.chain_id.clone(),
                 campaign_id: indexed_campaign.id.clone(),
                 address,
             })
@@ -105,7 +101,6 @@ pub async fn validate<S: S3, DM: DataManager, A: AmmSubgraphOps>(
         blacklisted_accounts: blacklist
             .into_iter()
             .map(|address| BlacklistedAccount {
-                chain_id: indexed_campaign.chain_id.clone(),
                 campaign_id: indexed_campaign.id.clone(),
                 address,
             })
@@ -144,29 +139,21 @@ pub enum ResolveAmmError {
 }
 
 #[tracing::instrument(skip_all)]
-async fn resolve_amm<A: AmmSubgraphOps>(
-    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
+async fn resolve_amm<AS: AmmSubgraph>(
+    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<String, ResolveAmmError> {
     let mut join_set = JoinSet::new();
-    for subgraph_client in amm_subgraph_clients.iter() {
-        if subgraph_client.chain_id() != indexed_campaign.chain_id {
-            continue;
-        }
-        let subgraph_client = subgraph_client.clone();
+    for (amm, amm_subgraph_client) in amm_subgraph_clients.iter() {
+        let amm = amm.clone();
+        let amm_subgraph_client = amm_subgraph_client.clone();
         let pool_address = indexed_campaign.pool_address;
         join_set.spawn(async move {
-            subgraph_client
+            amm_subgraph_client
                 .fetch_owns_pool(&pool_address)
                 .await
                 .ok()
-                .map(|owned| {
-                    if owned {
-                        Some(subgraph_client.amm())
-                    } else {
-                        None
-                    }
-                })
+                .map(|owned| if owned { Some(amm) } else { None })
         });
     }
 
@@ -175,7 +162,7 @@ async fn resolve_amm<A: AmmSubgraphOps>(
             .map_err(|err| ResolveAmmError::FetchOwnsPool(indexed_campaign.pool_address, err))?;
 
         if let Some(Some(amm)) = res {
-            return Ok(amm);
+            return Ok(amm.clone());
         }
     }
 
@@ -185,7 +172,6 @@ async fn resolve_amm<A: AmmSubgraphOps>(
 fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexedCampaign {
     IndexedCampaign {
         campaign: Campaign {
-            chain_id: campaign.chain_id.clone(),
             id: campaign.id,
             from: campaign.from,
             to: campaign.to,
@@ -194,7 +180,6 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexedCa
             snapshotted_at: None,
         },
         pool: Pool {
-            campaign_chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id,
             address: campaign.pool_address,
             amm: "n/a".into(),
@@ -204,7 +189,6 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexedCa
             .rewards
             .into_iter()
             .map(|reward| Reward {
-                chain_id: campaign.chain_id.clone(),
                 campaign_id: campaign.id,
                 token: reward.token,
                 amount: reward.amount.clone(),

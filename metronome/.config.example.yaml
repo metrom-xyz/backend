@@ -4,26 +4,32 @@ db:
 data_manager:
   endpoint: http://127.0.0.1:10229
   jwt: foo
-chain_configs:
+s3:
+  access_key_id: "foo"
+  secret_access_key: "foo"
+  endpoint: "https://foo.bar"
+  region: "us-east-1"
+  bucket: "metrom-data"
+metronome:
   # celo alfajores
-  44787:
+  chain_id: 44787
+  update_schedule: "*/10 * * * * *"
+  snapshot_schedule: "*/30 * * * * *"
+  reorg_offset: 10
+  rpc_url: https://alfajores-forno.celo-testnet.org
+  metrom_contract_address: 0x0000000000000000000000000000000000000000
+  updater_private_key: 0x0000000000000000000000000000000000000000000000000000000000000001
+  subgraphs:
+    metrom: https://api.studio.thegraph.com/query/68570/metrom-celo-alfajores/version/latest
+    blocks: https://api.studio.thegraph.com/query/68570/metrom-blocks-celo-alfajores/version/latest
+    amms:
+      uniswap-v3: https://api.studio.thegraph.com/query/68570/metrom-uni-v3-celo-alfajores/version/latest
+  whitelisted_rewards:
     update_schedule: "*/10 * * * * *"
-    snapshot_schedule: "*/30 * * * * *"
-    reorg_offset: 10
-    rpc_url: https://alfajores-forno.celo-testnet.org
-    metrom_contract_address: 0x0000000000000000000000000000000000000000
-    updater_private_key: 0x0000000000000000000000000000000000000000000000000000000000000001
-    subgraphs:
-      metrom: https://api.studio.thegraph.com/query/68570/metrom-celo-alfajores/version/latest
-      blocks: https://api.studio.thegraph.com/query/68570/metrom-blocks-celo-alfajores/version/latest
-      amms:
-        uniswap-v3: https://api.studio.thegraph.com/query/68570/metrom-uni-v3-celo-alfajores/version/latest
-    whitelisted_rewards:
-      update_schedule: "*/10 * * * * *"
-      multicall_address: 0x0000000000000000000000000000000000000000
-      tokens:
-        - address: 0x94373a4919B3240D86eA41593D5eBa789FEF3848
-          decimals: 18
-          defillama_id: coingecko:ethereum
-          minimum_update_percentage_change: 0.05
-          desired_usd_hourly_rate: 100
+    multicall_address: 0x0000000000000000000000000000000000000000
+    tokens:
+      - address: 0x94373a4919B3240D86eA41593D5eBa789FEF3848
+        decimals: 18
+        defillama_id: coingecko:ethereum
+        minimum_update_percentage_change: 0.05
+        desired_usd_hourly_rate: 100

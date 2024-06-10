@@ -35,7 +35,6 @@ struct Reward {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PoolInfoWithChainId {
-    pub chain_id: u32,
     pub address: Address,
     pub amm: String,
     pub token0: Token,
@@ -52,9 +51,9 @@ struct Campaign {
     pub from: i64,
     pub to: i64,
     pub pool: PoolInfoWithChainId,
-    pub specification: Bytes32,
-    pub root: Bytes32,
-    pub data: Bytes32,
+    pub specification: Option<Bytes32>,
+    pub root: Option<Bytes32>,
+    pub data: Option<Bytes32>,
     pub rewards_usd_value: Option<BigDecimal>,
     pub apr: Option<BigDecimal>,
     pub rewards: Vec<Reward>,
@@ -194,15 +193,14 @@ pub async fn get_campaigns(
                 from: subgraph_campaign.from.timestamp(),
                 to: subgraph_campaign.to.timestamp(),
                 pool: PoolInfoWithChainId {
-                    chain_id: subgraph_campaign.chain_id,
                     address: pool_info.address,
                     amm: pool_info.amm.clone(),
                     token0: pool_info.token0.clone(),
                     token1: pool_info.token1.clone(),
                 },
-                specification: subgraph_campaign.specification,
-                root: subgraph_campaign.root,
-                data: subgraph_campaign.data,
+                specification: resolve_bytes32(subgraph_campaign.specification),
+                root: resolve_bytes32(subgraph_campaign.root),
+                data: resolve_bytes32(subgraph_campaign.data),
                 rewards_usd_value: if rewards_usd_value.is_zero() {
                     None
                 } else {
@@ -239,6 +237,14 @@ fn reward_token_address_to_defillama_id(
         token_address,
         campaign_id
             );
-        format!("{}:{}", call_context.chain.name.clone(), token_address)
+        format!("{}:{}", call_context.chain.clone(), token_address)
+    }
+}
+
+fn resolve_bytes32(value: Bytes32) -> Option<Bytes32> {
+    if value.is_zero() {
+        None
+    } else {
+        Some(value)
     }
 }

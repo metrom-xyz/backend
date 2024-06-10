@@ -3,7 +3,7 @@ mod config;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use metrom_commons::types::{Address, BigUint};
+use metrom_commons::types::Address;
 
 pub use config::Config;
 pub use config::DbConfig;
@@ -15,14 +15,8 @@ use crate::subgraph::MetromSubgraphClient;
 use crate::token_prices_provider::TokenPricesProvider;
 
 #[derive(Clone)]
-pub struct ChainContext {
-    pub id: BigUint,
-    pub name: String,
-}
-
-#[derive(Clone)]
 pub struct CallContext {
-    pub chain: ChainContext,
+    pub chain: String,
     pub db: Db,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
     pub pool_info_provider: PoolInfoProvider,

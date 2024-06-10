@@ -13,6 +13,8 @@ use metrom_commons::{
     traits::ToPrimitive,
     types::{BigUint, BigUintFromBigIntError},
 };
+#[cfg(test)]
+use mockall::automock;
 use thiserror::Error;
 
 use super::{
@@ -78,7 +80,8 @@ pub enum FetchBlockTimestampError {
 }
 
 #[async_trait]
-pub trait AsyncBlocksSubgraphOps {
+#[cfg_attr(test, automock)]
+pub trait BlocksSubgraph: Send + Sync + 'static {
     async fn fetch_latest_block(
         &self,
         offset: &BigUint,
@@ -95,8 +98,6 @@ pub trait AsyncBlocksSubgraphOps {
         number: &BigUint,
     ) -> Result<NaiveDateTime, FetchBlockTimestampError>;
 }
-
-pub trait BlocksSubgraphOps: AsyncBlocksSubgraphOps + Send + Sync + 'static {}
 
 pub struct BlocksSubgraphClient {
     inner: reqwest::Client,
@@ -121,10 +122,8 @@ impl BlocksSubgraphClient {
     }
 }
 
-impl BlocksSubgraphOps for BlocksSubgraphClient {}
-
 #[async_trait]
-impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
+impl BlocksSubgraph for BlocksSubgraphClient {
     async fn fetch_latest_block(
         &self,
         offset: &BigUint,
@@ -253,31 +252,5 @@ impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
         let raw_timestamp = raw_block.timestamp.to_string();
         NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
             .map_err(|err| FetchBlockTimestampError::ParseTime(raw_timestamp, err))
-    }
-}
-
-#[cfg(test)]
-mockall::mock! {
-    pub BlocksSubgraphClient {}
-
-    impl BlocksSubgraphOps for BlocksSubgraphClient {}
-
-    #[async_trait]
-    impl AsyncBlocksSubgraphOps for BlocksSubgraphClient {
-        async fn fetch_latest_block(
-            &self,
-            offset: &BigUint,
-        ) -> Result<LightBlock, FetchLatestBlockError>;
-
-        async fn fetch_block_at(
-            &self,
-            timestamp: NaiveDateTime,
-        ) -> Result<LightBlock, FetchBlockAtError>;
-
-        #[cfg(feature = "cli")]
-        async fn fetch_block_timestamp(
-            &self,
-            number: &BigUint,
-        ) -> Result<NaiveDateTime, FetchBlockTimestampError>;
     }
 }
