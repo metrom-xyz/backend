@@ -19,7 +19,6 @@ query SortedPaginatedCampaigns(
     pendingOwner
     from
     to
-    chainId
     pool
     specification
     root

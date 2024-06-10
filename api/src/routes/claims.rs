@@ -36,7 +36,7 @@ pub async fn get_claims(
 ) -> Result<Box<dyn Reply>, Rejection> {
     let claims_data = match call_context
         .db
-        .get_claims_data_in_chain_by_address(&call_context.chain.id, &query.address)
+        .get_claims_data_in_chain_by_address(&query.address)
         .await
     {
         Ok(data) => data,

@@ -56,7 +56,6 @@ pub struct SubgraphCampaign {
     pub pending_owner: Address,
     pub from: DateTime<Utc>,
     pub to: DateTime<Utc>,
-    pub chain_id: u32,
     pub pool: Address,
     pub specification: Bytes32,
     pub root: Bytes32,
@@ -305,10 +304,6 @@ impl MetromSubgraphClient {
                     0,
                 )
                 .ok_or(FetchSortedPaginatedCampaignsError::BuildDateTime)?,
-                chain_id: raw_campaign
-                    .chain_id
-                    .to_u32()
-                    .ok_or(FetchSortedPaginatedCampaignsError::ConvertU32)?,
                 pool: raw_campaign
                     .pool
                     .try_into()

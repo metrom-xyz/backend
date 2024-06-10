@@ -35,7 +35,6 @@ struct Reward {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PoolInfoWithChainId {
-    pub chain_id: u32,
     pub address: Address,
     pub amm: String,
     pub token0: Token,
@@ -194,7 +193,6 @@ pub async fn get_campaigns(
                 from: subgraph_campaign.from.timestamp(),
                 to: subgraph_campaign.to.timestamp(),
                 pool: PoolInfoWithChainId {
-                    chain_id: subgraph_campaign.chain_id,
                     address: pool_info.address,
                     amm: pool_info.amm.clone(),
                     token0: pool_info.token0.clone(),
@@ -239,6 +237,6 @@ fn reward_token_address_to_defillama_id(
         token_address,
         campaign_id
             );
-        format!("{}:{}", call_context.chain.name.clone(), token_address)
+        format!("{}:{}", call_context.chain.clone(), token_address)
     }
 }

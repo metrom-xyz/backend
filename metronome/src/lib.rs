@@ -79,7 +79,7 @@ fn setup_tracing() {
 
     unwrap_res_or_exit_with_message!(
         tracing::subscriber::set_global_default(subscriber),
-        |err| println!("Could not setup global subgriber for tracing purposes: {err:?}")
+        |err| println!("Could not setup global subscriber for tracing purposes: {err:?}")
     )
 }
 
