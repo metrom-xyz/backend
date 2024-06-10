@@ -2,10 +2,10 @@ mod config;
 mod misc;
 mod specification;
 
-pub use config::ChainConfig;
 pub use config::Config;
 pub use config::DataManagerConfig;
 pub use config::DbConfig;
+pub use config::MetronomeConfig;
 pub use config::S3Config;
 pub use config::SubgraphsConfig;
 pub use config::WhitelistedRewardToken;

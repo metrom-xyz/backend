@@ -18,7 +18,7 @@ use metrom_commons::types::{
         ongoing_reward_assignments, pools, positions, rewards, whitelisted_accounts,
     },
     BigUint, BlacklistedAccount, Campaign, CampaignWithPool, Checkpoint, Claim, MerkleTree,
-    OngoingRewardAssignment, Pool, Position, Reward, WhitelistedAccount,
+    OngoingRewardAssignment, Pool, Position, Reward, WhitelistedAccount, CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -54,21 +54,16 @@ struct IndexingAccumulator {
 
 #[async_trait]
 pub trait MetromDb: Clone + Send + 'static {
-    async fn get_chain_checkpoint(
-        &self,
-        chain_id: &BigUint,
-    ) -> Result<Option<Checkpoint>, ReadDbError>;
+    async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError>;
 
     async fn advance_indexing(
         &self,
-        chain_id: &BigUint,
         checkpoint_block: &BigUint,
         indexed_campaigns: Vec<IndexedCampaign>,
     ) -> Result<(usize, usize), WriteDbError>;
 
     async fn get_updatable_campaign_and_pools(
         &self,
-        chain_id: &BigUint,
         update_time: &NaiveDateTime,
     ) -> Result<Vec<CampaignWithPool>, ReadDbError>;
 
@@ -87,10 +82,7 @@ pub trait MetromDb: Clone + Send + 'static {
         ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
     ) -> Result<(), WriteDbError>;
 
-    async fn get_snapshottable_campaigns(
-        &self,
-        chain_id: &BigUint,
-    ) -> Result<Vec<Campaign>, ReadDbError>;
+    async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError>;
 
     async fn get_campaign_ongoing_reward_assignments(
         &self,
@@ -179,17 +171,14 @@ impl Db {
 
 #[async_trait]
 impl MetromDb for Db {
-    async fn get_chain_checkpoint(
-        &self,
-        chain_id: &BigUint,
-    ) -> Result<Option<Checkpoint>, ReadDbError> {
+    async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
         Ok(checkpoints::table
-            .find(chain_id)
+            .find(CHECKPOINT_ID)
             .select(Checkpoint::as_select())
             .first(&mut connection)
             .await
@@ -199,7 +188,6 @@ impl MetromDb for Db {
 
     async fn advance_indexing(
         &self,
-        chain_id: &BigUint,
         checkpoint_block: &BigUint,
         indexed_campaigns: Vec<IndexedCampaign>,
     ) -> Result<(usize, usize), WriteDbError> {
@@ -270,10 +258,10 @@ impl MetromDb for Db {
 
                     diesel::insert_into(checkpoints::table)
                         .values((
-                            checkpoints::chain_id.eq(chain_id),
+                            checkpoints::id.eq(CHECKPOINT_ID),
                             checkpoints::block_number.eq(checkpoint_block),
                         ))
-                        .on_conflict(checkpoints::chain_id)
+                        .on_conflict(checkpoints::id)
                         .do_update()
                         .set(checkpoints::block_number.eq(excluded(checkpoints::block_number)))
                         .execute(tx_connection)
@@ -292,7 +280,6 @@ impl MetromDb for Db {
 
     async fn get_updatable_campaign_and_pools(
         &self,
-        chain_id: &BigUint,
         update_time: &NaiveDateTime,
     ) -> Result<Vec<CampaignWithPool>, ReadDbError> {
         let mut connection = self
@@ -302,15 +289,10 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Connect)?;
 
         Ok(campaigns::table
-            .inner_join(
-                pools::table.on(campaigns::chain_id
-                    .eq(pools::campaign_chain_id)
-                    .and(campaigns::id.eq(pools::campaign_id))),
-            )
+            .inner_join(pools::table.on(campaigns::id.eq(pools::campaign_id)))
             .filter(
-                campaigns::chain_id
-                    .eq(chain_id)
-                    .and(campaigns::valid.eq(true))
+                campaigns::valid
+                    .eq(true)
                     .and(campaigns::from.le(update_time))
                     .and(
                         campaigns::updated_at
@@ -332,11 +314,7 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Connect)?;
 
         rewards::table
-            .filter(
-                rewards::chain_id
-                    .eq(&campaign.chain_id)
-                    .and(rewards::campaign_id.eq(&campaign.id)),
-            )
+            .filter(rewards::campaign_id.eq(&campaign.id))
             .select(Reward::as_select())
             .load(&mut connection)
             .await
@@ -354,11 +332,7 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Connect)?;
 
         positions::table
-            .filter(
-                positions::chain_id
-                    .eq(&campaign.chain_id)
-                    .and(positions::campaign_id.eq(&campaign.id)),
-            )
+            .filter(positions::campaign_id.eq(&campaign.id))
             .select(Position::as_select())
             .load(&mut connection)
             .await
@@ -381,7 +355,6 @@ impl MetromDb for Db {
                     diesel::insert_into(ongoing_reward_assignments::table)
                         .values(updated_ongoing_reward_assignments)
                         .on_conflict((
-                            ongoing_reward_assignments::chain_id,
                             ongoing_reward_assignments::campaign_id,
                             ongoing_reward_assignments::account,
                             ongoing_reward_assignments::token,
@@ -401,7 +374,7 @@ impl MetromDb for Db {
 
                     diesel::insert_into(positions::table)
                         .values(updated_positions)
-                        .on_conflict((positions::chain_id, positions::campaign_id, positions::id))
+                        .on_conflict((positions::campaign_id, positions::id))
                         .do_update()
                         .set(positions::liquidity.eq(excluded(positions::liquidity)))
                         .execute(tx_connection)
@@ -413,9 +386,8 @@ impl MetromDb for Db {
 
                     diesel::update(pools::table)
                         .filter(
-                            pools::campaign_chain_id
-                                .eq(&pool.campaign_chain_id)
-                                .and(pools::campaign_id.eq(&pool.campaign_id))
+                            pools::campaign_id
+                                .eq(&pool.campaign_id)
                                 .and(pools::address.eq(&pool.address)),
                         )
                         .set((pools::tick.eq(&pool.tick), pools::amm.eq(&pool.amm)))
@@ -424,11 +396,7 @@ impl MetromDb for Db {
                     tracing::debug!("Pool updated in the database");
 
                     diesel::update(campaigns::table)
-                        .filter(
-                            campaigns::chain_id
-                                .eq(&campaign.chain_id)
-                                .and(campaigns::id.eq(&campaign.id)),
-                        )
+                        .filter(campaigns::id.eq(&campaign.id))
                         .set(campaigns::updated_at.eq(&campaign.updated_at))
                         .execute(tx_connection)
                         .await?;
@@ -442,10 +410,7 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Write)
     }
 
-    async fn get_snapshottable_campaigns(
-        &self,
-        chain_id: &BigUint,
-    ) -> Result<Vec<Campaign>, ReadDbError> {
+    async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -454,19 +419,17 @@ impl MetromDb for Db {
 
         campaigns::table
             .filter(
-                campaigns::chain_id.eq(chain_id).and(
-                    (campaigns::valid
-                        .eq(true)
-                        .and(campaigns::updated_at.is_not_null())
-                        .and(
-                            campaigns::snapshotted_at
-                                .is_null()
-                                .or(campaigns::snapshotted_at.lt(campaigns::to.nullable())),
-                        ))
-                    .or(campaigns::valid
-                        .eq(false)
-                        .and(campaigns::snapshotted_at.is_null())),
-                ),
+                (campaigns::valid
+                    .eq(true)
+                    .and(campaigns::updated_at.is_not_null())
+                    .and(
+                        campaigns::snapshotted_at
+                            .is_null()
+                            .or(campaigns::snapshotted_at.lt(campaigns::to.nullable())),
+                    ))
+                .or(campaigns::valid
+                    .eq(false)
+                    .and(campaigns::snapshotted_at.is_null())),
             )
             .select(Campaign::as_select())
             .load(&mut connection)
@@ -485,11 +448,7 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Connect)?;
 
         ongoing_reward_assignments::table
-            .filter(
-                ongoing_reward_assignments::chain_id
-                    .eq(&campaign.chain_id)
-                    .and(ongoing_reward_assignments::campaign_id.eq(&campaign.id)),
-            )
+            .filter(ongoing_reward_assignments::campaign_id.eq(&campaign.id))
             .select(OngoingRewardAssignment::as_select())
             .load(&mut connection)
             .await
@@ -511,12 +470,7 @@ impl MetromDb for Db {
                 async move {
                     diesel::insert_into(claims::table)
                         .values(&updated_claims)
-                        .on_conflict((
-                            claims::chain_id,
-                            claims::campaign_id,
-                            claims::account,
-                            claims::token,
-                        ))
+                        .on_conflict((claims::campaign_id, claims::account, claims::token))
                         .do_update()
                         .set(claims::amount.eq(excluded(claims::amount)))
                         .execute(tx_connection)
@@ -529,7 +483,7 @@ impl MetromDb for Db {
                     if let Some(merkle_tree) = merkle_tree {
                         diesel::insert_into(merkle_trees::table)
                             .values(&merkle_tree)
-                            .on_conflict((merkle_trees::chain_id, merkle_trees::campaign_id))
+                            .on_conflict(merkle_trees::campaign_id)
                             .do_update()
                             .set(merkle_trees::data.eq(&merkle_tree.data))
                             .execute(tx_connection)
@@ -538,11 +492,7 @@ impl MetromDb for Db {
 
                     let invalid_campaign_snapshotted_at = Some(snapshot_time);
                     diesel::update(campaigns::table)
-                        .filter(
-                            campaigns::chain_id
-                                .eq(&campaign.chain_id)
-                                .and(campaigns::id.eq(&campaign.id)),
-                        )
+                        .filter(campaigns::id.eq(&campaign.id))
                         .set(campaigns::snapshotted_at.eq(if campaign.valid {
                             &campaign.updated_at
                         } else {
@@ -554,17 +504,10 @@ impl MetromDb for Db {
                     if let Some(updated_at) = campaign.updated_at {
                         if updated_at == campaign.to {
                             // the campaign was finalized, we can AT LEAST remove the ongoing reward
-                            // assignments as the claim have crystallized those
+                            // assignments as the claims have crystallized those
 
                             diesel::delete(ongoing_reward_assignments::table)
-                                .filter(
-                                    ongoing_reward_assignments::chain_id
-                                        .eq(&campaign.chain_id)
-                                        .and(
-                                            ongoing_reward_assignments::campaign_id
-                                                .eq(&campaign.id),
-                                        ),
-                                )
+                                .filter(ongoing_reward_assignments::campaign_id.eq(&campaign.id))
                                 .execute(tx_connection)
                                 .await?;
                         }
@@ -585,21 +528,18 @@ mockall::mock! {
 
     #[async_trait]
     impl MetromDb for Db {
-        async fn get_chain_checkpoint(
+        async fn get_checkpoint(
             &self,
-            chain_id: &BigUint,
         ) -> Result<Option<Checkpoint>, ReadDbError>;
 
         async fn advance_indexing(
             &self,
-            chain_id: &BigUint,
             checkpoint_block: &BigUint,
             indexed_campaigns: Vec<IndexedCampaign>
         ) -> Result<(usize, usize), WriteDbError>;
 
         async fn get_updatable_campaign_and_pools(
             &self,
-            chain_id: &BigUint,
             update_time: &NaiveDateTime,
         ) -> Result<Vec<CampaignWithPool>, ReadDbError>;
 
@@ -621,7 +561,6 @@ mockall::mock! {
 
         async fn get_snapshottable_campaigns(
             &self,
-            chain_id: &BigUint,
         ) -> Result<Vec<Campaign>, ReadDbError>;
 
         async fn get_campaign_ongoing_reward_assignments(

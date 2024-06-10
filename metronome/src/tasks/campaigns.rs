@@ -8,7 +8,7 @@ pub use update::{process_updates, update_position_weights};
 #[cfg(feature = "cli")]
 pub use snapshot::get_weighted_lps;
 
-use std::{process::exit, sync::Arc};
+use std::{collections::HashMap, process::exit, sync::Arc};
 
 use chrono::Utc;
 use cron::Schedule;
@@ -22,7 +22,7 @@ use crate::{
     data_manager::DataManager,
     db::MetromDb,
     s3::S3,
-    subgraph::{AmmSubgraphOps, BlocksSubgraphOps, MetromSubgraph},
+    subgraph::{AmmSubgraph, BlocksSubgraph, MetromSubgraph},
     types::MetromContract,
     utils::should_process_schedule,
 };
@@ -37,26 +37,25 @@ pub enum InnerTaskError {
     Update(#[source] UpdateError),
 }
 
-#[tracing::instrument(skip_all, fields(chain_id = %chain_id))]
+#[tracing::instrument(skip_all)]
 pub async fn update_campaigns<
-    D: MetromDb,
+    DB: MetromDb,
     S: S3,
     DM: DataManager,
-    A: AmmSubgraphOps,
-    B: BlocksSubgraphOps,
-    M: MetromSubgraph,
+    AS: AmmSubgraph,
+    BS: BlocksSubgraph,
+    MS: MetromSubgraph,
 >(
-    db: D,
+    db: DB,
     s3: Arc<S>,
     data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
-    chain_id: BigUint,
     update_schedule: Schedule,
     snapshot_schedule: Schedule,
     reorg_offset: BigUint,
-    blocks_subgraph_client: Arc<B>,
-    metrom_subgraph_client: Arc<M>,
-    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
+    blocks_subgraph_client: Arc<BS>,
+    metrom_subgraph_client: Arc<MS>,
+    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
 ) {
     let mut next_update_time = match update_schedule.upcoming(Utc).next() {
         Some(res) => res.naive_utc(),
@@ -116,15 +115,12 @@ pub async fn update_campaigns<
         };
         tracing::debug!(reorg_offset = %reorg_offset, "Fetched latest valid block");
 
-        let chain_id = chain_id.clone();
-
         join_set.spawn(
             index::index(
                 db.clone(),
                 s3.clone(),
                 data_manager_client.clone(),
                 amm_subgraph_clients.clone(),
-                chain_id.clone(),
                 latest_valid_block.number.clone(),
                 metrom_subgraph_client.clone(),
             )
@@ -135,7 +131,6 @@ pub async fn update_campaigns<
         join_set.spawn(
             update::update(
                 db.clone(),
-                chain_id.clone(),
                 latest_valid_block.timestamp,
                 blocks_subgraph_client.clone(),
                 amm_subgraph_clients.clone(),
@@ -170,7 +165,6 @@ pub async fn update_campaigns<
                     db.clone(),
                     data_manager_client.clone(),
                     metrom_contract.clone(),
-                    chain_id,
                 )
                 .await
                 {

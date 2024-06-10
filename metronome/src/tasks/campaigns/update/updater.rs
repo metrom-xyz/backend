@@ -5,7 +5,7 @@ use std::{
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    traits::{Signed, Zero, CheckedSub},
+    traits::{CheckedSub, Signed, Zero},
     types::{
         Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, CampaignWithPool,
         OngoingRewardAssignment, Pool, Position, Reward,
@@ -293,7 +293,6 @@ impl CampaignStateUpdater {
             tracing::debug!(position_id = %update.id, "Adding new position");
 
             let earning_position = EarningPosition::new(Position {
-                chain_id: self.campaign.chain_id.clone(),
                 campaign_id: self.campaign.id.clone(),
                 id: update.id.clone(),
                 owner: update.owner,
@@ -347,7 +346,6 @@ impl CampaignStateUpdater {
                     .or_insert_with(|| HashMap::new())
                     .entry(reward_token)
                     .or_insert_with(|| OngoingRewardAssignment {
-                        chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id.clone(),
                         account: position.owner,
                         token: reward_token,
@@ -368,7 +366,6 @@ impl CampaignStateUpdater {
                     .or_insert_with(|| HashMap::new())
                     .entry(reward.token)
                     .or_insert_with(|| OngoingRewardAssignment {
-                        chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id.clone(),
                         account: Address::zero(),
                         token: reward.token,
@@ -404,7 +401,6 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
 
         let campaign = Campaign {
-            chain_id: "1".parse().unwrap(),
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -414,7 +410,6 @@ mod test {
         };
 
         let pool = Pool {
-            campaign_chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
             address: Address::random(),
             amm: "test".into(),
@@ -425,7 +420,6 @@ mod test {
 
         let reward_token = Address::random();
         let reward = Reward {
-            chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
@@ -467,7 +461,6 @@ mod test {
 
         let first_reward_assignment = reward_assignments.first().unwrap();
         assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(first_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(first_reward_assignment.account, Address::zero());
         assert_eq!(first_reward_assignment.token, reward_token);
         assert_eq!(
@@ -477,7 +470,6 @@ mod test {
 
         let second_reward_assignment = reward_assignments.last().unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(second_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(second_reward_assignment.account, owner);
         assert_eq!(second_reward_assignment.token, reward_token.clone());
         assert_eq!(
@@ -491,7 +483,6 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
 
         let campaign = Campaign {
-            chain_id: "1".parse().unwrap(),
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -501,7 +492,6 @@ mod test {
         };
 
         let pool = Pool {
-            campaign_chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
             address: Address::random(),
             amm: "test".into(),
@@ -512,7 +502,6 @@ mod test {
 
         let reward_token = Address::random();
         let reward = Reward {
-            chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
@@ -573,7 +562,6 @@ mod test {
 
         let first_reward_assignment = reward_assignments.first().unwrap();
         assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(first_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token, reward_token);
         assert_eq!(
@@ -583,7 +571,6 @@ mod test {
 
         let second_reward_assignment = reward_assignments.last().unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(second_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(second_reward_assignment.token, reward_token.clone());
         assert_eq!(
@@ -597,7 +584,6 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
 
         let campaign = Campaign {
-            chain_id: "1".parse().unwrap(),
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -607,7 +593,6 @@ mod test {
         };
 
         let pool = Pool {
-            campaign_chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
             address: Address::random(),
             amm: "test".into(),
@@ -620,7 +605,6 @@ mod test {
             .parse::<Address>()
             .unwrap();
         let reward_1 = Reward {
-            chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token_1,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
@@ -631,7 +615,6 @@ mod test {
             .parse::<Address>()
             .unwrap();
         let reward_2 = Reward {
-            chain_id: campaign.chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token_2,
             amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
@@ -699,7 +682,6 @@ mod test {
 
         let first_reward_assignment = reward_assignments.get(0).unwrap();
         assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(first_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token, reward_token_1);
         assert_eq!(
@@ -709,14 +691,12 @@ mod test {
 
         let second_reward_assignment = reward_assignments.get(1).unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(second_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.token, reward_token_2);
         assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
 
         let third_reward_assignment = reward_assignments.get(2).unwrap();
         assert_eq!(third_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(third_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.token, reward_token_1);
         assert_eq!(
@@ -726,7 +706,6 @@ mod test {
 
         let fourth_reward_assignment = reward_assignments.get(3).unwrap();
         assert_eq!(fourth_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(fourth_reward_assignment.chain_id, campaign.chain_id.clone());
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.token, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());

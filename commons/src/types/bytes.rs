@@ -266,7 +266,7 @@ mod test {
         // non-zero address
         let address_bytes = vec![1u8; 20];
         let bytes_from_address: Bytes =
-            Address(ethers::types::Address::from_slice(&address_bytes)).into();
+            Address::new(ethers::types::Address::from_slice(&address_bytes)).into();
         assert_eq!(bytes_from_address, Bytes::new(address_bytes));
     }
 
@@ -279,7 +279,7 @@ mod test {
         // non-zero address
         let address_bytes = vec![1u8; 20];
         let bytes_from_address: Bytes =
-            (&Address(ethers::types::Address::from_slice(&address_bytes))).into();
+            (&Address::new(ethers::types::Address::from_slice(&address_bytes))).into();
         assert_eq!(bytes_from_address, Bytes::new(address_bytes));
     }
 }

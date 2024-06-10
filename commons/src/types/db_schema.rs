@@ -1,16 +1,14 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    blacklisted_accounts (chain_id, campaign_id, address) {
-        chain_id -> Numeric,
+    blacklisted_accounts (campaign_id, address) {
         campaign_id -> Bytea,
         address -> Bytea,
     }
 }
 
 diesel::table! {
-    campaigns (chain_id, id) {
-        chain_id -> Numeric,
+    campaigns (id) {
         id -> Bytea,
         from -> Timestamp,
         to -> Timestamp,
@@ -21,15 +19,14 @@ diesel::table! {
 }
 
 diesel::table! {
-    checkpoints (chain_id) {
-        chain_id -> Numeric,
+    checkpoints (id) {
+        id -> Int4,
         block_number -> Numeric,
     }
 }
 
 diesel::table! {
-    claims (chain_id, campaign_id, account, token) {
-        chain_id -> Numeric,
+    claims (campaign_id, account, token) {
         campaign_id -> Bytea,
         account -> Bytea,
         token -> Bytea,
@@ -38,16 +35,14 @@ diesel::table! {
 }
 
 diesel::table! {
-    merkle_trees (chain_id, campaign_id) {
-        chain_id -> Numeric,
+    merkle_trees (campaign_id) {
         campaign_id -> Bytea,
         data -> Bytea,
     }
 }
 
 diesel::table! {
-    ongoing_reward_assignments (chain_id, campaign_id, account, token) {
-        chain_id -> Numeric,
+    ongoing_reward_assignments (campaign_id, account, token) {
         campaign_id -> Bytea,
         account -> Bytea,
         token -> Bytea,
@@ -56,8 +51,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    pools (campaign_chain_id, campaign_id, address) {
-        campaign_chain_id -> Numeric,
+    pools (campaign_id, address) {
         campaign_id -> Bytea,
         address -> Bytea,
         #[max_length = 32]
@@ -67,8 +61,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    positions (chain_id, campaign_id, id) {
-        chain_id -> Numeric,
+    positions (campaign_id, id) {
         campaign_id -> Bytea,
         id -> Bytea,
         owner -> Bytea,
@@ -80,8 +73,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    rewards (chain_id, campaign_id, token) {
-        chain_id -> Numeric,
+    rewards (campaign_id, token) {
         campaign_id -> Bytea,
         token -> Bytea,
         amount -> Numeric,
@@ -89,12 +81,20 @@ diesel::table! {
 }
 
 diesel::table! {
-    whitelisted_accounts (chain_id, campaign_id, address) {
-        chain_id -> Numeric,
+    whitelisted_accounts (campaign_id, address) {
         campaign_id -> Bytea,
         address -> Bytea,
     }
 }
+
+diesel::joinable!(blacklisted_accounts -> campaigns (campaign_id));
+diesel::joinable!(claims -> campaigns (campaign_id));
+diesel::joinable!(merkle_trees -> campaigns (campaign_id));
+diesel::joinable!(ongoing_reward_assignments -> campaigns (campaign_id));
+diesel::joinable!(pools -> campaigns (campaign_id));
+diesel::joinable!(positions -> campaigns (campaign_id));
+diesel::joinable!(rewards -> campaigns (campaign_id));
+diesel::joinable!(whitelisted_accounts -> campaigns (campaign_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     blacklisted_accounts,

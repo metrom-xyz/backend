@@ -30,7 +30,6 @@ pub struct IndexedSubgraphReward {
 
 #[derive(Clone, Debug)]
 pub struct IndexedSubgraphCampaign {
-    pub chain_id: BigUint,
     pub id: Bytes32,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,

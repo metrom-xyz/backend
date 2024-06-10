@@ -31,15 +31,23 @@ use crate::types::Bytes;
     Copy,
 )]
 #[diesel(sql_type = Bytea)]
-pub struct Address(pub EthersAddress);
+pub struct Address(EthersAddress);
 
 impl Address {
+    pub fn new(value: EthersAddress) -> Self {
+        Self(value)
+    }
+
     pub fn zero() -> Self {
         Self(EthersAddress::zero())
     }
 
     pub fn random() -> Self {
         Self(EthersAddress::random())
+    }
+
+    pub fn unwrap(self) -> EthersAddress {
+        self.0
     }
 }
 

@@ -17,6 +17,8 @@ use metrom_commons::{
         Pool, Position,
     },
 };
+#[cfg(test)]
+use mockall::automock;
 use thiserror::Error;
 
 use crate::{
@@ -93,7 +95,8 @@ pub enum FetchPoolUpdatesInRangeError {
 }
 
 #[async_trait]
-pub trait AsyncAmmSubgraphOps {
+#[cfg_attr(test, automock)]
+pub trait AmmSubgraph: Send + Sync + 'static {
     async fn fetch_owns_pool(&self, pool_address: &Address) -> Result<bool, FetchOwnsPoolError>;
 
     async fn fetch_pool_tick_at_block(
@@ -117,31 +120,15 @@ pub trait AsyncAmmSubgraphOps {
     ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError>;
 }
 
-pub trait SyncAmmSubgraphOps {
-    fn chain_id(&self) -> BigUint;
-
-    fn amm(&self) -> String;
-}
-
-pub trait AmmSubgraphOps: AsyncAmmSubgraphOps + SyncAmmSubgraphOps + Send + Sync + 'static {}
-
 pub struct AmmSubgraphClient {
-    chain_id: BigUint,
-    amm: String,
     url: reqwest::Url,
     inner: reqwest::Client,
     rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
 }
 
 impl AmmSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(
-        chain_id: BigUint,
-        amm: String,
-        url: U,
-    ) -> Result<Self, SubgraphClientError> {
+    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
         Ok(Self {
-            chain_id,
-            amm,
             url: url
                 .into_url()
                 .map_err(|err| SubgraphClientError::Url(err))?,
@@ -156,10 +143,8 @@ impl AmmSubgraphClient {
     }
 }
 
-impl AmmSubgraphOps for AmmSubgraphClient {}
-
 #[async_trait]
-impl AsyncAmmSubgraphOps for AmmSubgraphClient {
+impl AmmSubgraph for AmmSubgraphClient {
     async fn fetch_owns_pool(&self, pool: &Address) -> Result<bool, FetchOwnsPoolError> {
         self.rate_limiter.until_ready().await;
         let response = post_graphql::<PoolId, _>(
@@ -272,7 +257,6 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
                     .map_err(FetchInitialCampaignPositionsAtBlockError::ConvertBigUint)?;
 
                 positions.push(Position {
-                    chain_id: self.chain_id.clone(),
                     campaign_id: campaign.id.clone(),
                     id: raw_position.id,
                     owner,
@@ -382,53 +366,5 @@ impl AsyncAmmSubgraphOps for AmmSubgraphClient {
         }
 
         Ok(updates)
-    }
-}
-
-impl SyncAmmSubgraphOps for AmmSubgraphClient {
-    fn chain_id(&self) -> BigUint {
-        self.chain_id.clone()
-    }
-
-    fn amm(&self) -> String {
-        self.amm.clone()
-    }
-}
-
-#[cfg(test)]
-mockall::mock! {
-    pub AmmSubgraphClient {}
-
-    impl AmmSubgraphOps for AmmSubgraphClient {}
-
-    #[async_trait]
-    impl AsyncAmmSubgraphOps for AmmSubgraphClient {
-        async fn fetch_owns_pool(&self, pool_address: &Address) -> Result<bool, FetchOwnsPoolError>;
-
-        async fn fetch_pool_tick_at_block(
-            &self,
-            pool_address: &Address,
-            block_number: &BigUint,
-        ) -> Result<BigInt, FetchPoolTickAtBlockError>;
-
-        async fn fetch_initial_campaign_positions_at_block(
-            &self,
-            campaign: &Campaign,
-            pool: &Pool,
-            block_number: &BigUint,
-        ) -> Result<Vec<Position>, FetchInitialCampaignPositionsAtBlockError>;
-
-        async fn fetch_pool_updates_in_range(
-            &self,
-            pool: Address,
-            from: NaiveDateTime,
-            to: NaiveDateTime,
-        ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError>;
-    }
-
-    impl SyncAmmSubgraphOps for AmmSubgraphClient {
-        fn chain_id(&self) -> BigUint;
-
-        fn amm(&self) -> String;
     }
 }

@@ -4,10 +4,10 @@ use chrono::NaiveDateTime;
 #[cfg(feature = "cli")]
 pub use position::update_position_weights;
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use futures::TryFutureExt;
-use metrom_commons::types::{BigUint, Bytes32, Campaign, Pool, Position};
+use metrom_commons::types::{Bytes32, Campaign, Pool, Position};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
@@ -18,9 +18,8 @@ use self::updater::{
 use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
     subgraph::{
-        AmmSubgraphOps, BlocksSubgraphOps, FetchBlockAtError,
-        FetchInitialCampaignPositionsAtBlockError, FetchPoolTickAtBlockError,
-        FetchPoolUpdatesInRangeError,
+        AmmSubgraph, BlocksSubgraph, FetchBlockAtError, FetchInitialCampaignPositionsAtBlockError,
+        FetchPoolTickAtBlockError, FetchPoolUpdatesInRangeError,
     },
 };
 
@@ -36,17 +35,16 @@ pub enum UpdateError {
     skip_all,
     fields(timestamp = %to_timestamp)
 )]
-pub async fn update<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
-    db: D,
-    chain_id: BigUint,
+pub async fn update<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
+    db: DB,
     to_timestamp: NaiveDateTime,
-    blocks_subgraph_client: Arc<B>,
-    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
+    blocks_subgraph_client: Arc<BS>,
+    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
 ) -> Result<(), UpdateError> {
     tracing::info!("Running updater");
 
     let updatable_campaign_and_pools = db
-        .get_updatable_campaign_and_pools(&chain_id, &to_timestamp)
+        .get_updatable_campaign_and_pools(&to_timestamp)
         .await
         .map_err(UpdateError::GetUpdatableCampaigns)?;
 
@@ -124,19 +122,17 @@ pub enum UpdateCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(to_timestamp = %to_timestamp, campaign_id = %campaign.id))]
-async fn update_campaign<D: MetromDb, A: AmmSubgraphOps, B: BlocksSubgraphOps>(
-    db: D,
+async fn update_campaign<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
+    db: DB,
     to_timestamp: NaiveDateTime,
     mut campaign: Campaign,
     mut pool: Pool,
-    blocks_subgraph_client: Arc<B>,
-    amm_subgraph_clients: Arc<Vec<Arc<A>>>,
+    blocks_subgraph_client: Arc<BS>,
+    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
 ) -> Result<(), UpdateCampaignError> {
     let amm_subgraph_client = amm_subgraph_clients
-        .iter()
-        .find(|client| client.amm() == pool.amm)
-        .ok_or(UpdateCampaignError::InvalidAmm(pool.amm.clone()))?
-        .clone();
+        .get(&pool.amm)
+        .ok_or(UpdateCampaignError::InvalidAmm(pool.amm.clone()))?;
 
     let (pool_updates_from_timestamp, positions) = if let None = campaign.updated_at {
         activate_campaign(
@@ -214,7 +210,7 @@ pub enum ActivateCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
-async fn activate_campaign<A: AmmSubgraphOps, B: BlocksSubgraphOps>(
+async fn activate_campaign<A: AmmSubgraph, B: BlocksSubgraph>(
     campaign: &mut Campaign,
     pool: &mut Pool,
     amm_subgraph_client: Arc<A>,
