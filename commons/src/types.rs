@@ -1,5 +1,5 @@
 mod address;
-mod bigdecimal;
+pub mod bigdecimal;
 mod bigint;
 mod biguint;
 mod bytes;

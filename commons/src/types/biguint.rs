@@ -4,7 +4,7 @@ use std::{
 };
 
 use bigdecimal::BigDecimal as DieselBigDecimal;
-use derive_more::{Deref, Display, FromStr};
+use derive_more::{Display, FromStr};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
@@ -14,7 +14,7 @@ use diesel::{
 };
 use num::{
     bigint::{BigUint as NumBigUint, ToBigInt},
-    traits::{FromPrimitive, Zero},
+    traits::{CheckedSub, FromPrimitive, ToPrimitive, Zero},
 };
 use serde::de;
 use thiserror::Error;
@@ -22,18 +22,7 @@ use thiserror::Error;
 use super::bigint::BigInt;
 
 #[derive(
-    FromSqlRow,
-    Hash,
-    Deref,
-    AsExpression,
-    Display,
-    FromStr,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Clone,
+    FromSqlRow, Hash, AsExpression, Display, FromStr, Debug, PartialEq, Eq, PartialOrd, Ord, Clone,
 )]
 #[diesel(sql_type = Numeric)]
 pub struct BigUint(NumBigUint);
@@ -43,8 +32,12 @@ impl BigUint {
         BigUint(biguint)
     }
 
-    pub fn zero() -> Self {
-        BigUint(NumBigUint::zero())
+    pub fn to_big_endian_bytes(&self) -> Vec<u8> {
+        self.0.to_bytes_be()
+    }
+
+    pub fn unwrap(self) -> NumBigUint {
+        self.0
     }
 }
 
@@ -84,6 +77,12 @@ impl Sub<Self> for BigUint {
     }
 }
 
+impl CheckedSub for BigUint {
+    fn checked_sub(&self, v: &Self) -> Option<Self> {
+        self.0.checked_sub(&v.0).map(Self)
+    }
+}
+
 impl SubAssign for BigUint {
     fn sub_assign(&mut self, rhs: Self) {
         self.0.sub_assign(rhs.0);
@@ -113,6 +112,78 @@ impl serde::Serialize for BigUint {
     }
 }
 
+impl ToPrimitive for BigUint {
+    fn to_f32(&self) -> Option<f32> {
+        self.0.to_f32()
+    }
+
+    fn to_f64(&self) -> Option<f64> {
+        self.0.to_f64()
+    }
+
+    fn to_i128(&self) -> Option<i128> {
+        self.0.to_i128()
+    }
+
+    fn to_i16(&self) -> Option<i16> {
+        self.0.to_i16()
+    }
+
+    fn to_i32(&self) -> Option<i32> {
+        self.0.to_i32()
+    }
+
+    fn to_i64(&self) -> Option<i64> {
+        self.0.to_i64()
+    }
+
+    fn to_i8(&self) -> Option<i8> {
+        self.0.to_i8()
+    }
+
+    fn to_isize(&self) -> Option<isize> {
+        self.0.to_isize()
+    }
+
+    fn to_u128(&self) -> Option<u128> {
+        self.0.to_u128()
+    }
+
+    fn to_u16(&self) -> Option<u16> {
+        self.0.to_u16()
+    }
+
+    fn to_u32(&self) -> Option<u32> {
+        self.0.to_u32()
+    }
+
+    fn to_u64(&self) -> Option<u64> {
+        self.0.to_u64()
+    }
+
+    fn to_u8(&self) -> Option<u8> {
+        self.0.to_u8()
+    }
+
+    fn to_usize(&self) -> Option<usize> {
+        self.0.to_usize()
+    }
+}
+
+impl Zero for BigUint {
+    fn is_zero(&self) -> bool {
+        self.0.is_zero()
+    }
+
+    fn set_zero(&mut self) {
+        self.0.set_zero()
+    }
+
+    fn zero() -> Self {
+        Self(NumBigUint::zero())
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum BigUintFromBigIntError {
     #[error("The number is negative")]
@@ -123,7 +194,7 @@ impl TryFrom<BigInt> for BigUint {
     type Error = BigUintFromBigIntError;
 
     fn try_from(value: BigInt) -> Result<Self, Self::Error> {
-        Ok(Self::new(
+        Ok(Self(
             value.to_biguint().ok_or(BigUintFromBigIntError::Negative)?,
         ))
     }

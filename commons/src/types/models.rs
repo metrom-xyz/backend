@@ -1,8 +1,8 @@
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
-use num::traits::Zero;
 
 use super::{
+    super::traits::Zero,
     address::Address,
     bigint::BigInt,
     biguint::BigUint,

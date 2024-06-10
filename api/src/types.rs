@@ -1,5 +1,6 @@
 mod config;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use metrom_commons::types::{Address, BigUint};
@@ -26,6 +27,7 @@ pub struct CallContext {
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
     pub pool_info_provider: PoolInfoProvider,
     pub token_prices_provider: TokenPricesProvider,
+    pub token_defillama_ids: HashMap<Address, String>,
 }
 
 #[derive(Serialize, Clone, Debug)]

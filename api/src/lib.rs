@@ -21,9 +21,7 @@ use warp::Filter;
 use crate::{
     db::Db,
     pool_info_provider::PoolInfoProvider,
-    routes::{
-        campaigns::GetCampaignsQuery, claims::GetClaimsQuery, token_prices::GetTokenPricesQuery,
-    },
+    routes::{campaigns::GetCampaignsQuery, claims::GetClaimsQuery},
     subgraph::{AmmSubgraphClient, MetromSubgraphClient},
     token_prices_provider::TokenPricesProvider,
     types::{CallContext, ChainContext},
@@ -116,7 +114,7 @@ pub async fn start() {
     );
 
     let mut chain_call_contexts = HashMap::<String, CallContext>::new();
-    for (chain_id, chain_config) in config.api.chain_configs {
+    for (chain_id, chain_config) in config.chain_configs {
         let metrom_subgraph_client = unwrap_or_exit_with_message!(
             MetromSubgraphClient::new(chain_config.subgraphs.metrom).map(Arc::new),
             |err| tracing::error!(error= ?err, "Could not instantiate Metrom subgraph client")
@@ -143,6 +141,7 @@ pub async fn start() {
                 metrom_subgraph_client,
                 pool_info_provider: PoolInfoProvider::new(amm_subgraph_clients),
                 token_prices_provider: token_prices_provider.clone(),
+                token_defillama_ids: chain_config.token_defillama_ids.unwrap_or(HashMap::new()),
             },
         );
     }
@@ -172,15 +171,6 @@ pub async fn start() {
         .and(warp::query::<GetClaimsQuery>())
         .and_then(routes::claims::get_claims);
 
-    let get_token_prices = base
-        .clone()
-        .and(warp::get())
-        .and(warp::path("tokens"))
-        .and(warp::path("prices"))
-        .and(warp::path::end())
-        .and(warp::query::<GetTokenPricesQuery>())
-        .and_then(routes::token_prices::get_token_prices);
-
     let get_campaigns = base
         .clone()
         .and(warp::get())
@@ -197,7 +187,6 @@ pub async fn start() {
 
     warp::serve(
         get_claims
-            .or(get_token_prices)
             .or(get_campaigns)
             .or(get_whitelisted_reward_token)
             .with(cors),

@@ -39,7 +39,7 @@ fn hash_claim(claim: &Claim) -> Bytes32 {
     let encoded = [
         claim.account.into_token(),
         claim.token.into_token(),
-        U256::from_big_endian(&claim.amount.to_bytes_be()).into_token(),
+        U256::from_big_endian(&claim.amount.to_big_endian_bytes()).into_token(),
     ]
     .encode();
     Bytes32::new(keccak256(keccak256(encoded)))

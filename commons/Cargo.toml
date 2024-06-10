@@ -7,7 +7,7 @@ edition = "2021"
 bigdecimal = { version = "0.4.3", features = ["serde"] }
 chrono = "0.4.38"
 derive_more = "0.99.17"
-diesel = { version = "2.1.6", features = ["postgres", "chrono"] }
+diesel = { version = "2.1.6", features = ["postgres", "chrono", "numeric"] }
 ethers = "2.0.14"
 governor = "0.6.3"
 num = "0.4.3"

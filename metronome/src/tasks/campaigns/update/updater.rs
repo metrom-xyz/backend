@@ -4,11 +4,13 @@ use std::{
 };
 
 use chrono::NaiveDateTime;
-use metrom_commons::types::{
-    Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, CampaignWithPool,
-    OngoingRewardAssignment, Pool, Position, Reward,
+use metrom_commons::{
+    traits::{Signed, Zero, CheckedSub},
+    types::{
+        Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, CampaignWithPool,
+        OngoingRewardAssignment, Pool, Position, Reward,
+    },
 };
-use num_traits::{CheckedSub, Signed, Zero};
 use thiserror::Error;
 
 use crate::{
@@ -267,12 +269,10 @@ impl CampaignStateUpdater {
                 ProcessPositionUpdateError::InvalidDelta(update.delta.clone()),
             )?);
             if update.delta.is_negative() {
-                earning_position.liquidity = BigUint::new(
-                    earning_position
-                        .liquidity
-                        .checked_sub(&absolute_delta)
-                        .ok_or(ProcessPositionUpdateError::BurnMoreThanAllowed)?,
-                );
+                earning_position.liquidity = earning_position
+                    .liquidity
+                    .checked_sub(&absolute_delta)
+                    .ok_or(ProcessPositionUpdateError::BurnMoreThanAllowed)?;
             } else {
                 earning_position.liquidity += absolute_delta.clone();
             }

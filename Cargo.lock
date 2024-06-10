@@ -2751,6 +2751,7 @@ dependencies = [
  "diesel",
  "diesel-async",
  "directories",
+ "ethers",
  "futures",
  "governor",
  "graphql_client",

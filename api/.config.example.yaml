@@ -1,8 +1,15 @@
 api:
   host: 0.0.0.0
   port: 10000
-  supported_chains:
-    17000: holesky
 db:
   connection_string: postgresql://user:password@localhost:5432/metrom
   ca_certificate_path: /foo/bar
+chain_configs:
+  17000:
+    name: holesky
+    subgraphs:
+      metrom: https://api.studio.thegraph.com/query/68570/metrom-holesky/version/latest
+      amms:
+        test-integral: https://api.studio.thegraph.com/query/68570/metrom-test-integral-holesky/version/latest
+    token_defillama_ids:
+      0x94373a4919B3240D86eA41593D5eBa789FEF3848: coingecko:ethereum

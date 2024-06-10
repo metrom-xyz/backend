@@ -9,8 +9,10 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::types::{BigUint, BigUintFromBigIntError};
-use num_traits::cast::ToPrimitive;
+use metrom_commons::{
+    traits::ToPrimitive,
+    types::{BigUint, BigUintFromBigIntError},
+};
 use thiserror::Error;
 
 use super::{

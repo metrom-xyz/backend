@@ -20,6 +20,10 @@ pub struct WhitelistedRewardTokens {
     pub tokens: Vec<WhitelistedRewardToken>,
 }
 
+// TODO: these tokens are fetched from the subgraph, but the API service also
+// has configured whitelisted reward tokens in its config, so we could use
+// this API to print out a warning in case stuff is not synced between the
+// blockchain and here
 pub async fn get_whitelisted_reward_tokens(
     call_context: CallContext,
 ) -> Result<Box<dyn Reply>, Rejection> {

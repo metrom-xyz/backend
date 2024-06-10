@@ -1,6 +1,6 @@
 use std::{
     fmt,
-    ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign},
+    ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, Sub, SubAssign},
 };
 
 use bigdecimal::{num_bigint::ToBigInt, BigDecimal};
@@ -15,7 +15,7 @@ use diesel::{
 use ethers::types::U256;
 use num::{
     bigint::BigInt as NumBigInt,
-    traits::{FromBytes, FromPrimitive},
+    traits::{FromBytes, FromPrimitive, Num, One, Signed, Zero},
 };
 use serde::de;
 use thiserror::Error;
@@ -26,7 +26,13 @@ use super::biguint::BigUint;
     FromSqlRow, AsExpression, Deref, Display, FromStr, Debug, Clone, PartialEq, Eq, PartialOrd, Ord,
 )]
 #[diesel(sql_type = Numeric)]
-pub struct BigInt(pub NumBigInt);
+pub struct BigInt(NumBigInt);
+
+impl BigInt {
+    pub fn unwrap(self) -> NumBigInt {
+        self.0
+    }
+}
 
 impl Add for BigInt {
     type Output = Self;
@@ -78,6 +84,84 @@ impl Div for BigInt {
     }
 }
 
+impl Neg for BigInt {
+    type Output = BigInt;
+
+    fn neg(self) -> Self::Output {
+        Self(self.0.neg())
+    }
+}
+
+impl Rem for BigInt {
+    type Output = BigInt;
+
+    fn rem(self, rhs: Self) -> Self::Output {
+        Self(self.0.rem(rhs.0))
+    }
+}
+
+impl Zero for BigInt {
+    fn is_zero(&self) -> bool {
+        self.0.is_zero()
+    }
+
+    fn set_zero(&mut self) {
+        self.0.set_zero()
+    }
+
+    fn zero() -> Self {
+        Self(NumBigInt::zero())
+    }
+}
+
+impl One for BigInt {
+    fn is_one(&self) -> bool
+    where
+        Self: PartialEq,
+    {
+        self.0.is_one()
+    }
+
+    fn one() -> Self {
+        Self(NumBigInt::one())
+    }
+
+    fn set_one(&mut self) {
+        self.0.set_one()
+    }
+}
+
+impl Num for BigInt {
+    type FromStrRadixErr = num::bigint::ParseBigIntError;
+
+    fn from_str_radix(str: &str, radix: u32) -> Result<Self, Self::FromStrRadixErr> {
+        let parsed = NumBigInt::from_str_radix(str, radix)?;
+        Ok(Self(parsed))
+    }
+}
+
+impl Signed for BigInt {
+    fn abs(&self) -> Self {
+        Self(self.0.abs())
+    }
+
+    fn abs_sub(&self, other: &Self) -> Self {
+        Self(self.0.abs_sub(&other.0))
+    }
+
+    fn is_negative(&self) -> bool {
+        self.0.is_negative()
+    }
+
+    fn is_positive(&self) -> bool {
+        self.0.is_positive()
+    }
+
+    fn signum(&self) -> Self {
+        Self(self.0.signum())
+    }
+}
+
 impl DivAssign for BigInt {
     fn div_assign(&mut self, rhs: Self) {
         self.0.div_assign(rhs.0);
@@ -86,7 +170,7 @@ impl DivAssign for BigInt {
 
 impl From<BigUint> for BigInt {
     fn from(value: BigUint) -> Self {
-        BigInt(value.to_bigint().unwrap())
+        BigInt(value.unwrap().to_bigint().unwrap())
     }
 }
 

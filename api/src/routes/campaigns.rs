@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use metrom_commons::types::{Address, BigDecimal, BigUint, Bytes32};
+use metrom_commons::{
+    traits::{Pow, Zero},
+    types::{Address, BigDecimal, BigUint, Bytes32},
+};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -114,15 +117,19 @@ pub async fn get_campaigns(
         }
     };
 
-    let mut unique_reward_tokens = HashSet::new();
+    let mut unique_reward_token_defillama_ids = HashSet::new();
     for subgraph_campaign in subgraph_campaigns.iter() {
         for subgraph_reward in subgraph_campaign.rewards.iter() {
-            unique_reward_tokens.insert(subgraph_reward.address);
+            unique_reward_token_defillama_ids.insert(reward_token_address_to_defillama_id(
+                subgraph_campaign.id.clone(),
+                subgraph_reward.address,
+                &call_context,
+            ));
         }
     }
-    let mut reward_token_prices = match call_context
+    let reward_token_prices = match call_context
         .token_prices_provider
-        .fetch_multiple_unique_token_prices(call_context.chain.name, unique_reward_tokens)
+        .fetch_multiple_unique_token_prices(unique_reward_token_defillama_ids)
         .await
     {
         Ok(prices) => prices,
@@ -140,15 +147,28 @@ pub async fn get_campaigns(
         let mut rewards_usd_value = BigDecimal::zero();
         let mut rewards = vec![];
         for subgraph_reward in subgraph_campaign.rewards.into_iter() {
-            let usd_value =
-                if let Some(token_price) = reward_token_prices.remove(&subgraph_reward.address) {
-                    let reward_amount: BigDecimal = subgraph_reward.amount.clone().into();
-                    let reward_amount_usd_value = reward_amount * token_price;
-                    rewards_usd_value += reward_amount_usd_value.clone();
-                    Some(reward_amount_usd_value)
-                } else {
-                    None
-                };
+            let defillama_id = reward_token_address_to_defillama_id(
+                subgraph_campaign.id.clone(),
+                subgraph_reward.address,
+                &call_context,
+            );
+
+            let usd_value = if let Some(token_price) = reward_token_prices.get(&defillama_id) {
+                let reward_amount: BigDecimal = subgraph_reward.amount.clone().into();
+
+                let humanized_reward_amount = reward_amount
+                    / "10"
+                        .parse::<BigDecimal>()
+                        .unwrap()
+                        .pow(subgraph_reward.decimals);
+
+                let reward_amount_usd_value =
+                    (humanized_reward_amount * token_price.clone()).with_scale(2);
+                rewards_usd_value += reward_amount_usd_value.clone();
+                Some(reward_amount_usd_value)
+            } else {
+                None
+            };
 
             rewards.push(Reward {
                 amount: subgraph_reward.amount,
@@ -205,4 +225,20 @@ pub async fn get_campaigns(
         campaigns,
         amount: campaigns_amount,
     })))
+}
+
+fn reward_token_address_to_defillama_id(
+    campaign_id: Bytes32,
+    token_address: Address,
+    call_context: &CallContext,
+) -> String {
+    if let Some(defillama_id) = call_context.token_defillama_ids.get(&token_address) {
+        defillama_id.clone()
+    } else {
+        tracing::warn!("Non-whitelisted reward token {} detected on campaign {} while handling campaigns call: USD values could be null",
+        token_address,
+        campaign_id
+            );
+        format!("{}:{}", call_context.chain.name.clone(), token_address)
+    }
 }

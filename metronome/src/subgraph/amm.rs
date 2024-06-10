@@ -10,11 +10,13 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::types::{
-    Address, AddressFromBytesError, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, Pool,
-    Position,
+use metrom_commons::{
+    traits::ToPrimitive,
+    types::{
+        Address, AddressFromBytesError, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign,
+        Pool, Position,
+    },
 };
-use num_traits::ToPrimitive;
 use thiserror::Error;
 
 use crate::{

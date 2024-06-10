@@ -12,9 +12,12 @@ use governor::{
     Quota, RateLimiter,
 };
 use graphql_client::reqwest::post_graphql;
-use metrom_commons::types::{
-    Address, AddressFromBytesError, BigUint, BigUintFromBigIntError, Bytes32,
-    Bytes32FromBytesError, Bytes32FromStringError,
+use metrom_commons::{
+    traits::Zero,
+    types::{
+        Address, AddressFromBytesError, BigUint, BigUintFromBigIntError, Bytes32,
+        Bytes32FromBytesError, Bytes32FromStringError,
+    },
 };
 use num_traits::ToPrimitive;
 use serde::{Deserialize, Serialize};

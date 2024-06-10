@@ -1,27 +1,22 @@
-use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
+use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, Sub, SubAssign};
 
-use bigdecimal::{BigDecimal as InnerBigDecimal, Zero};
-use derive_more::{Deref, Display, FromStr};
+use bigdecimal::{BigDecimal as InnerBigDecimal, FromPrimitive};
+use derive_more::{Display, FromStr};
 use ethers::types::U256;
-use num::bigint::ToBigInt;
+use num::{
+    bigint::ToBigInt,
+    traits::{Num, One, Pow, Signed, ToPrimitive, Zero},
+};
 use serde::{Deserialize, Serialize};
 
 use super::{BigInt, BigUint};
 
 #[derive(
-    Display, FromStr, Deref, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
+    Display, FromStr, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
 )]
 pub struct BigDecimal(InnerBigDecimal);
 
 impl BigDecimal {
-    pub fn zero() -> Self {
-        Self(InnerBigDecimal::zero())
-    }
-
-    pub fn is_zero(&self) -> bool {
-        self.0.is_zero()
-    }
-
     pub fn abs(self) -> Self {
         Self(self.0.abs())
     }
@@ -87,16 +82,176 @@ impl DivAssign for BigDecimal {
     }
 }
 
+impl Neg for BigDecimal {
+    type Output = BigDecimal;
+
+    fn neg(self) -> Self::Output {
+        Self(self.0.neg())
+    }
+}
+
+impl Rem for BigDecimal {
+    type Output = BigDecimal;
+
+    fn rem(self, rhs: Self) -> Self::Output {
+        Self(self.0.rem(rhs.0))
+    }
+}
+
+impl Pow<u32> for BigDecimal {
+    type Output = BigDecimal;
+
+    fn pow(self, rhs: u32) -> Self::Output {
+        if self.is_zero() {
+            Self::zero()
+        } else if self.0.is_one() {
+            Self(InnerBigDecimal::one())
+        } else {
+            let mut out = self.clone();
+            for _ in 1..rhs {
+                out *= self.clone();
+            }
+            out
+        }
+    }
+}
+
+impl Zero for BigDecimal {
+    fn is_zero(&self) -> bool {
+        self.0.is_zero()
+    }
+
+    fn set_zero(&mut self) {
+        self.0.set_zero()
+    }
+
+    fn zero() -> Self {
+        Self(InnerBigDecimal::zero())
+    }
+}
+
+impl One for BigDecimal {
+    fn is_one(&self) -> bool
+    where
+        Self: PartialEq,
+    {
+        self.0.is_one()
+    }
+
+    fn one() -> Self {
+        Self(InnerBigDecimal::one())
+    }
+
+    fn set_one(&mut self) {
+        self.0.set_one()
+    }
+}
+
+impl Num for BigDecimal {
+    type FromStrRadixErr = bigdecimal::ParseBigDecimalError;
+
+    fn from_str_radix(str: &str, radix: u32) -> Result<Self, Self::FromStrRadixErr> {
+        let parsed = InnerBigDecimal::from_str_radix(str, radix)?;
+        Ok(Self(parsed))
+    }
+}
+
+impl Signed for BigDecimal {
+    fn abs(&self) -> Self {
+        Self(self.0.abs())
+    }
+
+    fn abs_sub(&self, other: &Self) -> Self {
+        Self(self.0.abs_sub(&other.0))
+    }
+
+    fn is_negative(&self) -> bool {
+        self.0.is_negative()
+    }
+
+    fn is_positive(&self) -> bool {
+        self.0.is_positive()
+    }
+
+    fn signum(&self) -> Self {
+        Self(self.0.signum())
+    }
+}
+
+impl ToPrimitive for BigDecimal {
+    fn to_f32(&self) -> Option<f32> {
+        self.0.to_f32()
+    }
+
+    fn to_f64(&self) -> Option<f64> {
+        self.0.to_f64()
+    }
+
+    fn to_i128(&self) -> Option<i128> {
+        self.0.to_i128()
+    }
+
+    fn to_i16(&self) -> Option<i16> {
+        self.0.to_i16()
+    }
+
+    fn to_i32(&self) -> Option<i32> {
+        self.0.to_i32()
+    }
+
+    fn to_i64(&self) -> Option<i64> {
+        self.0.to_i64()
+    }
+
+    fn to_i8(&self) -> Option<i8> {
+        self.0.to_i8()
+    }
+
+    fn to_isize(&self) -> Option<isize> {
+        self.0.to_isize()
+    }
+
+    fn to_u128(&self) -> Option<u128> {
+        self.0.to_u128()
+    }
+
+    fn to_u16(&self) -> Option<u16> {
+        self.0.to_u16()
+    }
+
+    fn to_u32(&self) -> Option<u32> {
+        self.0.to_u32()
+    }
+
+    fn to_u64(&self) -> Option<u64> {
+        self.0.to_u64()
+    }
+
+    fn to_u8(&self) -> Option<u8> {
+        self.0.to_u8()
+    }
+
+    fn to_usize(&self) -> Option<usize> {
+        self.0.to_usize()
+    }
+}
+
+impl From<i64> for BigDecimal {
+    fn from(value: i64) -> Self {
+        Self(InnerBigDecimal::from_i64(value).unwrap())
+    }
+}
+
 impl From<BigUint> for BigDecimal {
     fn from(value: BigUint) -> Self {
-        Self(InnerBigDecimal::from(value.to_bigint().unwrap()))
+        Self(InnerBigDecimal::from(value.unwrap().to_bigint().unwrap()))
     }
 }
 
 impl From<U256> for BigDecimal {
     fn from(value: U256) -> Self {
         let bigint: BigInt = value.into();
-        Self(InnerBigDecimal::from(bigint.0))
+        Self(InnerBigDecimal::from(bigint.unwrap()))
     }
 }
 
@@ -410,5 +565,44 @@ mod test {
                 .unwrap()
                 .with_scale(11)
         );
+    }
+
+    #[test]
+    fn test_zero() {
+        assert!("0".parse::<BigDecimal>().unwrap().is_zero());
+
+        let mut value = "1".parse::<BigDecimal>().unwrap();
+        assert!(!value.is_zero());
+        value.set_zero();
+        assert!(value.is_zero());
+
+        assert!(BigDecimal::zero().is_zero());
+    }
+
+    #[test]
+    fn test_one() {
+        assert!("1".parse::<BigDecimal>().unwrap().is_one());
+
+        let mut value = "0".parse::<BigDecimal>().unwrap();
+        assert!(!value.is_one());
+        value.set_one();
+        assert!(value.is_one());
+
+        assert!(BigDecimal::one().is_one());
+    }
+
+    #[test]
+    fn test_pow() {
+        let value = "0".parse::<BigDecimal>().unwrap();
+        let value = value.pow(100029);
+        assert!(value.is_zero());
+
+        let value = "1".parse::<BigDecimal>().unwrap();
+        let value = value.pow(10);
+        assert!(value.is_one());
+
+        let value = "2".parse::<BigDecimal>().unwrap();
+        let value = value.pow(10);
+        assert_eq!(value, "1024".parse::<BigDecimal>().unwrap());
     }
 }
