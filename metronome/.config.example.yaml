@@ -18,7 +18,8 @@ metronome:
   reorg_offset: 10
   rpc_url: https://alfajores-forno.celo-testnet.org
   metrom_contract_address: 0x0000000000000000000000000000000000000000
-  updater_private_key: 0x0000000000000000000000000000000000000000000000000000000000000001
+  campaigns_updater_private_key: 0000000000000000000000000000000000000000000000000000000000000001
+  rates_updater_private_key: 0000000000000000000000000000000000000000000000000000000000000001
   subgraphs:
     metrom: https://api.studio.thegraph.com/query/68570/metrom-celo-alfajores/version/latest
     blocks: https://api.studio.thegraph.com/query/68570/metrom-blocks-celo-alfajores/version/latest

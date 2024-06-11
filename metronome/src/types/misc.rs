@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use chrono::NaiveDateTime;
 use ethers::{
     contract::Multicall,
@@ -12,9 +14,9 @@ use metrom_commons::types::{
 
 use crate::contracts::metrom::Metrom;
 
-pub type Signer = SignerMiddleware<Provider<Http>, LocalWallet>;
-pub type MetromContract = Metrom<Signer>;
-pub type MulticallContract = Multicall<Signer>;
+pub type Signer = SignerMiddleware<Arc<Provider<Http>>, LocalWallet>;
+pub type MetromContract = Metrom<Provider<Http>>;
+pub type MulticallContract = Multicall<Provider<Http>>;
 
 #[derive(Clone, Debug)]
 pub struct LightBlock {

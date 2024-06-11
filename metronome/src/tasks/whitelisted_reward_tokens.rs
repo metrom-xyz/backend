@@ -9,7 +9,7 @@ use tokio::{sync::Mutex, task::JoinSet};
 use tracing::Instrument;
 
 use crate::{
-    types::{MetromContract, MulticallContract, WhitelistedRewardToken},
+    types::{MetromContract, MulticallContract, Signer, WhitelistedRewardToken},
     utils::should_process_schedule,
 };
 
@@ -17,6 +17,7 @@ use crate::{
 pub async fn update_whitelisted_reward_tokens(
     multicall_contract: Arc<Mutex<MulticallContract>>,
     metrom_contract: Arc<MetromContract>,
+    rates_updater_signer: Arc<Signer>,
     update_schedule: Schedule,
     whitelisted_reward_tokens: Arc<Vec<WhitelistedRewardToken>>,
     defillama_client: Arc<DefiLlamaClient>,
@@ -59,6 +60,7 @@ pub async fn update_whitelisted_reward_tokens(
             update::update(
                 multicall_contract.clone(),
                 metrom_contract.clone(),
+                rates_updater_signer.clone(),
                 whitelisted_reward_tokens.clone(),
                 defillama_client.clone(),
             )

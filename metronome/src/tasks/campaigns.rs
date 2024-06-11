@@ -23,7 +23,7 @@ use crate::{
     db::MetromDb,
     s3::S3,
     subgraph::{AmmSubgraph, BlocksSubgraph, MetromSubgraph},
-    types::MetromContract,
+    types::{MetromContract, Signer},
     utils::should_process_schedule,
 };
 
@@ -50,6 +50,7 @@ pub async fn update_campaigns<
     s3: Arc<S>,
     data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
+    campaigns_updater_signer: Arc<Signer>,
     update_schedule: Schedule,
     snapshot_schedule: Schedule,
     reorg_offset: BigUint,
@@ -165,6 +166,7 @@ pub async fn update_campaigns<
                     db.clone(),
                     data_manager_client.clone(),
                     metrom_contract.clone(),
+                    campaigns_updater_signer.clone(),
                 )
                 .await
                 {
