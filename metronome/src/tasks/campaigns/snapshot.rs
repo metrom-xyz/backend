@@ -1,7 +1,11 @@
 use std::sync::Arc;
 
 use chrono::NaiveDateTime;
-use ethers::contract::ContractError;
+use ethers::{
+    middleware::signer::SignerMiddlewareError,
+    providers::{Http, Middleware, Provider, ProviderError},
+    signers::LocalWallet,
+};
 use metrom_commons::types::{
     claims_to_leaves, Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError,
     RawMerkleTree,
@@ -28,8 +32,10 @@ pub struct WeightedLp {
 pub enum SnapshotError {
     #[error("Could not get snapshottable campaigns from the database")]
     GetSnapshottableCampaigns(#[source] ReadDbError),
-    #[error("Could not batch update the campaigns on-chain")]
-    BatchUpdate(#[source] ContractError<Signer>),
+    #[error("Could not send on-chain batch update tx")]
+    SendTx(#[source] SignerMiddlewareError<Arc<Provider<Http>>, LocalWallet>),
+    #[error("The on-chain batch update tx failed")]
+    Tx(#[source] ProviderError),
 }
 
 #[tracing::instrument(skip_all, fields(snapshot_time))]
@@ -38,6 +44,7 @@ pub async fn snapshot<D: MetromDb, DM: DataManager>(
     db: D,
     data_manager_client: Arc<DM>,
     metrom_contract: Arc<MetromContract>,
+    campaigns_updater_signer: Arc<Signer>,
 ) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
@@ -92,12 +99,15 @@ pub async fn snapshot<D: MetromDb, DM: DataManager>(
     let on_chain_updates_len = on_chain_updates.len();
     if on_chain_updates_len > 0 {
         tracing::info!(amount = on_chain_updates_len, "Updating campaigns on-chain");
-        // FIXME: this should probably be automatically retried in case an error happens
-        metrom_contract
-            .distribute_rewards(on_chain_updates)
-            .send()
+        campaigns_updater_signer
+            .send_transaction(
+                metrom_contract.distribute_rewards(on_chain_updates).tx,
+                None,
+            )
             .await
-            .map_err(SnapshotError::BatchUpdate)?;
+            .map_err(SnapshotError::SendTx)?
+            .await
+            .map_err(SnapshotError::Tx)?;
     } else {
         tracing::info!("No campaigns are in an on-chain updatable state, returning early");
     }

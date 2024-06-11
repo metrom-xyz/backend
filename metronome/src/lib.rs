@@ -16,24 +16,19 @@ use ethers::{
     contract::{Multicall, MulticallVersion},
     middleware::SignerMiddleware,
     providers::{Http, Provider},
-    signers::{LocalWallet, Signer as EthersSigner},
+    signers::{LocalWallet, Signer},
 };
-use metrom_commons::{
-    clients::defillama::DefiLlamaClient,
-    types::{Address, BigUint},
-};
-use num_traits::ToPrimitive;
+use metrom_commons::{clients::defillama::DefiLlamaClient, traits::ToPrimitive};
 use s3::S3Client;
 use tokio::{sync::Mutex, task::JoinSet};
 use tracing_futures::Instrument;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
-use types::MulticallContract;
 
 use crate::{
     contracts::metrom::Metrom,
     db::Db,
     subgraph::{AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient},
-    types::{Config, MetromContract},
+    types::Config,
 };
 
 macro_rules! unwrap_res_or_exit_with_message {
@@ -137,72 +132,6 @@ fn get_amm_subgraph_clients(
     amm_subgraph_clients
 }
 
-async fn get_metrom_contract(
-    chain_id: &BigUint,
-    rpc_url: String,
-    updater_pk: String,
-    address: Address,
-) -> MetromContract {
-    tracing::info!("Getting Metrom contract");
-
-    let updater_wallet = unwrap_res_or_exit_with_message!(
-        updater_pk
-            .parse::<LocalWallet>()
-            .map(|pk| pk.with_chain_id(chain_id.to_u64().unwrap())),
-        |err| tracing::error!("Could not parse updater private key: {:?}", err)
-    );
-
-    let provider = unwrap_res_or_exit_with_message!(
-        Provider::<Http>::try_from(rpc_url.clone()),
-        |err| tracing::error!(
-            "Could not build RPC provider from RPC URL {} :{:?}",
-            rpc_url,
-            err
-        )
-    );
-
-    Metrom::new(
-        address.unwrap(),
-        Arc::new(SignerMiddleware::new(provider, updater_wallet)),
-    )
-}
-
-async fn get_multicall_contract(
-    chain_id: &BigUint,
-    rpc_url: String,
-    address: Address,
-) -> MulticallContract {
-    tracing::info!("Getting multicall contract");
-
-    // we use a random pk because we need a signer for typing reasons even though
-    // we don't actually want to post anything on-chain through the multicall contract
-    let wallet = unwrap_res_or_exit_with_message!(
-        "0000000000000000000000000000000000000000000000000000000000000001"
-            .parse::<LocalWallet>()
-            .map(|pk| pk.with_chain_id(chain_id.to_u64().unwrap())),
-        |err| tracing::error!("Could not parse random private key: {:?}", err)
-    );
-
-    let provider = unwrap_res_or_exit_with_message!(
-        Provider::<Http>::try_from(rpc_url.clone()),
-        |err| tracing::error!(
-            "Could not build RPC provider from RPC URL {} :{:?}",
-            rpc_url,
-            err
-        )
-    );
-
-    unwrap_res_or_exit_with_message!(
-        Multicall::new(
-            Arc::new(SignerMiddleware::new(provider, wallet)),
-            Some(address.unwrap())
-        )
-        .await
-        .map(|multicall| multicall.version(MulticallVersion::Multicall3)),
-        |err| tracing::error!("Could not build multicall: {:?}", err)
-    )
-}
-
 pub async fn start() {
     setup_tracing();
 
@@ -229,23 +158,62 @@ pub async fn start() {
         |err| tracing::error!(error = ?err,"Could not build DefiLlama client")
     );
 
-    let metrom_contract = Arc::new(
-        get_metrom_contract(
-            &config.metronome.chain_id,
-            config.metronome.rpc_url.clone(),
-            config.metronome.updater_private_key.clone(),
-            config.metronome.metrom_contract_address.clone(),
+    let rpc_provider = unwrap_res_or_exit_with_message!(
+        Provider::<Http>::try_from(config.metronome.rpc_url.clone()).map(Arc::new),
+        |err| tracing::error!(
+            "Could not build RPC provider from RPC URL {} :{:?}",
+            config.metronome.rpc_url,
+            err
         )
-        .await,
     );
 
-    let multicall_contract = Arc::new(Mutex::new(
-        get_multicall_contract(
-            &config.metronome.chain_id,
-            config.metronome.rpc_url.clone(),
-            config.metronome.whitelisted_rewards.multicall_address,
+    let metrom_contract = Arc::new(Metrom::new(
+        config.metronome.metrom_contract_address.unwrap(),
+        rpc_provider.clone(),
+    ));
+
+    let multicall_contract = unwrap_res_or_exit_with_message!(
+        Multicall::new(
+            rpc_provider.clone(),
+            Some(
+                config
+                    .metronome
+                    .whitelisted_rewards
+                    .multicall_address
+                    .unwrap()
+            )
         )
-        .await,
+        .await
+        .map(|multicall| Arc::new(Mutex::new(multicall.version(MulticallVersion::Multicall3)))),
+        |err| tracing::error!("Could not build multicall: {:?}", err)
+    );
+
+    let campaigns_updater_wallet = unwrap_res_or_exit_with_message!(
+        config
+            .metronome
+            .campaigns_updater_private_key
+            .parse::<LocalWallet>()
+            .map(|pk| pk.with_chain_id(config.metronome.chain_id.to_u64().unwrap())),
+        |err| tracing::error!("Could not parse campaigns updater private key: {:?}", err)
+    );
+
+    let campaigns_updater_signer = Arc::new(SignerMiddleware::new(
+        rpc_provider.clone(),
+        campaigns_updater_wallet,
+    ));
+
+    let rates_updater_wallet = unwrap_res_or_exit_with_message!(
+        config
+            .metronome
+            .rates_updater_private_key
+            .parse::<LocalWallet>()
+            .map(|pk| pk.with_chain_id(config.metronome.chain_id.to_u64().unwrap())),
+        |err| tracing::error!("Could not parse rates updater private key: {:?}", err)
+    );
+
+    let rates_updater_signer = Arc::new(SignerMiddleware::new(
+        rpc_provider.clone(),
+        rates_updater_wallet,
     ));
 
     let blocks_subgraph_client = unwrap_res_or_exit_with_message!(
@@ -285,6 +253,7 @@ pub async fn start() {
             s3.clone(),
             data_manager_client.clone(),
             metrom_contract.clone(),
+            campaigns_updater_signer,
             campaigns_update_schedule,
             campaigns_snapshot_schedule,
             config.metronome.reorg_offset,
@@ -299,6 +268,7 @@ pub async fn start() {
         tasks::update_whitelisted_reward_tokens(
             multicall_contract,
             metrom_contract,
+            rates_updater_signer,
             whitelisted_reward_token_rates_update_schedule,
             Arc::new(config.metronome.whitelisted_rewards.tokens),
             defillama_client,

@@ -1,7 +1,10 @@
 use std::{collections::HashSet, sync::Arc};
 
 use ethers::{
-    contract::{ContractError, MulticallError},
+    contract::MulticallError,
+    middleware::signer::SignerMiddlewareError,
+    providers::{Http, Middleware, Provider, ProviderError},
+    signers::LocalWallet,
     types::U256,
     utils::{parse_units, ConversionError},
 };
@@ -19,13 +22,13 @@ use crate::{
 };
 
 lazy_static! {
-    pub static ref BD_2: BigDecimal = "2".parse::<BigDecimal>().unwrap();
+    pub static ref BD_2: BigDecimal = 2.into();
 }
 
 #[derive(Error, Debug)]
 pub enum UpdateError {
     #[error("Could not fetch current whitelisted reward token prices from DefiLlama")]
-    FetchCurrentRates(#[source] MulticallError<Signer>),
+    FetchCurrentRates(#[source] MulticallError<Provider<Http>>),
     #[error("Could not fetch current on-chain whitelisted reward token rates")]
     FetchPrices(#[source] FetchPricesError),
     #[error("Could not convert human readable rate to on-chain rate")]
@@ -33,13 +36,16 @@ pub enum UpdateError {
     #[error("Could not get current on-chain rate at index {0}")]
     GetCurrentRateAtIndex(usize),
     #[error("Could not send on-chain update to the blockchain")]
-    SendTx(#[source] ContractError<Signer>),
+    SendTx(#[source] SignerMiddlewareError<Arc<Provider<Http>>, LocalWallet>),
+    #[error("The update tx failed")]
+    Tx(#[source] ProviderError),
 }
 
 #[tracing::instrument(skip_all)]
 pub async fn update(
     multicall_contract: Arc<Mutex<MulticallContract>>,
     metrom_contract: Arc<MetromContract>,
+    rates_updater_signer: Arc<Signer>,
     whitelisted_reward_tokens: Arc<Vec<WhitelistedRewardToken>>,
     defillama_client: Arc<DefiLlamaClient>,
 ) -> Result<(), UpdateError> {
@@ -122,11 +128,19 @@ pub async fn update(
     if updates.is_empty() {
         tracing::info!("No reward token minimum rate updates available, skipping");
     } else {
-        tracing::info!("Updating {} reward token minimum rates", updates.len());
-        // TODO: handle pending transactions and nonces and minimum rate update txs
-        // potentially blocking campaign snapshot updates based on nonces and vice versa
-        let tx = metrom_contract.set_minimum_reward_token_rates(updates);
-        tx.send().await.map_err(UpdateError::SendTx)?;
+        tracing::info!(
+            "Updating {} reward token minimum rates on-chain",
+            updates.len()
+        );
+        rates_updater_signer
+            .send_transaction(
+                metrom_contract.set_minimum_reward_token_rates(updates).tx,
+                None,
+            )
+            .await
+            .map_err(UpdateError::SendTx)?
+            .await
+            .map_err(UpdateError::Tx)?;
     }
 
     Ok(())
