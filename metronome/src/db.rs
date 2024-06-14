@@ -14,11 +14,11 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
-        blacklisted_accounts, campaigns, checkpoints, claims, merkle_trees,
-        ongoing_reward_assignments, pools, positions, rewards, whitelisted_accounts,
+        blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
+        pools, positions, rewards, whitelists,
     },
-    BigUint, BlacklistedAccount, Campaign, CampaignWithPool, Checkpoint, Claim, MerkleTree,
-    OngoingRewardAssignment, Pool, Position, Reward, WhitelistedAccount, CHECKPOINT_ID,
+    BigUint, Blacklist, Campaign, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment, Pool,
+    Position, Reward, Whitelist, CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -48,8 +48,8 @@ struct IndexingAccumulator {
     pub campaigns: Vec<Campaign>,
     pub pools: Vec<Pool>,
     pub rewards: Vec<Reward>,
-    pub whitelisted_accounts: Vec<WhitelistedAccount>,
-    pub blacklisted_accounts: Vec<BlacklistedAccount>,
+    pub whitelists: Vec<Whitelist>,
+    pub blacklists: Vec<Blacklist>,
 }
 
 #[async_trait]
@@ -62,10 +62,10 @@ pub trait MetromDb: Clone + Send + 'static {
         indexed_campaigns: Vec<IndexedCampaign>,
     ) -> Result<(usize, usize), WriteDbError>;
 
-    async fn get_updatable_campaign_and_pools(
+    async fn get_updatable_campaigns(
         &self,
         update_time: &NaiveDateTime,
-    ) -> Result<Vec<CampaignWithPool>, ReadDbError>;
+    ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
 
     async fn get_campaign_rewards(&self, campaign: &Campaign) -> Result<Vec<Reward>, ReadDbError>;
 
@@ -198,8 +198,8 @@ impl MetromDb for Db {
                 campaigns: vec![],
                 pools: vec![],
                 rewards: vec![],
-                whitelisted_accounts: vec![],
-                blacklisted_accounts: vec![],
+                whitelists: vec![],
+                blacklists: vec![],
             },
             |mut accumulator, indexed_campaign| {
                 if indexed_campaign.campaign.valid {
@@ -213,12 +213,14 @@ impl MetromDb for Db {
                 accumulator
                     .rewards
                     .extend(indexed_campaign.rewards.into_iter());
-                accumulator
-                    .whitelisted_accounts
-                    .extend(indexed_campaign.whitelisted_accounts.into_iter());
-                accumulator
-                    .blacklisted_accounts
-                    .extend(indexed_campaign.blacklisted_accounts.into_iter());
+
+                if let Some(whitelist) = indexed_campaign.whitelist {
+                    accumulator.whitelists.push(whitelist);
+                }
+
+                if let Some(blacklist) = indexed_campaign.blacklist {
+                    accumulator.blacklists.push(blacklist);
+                }
 
                 accumulator
             },
@@ -245,13 +247,13 @@ impl MetromDb for Db {
                         .on_conflict_do_nothing()
                         .execute(tx_connection)
                         .await?;
-                    diesel::insert_into(whitelisted_accounts::table)
-                        .values(accumulator.whitelisted_accounts)
+                    diesel::insert_into(whitelists::table)
+                        .values(accumulator.whitelists)
                         .on_conflict_do_nothing()
                         .execute(tx_connection)
                         .await?;
-                    diesel::insert_into(blacklisted_accounts::table)
-                        .values(accumulator.blacklisted_accounts)
+                    diesel::insert_into(blacklists::table)
+                        .values(accumulator.blacklists)
                         .on_conflict_do_nothing()
                         .execute(tx_connection)
                         .await?;
@@ -278,10 +280,10 @@ impl MetromDb for Db {
         Ok((accumulator.valid_campaigns, accumulator.invalid_campaigns))
     }
 
-    async fn get_updatable_campaign_and_pools(
+    async fn get_updatable_campaigns(
         &self,
         update_time: &NaiveDateTime,
-    ) -> Result<Vec<CampaignWithPool>, ReadDbError> {
+    ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -290,6 +292,8 @@ impl MetromDb for Db {
 
         Ok(campaigns::table
             .inner_join(pools::table.on(campaigns::id.eq(pools::campaign_id)))
+            .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
+            .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
             .filter(
                 campaigns::valid
                     .eq(true)
@@ -300,7 +304,12 @@ impl MetromDb for Db {
                             .or(campaigns::updated_at.lt(campaigns::to.nullable())),
                     ),
             )
-            .select((Campaign::as_select(), Pool::as_select()))
+            .select((
+                Campaign::as_select(),
+                Pool::as_select(),
+                Option::<Whitelist>::as_select(),
+                Option::<Blacklist>::as_select(),
+            ))
             .load(&mut connection)
             .await
             .map_err(ReadDbError::Fetch)?)
@@ -538,10 +547,10 @@ mockall::mock! {
             indexed_campaigns: Vec<IndexedCampaign>
         ) -> Result<(usize, usize), WriteDbError>;
 
-        async fn get_updatable_campaign_and_pools(
+        async fn get_updatable_campaigns(
             &self,
             update_time: &NaiveDateTime,
-        ) -> Result<Vec<CampaignWithPool>, ReadDbError>;
+        ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
 
         async fn get_campaign_rewards(
             &self,

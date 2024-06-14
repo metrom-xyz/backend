@@ -1,74 +1,119 @@
-use std::{num::NonZeroU32, sync::Arc};
-
 use async_trait::async_trait;
-use chrono::NaiveDateTime;
-use governor::{
-    clock::{QuantaClock, QuantaInstant},
-    middleware::NoOpMiddleware,
-    state::{InMemoryState, NotKeyed},
-    Quota, RateLimiter,
-};
-use graphql_client::reqwest::post_graphql;
-use metrom_commons::types::{
-    Address, AddressFromBytesError, BigInt, BigUint, BigUintFromBigIntError, Bytes, Bytes32,
-    Bytes32FromBytesError,
-};
+use cynic::{QueryBuilder, QueryFragment, QueryVariables};
+use metrom_commons::types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError};
 #[cfg(test)]
 use mockall::automock;
 use thiserror::Error;
 
 use super::{
-    queries::{
-        metrom_deployment_block, new_campaigns_in_blocks_range, MetromDeploymentBlock,
-        NewCampaignsInBlocksRange,
-    },
-    SubgraphClientError,
+    metrom_subgraph_schema as schema, SubgraphClient, SubgraphClientError, SubgraphQueryError,
 };
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     types::{IndexedSubgraphCampaign, IndexedSubgraphReward, LightBlock},
 };
 
-#[derive(Error, Debug)]
-pub enum FetchMetromDeploymentBlockError {
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response: {0:#?}")]
-    Errors(Vec<graphql_client::Error>),
-    #[error("No data in GraphQL response")]
-    NoData,
-    #[error("Expected 1 Metrom to be returned, but {0} were received")]
-    InconsistentMetromsAmount(usize),
-    #[error("Error while converting bigint to biguint")]
-    ConvertBigInt(#[source] BigUintFromBigIntError),
-    #[error("Error while parsing value {0} to block time")]
-    ParseTime(BigInt, #[source] chrono::ParseError),
+// metrom deployment tx query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
+struct Transaction {
+    block_number: BigUint,
+    timestamp: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Metrom")]
+struct Metrom {
+    transaction: Transaction,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Query")]
+struct MetromDeploymentTxQuery {
+    #[arguments(first: 1)]
+    metroms: Vec<Metrom>,
+}
+
+// new campaigns in range query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
+struct NewCampaignRewardToken {
+    id: Address,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "CreatedCampaignReward")]
+struct NewCampaignReward {
+    token: NewCampaignRewardToken,
+    amount: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "CreateCampaignEvent")]
+struct NewCampaignCreateEvent {
+    from: BigUint,
+    to: BigUint,
+    pool: Address,
+    specification: Bytes32,
+    rewards: Vec<NewCampaignReward>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Campaign")]
+struct NewCampaign {
+    id: Bytes32,
+    create_event: NewCampaignCreateEvent,
+}
+
+#[derive(QueryVariables, Debug)]
+struct NewCampaignsInRangeVariables {
+    from_block: Option<BigUint>,
+    to_block: Option<BigUint>,
+    page_size: i32,
+    last_id: Option<Bytes32>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "NewCampaignsInRangeVariables"
+)]
+struct NewCampaignsInRangeQuery {
+    #[arguments(
+        first: $page_size,
+        orderBy: id,
+        orderDirection: asc,
+        where: {
+            id_gt: $last_id,
+            transaction_: { blockNumber_gt: $from_block, blockNumber_lte: $to_block }
+        }
+    )]
+    campaigns: Vec<NewCampaign>,
 }
 
 #[derive(Error, Debug)]
-pub enum FetchNewCampaingsInBlocksRangeError {
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response: {0:#?}")]
-    Errors(Vec<graphql_client::Error>),
-    #[error("No data in GraphQL response")]
-    NoData,
+pub enum FetchMetromDeploymentBlockError {
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
+    #[error("Expected 1 Metrom to be returned, but 0 were received")]
+    InconsistentMetromsAmount,
+    #[error("Error while converting block timestamp to date")]
+    ConvertTimestamp(NaiveDateTimeFromBigUintError),
+}
+
+#[derive(Error, Debug)]
+pub enum FetchNewCampaignsInRangeError {
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
     #[error("No rewards for campaign")]
     NoRewards,
-    #[error("Error while converting bytes to subgraph id")]
-    ConvertSubgraphId(#[source] Bytes32FromBytesError),
-    #[error("Error while converting bytes to reward token address")]
-    ConvertRewardToken(#[source] AddressFromBytesError),
-    #[error("Error while converting bigint to biguint")]
-    ConvertBigInt(#[source] BigUintFromBigIntError),
-    #[error("Error while parsing string {0} to campaign from")]
-    ParseFrom(String, #[source] chrono::ParseError),
-    #[error("Error while parsing string {0} to campaign to")]
-    ParseTo(String, #[source] chrono::ParseError),
-    #[error("Error while converting bytes to campaign pool address")]
-    ConvertPoolAddress(#[source] AddressFromBytesError),
-    #[error("Error while converting bytes to campaign specification")]
-    ConvertSpecification(#[source] Bytes32FromBytesError),
+    #[error("Error while converting from timestamp to date")]
+    ConvertFrom(NaiveDateTimeFromBigUintError),
+    #[error("Error while converting to timestamp to date")]
+    ConvertTo(NaiveDateTimeFromBigUintError),
 }
 
 #[async_trait]
@@ -82,32 +127,18 @@ pub trait MetromSubgraph: Send + Sync + 'static {
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaingsInBlocksRangeError>;
+    ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaignsInRangeError>;
 }
 
-pub struct MetromSubgraphClient {
-    url: reqwest::Url,
-    inner: Arc<reqwest::Client>,
-    rate_limiter:
-        Arc<RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>>,
-}
+pub struct MetromSubgraphClient(SubgraphClient);
 
 impl MetromSubgraphClient {
     pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            inner: Arc::new(
-                reqwest::Client::builder()
-                    .timeout(SUBGRAPH_TIMEOUT)
-                    .build()
-                    .map_err(|err| SubgraphClientError::InnerClient(err))?,
-            ),
-            url: url
-                .into_url()
-                .map_err(|err| SubgraphClientError::Url(err))?,
-            rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(
-                NonZeroU32::new(SUBGRAPH_MAX_RPS).unwrap(),
-            ))),
-        })
+        Ok(Self(SubgraphClient::new(
+            url,
+            SUBGRAPH_TIMEOUT,
+            SUBGRAPH_MAX_RPS,
+        )?))
     }
 }
 
@@ -117,49 +148,23 @@ impl MetromSubgraph for MetromSubgraphClient {
     async fn fetch_metrom_deployment_block(
         &self,
     ) -> Result<LightBlock, FetchMetromDeploymentBlockError> {
-        self.rate_limiter.until_ready().await;
+        let deployment_tx = self
+            .0
+            .query(MetromDeploymentTxQuery::build(()))
+            .await
+            .map_err(FetchMetromDeploymentBlockError::Query)?
+            .metroms
+            .pop()
+            .ok_or(FetchMetromDeploymentBlockError::InconsistentMetromsAmount)?
+            .transaction;
 
-        let response = post_graphql::<MetromDeploymentBlock, _>(
-            &self.inner,
-            self.url.clone(),
-            metrom_deployment_block::Variables {},
-        )
-        .await
-        .map_err(|err| FetchMetromDeploymentBlockError::Network(err))?;
-
-        if let Some(errors) = response.errors {
-            Err(FetchMetromDeploymentBlockError::Errors(errors))?;
-        }
-
-        let mut raw_metroms = response
-            .data
-            .ok_or(FetchMetromDeploymentBlockError::NoData)?
-            .metroms;
-        let raw_metroms_len = raw_metroms.len();
-        if raw_metroms_len == 0 || raw_metroms_len > 1 {
-            Err(FetchMetromDeploymentBlockError::InconsistentMetromsAmount(
-                raw_metroms_len,
-            ))?
-        }
-
-        let raw_metrom = raw_metroms.pop().unwrap();
-
-        let number: BigUint = raw_metrom
-            .transaction
-            .block_number
-            .try_into()
-            .map_err(FetchMetromDeploymentBlockError::ConvertBigInt)?;
-
-        let timestamp =
-            NaiveDateTime::parse_from_str(&raw_metrom.transaction.timestamp.to_string(), "%s")
-                .map_err(|err| {
-                    FetchMetromDeploymentBlockError::ParseTime(
-                        raw_metrom.transaction.timestamp.clone(),
-                        err,
-                    )
-                })?;
-
-        Ok(LightBlock { number, timestamp })
+        Ok(LightBlock {
+            number: deployment_tx.block_number,
+            timestamp: deployment_tx
+                .timestamp
+                .try_into()
+                .map_err(FetchMetromDeploymentBlockError::ConvertTimestamp)?,
+        })
     }
 
     #[tracing::instrument(skip_all, fields(from_block = %from_block, to_block = %to_block))]
@@ -167,102 +172,103 @@ impl MetromSubgraph for MetromSubgraphClient {
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
-    ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaingsInBlocksRangeError> {
+    ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaignsInRangeError> {
         let mut indexed_subgraph_campaigns = vec![];
-        let mut last_id = Bytes::empty();
+        let mut last_id = Bytes32::zero();
 
         loop {
-            self.rate_limiter.until_ready().await;
-
-            let response = post_graphql::<NewCampaignsInBlocksRange, _>(
-                &self.inner,
-                self.url.clone(),
-                new_campaigns_in_blocks_range::Variables {
-                    from_block: from_block.clone().into(),
-                    to_block: to_block.clone().into(),
-                    page_size: SUBGRAPH_PAGE_SIZE,
-                    last_id: last_id.clone(),
-                },
-            )
-            .await
-            .map_err(FetchNewCampaingsInBlocksRangeError::Network)?;
-
-            if let Some(errors) = response.errors {
-                Err(FetchNewCampaingsInBlocksRangeError::Errors(errors))?;
-            }
-
-            let raw_campaigns = response
-                .data
-                .ok_or(FetchNewCampaingsInBlocksRangeError::NoData)?
+            let new_campaigns = self
+                .0
+                .query(NewCampaignsInRangeQuery::build(
+                    NewCampaignsInRangeVariables {
+                        from_block: Some(from_block.clone()),
+                        to_block: Some(to_block.clone()),
+                        page_size: SUBGRAPH_PAGE_SIZE,
+                        last_id: Some(last_id),
+                    },
+                ))
+                .await
+                .map_err(FetchNewCampaignsInRangeError::Query)?
                 .campaigns;
 
-            let raw_campaigns_len = raw_campaigns.len();
-            last_id = if raw_campaigns_len > 0 {
-                raw_campaigns.last().unwrap().id.clone()
+            last_id = if new_campaigns.len() < SUBGRAPH_PAGE_SIZE as usize {
+                Bytes32::zero()
             } else {
-                Bytes::empty()
+                new_campaigns.last().unwrap().id
             };
 
-            for raw_campaign in raw_campaigns.into_iter() {
-                if raw_campaign.create_event.rewards.is_empty() {
-                    Err(FetchNewCampaingsInBlocksRangeError::NoRewards)?;
+            for new_campaign in new_campaigns.into_iter() {
+                if new_campaign.create_event.rewards.is_empty() {
+                    Err(FetchNewCampaignsInRangeError::NoRewards)?;
                 }
-
-                let campaign_id: Bytes32 = raw_campaign
-                    .id
-                    .try_into()
-                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertSubgraphId)?;
-
-                let mut rewards = vec![];
-                for raw_reward in raw_campaign.create_event.rewards.into_iter() {
-                    rewards.push(IndexedSubgraphReward {
-                        token: raw_reward
-                            .token
-                            .address
-                            .try_into()
-                            .map_err(FetchNewCampaingsInBlocksRangeError::ConvertRewardToken)?,
-                        amount: raw_reward
-                            .amount
-                            .try_into()
-                            .map_err(FetchNewCampaingsInBlocksRangeError::ConvertBigInt)?,
-                    });
-                }
-
-                let raw_from = raw_campaign.create_event.from.to_string();
-                let from = NaiveDateTime::parse_from_str(&raw_from, "%s")
-                    .map_err(|err| FetchNewCampaingsInBlocksRangeError::ParseFrom(raw_from, err))?;
-
-                let raw_to = raw_campaign.create_event.to.to_string();
-                let to = NaiveDateTime::parse_from_str(&raw_to, "%s")
-                    .map_err(|err| FetchNewCampaingsInBlocksRangeError::ParseFrom(raw_to, err))?;
-
-                let pool_address: Address = raw_campaign
-                    .create_event
-                    .pool
-                    .try_into()
-                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertPoolAddress)?;
-
-                let specification: Bytes32 = raw_campaign
-                    .create_event
-                    .specification
-                    .try_into()
-                    .map_err(FetchNewCampaingsInBlocksRangeError::ConvertSpecification)?;
 
                 indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
-                    id: campaign_id,
-                    from: from,
-                    to: to,
-                    specification,
-                    pool_address,
-                    rewards,
+                    id: new_campaign.id,
+                    from: new_campaign
+                        .create_event
+                        .from
+                        .try_into()
+                        .map_err(FetchNewCampaignsInRangeError::ConvertFrom)?,
+                    to: new_campaign
+                        .create_event
+                        .to
+                        .try_into()
+                        .map_err(FetchNewCampaignsInRangeError::ConvertTo)?,
+                    specification: new_campaign.create_event.specification,
+                    pool_address: new_campaign.create_event.pool,
+                    rewards: new_campaign
+                        .create_event
+                        .rewards
+                        .into_iter()
+                        .map(|reward| IndexedSubgraphReward {
+                            token: reward.token.id,
+                            amount: reward.amount,
+                        })
+                        .collect(),
                 });
             }
 
-            if last_id.is_empty() {
+            if last_id.is_zero() {
                 break;
             }
         }
 
         Ok(indexed_subgraph_campaigns)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_metrom_deployment_tx_query() {
+        let operation = MetromDeploymentTxQuery::build(());
+        assert_eq!(
+            operation.query,
+            "query MetromDeploymentTxQuery {\n  metroms(first: 1) {\n    transaction {\n      blockNumber\n      timestamp\n    }\n  }\n}\n\n"
+        );
+    }
+
+    #[test]
+    fn test_block_at_timestamp_query() {
+        let operation = NewCampaignsInRangeQuery::build(NewCampaignsInRangeVariables {
+            from_block: Some("100".parse::<BigUint>().unwrap()),
+            to_block: Some("200".parse::<BigUint>().unwrap()),
+            last_id: Some(
+                "0x0000000000000000000000000000000000000000000000000000000000000000"
+                    .parse::<Bytes32>()
+                    .unwrap(),
+            ),
+            page_size: 10,
+        });
+        assert_eq!(
+            operation.query,
+            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
+        );
+        assert_eq!(
+            serde_json::to_string(&operation.variables).unwrap(),
+            "{\"fromBlock\":\"100\",\"toBlock\":\"200\",\"pageSize\":10,\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
+        );
     }
 }

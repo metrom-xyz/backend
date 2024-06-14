@@ -1,8 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use metrom_commons::types::{
-    Address, BlacklistedAccount, Campaign, Pool, Reward, WhitelistedAccount,
-};
+use metrom_commons::types::{Address, Blacklist, Campaign, Pool, Reward, Whitelist};
 use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
 
@@ -35,18 +33,24 @@ pub async fn validate<S: S3, DM: DataManager, AS: AmmSubgraph>(
         }
     };
 
-    let mut whitelist = vec![];
-    let mut blacklist = vec![];
+    let mut whitelist = None;
+    let mut blacklist = None;
 
     if !indexed_campaign.specification.is_zero() {
         match resolve_specification(s3, &indexed_campaign).await {
             Ok(resolved_specification) => {
-                if let Some(whitelist_set) = resolved_specification.whitelist {
-                    whitelist.extend(whitelist_set.into_iter());
+                if let Some(list) = resolved_specification.whitelist {
+                    whitelist = Some(Whitelist {
+                        campaign_id: indexed_campaign.id,
+                        list: list.into_iter().collect::<Vec<Address>>(),
+                    });
                 }
 
-                if let Some(blacklist_set) = resolved_specification.blacklist {
-                    blacklist.extend(blacklist_set.into_iter());
+                if let Some(list) = resolved_specification.blacklist {
+                    blacklist = Some(Blacklist {
+                        campaign_id: indexed_campaign.id,
+                        list: list.into_iter().collect::<Vec<Address>>(),
+                    });
                 }
             }
             Err(err) => {
@@ -63,7 +67,7 @@ pub async fn validate<S: S3, DM: DataManager, AS: AmmSubgraph>(
             .persist_hash(indexed_campaign.specification)
             .await
         {
-            tracing::error!(error = ?err, "An error occurred while trying to persist the specification {} for campaign {}, address immediately", indexed_campaign.specification, indexed_campaign.id);
+            tracing::error!(error = ?err, "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately", indexed_campaign.specification, indexed_campaign.id);
         }
     }
 
@@ -91,20 +95,8 @@ pub async fn validate<S: S3, DM: DataManager, AS: AmmSubgraph>(
                 amount: reward.amount,
             })
             .collect(),
-        whitelisted_accounts: whitelist
-            .into_iter()
-            .map(|address| WhitelistedAccount {
-                campaign_id: indexed_campaign.id.clone(),
-                address,
-            })
-            .collect(),
-        blacklisted_accounts: blacklist
-            .into_iter()
-            .map(|address| BlacklistedAccount {
-                campaign_id: indexed_campaign.id.clone(),
-                address,
-            })
-            .collect(),
+        whitelist,
+        blacklist,
     }
 }
 
@@ -194,7 +186,7 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexedCa
                 amount: reward.amount.clone(),
             })
             .collect(),
-        whitelisted_accounts: vec![],
-        blacklisted_accounts: vec![],
+        whitelist: None,
+        blacklist: None,
     }
 }

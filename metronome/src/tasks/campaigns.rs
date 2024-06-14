@@ -2,12 +2,6 @@ mod index;
 mod snapshot;
 mod update;
 
-#[cfg(feature = "cli")]
-pub use update::{process_updates, update_position_weights};
-
-#[cfg(feature = "cli")]
-pub use snapshot::get_weighted_lps;
-
 use std::{collections::HashMap, process::exit, sync::Arc};
 
 use chrono::Utc;
@@ -114,7 +108,11 @@ pub async fn update_campaigns<
                 continue;
             }
         };
-        tracing::debug!(reorg_offset = %reorg_offset, "Fetched latest valid block");
+        tracing::debug!(
+            "Fetched latest valid block with reorg offset {}: {}",
+            reorg_offset,
+            latest_valid_block.number
+        );
 
         join_set.spawn(
             index::index(

@@ -1,5 +1,5 @@
 use std::{
-    fmt::{Debug, Display, Formatter},
+    fmt::{self, Debug, Display, Formatter},
     str::FromStr,
 };
 
@@ -12,6 +12,7 @@ use diesel::{
     sql_types::Bytea,
 };
 use rustc_hex::{FromHex, ToHex};
+use serde::de;
 use thiserror::Error;
 
 use crate::types::Bytes;
@@ -58,6 +59,43 @@ impl serde::Serialize for Bytes32 {
     }
 }
 
+impl<'de> serde::Deserialize<'de> for Bytes32 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Bytes32Visitor;
+
+        impl<'de> de::Visitor<'de> for Bytes32Visitor {
+            type Value = Bytes32;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a bytes32-like string")
+            }
+
+            fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(value
+                    .parse::<Bytes32>()
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+            }
+
+            fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(value
+                    .parse::<Bytes32>()
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+            }
+        }
+
+        deserializer.deserialize_any(Bytes32Visitor)
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum Bytes32FromBytesError {
     #[error("Invalid bytes length {0}")]
@@ -87,7 +125,7 @@ impl TryFrom<Bytes> for Bytes32 {
 pub enum Bytes32FromStringError {
     #[error("Malformed hex string")]
     FromHex(#[source] rustc_hex::FromHexError),
-    #[error("Invalid bytes length {0}")]
+    #[error("Invalid value length {0}")]
     InvalidLength(usize),
 }
 
@@ -101,17 +139,16 @@ impl FromStr for Bytes32 {
             value
         };
 
-        let mut value: Vec<u8> = value.from_hex().map_err(Bytes32FromStringError::FromHex)?;
         let value_len = value.len();
-        if value_len == 0 {
-            Ok(Self([0u8; 32]))
-        } else if value_len > 32 {
+        if value_len > 64 || value_len % 2 == 1 {
             Err(Bytes32FromStringError::InvalidLength(value_len))?
         } else {
-            for _ in 0..32 - value_len {
-                value.insert(0, 0)
+            let value: Vec<u8> = value.from_hex().map_err(Bytes32FromStringError::FromHex)?;
+            let mut out = [0u8; 32];
+            for (i, byte) in value.into_iter().rev().enumerate() {
+                out[31 - i] = byte;
             }
-            Ok(Self(value.try_into().unwrap()))
+            Ok(Self(out))
         }
     }
 }
@@ -174,6 +211,17 @@ mod test {
         expected[30] = 1;
         expected[31] = 1;
         assert_eq!("010101".parse::<Bytes32>().unwrap(), Bytes32::new(expected));
+
+        let mut expected = [0u8; 32];
+        expected[0] = 1;
+        expected[1] = 2;
+        expected[2] = 3;
+        assert_eq!(
+            "0102030000000000000000000000000000000000000000000000000000000000"
+                .parse::<Bytes32>()
+                .unwrap(),
+            Bytes32::new(expected)
+        );
 
         // without 0x prefix
         assert_eq!(
@@ -279,6 +327,45 @@ mod test {
             serialized,
             format!("\"0x0000000000000000000000000000000000000000000000000000000000000001\"")
         );
+    }
+
+    #[test]
+    fn test_deserialize_json() {
+        // missing quotes
+        let value = "1562";
+        assert!(serde_json::from_str::<Bytes32>(value).is_err_and(|err| err.is_data()));
+
+        // zero
+        let value = "0000000000000000000000000000000000000000000000000000000000000000";
+        let deserialized: Bytes32 = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<Bytes32>().unwrap());
+
+        // without prefix
+        let value = "1000000000000000000000000000000000000000000000000000000000000000";
+        let deserialized: Bytes32 = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<Bytes32>().unwrap());
+
+        // with prefix
+        let value = "0x1000000000000000000000000000000000000000000000000000000000000000";
+        let deserialized: Bytes32 = serde_json::from_str(&format!("\"{value}\"")).unwrap();
+        assert_eq!(deserialized, value.parse::<Bytes32>().unwrap());
+
+        // invalid length
+        let value = "0x200";
+        assert!(serde_json::from_str::<Bytes32>(&format!("\"{value}\""))
+            .is_err_and(|err| err.is_data()));
+
+        // length too short
+        let value = "0x200040";
+        assert_eq!(
+            serde_json::from_str::<Bytes32>(&format!("\"{value}\"")).unwrap(),
+            value.parse::<Bytes32>().unwrap()
+        );
+
+        // invalid characters
+        let value = "foo";
+        assert!(serde_json::from_str::<Bytes32>(&format!("\"{value}\""))
+            .is_err_and(|err| err.is_data()));
     }
 
     #[test]

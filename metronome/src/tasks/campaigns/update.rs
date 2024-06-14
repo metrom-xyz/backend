@@ -1,13 +1,10 @@
 mod updater;
 
-use chrono::NaiveDateTime;
-#[cfg(feature = "cli")]
-pub use position::update_position_weights;
-
 use std::{collections::HashMap, sync::Arc};
 
+use chrono::NaiveDateTime;
 use futures::TryFutureExt;
-use metrom_commons::types::{Bytes32, Campaign, Pool, Position};
+use metrom_commons::types::{Blacklist, Bytes32, Campaign, Pool, Position, Whitelist};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing_futures::Instrument;
@@ -18,7 +15,7 @@ use self::updater::{
 use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
     subgraph::{
-        AmmSubgraph, BlocksSubgraph, FetchBlockAtError, FetchInitialCampaignPositionsAtBlockError,
+        AmmSubgraph, BlocksSubgraph, FetchBlockAtError, FetchInitialCampaignPositionsError,
         FetchPoolTickAtBlockError, FetchPoolUpdatesInRangeError,
     },
 };
@@ -43,15 +40,15 @@ pub async fn update<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
 ) -> Result<(), UpdateError> {
     tracing::info!("Running updater");
 
-    let updatable_campaign_and_pools = db
-        .get_updatable_campaign_and_pools(&to_timestamp)
+    let updatable_campaigns = db
+        .get_updatable_campaigns(&to_timestamp)
         .await
         .map_err(UpdateError::GetUpdatableCampaigns)?;
 
-    if updatable_campaign_and_pools.len() > 0 {
+    if updatable_campaigns.len() > 0 {
         tracing::info!(
             "{} campaign(s) are in an updatable state",
-            updatable_campaign_and_pools.len()
+            updatable_campaigns.len()
         );
     } else {
         tracing::info!("No updatable campaigns found, returning early");
@@ -59,19 +56,21 @@ pub async fn update<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
     }
 
     let mut join_set = JoinSet::new();
-    for (updatable_campaign, updatable_pool) in updatable_campaign_and_pools.into_iter() {
-        let updatable_campaign_id = updatable_campaign.id.clone();
+    for (campaign, pool, whitelist, blacklist) in updatable_campaigns.into_iter() {
+        let campaign_id = campaign.id;
         join_set.spawn(
             update_campaign(
                 db.clone(),
                 to_timestamp,
-                updatable_campaign,
-                updatable_pool,
+                campaign,
+                pool,
+                whitelist,
+                blacklist,
                 blocks_subgraph_client.clone(),
                 amm_subgraph_clients.clone(),
             )
             .in_current_span()
-            .map_err(move |err| UpdateError::UpdateCampaign(updatable_campaign_id, err)),
+            .map_err(move |err| UpdateError::UpdateCampaign(campaign_id, err)),
         );
     }
 
@@ -127,6 +126,8 @@ async fn update_campaign<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
     to_timestamp: NaiveDateTime,
     mut campaign: Campaign,
     mut pool: Pool,
+    whitelist: Option<Whitelist>,
+    blacklist: Option<Blacklist>,
     blocks_subgraph_client: Arc<BS>,
     amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
 ) -> Result<(), UpdateCampaignError> {
@@ -138,6 +139,8 @@ async fn update_campaign<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
         activate_campaign(
             &mut campaign,
             &mut pool,
+            whitelist.as_ref(),
+            blacklist.as_ref(),
             amm_subgraph_client.clone(),
             blocks_subgraph_client.clone(),
         )
@@ -171,7 +174,13 @@ async fn update_campaign<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
     let update_to = to_timestamp.min(campaign.to);
 
     let updates = amm_subgraph_client
-        .fetch_pool_updates_in_range(pool.address, pool_updates_from_timestamp, update_to)
+        .fetch_pool_updates_in_range(
+            pool.address,
+            pool_updates_from_timestamp,
+            update_to,
+            whitelist.as_ref(),
+            blacklist.as_ref(),
+        )
         .await
         .map_err(UpdateCampaignError::FetchUpdates)?;
     tracing::debug!(from = %pool_updates_from_timestamp, to = %update_to, updates_amount = positions.len(), "Fetched update events in block range");
@@ -185,7 +194,7 @@ async fn update_campaign<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
             .map_err(UpdateCampaignError::ProcessUpdate)?;
     }
 
-    let ((updated_campaign, updated_pool), updated_positions, reward_assignments) = updater
+    let (updated_campaign, updated_pool, updated_positions, reward_assignments) = updater
         .finalize(update_to)
         .map_err(UpdateCampaignError::FinalizeError)?;
 
@@ -206,13 +215,15 @@ pub enum ActivateCampaignError {
     #[error("Could not fetch campaign pool's tick at activation block")]
     FetchPoolTick(#[source] FetchPoolTickAtBlockError),
     #[error("Could not fetch campaign positions at activation block")]
-    FetchPositions(#[source] FetchInitialCampaignPositionsAtBlockError),
+    FetchPositions(#[source] FetchInitialCampaignPositionsError),
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
 async fn activate_campaign<A: AmmSubgraph, B: BlocksSubgraph>(
     campaign: &mut Campaign,
     pool: &mut Pool,
+    whitelist: Option<&Whitelist>,
+    blacklist: Option<&Blacklist>,
     amm_subgraph_client: Arc<A>,
     blocks_subgraph_client: Arc<B>,
 ) -> Result<(NaiveDateTime, Vec<Position>), ActivateCampaignError> {
@@ -234,10 +245,12 @@ async fn activate_campaign<A: AmmSubgraph, B: BlocksSubgraph>(
     );
 
     let positions = amm_subgraph_client
-        .fetch_initial_campaign_positions_at_block(
+        .fetch_initial_campaign_positions(
             &campaign,
             &pool,
             &campaign_activation_block.number,
+            whitelist,
+            blacklist,
         )
         .await
         .map_err(ActivateCampaignError::FetchPositions)?;

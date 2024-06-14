@@ -1,82 +1,87 @@
-use std::num::NonZeroU32;
-
 use async_trait::async_trait;
 use chrono::NaiveDateTime;
-use governor::{
-    clock::{QuantaClock, QuantaInstant},
-    middleware::NoOpMiddleware,
-    state::{InMemoryState, NotKeyed},
-    Quota, RateLimiter,
-};
-use graphql_client::reqwest::post_graphql;
+use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
-    traits::ToPrimitive,
-    types::{BigUint, BigUintFromBigIntError},
+    traits::{One, ToPrimitive, Zero},
+    types::{BigUint, NaiveDateTimeFromBigUintError},
 };
 #[cfg(test)]
 use mockall::automock;
 use thiserror::Error;
 
 use super::{
-    queries::{
-        block_at_timestamp, latest_block_with_offset, BlockAtTimestamp, LatestBlockWithOffset,
-    },
-    SubgraphClientError,
+    blocks_subgraph_schema as schema, SubgraphClient, SubgraphClientError, SubgraphQueryError,
 };
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
     types::LightBlock,
 };
 
+// latest block with offset query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "blocks-subgraph", graphql_type = "Block")]
+struct Block {
+    number: BigUint,
+    timestamp: BigUint,
+}
+
+#[derive(QueryVariables, Debug)]
+struct LatestBlockWithOffsetVariables {
+    skip: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "blocks-subgraph",
+    graphql_type = "Query",
+    variables = "LatestBlockWithOffsetVariables"
+)]
+struct LatestBlockWithOffsetQuery {
+    #[arguments(orderBy: number, orderDirection: desc, first: 1, skip: $skip)]
+    blocks: Vec<Block>,
+}
+
+// block at timestamp query structs
+
+#[derive(QueryVariables, Debug)]
+struct BlockAtTimestampVariables {
+    timestamp: Option<BigUint>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "blocks-subgraph",
+    graphql_type = "Query",
+    variables = "BlockAtTimestampVariables"
+)]
+struct BlockAtTimestampQuery {
+    #[arguments(first: 1, orderBy: timestamp, orderDirection: asc, where: { timestamp_gte: $timestamp })]
+    blocks: Vec<Block>,
+}
+
 #[derive(Error, Debug)]
 pub enum FetchLatestBlockError {
     #[error("Invalid offset {0} given")]
     InvalidOffset(BigUint),
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response: {0:#?}")]
-    Errors(Vec<graphql_client::Error>),
-    #[error("No data in GraphQL response")]
-    NoData,
-    #[error("Expected {0} blocks to be returned, but {1} were received")]
-    InconsistentBlocksAmount(BigUint, usize),
-    #[error("Error while converting bigint to biguint")]
-    ConvertBigInt(#[source] BigUintFromBigIntError),
-    #[error("Error while parsing string {0} to block time")]
-    ParseTime(String, #[source] chrono::ParseError),
+    #[error("Cannot convert given skip value {0} to i32")]
+    ConvertSkip(BigUint),
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
+    #[error("Expected 1 block to be returned, but 0 were received")]
+    InconsistentBlocksAmount,
+    #[error("Error while converting block timestamp to date")]
+    ConvertTimestamp(NaiveDateTimeFromBigUintError),
 }
 
 #[derive(Error, Debug)]
 pub enum FetchBlockAtError {
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response: {0:#?}")]
-    Errors(Vec<graphql_client::Error>),
-    #[error("No data in GraphQL response")]
-    NoData,
-    #[error("Expected 1 block to be returned, but {0} were received")]
-    InconsistentBlocksAmount(usize),
-    #[error("Error while converting bigint to biguint")]
-    ConvertBigInt(#[source] BigUintFromBigIntError),
-    #[error("Error while parsing string {0} to block time")]
-    ParseTime(String, #[source] chrono::ParseError),
-}
-
-#[derive(Error, Debug)]
-#[cfg(feature = "cli")]
-pub enum FetchBlockTimestampError {
-    #[error("Could not convert number to i64")]
-    Number,
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response: {0:#?}")]
-    Errors(Vec<graphql_client::Error>),
-    #[error("No data in GraphQL response")]
-    NoData,
-    #[error("Expected 1 block to be returned, but {0} were received")]
-    MoreThanOneBlock(usize),
-    #[error("Error while parsing string {0} to block time")]
-    ParseTime(String, #[source] chrono::ParseError),
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
+    #[error("Expected 1 block to be returned, but 0 were received")]
+    InconsistentBlocksAmount,
+    #[error("Error while converting block timestamp to date")]
+    ConvertTimestamp(NaiveDateTimeFromBigUintError),
 }
 
 #[async_trait]
@@ -91,34 +96,17 @@ pub trait BlocksSubgraph: Send + Sync + 'static {
         &self,
         timestamp: NaiveDateTime,
     ) -> Result<LightBlock, FetchBlockAtError>;
-
-    #[cfg(feature = "cli")]
-    async fn fetch_block_timestamp(
-        &self,
-        number: &BigUint,
-    ) -> Result<NaiveDateTime, FetchBlockTimestampError>;
 }
 
-pub struct BlocksSubgraphClient {
-    inner: reqwest::Client,
-    url: reqwest::Url,
-    rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
-}
+pub struct BlocksSubgraphClient(SubgraphClient);
 
 impl BlocksSubgraphClient {
     pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(BlocksSubgraphClient {
-            inner: reqwest::Client::builder()
-                .timeout(SUBGRAPH_TIMEOUT)
-                .build()
-                .map_err(|err| SubgraphClientError::InnerClient(err))?,
-            url: url
-                .into_url()
-                .map_err(|err| SubgraphClientError::Url(err))?,
-            rate_limiter: RateLimiter::direct(Quota::per_second(
-                NonZeroU32::new(SUBGRAPH_MAX_RPS).unwrap(),
-            )),
-        })
+        Ok(Self(SubgraphClient::new(
+            url,
+            SUBGRAPH_TIMEOUT,
+            SUBGRAPH_MAX_RPS,
+        )?))
     }
 }
 
@@ -128,129 +116,91 @@ impl BlocksSubgraph for BlocksSubgraphClient {
         &self,
         offset: &BigUint,
     ) -> Result<LightBlock, FetchLatestBlockError> {
-        self.rate_limiter.until_ready().await;
+        let skip = if offset.is_zero() {
+            offset.clone()
+        } else {
+            offset.clone() - BigUint::one()
+        };
+        let block = self
+            .0
+            .query(LatestBlockWithOffsetQuery::build(
+                LatestBlockWithOffsetVariables {
+                    skip: skip
+                        .clone()
+                        .to_i32()
+                        .ok_or(FetchLatestBlockError::ConvertSkip(skip))?,
+                },
+            ))
+            .await
+            .map_err(FetchLatestBlockError::Query)?
+            .blocks
+            .pop()
+            .ok_or(FetchLatestBlockError::InconsistentBlocksAmount)?;
 
-        let reorg_offset = offset
-            .to_i64()
-            .ok_or(FetchLatestBlockError::InvalidOffset(offset.clone()))?;
-        let response = post_graphql::<LatestBlockWithOffset, _>(
-            &self.inner,
-            self.url.clone(),
-            latest_block_with_offset::Variables { reorg_offset },
-        )
-        .await
-        .map_err(|err| FetchLatestBlockError::Network(err))?;
-
-        if let Some(errors) = response.errors {
-            Err(FetchLatestBlockError::Errors(errors))?;
-        }
-
-        let mut raw_blocks = response.data.ok_or(FetchLatestBlockError::NoData)?.blocks;
-
-        let raw_blocks_len = raw_blocks.len();
-        if raw_blocks_len == 0
-            || raw_blocks_len
-                != offset
-                    .to_usize()
-                    .ok_or(FetchLatestBlockError::InvalidOffset(offset.clone()))?
-        {
-            Err(FetchLatestBlockError::InconsistentBlocksAmount(
-                offset.clone(),
-                raw_blocks_len,
-            ))?;
-        }
-
-        let raw_block = raw_blocks.pop().unwrap();
-
-        let number: BigUint = raw_block
-            .number
-            .try_into()
-            .map_err(FetchLatestBlockError::ConvertBigInt)?;
-
-        let raw_timestamp = raw_block.timestamp.to_string();
-        let timestamp = NaiveDateTime::parse_from_str(&raw_timestamp, "%s")
-            .map_err(|err| FetchLatestBlockError::ParseTime(raw_timestamp, err))?;
-
-        Ok(LightBlock { number, timestamp })
+        Ok(LightBlock {
+            number: block.number,
+            timestamp: block
+                .timestamp
+                .try_into()
+                .map_err(FetchLatestBlockError::ConvertTimestamp)?,
+        })
     }
 
     async fn fetch_block_at(
         &self,
         timestamp: NaiveDateTime,
     ) -> Result<LightBlock, FetchBlockAtError> {
-        self.rate_limiter.until_ready().await;
+        let block = self
+            .0
+            .query(BlockAtTimestampQuery::build(BlockAtTimestampVariables {
+                timestamp: Some(timestamp.and_utc().timestamp().into()),
+            }))
+            .await
+            .map_err(FetchBlockAtError::Query)?
+            .blocks
+            .pop()
+            .ok_or(FetchBlockAtError::InconsistentBlocksAmount)?;
 
-        let response = post_graphql::<BlockAtTimestamp, _>(
-            &self.inner,
-            self.url.clone(),
-            block_at_timestamp::Variables {
-                timestamp: timestamp.and_utc().timestamp(),
-            },
-        )
-        .await
-        .map_err(|err| FetchBlockAtError::Network(err))?;
+        Ok(LightBlock {
+            number: block.number,
+            timestamp: block
+                .timestamp
+                .try_into()
+                .map_err(FetchBlockAtError::ConvertTimestamp)?,
+        })
+    }
+}
 
-        if let Some(errors) = response.errors {
-            Err(FetchBlockAtError::Errors(errors))?;
-        }
+#[cfg(test)]
+mod test {
+    use super::*;
 
-        let mut raw_blocks = response.data.ok_or(FetchBlockAtError::NoData)?.blocks;
-
-        let raw_blocks_len = raw_blocks.len();
-        if raw_blocks_len != 1 {
-            Err(FetchBlockAtError::InconsistentBlocksAmount(raw_blocks_len))?;
-        }
-
-        let raw_block = raw_blocks.pop().unwrap();
-
-        let number: BigUint = raw_block
-            .number
-            .try_into()
-            .map_err(FetchBlockAtError::ConvertBigInt)?;
-
-        let raw_timestamp = raw_block.timestamp.to_string();
-        let timestamp = NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
-            .map_err(|err| FetchBlockAtError::ParseTime(raw_timestamp, err))?;
-
-        Ok(LightBlock { number, timestamp })
+    #[test]
+    fn test_latest_block_with_offset_query() {
+        let operation =
+            LatestBlockWithOffsetQuery::build(LatestBlockWithOffsetVariables { skip: 2 });
+        assert_eq!(
+            operation.query,
+            "query LatestBlockWithOffsetQuery($skip: Int!) {\n  blocks(orderBy: number, orderDirection: desc, first: 1, skip: $skip) {\n    number\n    timestamp\n  }\n}\n\n"
+        );
+        assert_eq!(
+            serde_json::to_string(&operation.variables).unwrap(),
+            "{\"skip\":2}"
+        );
     }
 
-    #[cfg(feature = "cli")]
-    async fn fetch_block_timestamp(
-        &self,
-        number: &BigUint,
-    ) -> Result<NaiveDateTime, FetchBlockTimestampError> {
-        use super::queries::{block_timestamp, BlockTimestamp};
-
-        self.rate_limiter.until_ready().await;
-
-        let number = number.to_i64().ok_or(FetchBlockTimestampError::Number)?;
-
-        let response = post_graphql::<BlockTimestamp, _>(
-            &self.inner,
-            self.url.clone(),
-            block_timestamp::Variables { number },
-        )
-        .await
-        .map_err(FetchBlockTimestampError::Network)?;
-
-        if let Some(errors) = response.errors {
-            Err(FetchBlockTimestampError::Errors(errors))?;
-        }
-
-        let raw_blocks = response
-            .data
-            .ok_or(FetchBlockTimestampError::NoData)?
-            .blocks;
-
-        let raw_blocks_len = raw_blocks.len();
-        if raw_blocks_len != 1 {
-            Err(FetchBlockTimestampError::MoreThanOneBlock(raw_blocks_len))?;
-        }
-
-        let raw_block = raw_blocks.first().unwrap();
-        let raw_timestamp = raw_block.timestamp.to_string();
-        NaiveDateTime::parse_from_str(raw_timestamp.as_ref(), "%s")
-            .map_err(|err| FetchBlockTimestampError::ParseTime(raw_timestamp, err))
+    #[test]
+    fn test_block_at_timestamp_query() {
+        let operation = BlockAtTimestampQuery::build(BlockAtTimestampVariables {
+            timestamp: Some("100".parse::<BigUint>().unwrap()),
+        });
+        assert_eq!(
+            operation.query,
+            "query BlockAtTimestampQuery($timestamp: BigInt) {\n  blocks(first: 1, orderBy: timestamp, orderDirection: asc, where: {timestamp_gte: $timestamp, }) {\n    number\n    timestamp\n  }\n}\n\n"
+        );
+        assert_eq!(
+            serde_json::to_string(&operation.variables).unwrap(),
+            "{\"timestamp\":\"100\"}"
+        );
     }
 }

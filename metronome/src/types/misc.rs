@@ -8,8 +8,7 @@ use ethers::{
     signers::LocalWallet,
 };
 use metrom_commons::types::{
-    Address, BigInt, BigUint, BlacklistedAccount, Bytes, Bytes32, Campaign, Pool, Reward,
-    WhitelistedAccount,
+    Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Pool, Reward, Whitelist,
 };
 
 use crate::contracts::metrom::Metrom;
@@ -45,8 +44,8 @@ pub struct IndexedCampaign {
     pub campaign: Campaign,
     pub pool: Pool,
     pub rewards: Vec<Reward>,
-    pub whitelisted_accounts: Vec<WhitelistedAccount>,
-    pub blacklisted_accounts: Vec<BlacklistedAccount>,
+    pub whitelist: Option<Whitelist>,
+    pub blacklist: Option<Blacklist>,
 }
 
 pub struct PositionUpdate {

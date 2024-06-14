@@ -4,6 +4,7 @@ use std::{
 };
 
 use bigdecimal::BigDecimal as DieselBigDecimal;
+use chrono::{DateTime, NaiveDateTime};
 use derive_more::{Display, FromStr};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
@@ -14,7 +15,7 @@ use diesel::{
 };
 use num::{
     bigint::{BigUint as NumBigUint, ToBigInt},
-    traits::{CheckedSub, FromPrimitive, ToPrimitive, Zero},
+    traits::{CheckedSub, FromPrimitive, One, ToPrimitive, Zero},
 };
 use serde::de;
 use thiserror::Error;
@@ -181,6 +182,52 @@ impl Zero for BigUint {
 
     fn zero() -> Self {
         Self(NumBigUint::zero())
+    }
+}
+
+impl One for BigUint {
+    fn is_one(&self) -> bool
+    where
+        Self: PartialEq,
+    {
+        self.0.is_one()
+    }
+
+    fn set_one(&mut self) {
+        self.0.set_one()
+    }
+
+    fn one() -> Self {
+        Self(NumBigUint::one())
+    }
+}
+
+impl From<i64> for BigUint {
+    fn from(value: i64) -> Self {
+        Self(NumBigUint::from_i64(value).unwrap())
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum NaiveDateTimeFromBigUintError {
+    #[error("Could not convert timestamp {0} to i64")]
+    ToPrimitive(BigUint),
+    #[error("The passed timestamp {0} is invalid")]
+    Invalid(BigUint),
+}
+
+impl TryInto<NaiveDateTime> for BigUint {
+    type Error = NaiveDateTimeFromBigUintError;
+
+    fn try_into(self) -> Result<NaiveDateTime, Self::Error> {
+        Ok(DateTime::from_timestamp(
+            self.clone()
+                .to_i64()
+                .ok_or(NaiveDateTimeFromBigUintError::ToPrimitive(self.clone()))?,
+            0,
+        )
+        .ok_or(NaiveDateTimeFromBigUintError::Invalid(self))?
+        .naive_utc())
     }
 }
 

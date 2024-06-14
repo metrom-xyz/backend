@@ -1,9 +1,9 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    blacklisted_accounts (campaign_id, address) {
+    blacklists (campaign_id) {
         campaign_id -> Bytea,
-        address -> Bytea,
+        list -> Array<Bytea>,
     }
 }
 
@@ -81,23 +81,23 @@ diesel::table! {
 }
 
 diesel::table! {
-    whitelisted_accounts (campaign_id, address) {
+    whitelists (campaign_id) {
         campaign_id -> Bytea,
-        address -> Bytea,
+        list -> Array<Bytea>,
     }
 }
 
-diesel::joinable!(blacklisted_accounts -> campaigns (campaign_id));
+diesel::joinable!(blacklists -> campaigns (campaign_id));
 diesel::joinable!(claims -> campaigns (campaign_id));
 diesel::joinable!(merkle_trees -> campaigns (campaign_id));
 diesel::joinable!(ongoing_reward_assignments -> campaigns (campaign_id));
 diesel::joinable!(pools -> campaigns (campaign_id));
 diesel::joinable!(positions -> campaigns (campaign_id));
 diesel::joinable!(rewards -> campaigns (campaign_id));
-diesel::joinable!(whitelisted_accounts -> campaigns (campaign_id));
+diesel::joinable!(whitelists -> campaigns (campaign_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
-    blacklisted_accounts,
+    blacklists,
     campaigns,
     checkpoints,
     claims,
@@ -106,5 +106,5 @@ diesel::allow_tables_to_appear_in_same_query!(
     pools,
     positions,
     rewards,
-    whitelisted_accounts,
+    whitelists,
 );

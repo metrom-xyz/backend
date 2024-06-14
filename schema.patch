@@ -1,0 +1,33 @@
+diff --git a/commons/src/types/db_schema.rs b/commons/src/types/db_schema.rs
+index 4aa0c99..bd6e158 100644
+--- a/commons/src/types/db_schema.rs
++++ b/commons/src/types/db_schema.rs
+@@ -1,12 +1,12 @@
+ // @generated automatically by Diesel CLI.
+ 
+ diesel::table! {
+     blacklists (campaign_id) {
+         campaign_id -> Bytea,
+-        list -> Array<Nullable<Bytea>>,
++        list -> Array<Bytea>,
+     }
+ }
+ 
+ diesel::table! {
+     campaigns (id) {
+         id -> Bytea,
+@@ -80,13 +80,13 @@ diesel::table! {
+     }
+ }
+ 
+ diesel::table! {
+     whitelists (campaign_id) {
+         campaign_id -> Bytea,
+-        list -> Array<Nullable<Bytea>>,
++        list -> Array<Bytea>,
+     }
+ }
+ 
+ diesel::joinable!(blacklists -> campaigns (campaign_id));
+ diesel::joinable!(claims -> campaigns (campaign_id));
+ diesel::joinable!(merkle_trees -> campaigns (campaign_id));

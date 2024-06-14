@@ -12,8 +12,7 @@ use crate::{
     db::{MetromDb, ReadDbError, WriteDbError},
     s3::S3,
     subgraph::{
-        AmmSubgraph, FetchMetromDeploymentBlockError, FetchNewCampaingsInBlocksRangeError,
-        MetromSubgraph,
+        AmmSubgraph, FetchMetromDeploymentBlockError, FetchNewCampaignsInRangeError, MetromSubgraph,
     },
 };
 
@@ -22,11 +21,7 @@ pub enum IndexError {
     #[error("Could not resolve from block")]
     ResolveFromBlock(#[source] ResolveFromBlockError),
     #[error("Could not get new campaigns from block {0} to {1}")]
-    FetchNewCampaignsInBlocksRange(
-        BigUint,
-        BigUint,
-        #[source] FetchNewCampaingsInBlocksRangeError,
-    ),
+    FetchNewCampaignsInBlocksRange(BigUint, BigUint, #[source] FetchNewCampaignsInRangeError),
     #[error("Could not advance indexing state in the database")]
     Advance(#[source] WriteDbError),
 }
@@ -147,7 +142,7 @@ mod test {
         data_manager::MockDataManager,
         db::MockDb,
         s3::MockS3,
-        subgraph::{MockAmmSubgraph, MockMetromSubgraph},
+        subgraph::{MockAmmSubgraph, MockMetromSubgraph, SubgraphQueryError},
         types::LightBlock,
     };
 
@@ -223,7 +218,11 @@ mod test {
             .expect_fetch_new_campaigns_in_blocks_range()
             .times(1)
             .return_once(|_, _| {
-                Box::pin(async { Err(FetchNewCampaingsInBlocksRangeError::NoData) })
+                Box::pin(async {
+                    Err(FetchNewCampaignsInRangeError::Query(
+                        SubgraphQueryError::NoData,
+                    ))
+                })
             });
 
         let mut amm_subgraph_clients = HashMap::new();
@@ -241,7 +240,7 @@ mod test {
             .await,
             Err(IndexError::FetchNewCampaignsInBlocksRange(err_from_block, err_to_block, err))
             if err_from_block == from_block && err_to_block == to_block && match err {
-                FetchNewCampaingsInBlocksRangeError::NoData => true,
+                FetchNewCampaignsInRangeError::Query(SubgraphQueryError::NoData) => true,
                 _ => false
             }
         )

@@ -9,8 +9,8 @@ use super::{
     bytes::Bytes,
     bytes32::Bytes32,
     db_schema::{
-        blacklisted_accounts, campaigns, checkpoints, claims, merkle_trees,
-        ongoing_reward_assignments, pools, positions, rewards, whitelisted_accounts,
+        blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
+        pools, positions, rewards, whitelists,
     },
     raw_merkle_tree::RawMerkleTree,
 };
@@ -51,8 +51,6 @@ pub struct Pool {
     pub amm: String,
     pub tick: Option<BigInt>,
 }
-
-pub type CampaignWithPool = (Campaign, Pool);
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = rewards)]
@@ -138,19 +136,19 @@ pub struct MerkleTree {
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = whitelisted_accounts)]
-#[diesel(primary_key(campaign_id, address))]
+#[diesel(table_name = whitelists)]
+#[diesel(primary_key(campaign_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct WhitelistedAccount {
+pub struct Whitelist {
     pub campaign_id: Bytes32,
-    pub address: Address,
+    pub list: Vec<Address>,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = blacklisted_accounts)]
-#[diesel(primary_key(campaign_id, address))]
+#[diesel(table_name = blacklists)]
+#[diesel(primary_key(campaign_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct BlacklistedAccount {
+pub struct Blacklist {
     pub campaign_id: Bytes32,
-    pub address: Address,
+    pub list: Vec<Address>,
 }

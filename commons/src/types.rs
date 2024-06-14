@@ -12,7 +12,10 @@ pub use address::{Address, AddressFromBytesError};
 
 pub use bigint::{BigInt, BigIntFromSqlError};
 
-pub use biguint::{BigUint, BigUintFromBigIntError, BigUintFromSqlError, BigUintToSqlError};
+pub use biguint::{
+    BigUint, BigUintFromBigIntError, BigUintFromSqlError, BigUintToSqlError,
+    NaiveDateTimeFromBigUintError,
+};
 
 pub use bigdecimal::BigDecimal;
 
@@ -23,9 +26,8 @@ pub use raw_merkle_tree::{
     RawMerkleTreeFromSqlError,
 };
 
-pub use models::BlacklistedAccount;
+pub use models::Blacklist;
 pub use models::Campaign;
-pub use models::CampaignWithPool;
 pub use models::Checkpoint;
 pub use models::Claim;
 pub use models::MerkleTree;
@@ -33,5 +35,5 @@ pub use models::OngoingRewardAssignment;
 pub use models::Pool;
 pub use models::Position;
 pub use models::Reward;
-pub use models::WhitelistedAccount;
+pub use models::Whitelist;
 pub use models::CHECKPOINT_ID;

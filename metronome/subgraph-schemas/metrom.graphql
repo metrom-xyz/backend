@@ -1,0 +1,5375 @@
+type AcceptCampaignOwnershipEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  campaign: Campaign!
+  owner: Bytes!
+}
+
+input AcceptCampaignOwnershipEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  campaign: String
+  campaign_not: String
+  campaign_gt: String
+  campaign_lt: String
+  campaign_gte: String
+  campaign_lte: String
+  campaign_in: [String!]
+  campaign_not_in: [String!]
+  campaign_contains: String
+  campaign_contains_nocase: String
+  campaign_not_contains: String
+  campaign_not_contains_nocase: String
+  campaign_starts_with: String
+  campaign_starts_with_nocase: String
+  campaign_not_starts_with: String
+  campaign_not_starts_with_nocase: String
+  campaign_ends_with: String
+  campaign_ends_with_nocase: String
+  campaign_not_ends_with: String
+  campaign_not_ends_with_nocase: String
+  campaign_: Campaign_filter
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [AcceptCampaignOwnershipEvent_filter]
+  or: [AcceptCampaignOwnershipEvent_filter]
+}
+
+enum AcceptCampaignOwnershipEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  campaign
+  campaign__id
+  campaign__creationBlockNumber
+  campaign__creationTimestamp
+  campaign__owner
+  campaign__pendingOwner
+  campaign__pool
+  campaign__from
+  campaign__to
+  campaign__specification
+  campaign__root
+  campaign__data
+  owner
+}
+
+type AcceptOwnershipEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  owner: Bytes!
+}
+
+input AcceptOwnershipEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [AcceptOwnershipEvent_filter]
+  or: [AcceptOwnershipEvent_filter]
+}
+
+enum AcceptOwnershipEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  owner
+}
+
+enum Aggregation_interval {
+  hour
+  day
+}
+
+scalar BigDecimal
+
+scalar BigInt
+
+input BlockChangedFilter {
+  number_gte: Int!
+}
+
+input Block_height {
+  hash: Bytes
+  number: Int
+  number_gte: Int
+}
+
+scalar Bytes
+
+type Campaign {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  creationBlockNumber: BigInt!
+  creationTimestamp: BigInt!
+  owner: Bytes!
+  pendingOwner: Bytes!
+  pool: Bytes!
+  from: BigInt!
+  to: BigInt!
+  specification: Bytes!
+  root: Bytes!
+  data: Bytes!
+  rewards(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Reward_orderBy
+    orderDirection: OrderDirection
+    where: Reward_filter
+  ): [Reward!]!
+  createEvent: CreateCampaignEvent!
+  transferOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferCampaignOwnershipEvent_filter
+  ): [TransferCampaignOwnershipEvent!]!
+  acceptOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptCampaignOwnershipEvent_filter
+  ): [AcceptCampaignOwnershipEvent!]!
+  distributeRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: DistributeRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: DistributeRewardEvent_filter
+  ): [DistributeRewardEvent!]!
+  claimRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: ClaimRewardEvent_filter
+  ): [ClaimRewardEvent!]!
+  recoverRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RecoverRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: RecoverRewardEvent_filter
+  ): [RecoverRewardEvent!]!
+}
+
+input Campaign_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  creationBlockNumber: BigInt
+  creationBlockNumber_not: BigInt
+  creationBlockNumber_gt: BigInt
+  creationBlockNumber_lt: BigInt
+  creationBlockNumber_gte: BigInt
+  creationBlockNumber_lte: BigInt
+  creationBlockNumber_in: [BigInt!]
+  creationBlockNumber_not_in: [BigInt!]
+  creationTimestamp: BigInt
+  creationTimestamp_not: BigInt
+  creationTimestamp_gt: BigInt
+  creationTimestamp_lt: BigInt
+  creationTimestamp_gte: BigInt
+  creationTimestamp_lte: BigInt
+  creationTimestamp_in: [BigInt!]
+  creationTimestamp_not_in: [BigInt!]
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  pendingOwner: Bytes
+  pendingOwner_not: Bytes
+  pendingOwner_gt: Bytes
+  pendingOwner_lt: Bytes
+  pendingOwner_gte: Bytes
+  pendingOwner_lte: Bytes
+  pendingOwner_in: [Bytes!]
+  pendingOwner_not_in: [Bytes!]
+  pendingOwner_contains: Bytes
+  pendingOwner_not_contains: Bytes
+  pool: Bytes
+  pool_not: Bytes
+  pool_gt: Bytes
+  pool_lt: Bytes
+  pool_gte: Bytes
+  pool_lte: Bytes
+  pool_in: [Bytes!]
+  pool_not_in: [Bytes!]
+  pool_contains: Bytes
+  pool_not_contains: Bytes
+  from: BigInt
+  from_not: BigInt
+  from_gt: BigInt
+  from_lt: BigInt
+  from_gte: BigInt
+  from_lte: BigInt
+  from_in: [BigInt!]
+  from_not_in: [BigInt!]
+  to: BigInt
+  to_not: BigInt
+  to_gt: BigInt
+  to_lt: BigInt
+  to_gte: BigInt
+  to_lte: BigInt
+  to_in: [BigInt!]
+  to_not_in: [BigInt!]
+  specification: Bytes
+  specification_not: Bytes
+  specification_gt: Bytes
+  specification_lt: Bytes
+  specification_gte: Bytes
+  specification_lte: Bytes
+  specification_in: [Bytes!]
+  specification_not_in: [Bytes!]
+  specification_contains: Bytes
+  specification_not_contains: Bytes
+  root: Bytes
+  root_not: Bytes
+  root_gt: Bytes
+  root_lt: Bytes
+  root_gte: Bytes
+  root_lte: Bytes
+  root_in: [Bytes!]
+  root_not_in: [Bytes!]
+  root_contains: Bytes
+  root_not_contains: Bytes
+  data: Bytes
+  data_not: Bytes
+  data_gt: Bytes
+  data_lt: Bytes
+  data_gte: Bytes
+  data_lte: Bytes
+  data_in: [Bytes!]
+  data_not_in: [Bytes!]
+  data_contains: Bytes
+  data_not_contains: Bytes
+  rewards_: Reward_filter
+  createEvent_: CreateCampaignEvent_filter
+  transferOwnershipEvents_: TransferCampaignOwnershipEvent_filter
+  acceptOwnershipEvents_: AcceptCampaignOwnershipEvent_filter
+  distributeRewardEvents_: DistributeRewardEvent_filter
+  claimRewardEvents_: ClaimRewardEvent_filter
+  recoverRewardEvents_: RecoverRewardEvent_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Campaign_filter]
+  or: [Campaign_filter]
+}
+
+enum Campaign_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  creationBlockNumber
+  creationTimestamp
+  owner
+  pendingOwner
+  pool
+  from
+  to
+  specification
+  root
+  data
+  rewards
+  createEvent
+  createEvent__id
+  createEvent__owner
+  createEvent__pool
+  createEvent__from
+  createEvent__to
+  createEvent__specification
+  transferOwnershipEvents
+  acceptOwnershipEvents
+  distributeRewardEvents
+  claimRewardEvents
+  recoverRewardEvents
+}
+
+type ClaimFeeEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  token: Token!
+  amount: BigInt!
+  receiver: Bytes!
+}
+
+input ClaimFeeEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  receiver: Bytes
+  receiver_not: Bytes
+  receiver_gt: Bytes
+  receiver_lt: Bytes
+  receiver_gte: Bytes
+  receiver_lte: Bytes
+  receiver_in: [Bytes!]
+  receiver_not_in: [Bytes!]
+  receiver_contains: Bytes
+  receiver_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ClaimFeeEvent_filter]
+  or: [ClaimFeeEvent_filter]
+}
+
+enum ClaimFeeEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  amount
+  receiver
+}
+
+type ClaimRewardEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  campaign: Campaign!
+  token: Token!
+  amount: BigInt!
+  receiver: Bytes!
+}
+
+input ClaimRewardEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  campaign: String
+  campaign_not: String
+  campaign_gt: String
+  campaign_lt: String
+  campaign_gte: String
+  campaign_lte: String
+  campaign_in: [String!]
+  campaign_not_in: [String!]
+  campaign_contains: String
+  campaign_contains_nocase: String
+  campaign_not_contains: String
+  campaign_not_contains_nocase: String
+  campaign_starts_with: String
+  campaign_starts_with_nocase: String
+  campaign_not_starts_with: String
+  campaign_not_starts_with_nocase: String
+  campaign_ends_with: String
+  campaign_ends_with_nocase: String
+  campaign_not_ends_with: String
+  campaign_not_ends_with_nocase: String
+  campaign_: Campaign_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  receiver: Bytes
+  receiver_not: Bytes
+  receiver_gt: Bytes
+  receiver_lt: Bytes
+  receiver_gte: Bytes
+  receiver_lte: Bytes
+  receiver_in: [Bytes!]
+  receiver_not_in: [Bytes!]
+  receiver_contains: Bytes
+  receiver_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ClaimRewardEvent_filter]
+  or: [ClaimRewardEvent_filter]
+}
+
+enum ClaimRewardEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  campaign
+  campaign__id
+  campaign__creationBlockNumber
+  campaign__creationTimestamp
+  campaign__owner
+  campaign__pendingOwner
+  campaign__pool
+  campaign__from
+  campaign__to
+  campaign__specification
+  campaign__root
+  campaign__data
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  amount
+  receiver
+}
+
+type ClaimableFee {
+  id: Bytes!
+  metrom: Metrom!
+  token: Token!
+  amount: BigInt!
+}
+
+input ClaimableFee_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ClaimableFee_filter]
+  or: [ClaimableFee_filter]
+}
+
+enum ClaimableFee_orderBy {
+  id
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  amount
+}
+
+type ClaimedByAccount {
+  id: Bytes!
+  reward: Reward!
+  account: Bytes!
+  amount: BigInt!
+}
+
+input ClaimedByAccount_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  reward: String
+  reward_not: String
+  reward_gt: String
+  reward_lt: String
+  reward_gte: String
+  reward_lte: String
+  reward_in: [String!]
+  reward_not_in: [String!]
+  reward_contains: String
+  reward_contains_nocase: String
+  reward_not_contains: String
+  reward_not_contains_nocase: String
+  reward_starts_with: String
+  reward_starts_with_nocase: String
+  reward_not_starts_with: String
+  reward_not_starts_with_nocase: String
+  reward_ends_with: String
+  reward_ends_with_nocase: String
+  reward_not_ends_with: String
+  reward_not_ends_with_nocase: String
+  reward_: Reward_filter
+  account: Bytes
+  account_not: Bytes
+  account_gt: Bytes
+  account_lt: Bytes
+  account_gte: Bytes
+  account_lte: Bytes
+  account_in: [Bytes!]
+  account_not_in: [Bytes!]
+  account_contains: Bytes
+  account_not_contains: Bytes
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ClaimedByAccount_filter]
+  or: [ClaimedByAccount_filter]
+}
+
+enum ClaimedByAccount_orderBy {
+  id
+  reward
+  reward__id
+  reward__amount
+  reward__claimed
+  reward__recovered
+  account
+  amount
+}
+
+type CreateCampaignEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  campaign: Campaign!
+  owner: Bytes!
+  pool: Bytes!
+  from: BigInt!
+  to: BigInt!
+  specification: Bytes!
+  rewards(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: CreatedCampaignReward_orderBy
+    orderDirection: OrderDirection
+    where: CreatedCampaignReward_filter
+  ): [CreatedCampaignReward!]!
+}
+
+input CreateCampaignEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  campaign: String
+  campaign_not: String
+  campaign_gt: String
+  campaign_lt: String
+  campaign_gte: String
+  campaign_lte: String
+  campaign_in: [String!]
+  campaign_not_in: [String!]
+  campaign_contains: String
+  campaign_contains_nocase: String
+  campaign_not_contains: String
+  campaign_not_contains_nocase: String
+  campaign_starts_with: String
+  campaign_starts_with_nocase: String
+  campaign_not_starts_with: String
+  campaign_not_starts_with_nocase: String
+  campaign_ends_with: String
+  campaign_ends_with_nocase: String
+  campaign_not_ends_with: String
+  campaign_not_ends_with_nocase: String
+  campaign_: Campaign_filter
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  pool: Bytes
+  pool_not: Bytes
+  pool_gt: Bytes
+  pool_lt: Bytes
+  pool_gte: Bytes
+  pool_lte: Bytes
+  pool_in: [Bytes!]
+  pool_not_in: [Bytes!]
+  pool_contains: Bytes
+  pool_not_contains: Bytes
+  from: BigInt
+  from_not: BigInt
+  from_gt: BigInt
+  from_lt: BigInt
+  from_gte: BigInt
+  from_lte: BigInt
+  from_in: [BigInt!]
+  from_not_in: [BigInt!]
+  to: BigInt
+  to_not: BigInt
+  to_gt: BigInt
+  to_lt: BigInt
+  to_gte: BigInt
+  to_lte: BigInt
+  to_in: [BigInt!]
+  to_not_in: [BigInt!]
+  specification: Bytes
+  specification_not: Bytes
+  specification_gt: Bytes
+  specification_lt: Bytes
+  specification_gte: Bytes
+  specification_lte: Bytes
+  specification_in: [Bytes!]
+  specification_not_in: [Bytes!]
+  specification_contains: Bytes
+  specification_not_contains: Bytes
+  rewards_: CreatedCampaignReward_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [CreateCampaignEvent_filter]
+  or: [CreateCampaignEvent_filter]
+}
+
+enum CreateCampaignEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  campaign
+  campaign__id
+  campaign__creationBlockNumber
+  campaign__creationTimestamp
+  campaign__owner
+  campaign__pendingOwner
+  campaign__pool
+  campaign__from
+  campaign__to
+  campaign__specification
+  campaign__root
+  campaign__data
+  owner
+  pool
+  from
+  to
+  specification
+  rewards
+}
+
+type CreatedCampaignReward {
+  id: Bytes!
+  createCampaignEvent: CreateCampaignEvent!
+  token: Token!
+  amount: BigInt!
+  fee: BigInt!
+}
+
+input CreatedCampaignReward_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  createCampaignEvent: String
+  createCampaignEvent_not: String
+  createCampaignEvent_gt: String
+  createCampaignEvent_lt: String
+  createCampaignEvent_gte: String
+  createCampaignEvent_lte: String
+  createCampaignEvent_in: [String!]
+  createCampaignEvent_not_in: [String!]
+  createCampaignEvent_contains: String
+  createCampaignEvent_contains_nocase: String
+  createCampaignEvent_not_contains: String
+  createCampaignEvent_not_contains_nocase: String
+  createCampaignEvent_starts_with: String
+  createCampaignEvent_starts_with_nocase: String
+  createCampaignEvent_not_starts_with: String
+  createCampaignEvent_not_starts_with_nocase: String
+  createCampaignEvent_ends_with: String
+  createCampaignEvent_ends_with_nocase: String
+  createCampaignEvent_not_ends_with: String
+  createCampaignEvent_not_ends_with_nocase: String
+  createCampaignEvent_: CreateCampaignEvent_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  fee: BigInt
+  fee_not: BigInt
+  fee_gt: BigInt
+  fee_lt: BigInt
+  fee_gte: BigInt
+  fee_lte: BigInt
+  fee_in: [BigInt!]
+  fee_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [CreatedCampaignReward_filter]
+  or: [CreatedCampaignReward_filter]
+}
+
+enum CreatedCampaignReward_orderBy {
+  id
+  createCampaignEvent
+  createCampaignEvent__id
+  createCampaignEvent__owner
+  createCampaignEvent__pool
+  createCampaignEvent__from
+  createCampaignEvent__to
+  createCampaignEvent__specification
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  amount
+  fee
+}
+
+type DistributeRewardEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  campaign: Campaign!
+  root: Bytes!
+  data: Bytes!
+}
+
+input DistributeRewardEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  campaign: String
+  campaign_not: String
+  campaign_gt: String
+  campaign_lt: String
+  campaign_gte: String
+  campaign_lte: String
+  campaign_in: [String!]
+  campaign_not_in: [String!]
+  campaign_contains: String
+  campaign_contains_nocase: String
+  campaign_not_contains: String
+  campaign_not_contains_nocase: String
+  campaign_starts_with: String
+  campaign_starts_with_nocase: String
+  campaign_not_starts_with: String
+  campaign_not_starts_with_nocase: String
+  campaign_ends_with: String
+  campaign_ends_with_nocase: String
+  campaign_not_ends_with: String
+  campaign_not_ends_with_nocase: String
+  campaign_: Campaign_filter
+  root: Bytes
+  root_not: Bytes
+  root_gt: Bytes
+  root_lt: Bytes
+  root_gte: Bytes
+  root_lte: Bytes
+  root_in: [Bytes!]
+  root_not_in: [Bytes!]
+  root_contains: Bytes
+  root_not_contains: Bytes
+  data: Bytes
+  data_not: Bytes
+  data_gt: Bytes
+  data_lt: Bytes
+  data_gte: Bytes
+  data_lte: Bytes
+  data_in: [Bytes!]
+  data_not_in: [Bytes!]
+  data_contains: Bytes
+  data_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [DistributeRewardEvent_filter]
+  or: [DistributeRewardEvent_filter]
+}
+
+enum DistributeRewardEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  campaign
+  campaign__id
+  campaign__creationBlockNumber
+  campaign__creationTimestamp
+  campaign__owner
+  campaign__pendingOwner
+  campaign__pool
+  campaign__from
+  campaign__to
+  campaign__specification
+  campaign__root
+  campaign__data
+  root
+  data
+}
+
+type FeeRebate {
+  id: Bytes!
+  metrom: Metrom!
+  account: Bytes!
+  rebate: BigInt!
+}
+
+input FeeRebate_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  account: Bytes
+  account_not: Bytes
+  account_gt: Bytes
+  account_lt: Bytes
+  account_gte: Bytes
+  account_lte: Bytes
+  account_in: [Bytes!]
+  account_not_in: [Bytes!]
+  account_contains: Bytes
+  account_not_contains: Bytes
+  rebate: BigInt
+  rebate_not: BigInt
+  rebate_gt: BigInt
+  rebate_lt: BigInt
+  rebate_gte: BigInt
+  rebate_lte: BigInt
+  rebate_in: [BigInt!]
+  rebate_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [FeeRebate_filter]
+  or: [FeeRebate_filter]
+}
+
+enum FeeRebate_orderBy {
+  id
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  account
+  rebate
+}
+
+type InitializeEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  owner: Bytes!
+  campaignsUpdater: Bytes!
+  ratesUpdater: Bytes!
+  fee: BigInt!
+  minimumCampaignDuration: BigInt!
+  maximumCampaignDuration: BigInt!
+}
+
+input InitializeEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  campaignsUpdater: Bytes
+  campaignsUpdater_not: Bytes
+  campaignsUpdater_gt: Bytes
+  campaignsUpdater_lt: Bytes
+  campaignsUpdater_gte: Bytes
+  campaignsUpdater_lte: Bytes
+  campaignsUpdater_in: [Bytes!]
+  campaignsUpdater_not_in: [Bytes!]
+  campaignsUpdater_contains: Bytes
+  campaignsUpdater_not_contains: Bytes
+  ratesUpdater: Bytes
+  ratesUpdater_not: Bytes
+  ratesUpdater_gt: Bytes
+  ratesUpdater_lt: Bytes
+  ratesUpdater_gte: Bytes
+  ratesUpdater_lte: Bytes
+  ratesUpdater_in: [Bytes!]
+  ratesUpdater_not_in: [Bytes!]
+  ratesUpdater_contains: Bytes
+  ratesUpdater_not_contains: Bytes
+  fee: BigInt
+  fee_not: BigInt
+  fee_gt: BigInt
+  fee_lt: BigInt
+  fee_gte: BigInt
+  fee_lte: BigInt
+  fee_in: [BigInt!]
+  fee_not_in: [BigInt!]
+  minimumCampaignDuration: BigInt
+  minimumCampaignDuration_not: BigInt
+  minimumCampaignDuration_gt: BigInt
+  minimumCampaignDuration_lt: BigInt
+  minimumCampaignDuration_gte: BigInt
+  minimumCampaignDuration_lte: BigInt
+  minimumCampaignDuration_in: [BigInt!]
+  minimumCampaignDuration_not_in: [BigInt!]
+  maximumCampaignDuration: BigInt
+  maximumCampaignDuration_not: BigInt
+  maximumCampaignDuration_gt: BigInt
+  maximumCampaignDuration_lt: BigInt
+  maximumCampaignDuration_gte: BigInt
+  maximumCampaignDuration_lte: BigInt
+  maximumCampaignDuration_in: [BigInt!]
+  maximumCampaignDuration_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [InitializeEvent_filter]
+  or: [InitializeEvent_filter]
+}
+
+enum InitializeEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  owner
+  campaignsUpdater
+  ratesUpdater
+  fee
+  minimumCampaignDuration
+  maximumCampaignDuration
+}
+
+"""
+8 bytes signed integer
+
+"""
+scalar Int8
+
+type Metrom {
+  id: Bytes!
+  transaction: Transaction!
+  ossified: Boolean!
+  owner: Bytes!
+  pendingOwner: Bytes!
+  campaignsUpdater: Bytes!
+  ratesUpdater: Bytes!
+  fee: BigInt!
+  minimumCampaignDuration: BigInt!
+  maximumCampaignDuration: BigInt!
+  campaignsAmount: BigInt!
+  whitelistedRewardTokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: WhitelistedRewardToken_orderBy
+    orderDirection: OrderDirection
+    where: WhitelistedRewardToken_filter
+  ): [WhitelistedRewardToken!]!
+  claimableFees(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimableFee_orderBy
+    orderDirection: OrderDirection
+    where: ClaimableFee_filter
+  ): [ClaimableFee!]!
+  feeRebates(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FeeRebate_orderBy
+    orderDirection: OrderDirection
+    where: FeeRebate_filter
+  ): [FeeRebate!]!
+  campaigns(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Campaign_orderBy
+    orderDirection: OrderDirection
+    where: Campaign_filter
+  ): [Campaign!]!
+  initializeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: InitializeEvent_orderBy
+    orderDirection: OrderDirection
+    where: InitializeEvent_filter
+  ): [InitializeEvent!]!
+  ossifyEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: OssifyEvent_orderBy
+    orderDirection: OrderDirection
+    where: OssifyEvent_filter
+  ): [OssifyEvent!]!
+  createCampaignEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: CreateCampaignEvent_orderBy
+    orderDirection: OrderDirection
+    where: CreateCampaignEvent_filter
+  ): [CreateCampaignEvent!]!
+  distributeRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: DistributeRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: DistributeRewardEvent_filter
+  ): [DistributeRewardEvent!]!
+  setMinimumRewardTokenRateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumRewardTokenRateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumRewardTokenRateEvent_filter
+  ): [SetMinimumRewardTokenRateEvent!]!
+  claimRewardEvent: ClaimRewardEvent!
+  recoverRewardEvent: RecoverRewardEvent!
+  claimFee: ClaimFeeEvent!
+  transferCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferCampaignOwnershipEvent_filter
+  ): [TransferCampaignOwnershipEvent!]!
+  acceptCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptCampaignOwnershipEvent_filter
+  ): [AcceptCampaignOwnershipEvent!]!
+  transferOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferOwnershipEvent_filter
+  ): [TransferOwnershipEvent!]!
+  acceptOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptOwnershipEvent_filter
+  ): [AcceptOwnershipEvent!]!
+  setCampaignsUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetCampaignsUpdaterEvent_filter
+  ): [SetCampaignsUpdaterEvent!]!
+  setRatesUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetRatesUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetRatesUpdaterEvent_filter
+  ): [SetRatesUpdaterEvent!]!
+  setFeeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeEvent_filter
+  ): [SetFeeEvent!]!
+  setFeeRebateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeRebateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeRebateEvent_filter
+  ): [SetFeeRebateEvent!]!
+  setMinimumCampaignDuration(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumCampaignDurationEvent_filter
+  ): [SetMinimumCampaignDurationEvent!]!
+  setMaximumCampaignDuration(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMaximumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMaximumCampaignDurationEvent_filter
+  ): [SetMaximumCampaignDurationEvent!]!
+}
+
+input Metrom_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  ossified: Boolean
+  ossified_not: Boolean
+  ossified_in: [Boolean!]
+  ossified_not_in: [Boolean!]
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  pendingOwner: Bytes
+  pendingOwner_not: Bytes
+  pendingOwner_gt: Bytes
+  pendingOwner_lt: Bytes
+  pendingOwner_gte: Bytes
+  pendingOwner_lte: Bytes
+  pendingOwner_in: [Bytes!]
+  pendingOwner_not_in: [Bytes!]
+  pendingOwner_contains: Bytes
+  pendingOwner_not_contains: Bytes
+  campaignsUpdater: Bytes
+  campaignsUpdater_not: Bytes
+  campaignsUpdater_gt: Bytes
+  campaignsUpdater_lt: Bytes
+  campaignsUpdater_gte: Bytes
+  campaignsUpdater_lte: Bytes
+  campaignsUpdater_in: [Bytes!]
+  campaignsUpdater_not_in: [Bytes!]
+  campaignsUpdater_contains: Bytes
+  campaignsUpdater_not_contains: Bytes
+  ratesUpdater: Bytes
+  ratesUpdater_not: Bytes
+  ratesUpdater_gt: Bytes
+  ratesUpdater_lt: Bytes
+  ratesUpdater_gte: Bytes
+  ratesUpdater_lte: Bytes
+  ratesUpdater_in: [Bytes!]
+  ratesUpdater_not_in: [Bytes!]
+  ratesUpdater_contains: Bytes
+  ratesUpdater_not_contains: Bytes
+  fee: BigInt
+  fee_not: BigInt
+  fee_gt: BigInt
+  fee_lt: BigInt
+  fee_gte: BigInt
+  fee_lte: BigInt
+  fee_in: [BigInt!]
+  fee_not_in: [BigInt!]
+  minimumCampaignDuration: BigInt
+  minimumCampaignDuration_not: BigInt
+  minimumCampaignDuration_gt: BigInt
+  minimumCampaignDuration_lt: BigInt
+  minimumCampaignDuration_gte: BigInt
+  minimumCampaignDuration_lte: BigInt
+  minimumCampaignDuration_in: [BigInt!]
+  minimumCampaignDuration_not_in: [BigInt!]
+  maximumCampaignDuration: BigInt
+  maximumCampaignDuration_not: BigInt
+  maximumCampaignDuration_gt: BigInt
+  maximumCampaignDuration_lt: BigInt
+  maximumCampaignDuration_gte: BigInt
+  maximumCampaignDuration_lte: BigInt
+  maximumCampaignDuration_in: [BigInt!]
+  maximumCampaignDuration_not_in: [BigInt!]
+  campaignsAmount: BigInt
+  campaignsAmount_not: BigInt
+  campaignsAmount_gt: BigInt
+  campaignsAmount_lt: BigInt
+  campaignsAmount_gte: BigInt
+  campaignsAmount_lte: BigInt
+  campaignsAmount_in: [BigInt!]
+  campaignsAmount_not_in: [BigInt!]
+  whitelistedRewardTokens_: WhitelistedRewardToken_filter
+  claimableFees_: ClaimableFee_filter
+  feeRebates_: FeeRebate_filter
+  campaigns_: Campaign_filter
+  initializeEvents_: InitializeEvent_filter
+  ossifyEvents_: OssifyEvent_filter
+  createCampaignEvents_: CreateCampaignEvent_filter
+  distributeRewardEvents_: DistributeRewardEvent_filter
+  setMinimumRewardTokenRateEvents_: SetMinimumRewardTokenRateEvent_filter
+  claimRewardEvent_: ClaimRewardEvent_filter
+  recoverRewardEvent_: RecoverRewardEvent_filter
+  claimFee_: ClaimFeeEvent_filter
+  transferCampaignOwnershipEvents_: TransferCampaignOwnershipEvent_filter
+  acceptCampaignOwnershipEvents_: AcceptCampaignOwnershipEvent_filter
+  transferOwnershipEvents_: TransferOwnershipEvent_filter
+  acceptOwnershipEvents_: AcceptOwnershipEvent_filter
+  setCampaignsUpdaterEvents_: SetCampaignsUpdaterEvent_filter
+  setRatesUpdaterEvents_: SetRatesUpdaterEvent_filter
+  setFeeEvents_: SetFeeEvent_filter
+  setFeeRebateEvents_: SetFeeRebateEvent_filter
+  setMinimumCampaignDuration_: SetMinimumCampaignDurationEvent_filter
+  setMaximumCampaignDuration_: SetMaximumCampaignDurationEvent_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Metrom_filter]
+  or: [Metrom_filter]
+}
+
+enum Metrom_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  ossified
+  owner
+  pendingOwner
+  campaignsUpdater
+  ratesUpdater
+  fee
+  minimumCampaignDuration
+  maximumCampaignDuration
+  campaignsAmount
+  whitelistedRewardTokens
+  claimableFees
+  feeRebates
+  campaigns
+  initializeEvents
+  ossifyEvents
+  createCampaignEvents
+  distributeRewardEvents
+  setMinimumRewardTokenRateEvents
+  claimRewardEvent
+  claimRewardEvent__id
+  claimRewardEvent__amount
+  claimRewardEvent__receiver
+  recoverRewardEvent
+  recoverRewardEvent__id
+  recoverRewardEvent__amount
+  recoverRewardEvent__receiver
+  claimFee
+  claimFee__id
+  claimFee__amount
+  claimFee__receiver
+  transferCampaignOwnershipEvents
+  acceptCampaignOwnershipEvents
+  transferOwnershipEvents
+  acceptOwnershipEvents
+  setCampaignsUpdaterEvents
+  setRatesUpdaterEvents
+  setFeeEvents
+  setFeeRebateEvents
+  setMinimumCampaignDuration
+  setMaximumCampaignDuration
+}
+
+"""
+Defines the order direction, either ascending or descending
+"""
+enum OrderDirection {
+  asc
+  desc
+}
+
+type OssifyEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+}
+
+input OssifyEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [OssifyEvent_filter]
+  or: [OssifyEvent_filter]
+}
+
+enum OssifyEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+}
+
+type Query {
+  token(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Token
+  tokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Token_orderBy
+    orderDirection: OrderDirection
+    where: Token_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Token!]!
+  transaction(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Transaction
+  transactions(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Transaction_orderBy
+    orderDirection: OrderDirection
+    where: Transaction_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Transaction!]!
+  metrom(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Metrom
+  metroms(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Metrom_orderBy
+    orderDirection: OrderDirection
+    where: Metrom_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Metrom!]!
+  initializeEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): InitializeEvent
+  initializeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: InitializeEvent_orderBy
+    orderDirection: OrderDirection
+    where: InitializeEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [InitializeEvent!]!
+  ossifyEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): OssifyEvent
+  ossifyEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: OssifyEvent_orderBy
+    orderDirection: OrderDirection
+    where: OssifyEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [OssifyEvent!]!
+  createCampaignEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): CreateCampaignEvent
+  createCampaignEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: CreateCampaignEvent_orderBy
+    orderDirection: OrderDirection
+    where: CreateCampaignEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [CreateCampaignEvent!]!
+  createdCampaignReward(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): CreatedCampaignReward
+  createdCampaignRewards(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: CreatedCampaignReward_orderBy
+    orderDirection: OrderDirection
+    where: CreatedCampaignReward_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [CreatedCampaignReward!]!
+  distributeRewardEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): DistributeRewardEvent
+  distributeRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: DistributeRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: DistributeRewardEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [DistributeRewardEvent!]!
+  setMinimumRewardTokenRateEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetMinimumRewardTokenRateEvent
+  setMinimumRewardTokenRateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumRewardTokenRateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumRewardTokenRateEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetMinimumRewardTokenRateEvent!]!
+  claimRewardEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimRewardEvent
+  claimRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: ClaimRewardEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimRewardEvent!]!
+  recoverRewardEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): RecoverRewardEvent
+  recoverRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RecoverRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: RecoverRewardEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [RecoverRewardEvent!]!
+  claimFeeEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimFeeEvent
+  claimFeeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimFeeEvent_orderBy
+    orderDirection: OrderDirection
+    where: ClaimFeeEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimFeeEvent!]!
+  transferCampaignOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): TransferCampaignOwnershipEvent
+  transferCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferCampaignOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [TransferCampaignOwnershipEvent!]!
+  acceptCampaignOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): AcceptCampaignOwnershipEvent
+  acceptCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptCampaignOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [AcceptCampaignOwnershipEvent!]!
+  transferOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): TransferOwnershipEvent
+  transferOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [TransferOwnershipEvent!]!
+  acceptOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): AcceptOwnershipEvent
+  acceptOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [AcceptOwnershipEvent!]!
+  setCampaignsUpdaterEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetCampaignsUpdaterEvent
+  setCampaignsUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetCampaignsUpdaterEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetCampaignsUpdaterEvent!]!
+  setRatesUpdaterEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetRatesUpdaterEvent
+  setRatesUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetRatesUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetRatesUpdaterEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetRatesUpdaterEvent!]!
+  setFeeEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetFeeEvent
+  setFeeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetFeeEvent!]!
+  setFeeRebateEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetFeeRebateEvent
+  setFeeRebateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeRebateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeRebateEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetFeeRebateEvent!]!
+  setMinimumCampaignDurationEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetMinimumCampaignDurationEvent
+  setMinimumCampaignDurationEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumCampaignDurationEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetMinimumCampaignDurationEvent!]!
+  setMaximumCampaignDurationEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetMaximumCampaignDurationEvent
+  setMaximumCampaignDurationEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMaximumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMaximumCampaignDurationEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetMaximumCampaignDurationEvent!]!
+  claimableFee(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimableFee
+  claimableFees(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimableFee_orderBy
+    orderDirection: OrderDirection
+    where: ClaimableFee_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimableFee!]!
+  feeRebate(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): FeeRebate
+  feeRebates(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FeeRebate_orderBy
+    orderDirection: OrderDirection
+    where: FeeRebate_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [FeeRebate!]!
+  whitelistedRewardToken(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): WhitelistedRewardToken
+  whitelistedRewardTokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: WhitelistedRewardToken_orderBy
+    orderDirection: OrderDirection
+    where: WhitelistedRewardToken_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [WhitelistedRewardToken!]!
+  campaign(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Campaign
+  campaigns(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Campaign_orderBy
+    orderDirection: OrderDirection
+    where: Campaign_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Campaign!]!
+  reward(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Reward
+  rewards(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Reward_orderBy
+    orderDirection: OrderDirection
+    where: Reward_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Reward!]!
+  claimedByAccount(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimedByAccount
+  claimedByAccounts(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimedByAccount_orderBy
+    orderDirection: OrderDirection
+    where: ClaimedByAccount_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimedByAccount!]!
+  recoveredByAccount(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): RecoveredByAccount
+  recoveredByAccounts(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RecoveredByAccount_orderBy
+    orderDirection: OrderDirection
+    where: RecoveredByAccount_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [RecoveredByAccount!]!
+  """
+  Access to subgraph metadata
+  """
+  _meta(block: Block_height): _Meta_
+}
+
+type RecoverRewardEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  campaign: Campaign!
+  token: Token!
+  amount: BigInt!
+  receiver: Bytes!
+}
+
+input RecoverRewardEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  campaign: String
+  campaign_not: String
+  campaign_gt: String
+  campaign_lt: String
+  campaign_gte: String
+  campaign_lte: String
+  campaign_in: [String!]
+  campaign_not_in: [String!]
+  campaign_contains: String
+  campaign_contains_nocase: String
+  campaign_not_contains: String
+  campaign_not_contains_nocase: String
+  campaign_starts_with: String
+  campaign_starts_with_nocase: String
+  campaign_not_starts_with: String
+  campaign_not_starts_with_nocase: String
+  campaign_ends_with: String
+  campaign_ends_with_nocase: String
+  campaign_not_ends_with: String
+  campaign_not_ends_with_nocase: String
+  campaign_: Campaign_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  receiver: Bytes
+  receiver_not: Bytes
+  receiver_gt: Bytes
+  receiver_lt: Bytes
+  receiver_gte: Bytes
+  receiver_lte: Bytes
+  receiver_in: [Bytes!]
+  receiver_not_in: [Bytes!]
+  receiver_contains: Bytes
+  receiver_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [RecoverRewardEvent_filter]
+  or: [RecoverRewardEvent_filter]
+}
+
+enum RecoverRewardEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  campaign
+  campaign__id
+  campaign__creationBlockNumber
+  campaign__creationTimestamp
+  campaign__owner
+  campaign__pendingOwner
+  campaign__pool
+  campaign__from
+  campaign__to
+  campaign__specification
+  campaign__root
+  campaign__data
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  amount
+  receiver
+}
+
+type RecoveredByAccount {
+  id: Bytes!
+  reward: Reward!
+  account: Bytes!
+  amount: BigInt!
+}
+
+input RecoveredByAccount_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  reward: String
+  reward_not: String
+  reward_gt: String
+  reward_lt: String
+  reward_gte: String
+  reward_lte: String
+  reward_in: [String!]
+  reward_not_in: [String!]
+  reward_contains: String
+  reward_contains_nocase: String
+  reward_not_contains: String
+  reward_not_contains_nocase: String
+  reward_starts_with: String
+  reward_starts_with_nocase: String
+  reward_not_starts_with: String
+  reward_not_starts_with_nocase: String
+  reward_ends_with: String
+  reward_ends_with_nocase: String
+  reward_not_ends_with: String
+  reward_not_ends_with_nocase: String
+  reward_: Reward_filter
+  account: Bytes
+  account_not: Bytes
+  account_gt: Bytes
+  account_lt: Bytes
+  account_gte: Bytes
+  account_lte: Bytes
+  account_in: [Bytes!]
+  account_not_in: [Bytes!]
+  account_contains: Bytes
+  account_not_contains: Bytes
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [RecoveredByAccount_filter]
+  or: [RecoveredByAccount_filter]
+}
+
+enum RecoveredByAccount_orderBy {
+  id
+  reward
+  reward__id
+  reward__amount
+  reward__claimed
+  reward__recovered
+  account
+  amount
+}
+
+type Reward {
+  id: Bytes!
+  campaign: Campaign!
+  token: Token!
+  amount: BigInt!
+  claimed: BigInt!
+  recovered: BigInt!
+  claimedByAccount(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimedByAccount_orderBy
+    orderDirection: OrderDirection
+    where: ClaimedByAccount_filter
+  ): [ClaimedByAccount!]!
+  recoveredByAccount(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RecoveredByAccount_orderBy
+    orderDirection: OrderDirection
+    where: RecoveredByAccount_filter
+  ): [RecoveredByAccount!]!
+}
+
+input Reward_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  campaign: String
+  campaign_not: String
+  campaign_gt: String
+  campaign_lt: String
+  campaign_gte: String
+  campaign_lte: String
+  campaign_in: [String!]
+  campaign_not_in: [String!]
+  campaign_contains: String
+  campaign_contains_nocase: String
+  campaign_not_contains: String
+  campaign_not_contains_nocase: String
+  campaign_starts_with: String
+  campaign_starts_with_nocase: String
+  campaign_not_starts_with: String
+  campaign_not_starts_with_nocase: String
+  campaign_ends_with: String
+  campaign_ends_with_nocase: String
+  campaign_not_ends_with: String
+  campaign_not_ends_with_nocase: String
+  campaign_: Campaign_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  claimed: BigInt
+  claimed_not: BigInt
+  claimed_gt: BigInt
+  claimed_lt: BigInt
+  claimed_gte: BigInt
+  claimed_lte: BigInt
+  claimed_in: [BigInt!]
+  claimed_not_in: [BigInt!]
+  recovered: BigInt
+  recovered_not: BigInt
+  recovered_gt: BigInt
+  recovered_lt: BigInt
+  recovered_gte: BigInt
+  recovered_lte: BigInt
+  recovered_in: [BigInt!]
+  recovered_not_in: [BigInt!]
+  claimedByAccount_: ClaimedByAccount_filter
+  recoveredByAccount_: RecoveredByAccount_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Reward_filter]
+  or: [Reward_filter]
+}
+
+enum Reward_orderBy {
+  id
+  campaign
+  campaign__id
+  campaign__creationBlockNumber
+  campaign__creationTimestamp
+  campaign__owner
+  campaign__pendingOwner
+  campaign__pool
+  campaign__from
+  campaign__to
+  campaign__specification
+  campaign__root
+  campaign__data
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  amount
+  claimed
+  recovered
+  claimedByAccount
+  recoveredByAccount
+}
+
+type SetCampaignsUpdaterEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  campaignsUpdater: Bytes!
+}
+
+input SetCampaignsUpdaterEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  campaignsUpdater: Bytes
+  campaignsUpdater_not: Bytes
+  campaignsUpdater_gt: Bytes
+  campaignsUpdater_lt: Bytes
+  campaignsUpdater_gte: Bytes
+  campaignsUpdater_lte: Bytes
+  campaignsUpdater_in: [Bytes!]
+  campaignsUpdater_not_in: [Bytes!]
+  campaignsUpdater_contains: Bytes
+  campaignsUpdater_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [SetCampaignsUpdaterEvent_filter]
+  or: [SetCampaignsUpdaterEvent_filter]
+}
+
+enum SetCampaignsUpdaterEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  campaignsUpdater
+}
+
+type SetFeeEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  fee: BigInt!
+}
+
+input SetFeeEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  fee: BigInt
+  fee_not: BigInt
+  fee_gt: BigInt
+  fee_lt: BigInt
+  fee_gte: BigInt
+  fee_lte: BigInt
+  fee_in: [BigInt!]
+  fee_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [SetFeeEvent_filter]
+  or: [SetFeeEvent_filter]
+}
+
+enum SetFeeEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  fee
+}
+
+type SetFeeRebateEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  account: Bytes!
+  rebate: BigInt!
+}
+
+input SetFeeRebateEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  account: Bytes
+  account_not: Bytes
+  account_gt: Bytes
+  account_lt: Bytes
+  account_gte: Bytes
+  account_lte: Bytes
+  account_in: [Bytes!]
+  account_not_in: [Bytes!]
+  account_contains: Bytes
+  account_not_contains: Bytes
+  rebate: BigInt
+  rebate_not: BigInt
+  rebate_gt: BigInt
+  rebate_lt: BigInt
+  rebate_gte: BigInt
+  rebate_lte: BigInt
+  rebate_in: [BigInt!]
+  rebate_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [SetFeeRebateEvent_filter]
+  or: [SetFeeRebateEvent_filter]
+}
+
+enum SetFeeRebateEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  account
+  rebate
+}
+
+type SetMaximumCampaignDurationEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  maximumCampaignDuration: BigInt!
+}
+
+input SetMaximumCampaignDurationEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  maximumCampaignDuration: BigInt
+  maximumCampaignDuration_not: BigInt
+  maximumCampaignDuration_gt: BigInt
+  maximumCampaignDuration_lt: BigInt
+  maximumCampaignDuration_gte: BigInt
+  maximumCampaignDuration_lte: BigInt
+  maximumCampaignDuration_in: [BigInt!]
+  maximumCampaignDuration_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [SetMaximumCampaignDurationEvent_filter]
+  or: [SetMaximumCampaignDurationEvent_filter]
+}
+
+enum SetMaximumCampaignDurationEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  maximumCampaignDuration
+}
+
+type SetMinimumCampaignDurationEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  minimumCampaignDuration: BigInt!
+}
+
+input SetMinimumCampaignDurationEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  minimumCampaignDuration: BigInt
+  minimumCampaignDuration_not: BigInt
+  minimumCampaignDuration_gt: BigInt
+  minimumCampaignDuration_lt: BigInt
+  minimumCampaignDuration_gte: BigInt
+  minimumCampaignDuration_lte: BigInt
+  minimumCampaignDuration_in: [BigInt!]
+  minimumCampaignDuration_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [SetMinimumCampaignDurationEvent_filter]
+  or: [SetMinimumCampaignDurationEvent_filter]
+}
+
+enum SetMinimumCampaignDurationEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  minimumCampaignDuration
+}
+
+type SetMinimumRewardTokenRateEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  token: Token!
+  minimumRate: BigInt!
+}
+
+input SetMinimumRewardTokenRateEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  minimumRate: BigInt
+  minimumRate_not: BigInt
+  minimumRate_gt: BigInt
+  minimumRate_lt: BigInt
+  minimumRate_gte: BigInt
+  minimumRate_lte: BigInt
+  minimumRate_in: [BigInt!]
+  minimumRate_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [SetMinimumRewardTokenRateEvent_filter]
+  or: [SetMinimumRewardTokenRateEvent_filter]
+}
+
+enum SetMinimumRewardTokenRateEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  minimumRate
+}
+
+type SetRatesUpdaterEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  ratesUpdater: Bytes!
+}
+
+input SetRatesUpdaterEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  ratesUpdater: Bytes
+  ratesUpdater_not: Bytes
+  ratesUpdater_gt: Bytes
+  ratesUpdater_lt: Bytes
+  ratesUpdater_gte: Bytes
+  ratesUpdater_lte: Bytes
+  ratesUpdater_in: [Bytes!]
+  ratesUpdater_not_in: [Bytes!]
+  ratesUpdater_contains: Bytes
+  ratesUpdater_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [SetRatesUpdaterEvent_filter]
+  or: [SetRatesUpdaterEvent_filter]
+}
+
+enum SetRatesUpdaterEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  ratesUpdater
+}
+
+type Subscription {
+  token(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Token
+  tokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Token_orderBy
+    orderDirection: OrderDirection
+    where: Token_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Token!]!
+  transaction(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Transaction
+  transactions(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Transaction_orderBy
+    orderDirection: OrderDirection
+    where: Transaction_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Transaction!]!
+  metrom(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Metrom
+  metroms(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Metrom_orderBy
+    orderDirection: OrderDirection
+    where: Metrom_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Metrom!]!
+  initializeEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): InitializeEvent
+  initializeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: InitializeEvent_orderBy
+    orderDirection: OrderDirection
+    where: InitializeEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [InitializeEvent!]!
+  ossifyEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): OssifyEvent
+  ossifyEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: OssifyEvent_orderBy
+    orderDirection: OrderDirection
+    where: OssifyEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [OssifyEvent!]!
+  createCampaignEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): CreateCampaignEvent
+  createCampaignEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: CreateCampaignEvent_orderBy
+    orderDirection: OrderDirection
+    where: CreateCampaignEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [CreateCampaignEvent!]!
+  createdCampaignReward(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): CreatedCampaignReward
+  createdCampaignRewards(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: CreatedCampaignReward_orderBy
+    orderDirection: OrderDirection
+    where: CreatedCampaignReward_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [CreatedCampaignReward!]!
+  distributeRewardEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): DistributeRewardEvent
+  distributeRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: DistributeRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: DistributeRewardEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [DistributeRewardEvent!]!
+  setMinimumRewardTokenRateEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetMinimumRewardTokenRateEvent
+  setMinimumRewardTokenRateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumRewardTokenRateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumRewardTokenRateEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetMinimumRewardTokenRateEvent!]!
+  claimRewardEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimRewardEvent
+  claimRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: ClaimRewardEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimRewardEvent!]!
+  recoverRewardEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): RecoverRewardEvent
+  recoverRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RecoverRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: RecoverRewardEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [RecoverRewardEvent!]!
+  claimFeeEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimFeeEvent
+  claimFeeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimFeeEvent_orderBy
+    orderDirection: OrderDirection
+    where: ClaimFeeEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimFeeEvent!]!
+  transferCampaignOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): TransferCampaignOwnershipEvent
+  transferCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferCampaignOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [TransferCampaignOwnershipEvent!]!
+  acceptCampaignOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): AcceptCampaignOwnershipEvent
+  acceptCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptCampaignOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [AcceptCampaignOwnershipEvent!]!
+  transferOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): TransferOwnershipEvent
+  transferOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [TransferOwnershipEvent!]!
+  acceptOwnershipEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): AcceptOwnershipEvent
+  acceptOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptOwnershipEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [AcceptOwnershipEvent!]!
+  setCampaignsUpdaterEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetCampaignsUpdaterEvent
+  setCampaignsUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetCampaignsUpdaterEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetCampaignsUpdaterEvent!]!
+  setRatesUpdaterEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetRatesUpdaterEvent
+  setRatesUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetRatesUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetRatesUpdaterEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetRatesUpdaterEvent!]!
+  setFeeEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetFeeEvent
+  setFeeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetFeeEvent!]!
+  setFeeRebateEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetFeeRebateEvent
+  setFeeRebateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeRebateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeRebateEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetFeeRebateEvent!]!
+  setMinimumCampaignDurationEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetMinimumCampaignDurationEvent
+  setMinimumCampaignDurationEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumCampaignDurationEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetMinimumCampaignDurationEvent!]!
+  setMaximumCampaignDurationEvent(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): SetMaximumCampaignDurationEvent
+  setMaximumCampaignDurationEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMaximumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMaximumCampaignDurationEvent_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [SetMaximumCampaignDurationEvent!]!
+  claimableFee(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimableFee
+  claimableFees(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimableFee_orderBy
+    orderDirection: OrderDirection
+    where: ClaimableFee_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimableFee!]!
+  feeRebate(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): FeeRebate
+  feeRebates(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FeeRebate_orderBy
+    orderDirection: OrderDirection
+    where: FeeRebate_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [FeeRebate!]!
+  whitelistedRewardToken(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): WhitelistedRewardToken
+  whitelistedRewardTokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: WhitelistedRewardToken_orderBy
+    orderDirection: OrderDirection
+    where: WhitelistedRewardToken_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [WhitelistedRewardToken!]!
+  campaign(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Campaign
+  campaigns(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Campaign_orderBy
+    orderDirection: OrderDirection
+    where: Campaign_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Campaign!]!
+  reward(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Reward
+  rewards(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Reward_orderBy
+    orderDirection: OrderDirection
+    where: Reward_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Reward!]!
+  claimedByAccount(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ClaimedByAccount
+  claimedByAccounts(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ClaimedByAccount_orderBy
+    orderDirection: OrderDirection
+    where: ClaimedByAccount_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ClaimedByAccount!]!
+  recoveredByAccount(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): RecoveredByAccount
+  recoveredByAccounts(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: RecoveredByAccount_orderBy
+    orderDirection: OrderDirection
+    where: RecoveredByAccount_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [RecoveredByAccount!]!
+  """
+  Access to subgraph metadata
+  """
+  _meta(block: Block_height): _Meta_
+}
+
+"""
+A string representation of microseconds UNIX timestamp (16 digits)
+
+"""
+scalar Timestamp
+
+type Token {
+  id: Bytes!
+  symbol: String!
+  name: String!
+  decimals: BigInt!
+}
+
+input Token_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  symbol: String
+  symbol_not: String
+  symbol_gt: String
+  symbol_lt: String
+  symbol_gte: String
+  symbol_lte: String
+  symbol_in: [String!]
+  symbol_not_in: [String!]
+  symbol_contains: String
+  symbol_contains_nocase: String
+  symbol_not_contains: String
+  symbol_not_contains_nocase: String
+  symbol_starts_with: String
+  symbol_starts_with_nocase: String
+  symbol_not_starts_with: String
+  symbol_not_starts_with_nocase: String
+  symbol_ends_with: String
+  symbol_ends_with_nocase: String
+  symbol_not_ends_with: String
+  symbol_not_ends_with_nocase: String
+  name: String
+  name_not: String
+  name_gt: String
+  name_lt: String
+  name_gte: String
+  name_lte: String
+  name_in: [String!]
+  name_not_in: [String!]
+  name_contains: String
+  name_contains_nocase: String
+  name_not_contains: String
+  name_not_contains_nocase: String
+  name_starts_with: String
+  name_starts_with_nocase: String
+  name_not_starts_with: String
+  name_not_starts_with_nocase: String
+  name_ends_with: String
+  name_ends_with_nocase: String
+  name_not_ends_with: String
+  name_not_ends_with_nocase: String
+  decimals: BigInt
+  decimals_not: BigInt
+  decimals_gt: BigInt
+  decimals_lt: BigInt
+  decimals_gte: BigInt
+  decimals_lte: BigInt
+  decimals_in: [BigInt!]
+  decimals_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Token_filter]
+  or: [Token_filter]
+}
+
+enum Token_orderBy {
+  id
+  symbol
+  name
+  decimals
+}
+
+type Transaction {
+  id: Bytes!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  initializeEvent(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: InitializeEvent_orderBy
+    orderDirection: OrderDirection
+    where: InitializeEvent_filter
+  ): [InitializeEvent!]!
+  ossifyEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: OssifyEvent_orderBy
+    orderDirection: OrderDirection
+    where: OssifyEvent_filter
+  ): [OssifyEvent!]!
+  createCampaignEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: CreateCampaignEvent_orderBy
+    orderDirection: OrderDirection
+    where: CreateCampaignEvent_filter
+  ): [CreateCampaignEvent!]!
+  distributeRewardEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: DistributeRewardEvent_orderBy
+    orderDirection: OrderDirection
+    where: DistributeRewardEvent_filter
+  ): [DistributeRewardEvent!]!
+  setMinimumRewardTokenRateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumRewardTokenRateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumRewardTokenRateEvent_filter
+  ): [SetMinimumRewardTokenRateEvent!]!
+  claimRewardEvent: ClaimRewardEvent!
+  recoverRewardEvent: RecoverRewardEvent!
+  claimFee: ClaimFeeEvent!
+  transferCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferCampaignOwnershipEvent_filter
+  ): [TransferCampaignOwnershipEvent!]!
+  acceptCampaignOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptCampaignOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptCampaignOwnershipEvent_filter
+  ): [AcceptCampaignOwnershipEvent!]!
+  transferOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TransferOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: TransferOwnershipEvent_filter
+  ): [TransferOwnershipEvent!]!
+  acceptOwnershipEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: AcceptOwnershipEvent_orderBy
+    orderDirection: OrderDirection
+    where: AcceptOwnershipEvent_filter
+  ): [AcceptOwnershipEvent!]!
+  setCampaignsUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetCampaignsUpdaterEvent_filter
+  ): [SetCampaignsUpdaterEvent!]!
+  setRatesUpdaterEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetRatesUpdaterEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetRatesUpdaterEvent_filter
+  ): [SetRatesUpdaterEvent!]!
+  setFeeEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeEvent_filter
+  ): [SetFeeEvent!]!
+  setFeeRebateEvents(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetFeeRebateEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetFeeRebateEvent_filter
+  ): [SetFeeRebateEvent!]!
+  setMinimumCampaignDuration(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMinimumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMinimumCampaignDurationEvent_filter
+  ): [SetMinimumCampaignDurationEvent!]!
+  setMaximumCampaignDuration(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: SetMaximumCampaignDurationEvent_orderBy
+    orderDirection: OrderDirection
+    where: SetMaximumCampaignDurationEvent_filter
+  ): [SetMaximumCampaignDurationEvent!]!
+}
+
+input Transaction_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  timestamp: BigInt
+  timestamp_not: BigInt
+  timestamp_gt: BigInt
+  timestamp_lt: BigInt
+  timestamp_gte: BigInt
+  timestamp_lte: BigInt
+  timestamp_in: [BigInt!]
+  timestamp_not_in: [BigInt!]
+  initializeEvent_: InitializeEvent_filter
+  ossifyEvents_: OssifyEvent_filter
+  createCampaignEvents_: CreateCampaignEvent_filter
+  distributeRewardEvents_: DistributeRewardEvent_filter
+  setMinimumRewardTokenRateEvents_: SetMinimumRewardTokenRateEvent_filter
+  claimRewardEvent_: ClaimRewardEvent_filter
+  recoverRewardEvent_: RecoverRewardEvent_filter
+  claimFee_: ClaimFeeEvent_filter
+  transferCampaignOwnershipEvents_: TransferCampaignOwnershipEvent_filter
+  acceptCampaignOwnershipEvents_: AcceptCampaignOwnershipEvent_filter
+  transferOwnershipEvents_: TransferOwnershipEvent_filter
+  acceptOwnershipEvents_: AcceptOwnershipEvent_filter
+  setCampaignsUpdaterEvents_: SetCampaignsUpdaterEvent_filter
+  setRatesUpdaterEvents_: SetRatesUpdaterEvent_filter
+  setFeeEvents_: SetFeeEvent_filter
+  setFeeRebateEvents_: SetFeeRebateEvent_filter
+  setMinimumCampaignDuration_: SetMinimumCampaignDurationEvent_filter
+  setMaximumCampaignDuration_: SetMaximumCampaignDurationEvent_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Transaction_filter]
+  or: [Transaction_filter]
+}
+
+enum Transaction_orderBy {
+  id
+  blockNumber
+  timestamp
+  initializeEvent
+  ossifyEvents
+  createCampaignEvents
+  distributeRewardEvents
+  setMinimumRewardTokenRateEvents
+  claimRewardEvent
+  claimRewardEvent__id
+  claimRewardEvent__amount
+  claimRewardEvent__receiver
+  recoverRewardEvent
+  recoverRewardEvent__id
+  recoverRewardEvent__amount
+  recoverRewardEvent__receiver
+  claimFee
+  claimFee__id
+  claimFee__amount
+  claimFee__receiver
+  transferCampaignOwnershipEvents
+  acceptCampaignOwnershipEvents
+  transferOwnershipEvents
+  acceptOwnershipEvents
+  setCampaignsUpdaterEvents
+  setRatesUpdaterEvents
+  setFeeEvents
+  setFeeRebateEvents
+  setMinimumCampaignDuration
+  setMaximumCampaignDuration
+}
+
+type TransferCampaignOwnershipEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  campaign: Campaign!
+  owner: Bytes!
+}
+
+input TransferCampaignOwnershipEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  campaign: String
+  campaign_not: String
+  campaign_gt: String
+  campaign_lt: String
+  campaign_gte: String
+  campaign_lte: String
+  campaign_in: [String!]
+  campaign_not_in: [String!]
+  campaign_contains: String
+  campaign_contains_nocase: String
+  campaign_not_contains: String
+  campaign_not_contains_nocase: String
+  campaign_starts_with: String
+  campaign_starts_with_nocase: String
+  campaign_not_starts_with: String
+  campaign_not_starts_with_nocase: String
+  campaign_ends_with: String
+  campaign_ends_with_nocase: String
+  campaign_not_ends_with: String
+  campaign_not_ends_with_nocase: String
+  campaign_: Campaign_filter
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [TransferCampaignOwnershipEvent_filter]
+  or: [TransferCampaignOwnershipEvent_filter]
+}
+
+enum TransferCampaignOwnershipEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  campaign
+  campaign__id
+  campaign__creationBlockNumber
+  campaign__creationTimestamp
+  campaign__owner
+  campaign__pendingOwner
+  campaign__pool
+  campaign__from
+  campaign__to
+  campaign__specification
+  campaign__root
+  campaign__data
+  owner
+}
+
+type TransferOwnershipEvent {
+  id: Bytes!
+  transaction: Transaction!
+  metrom: Metrom!
+  owner: Bytes!
+}
+
+input TransferOwnershipEvent_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  transaction: String
+  transaction_not: String
+  transaction_gt: String
+  transaction_lt: String
+  transaction_gte: String
+  transaction_lte: String
+  transaction_in: [String!]
+  transaction_not_in: [String!]
+  transaction_contains: String
+  transaction_contains_nocase: String
+  transaction_not_contains: String
+  transaction_not_contains_nocase: String
+  transaction_starts_with: String
+  transaction_starts_with_nocase: String
+  transaction_not_starts_with: String
+  transaction_not_starts_with_nocase: String
+  transaction_ends_with: String
+  transaction_ends_with_nocase: String
+  transaction_not_ends_with: String
+  transaction_not_ends_with_nocase: String
+  transaction_: Transaction_filter
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [TransferOwnershipEvent_filter]
+  or: [TransferOwnershipEvent_filter]
+}
+
+enum TransferOwnershipEvent_orderBy {
+  id
+  transaction
+  transaction__id
+  transaction__blockNumber
+  transaction__timestamp
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  owner
+}
+
+type WhitelistedRewardToken {
+  id: Bytes!
+  metrom: Metrom!
+  token: Token!
+  minimumRate: BigInt!
+}
+
+input WhitelistedRewardToken_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  metrom: String
+  metrom_not: String
+  metrom_gt: String
+  metrom_lt: String
+  metrom_gte: String
+  metrom_lte: String
+  metrom_in: [String!]
+  metrom_not_in: [String!]
+  metrom_contains: String
+  metrom_contains_nocase: String
+  metrom_not_contains: String
+  metrom_not_contains_nocase: String
+  metrom_starts_with: String
+  metrom_starts_with_nocase: String
+  metrom_not_starts_with: String
+  metrom_not_starts_with_nocase: String
+  metrom_ends_with: String
+  metrom_ends_with_nocase: String
+  metrom_not_ends_with: String
+  metrom_not_ends_with_nocase: String
+  metrom_: Metrom_filter
+  token: String
+  token_not: String
+  token_gt: String
+  token_lt: String
+  token_gte: String
+  token_lte: String
+  token_in: [String!]
+  token_not_in: [String!]
+  token_contains: String
+  token_contains_nocase: String
+  token_not_contains: String
+  token_not_contains_nocase: String
+  token_starts_with: String
+  token_starts_with_nocase: String
+  token_not_starts_with: String
+  token_not_starts_with_nocase: String
+  token_ends_with: String
+  token_ends_with_nocase: String
+  token_not_ends_with: String
+  token_not_ends_with_nocase: String
+  token_: Token_filter
+  minimumRate: BigInt
+  minimumRate_not: BigInt
+  minimumRate_gt: BigInt
+  minimumRate_lt: BigInt
+  minimumRate_gte: BigInt
+  minimumRate_lte: BigInt
+  minimumRate_in: [BigInt!]
+  minimumRate_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [WhitelistedRewardToken_filter]
+  or: [WhitelistedRewardToken_filter]
+}
+
+enum WhitelistedRewardToken_orderBy {
+  id
+  metrom
+  metrom__id
+  metrom__ossified
+  metrom__owner
+  metrom__pendingOwner
+  metrom__campaignsUpdater
+  metrom__ratesUpdater
+  metrom__fee
+  metrom__minimumCampaignDuration
+  metrom__maximumCampaignDuration
+  metrom__campaignsAmount
+  token
+  token__id
+  token__symbol
+  token__name
+  token__decimals
+  minimumRate
+}
+
+type _Block_ {
+  """
+  The hash of the block
+  """
+  hash: Bytes
+  """
+  The block number
+  """
+  number: Int!
+  """
+  Integer representation of the timestamp stored in blocks for the chain
+  """
+  timestamp: Int
+  """
+  The hash of the parent block
+  """
+  parentHash: Bytes
+}
+
+"""
+The type for the top-level _meta field
+"""
+type _Meta_ {
+  """
+  Information about a specific subgraph block. The hash of the block
+  will be null if the _meta field has a block constraint that asks for
+  a block number. It will be filled if the _meta field has no block constraint
+  and therefore asks for the latest  block
+
+  """
+  block: _Block_!
+  """
+  The deployment ID
+  """
+  deployment: String!
+  """
+  If `true`, the subgraph encountered indexing errors at some past block
+  """
+  hasIndexingErrors: Boolean!
+}
+
+enum _SubgraphErrorPolicy_ {
+  """
+  Data will be returned even if the subgraph has indexing errors
+  """
+  allow
+  """
+  If the subgraph has indexing errors, data will be omitted. The default.
+  """
+  deny
+}
+
