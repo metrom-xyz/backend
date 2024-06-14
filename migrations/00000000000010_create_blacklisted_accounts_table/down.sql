@@ -1,1 +1,0 @@
-DROP TABLE blacklisted_accounts;

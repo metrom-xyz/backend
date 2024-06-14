@@ -1,8 +1,0 @@
-query MetromDeploymentBlock {
-    metroms {
-        transaction {
-            blockNumber
-            timestamp
-        }
-    }
-}

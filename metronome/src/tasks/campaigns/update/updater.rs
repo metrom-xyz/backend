@@ -7,8 +7,8 @@ use chrono::NaiveDateTime;
 use metrom_commons::{
     traits::{CheckedSub, Signed, Zero},
     types::{
-        Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, CampaignWithPool,
-        OngoingRewardAssignment, Pool, Position, Reward,
+        Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, OngoingRewardAssignment,
+        Pool, Position, Reward,
     },
 };
 use thiserror::Error;
@@ -317,14 +317,7 @@ impl CampaignStateUpdater {
     pub fn finalize(
         mut self,
         timestamp: NaiveDateTime,
-    ) -> Result<
-        (
-            CampaignWithPool,
-            Vec<Position>,
-            Vec<OngoingRewardAssignment>,
-        ),
-        FinalizeError,
-    > {
+    ) -> Result<(Campaign, Pool, Vec<Position>, Vec<OngoingRewardAssignment>), FinalizeError> {
         self.consolidate_rewards(timestamp)
             .map_err(FinalizeError::ConsolidateRewards)?;
 
@@ -378,7 +371,8 @@ impl CampaignStateUpdater {
         self.pool.tick = Some(self.current_pool_tick);
 
         Ok((
-            (self.campaign, self.pool),
+            self.campaign,
+            self.pool,
             updated_positions,
             reward_assignments_by_lp
                 .into_values()
@@ -451,7 +445,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, mut reward_assignments) = updater
+        let (_, _, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
@@ -552,7 +546,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, mut reward_assignments) = updater
+        let (_, _, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
@@ -665,7 +659,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, mut reward_assignments) = updater
+        let (_, _, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 

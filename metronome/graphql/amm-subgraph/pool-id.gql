@@ -1,5 +1,0 @@
-query PoolId($pool: Bytes!) {
-    pool(id: $pool) {
-        id
-    }
-}

@@ -1,5 +1,0 @@
-query BlockTimestamp($number: Int!) {
-    blocks(where: { number: $number }) {
-        timestamp
-    }
-}

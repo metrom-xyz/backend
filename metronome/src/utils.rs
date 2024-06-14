@@ -2,13 +2,11 @@ use chrono::{NaiveDateTime, Utc};
 use cron::Schedule;
 use lazy_static::lazy_static;
 use metrom_commons::types::BigUint;
-use num_traits::FromPrimitive;
 use thiserror::Error;
 use tokio::time::sleep;
 
 lazy_static! {
-    pub static ref MILLION_BIG_UINT: BigUint =
-        BigUint::new(num_bigint::BigUint::from_u64(1_000_000).unwrap());
+    pub static ref MILLION_BIG_UINT: BigUint = "1000000".parse::<BigUint>().unwrap();
 }
 
 #[derive(Error, Debug)]
@@ -27,10 +25,7 @@ pub fn get_elapsed_seconds(
     if duration_seconds < 0 {
         Err(GetElapsedSecondsError::Negative)
     } else {
-        Ok(BigUint::new(
-            num_bigint::BigUint::from_i64(duration_seconds)
-                .ok_or(GetElapsedSecondsError::ConvertBigUint)?,
-        ))
+        Ok(duration_seconds.into())
     }
 }
 

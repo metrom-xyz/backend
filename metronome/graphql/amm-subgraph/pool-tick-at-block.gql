@@ -1,5 +1,0 @@
-query PoolTickAtBlock($pool: ID!, $block: Int!) {
-    pool(id: $pool, block: { number: $block }) {
-        tick
-    }
-}

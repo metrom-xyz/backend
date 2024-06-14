@@ -182,6 +182,12 @@ impl From<U256> for BigInt {
     }
 }
 
+impl From<i64> for BigInt {
+    fn from(value: i64) -> Self {
+        Self(NumBigInt::from_i64(value).unwrap())
+    }
+}
+
 impl<'de> serde::Deserialize<'de> for BigInt {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
