@@ -7,7 +7,10 @@ use governor::{
     state::{InMemoryState, NotKeyed},
     Quota, RateLimiter,
 };
-use metrom_commons::types::{Bytes, Bytes32, Bytes32FromBytesError, Leaf};
+use metrom_commons::{
+    clients::get_retryable_http_client,
+    types::{Bytes, Bytes32, Bytes32FromBytesError, Leaf},
+};
 #[cfg(test)]
 use mockall::automock;
 use reqwest::IntoUrl;
@@ -35,7 +38,7 @@ pub enum PersistHashError {
     #[error("Could not construct request URL")]
     Url(#[source] url::ParseError),
     #[error("Could not persist hash through the data manager service")]
-    Send(#[source] reqwest::Error),
+    Send(#[source] reqwest_middleware::Error),
 }
 
 #[derive(Error, Debug)]
@@ -43,7 +46,7 @@ pub enum PersistLeavesError {
     #[error("Could not construct request URL")]
     Url(#[source] url::ParseError),
     #[error("Could not persist leaves through the data manager service")]
-    Send(#[source] reqwest::Error),
+    Send(#[source] reqwest_middleware::Error),
     #[error("Could not deserialize the response")]
     Deserialize(#[source] reqwest::Error),
     #[error("Could not convert the response hash to bytes32")]
@@ -61,19 +64,17 @@ pub trait DataManager: Send + Sync + 'static {
 pub struct DataManagerClient {
     url: reqwest::Url,
     bearer: String,
-    inner: reqwest::Client,
+    inner: reqwest_middleware::ClientWithMiddleware,
     rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
 }
 
 impl DataManagerClient {
     pub async fn new<U: IntoUrl>(url: U, jwt: String) -> Result<Self, NewError> {
         Ok(Self {
-            url: url.into_url().map_err(|err| NewError::Url(err))?,
+            url: url.into_url().map_err(NewError::Url)?,
             bearer: format!("Bearer {jwt}"),
-            inner: reqwest::Client::builder()
-                .timeout(DATA_MANAGER_TIMEOUT)
-                .build()
-                .map_err(|err| NewError::InnerClient(err))?,
+            inner: get_retryable_http_client(DATA_MANAGER_TIMEOUT)
+                .map_err(NewError::InnerClient)?,
             rate_limiter: RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(DATA_MANAGER_MAX_RPS).unwrap(),
             )),

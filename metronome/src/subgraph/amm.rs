@@ -3,6 +3,7 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use ethers::utils::hex::ToHexExt;
 use metrom_commons::{
+    clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::{ToPrimitive, Zero},
     types::{
         Address, BigInt, BigUint, Blacklist, Bytes, Campaign, NaiveDateTimeFromBigUintError, Pool,
@@ -19,9 +20,7 @@ use crate::{
     utils::{get_elapsed_seconds, GetElapsedSecondsError},
 };
 
-use super::{
-    amm_subgraph_schema as schema, SubgraphClient, SubgraphClientError, SubgraphQueryError,
-};
+use super::amm_subgraph_schema as schema;
 
 // pool by id query structs
 

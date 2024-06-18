@@ -27,20 +27,20 @@ const RPS: u32 = 5;
 #[derive(Error, Debug)]
 pub enum FetchSpecificationError {
     #[error("Error while checking if the specification with key {0} exists on S3")]
-    Head(Bytes32, #[source] SdkError<HeadObjectError>),
+    Head(String, #[source] SdkError<HeadObjectError>),
     #[error("Could not fetch content length for existing specification with key {0}")]
-    NoContentLength(Bytes32),
+    NoContentLength(String),
     #[error("The campaign specification is {0} bytes in size, {MAX_SPECIFICATION_LENGTH} is the maximum allowed")]
     TooLarge(i64),
     #[error("Could not fetch specification with key {0} from S3")]
-    Get(Bytes32, #[source] SdkError<GetObjectError>),
+    Get(String, #[source] SdkError<GetObjectError>),
     #[error("Could not read body for specification with key {0}")]
     ReadBody(
-        Bytes32,
+        String,
         #[source] aws_smithy_types::byte_stream::error::Error,
     ),
     #[error("Could not deserialize specification with key {0}")]
-    Deserialize(Bytes32, #[source] serde_json::Error),
+    Deserialize(String, #[source] serde_json::Error),
 }
 
 #[async_trait]
@@ -82,21 +82,23 @@ impl S3Client {
 impl S3 for S3Client {
     async fn fetch_specification(
         &self,
-        key: Bytes32,
+        specification: Bytes32,
     ) -> Result<Specification, FetchSpecificationError> {
+        let key = specification.to_string()[2..].to_owned();
+
         self.rate_limiter.until_ready().await;
         let head = self
             .inner
             .head_object()
             .bucket(self.bucket.clone())
-            .key(key)
+            .key(key.clone())
             .send()
             .await
-            .map_err(|err| FetchSpecificationError::Head(key, err))?;
+            .map_err(|err| FetchSpecificationError::Head(key.clone(), err))?;
 
         let content_length = head
             .content_length
-            .ok_or(FetchSpecificationError::NoContentLength(key))?;
+            .ok_or(FetchSpecificationError::NoContentLength(key.clone()))?;
         if content_length > MAX_SPECIFICATION_LENGTH {
             Err(FetchSpecificationError::TooLarge(content_length))?
         }
@@ -106,14 +108,14 @@ impl S3 for S3Client {
             .inner
             .get_object()
             .bucket(self.bucket.clone())
-            .key(key)
+            .key(key.clone())
             .send()
             .await
-            .map_err(|err| FetchSpecificationError::Get(key, err))?
+            .map_err(|err| FetchSpecificationError::Get(key.clone(), err))?
             .body
             .collect()
             .await
-            .map_err(|err| FetchSpecificationError::ReadBody(key, err))?
+            .map_err(|err| FetchSpecificationError::ReadBody(key.clone(), err))?
             .into_bytes();
 
         serde_json::from_slice::<Specification>(&bytes)

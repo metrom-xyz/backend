@@ -16,6 +16,8 @@ use thiserror::Error;
 
 use crate::types::BigDecimal;
 
+use super::get_retryable_http_client;
+
 const TIMEOUT: Duration = Duration::from_secs(2);
 const COINS_API_URL: &str = "https://coins.llama.fi";
 const REQUESTS_PER_SECOND: u32 = 5;
@@ -23,7 +25,7 @@ const REQUESTS_PER_SECOND: u32 = 5;
 #[derive(Error, Debug)]
 pub enum FetchPricesError {
     #[error("Could not get token prices from DefiLlama")]
-    Network(#[source] reqwest::Error),
+    Network(#[source] reqwest_middleware::Error),
     #[error("Could not deserialize DefiLlama answer")]
     Deserialize(#[source] reqwest::Error),
 }
@@ -40,7 +42,7 @@ struct TokenPricesResponse {
 
 #[derive(Clone)]
 pub struct DefiLlamaClient {
-    client: Arc<reqwest::Client>,
+    client: Arc<reqwest_middleware::ClientWithMiddleware>,
     rate_limiter:
         Arc<RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>>,
 }
@@ -48,7 +50,7 @@ pub struct DefiLlamaClient {
 impl DefiLlamaClient {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
-            client: Arc::new(reqwest::Client::builder().timeout(TIMEOUT).build()?),
+            client: Arc::new(get_retryable_http_client(TIMEOUT)?),
             rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(REQUESTS_PER_SECOND).unwrap(),
             ))),

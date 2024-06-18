@@ -2,8 +2,9 @@ name: CI
 on:
   push:
     branches:
-      - main
       - develop
+      - staging
+      - main
   pull_request:
     types: [opened, synchronize, reopened]
 env:

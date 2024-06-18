@@ -2,7 +2,7 @@ CREATE FUNCTION validate_addresses_array(addresses_array BYTEA[])
 RETURNS BOOLEAN AS $$
 BEGIN
     FOR i IN array_lower(addresses_array, 1)..array_upper(addresses_array, 1) LOOP
-        IF LENGTH(addresses_array[i]) != 40 THEN
+        IF LENGTH(addresses_array[i]) != 20 THEN
             RETURN FALSE;
         END IF;
     END LOOP;

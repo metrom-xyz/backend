@@ -49,16 +49,16 @@ pub async fn get_claims(
         }
     };
 
-    let mut bundles = HashSet::new();
+    let mut campaign_ids = HashSet::new();
     for (_, claims) in claims_data.iter() {
         for claim in claims.iter() {
-            bundles.insert((claim.campaign_id.clone(), query.address));
+            campaign_ids.insert(claim.campaign_id.clone());
         }
     }
 
     let mut claimed = match call_context
         .metrom_subgraph_client
-        .fetch_claimed_rewards_by_campaign_and_account(bundles)
+        .fetch_campaigns_claimed_rewards(campaign_ids, query.address)
         .await
     {
         Ok(data) => data,

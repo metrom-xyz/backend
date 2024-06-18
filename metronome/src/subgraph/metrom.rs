@@ -1,13 +1,14 @@
 use async_trait::async_trait;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError};
+use metrom_commons::{
+    clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
+    types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError},
+};
 #[cfg(test)]
 use mockall::automock;
 use thiserror::Error;
 
-use super::{
-    metrom_subgraph_schema as schema, SubgraphClient, SubgraphClientError, SubgraphQueryError,
-};
+use super::metrom_subgraph_schema as schema;
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     types::{IndexedSubgraphCampaign, IndexedSubgraphReward, LightBlock},
