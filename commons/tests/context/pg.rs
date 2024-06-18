@@ -1,7 +1,7 @@
 use diesel::{Connection, PgConnection, RunQueryDsl};
-use testcontainers::{Container, RunnableImage};
+use testcontainers::{runners::AsyncRunner, ContainerAsync};
 
-use super::{image::pg, CI, DOCKER};
+use super::{image::pg, CI};
 
 pub struct Db {
     name: String,
@@ -9,16 +9,16 @@ pub struct Db {
 }
 
 impl Db {
-    fn new(pg: &Pg, name: String) -> Self {
+    async fn new(pg: &Pg, name: String) -> Self {
         let mut admin_connection =
-            PgConnection::establish(&pg.connection_string("postgres".into())).unwrap();
+            PgConnection::establish(&pg.connection_string("postgres".into()).await).unwrap();
         diesel::sql_query(format!("CREATE DATABASE \"{name}\""))
             .execute(&mut admin_connection)
             .unwrap();
 
         Self {
             name,
-            port: pg.resolved_port(),
+            port: pg.resolved_port().await,
         }
     }
 
@@ -36,34 +36,32 @@ impl Db {
 }
 
 pub struct Pg {
-    container: Container<'static, pg::Image>,
+    container: ContainerAsync<pg::Image>,
 }
 
 impl Pg {
-    pub fn new() -> Self {
-        let runnable_image = RunnableImage::from(pg::Image::new());
-        let container = DOCKER.run(runnable_image);
-        container.start();
-
-        Self { container }
-    }
-
-    pub fn create_database(&self, name: String) -> Db {
-        Db::new(self, name)
-    }
-
-    pub fn resolved_port(&self) -> u16 {
-        if *CI {
-            pg::PORT
-        } else {
-            self.container.get_host_port_ipv4(pg::PORT)
+    pub async fn new() -> Self {
+        Self {
+            container: pg::Image::new().start().await.unwrap(),
         }
     }
 
-    fn connection_string(&self, db_name: String) -> String {
+    pub async fn create_database(&self, name: String) -> Db {
+        Db::new(self, name).await
+    }
+
+    pub async fn resolved_port(&self) -> u16 {
+        if *CI {
+            pg::PORT
+        } else {
+            self.container.get_host_port_ipv4(pg::PORT).await.unwrap()
+        }
+    }
+
+    async fn connection_string(&self, db_name: String) -> String {
         let user = pg::USER;
         let password = pg::PASSWORD;
-        let port = self.resolved_port();
+        let port = self.resolved_port().await;
         format!("postgresql://{user}:{password}@127.0.0.1:{port}/{db_name}")
     }
 }

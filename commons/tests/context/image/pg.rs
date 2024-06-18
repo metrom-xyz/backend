@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use testcontainers::core::WaitFor;
+use testcontainers::core::{ContainerPort, WaitFor};
 
 pub const USER: &str = "user";
 pub const PASSWORD: &str = "password";
@@ -21,18 +21,27 @@ impl Image {
 }
 
 impl testcontainers::Image for Image {
-    type Args = ();
-
-    fn name(&self) -> String {
-        "postgres".into()
+    fn name(&self) -> &str {
+        "postgres"
     }
 
-    fn tag(&self) -> String {
-        "latest".into()
+    fn tag(&self) -> &str {
+        "16".into()
     }
 
-    fn env_vars(&self) -> Box<dyn Iterator<Item = (&String, &String)> + '_> {
+    fn env_vars(
+        &self,
+    ) -> impl IntoIterator<
+        Item = (
+            impl Into<std::borrow::Cow<'_, str>>,
+            impl Into<std::borrow::Cow<'_, str>>,
+        ),
+    > {
         Box::new(self.envs.iter())
+    }
+
+    fn expose_ports(&self) -> &[ContainerPort] {
+        &[ContainerPort::Tcp(PORT)]
     }
 
     fn ready_conditions(&self) -> Vec<testcontainers::core::WaitFor> {

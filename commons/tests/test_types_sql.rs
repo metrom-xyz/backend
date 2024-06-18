@@ -11,10 +11,10 @@ use context::Pg;
 
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../migrations");
 
-#[test]
-fn test_types_sql_serde() {
-    let pg = Pg::new();
-    let db = pg.create_database("types_sql_serde".into());
+#[tokio::test]
+async fn test_types_sql_serde() {
+    let pg = Pg::new().await;
+    let db = pg.create_database("types_sql_serde".into()).await;
     let mut connection = db.connection();
 
     connection.run_pending_migrations(MIGRATIONS).unwrap();

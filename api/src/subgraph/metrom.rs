@@ -1,42 +1,170 @@
-use std::{
-    collections::{HashMap, HashSet},
-    num::NonZeroU32,
-    sync::Arc,
-};
+use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
-use governor::{
-    clock::{QuantaClock, QuantaInstant},
-    middleware::NoOpMiddleware,
-    state::{InMemoryState, NotKeyed},
-    Quota, RateLimiter,
-};
-use graphql_client::reqwest::post_graphql;
+use chrono::NaiveDateTime;
+use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
+    clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::Zero,
-    types::{
-        Address, AddressFromBytesError, BigUint, BigUintFromBigIntError, Bytes32,
-        Bytes32FromBytesError, Bytes32FromStringError,
-    },
+    types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError},
 };
 use num_traits::ToPrimitive;
-use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{
-    queries::{
-        sorted_paginated_campaigns, whitelisted_reward_tokens, SortedPaginatedCampaigns,
-        WhitelistedRewardTokens,
-    },
-    SubgraphClientError,
-};
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
     types::Token,
 };
 
-pub type CampaignsOrderDirection = sorted_paginated_campaigns::OrderDirection;
-pub type CampaignsOrderBy = sorted_paginated_campaigns::Campaign_orderBy;
+use super::metrom_subgraph_schema as schema;
+
+// sorted paginated campaigns query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
+pub struct SubgraphToken {
+    pub id: Address,
+    pub symbol: String,
+    pub name: String,
+    pub decimals: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Metrom")]
+struct Metrom {
+    campaigns_amount: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Reward")]
+struct Reward {
+    amount: BigUint,
+    claimed: BigUint,
+    recovered: BigUint,
+    token: SubgraphToken,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Campaign")]
+struct Campaign {
+    id: Bytes32,
+    creation_timestamp: BigUint,
+    owner: Address,
+    pending_owner: Address,
+    from: BigUint,
+    to: BigUint,
+    pool: Address,
+    specification: Bytes32,
+    root: Bytes32,
+    data: Bytes32,
+    rewards: Vec<Reward>,
+}
+
+#[derive(cynic::Enum, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "OrderDirection",
+    rename_all = "camelCase"
+)]
+pub enum OrderDirection {
+    Asc,
+    Desc,
+}
+
+#[derive(QueryVariables, Debug)]
+struct SortedPaginatedCampaignsVariables {
+    limit: i32,
+    skip: i32,
+    order_direction: OrderDirection,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "SortedPaginatedCampaignsVariables"
+)]
+struct SortedPaginatedCampaignsQuery {
+    metroms: Vec<Metrom>,
+    #[arguments(
+        first: $limit,
+        skip: $skip,
+        orderBy: creationTimestamp,
+        orderDirection: $order_direction
+    )]
+    campaigns: Vec<Campaign>,
+}
+
+// claimed rewards by campaign and account query structs
+
+#[derive(QueryVariables, Debug)]
+struct ClaimedRewardsByCampaignAndAccountVariables {
+    campaign_ids: Option<Vec<Bytes32>>,
+    account: Option<Address>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
+pub struct ClaimedRewardsByCampaignAndAccountRewardAddress {
+    pub id: Address,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "ClaimedByAccount")]
+struct ClaimedRewardsByCampaignAndAccountClaimedByAccount {
+    amount: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Reward",
+    variables = "ClaimedRewardsByCampaignAndAccountVariables"
+)]
+struct ClaimedRewardsByCampaignAndAccountReward {
+    pub token: ClaimedRewardsByCampaignAndAccountRewardAddress,
+    #[arguments(where: { account: $account })]
+    pub claimed_by_account: Vec<ClaimedRewardsByCampaignAndAccountClaimedByAccount>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Campaign",
+    variables = "ClaimedRewardsByCampaignAndAccountVariables"
+)]
+struct ClaimedRewardsByCampaignAndAccountCampaign {
+    id: Bytes32,
+    rewards: Vec<ClaimedRewardsByCampaignAndAccountReward>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "ClaimedRewardsByCampaignAndAccountVariables"
+)]
+struct ClaimedRewardsByCampaignAndAccountQuery {
+    #[arguments(where: { id_in: $campaign_ids })]
+    campaigns: Vec<ClaimedRewardsByCampaignAndAccountCampaign>,
+}
+
+// whitelisted reward tokens query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "WhitelistedRewardToken")]
+struct WhitelistedRewardToken {
+    token: SubgraphToken,
+    minimum_rate: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Query")]
+struct WhitelistedRewardTokenQuery {
+    whitelisted_reward_tokens: Vec<WhitelistedRewardToken>,
+}
+
+// pub type CampaignsOrderDirection = sorted_paginated_campaigns::OrderDirection;
+// pub type CampaignsOrderBy = sorted_paginated_campaigns::Campaign_orderBy;
 
 pub struct SubgraphReward {
     pub amount: BigUint,
@@ -51,11 +179,11 @@ pub struct SubgraphReward {
 
 pub struct SubgraphCampaign {
     pub id: Bytes32,
-    pub created_at: DateTime<Utc>,
+    pub created_at: NaiveDateTime,
     pub owner: Address,
     pub pending_owner: Address,
-    pub from: DateTime<Utc>,
-    pub to: DateTime<Utc>,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
     pub pool: Address,
     pub specification: Bytes32,
     pub root: Bytes32,
@@ -68,117 +196,35 @@ pub struct SubgraphWhitelistedRewardToken {
     pub minimum_rate: BigUint,
 }
 
-#[derive(Serialize)]
-pub struct GraphQLQuery {
-    pub query: String,
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SubgraphClaimedByAccount {
-    pub amount: BigUint,
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SubgraphRewardToken {
-    pub address: Address,
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SubgraphClaimedReward {
-    pub token: SubgraphRewardToken,
-    pub claimed_by_account: Vec<SubgraphClaimedByAccount>,
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SubgraphClaimedRewardByAccount {
-    pub rewards: Vec<SubgraphClaimedReward>,
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SubgraphClaimedRewardsByCampaignAndAccountResponse {
-    pub data: HashMap<String, SubgraphClaimedRewardByAccount>,
-}
-
 #[derive(Error, Debug)]
 pub enum FetchSortedPaginatedCampaignsError {
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response: {0:#?}")]
-    Errors(Vec<graphql_client::Error>),
-    #[error("No data in GraphQL response")]
-    NoData,
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
     #[error("Inconsistent Metroms amount {0} in in GraphQL response")]
     InconsistentMetroms(usize),
-    #[error("Could not convert bigint to usize")]
-    ConvertUsize,
-    #[error("Could not convert bigint to biguint")]
-    ConvertBigUint(#[source] BigUintFromBigIntError),
-    #[error("Could not convert bytes to address")]
-    ConvertAddress(#[source] AddressFromBytesError),
-    #[error("Could not convert bytes to bytes32")]
-    ConvertBytes32(#[source] Bytes32FromBytesError),
-    #[error("Could not convert biguint to i64")]
-    ConvertI64,
-    #[error("Could not convert biguint to u32")]
-    ConvertU32,
-    #[error("Could not build date time from timestamp")]
-    BuildDateTime,
+    #[error("Could not convert decimals number {0} to u32")]
+    ConvertDecimals(BigUint),
+    #[error("Error while converting timestamp to date")]
+    ConvertTimestamp(NaiveDateTimeFromBigUintError),
 }
 
 #[derive(Error, Debug)]
 pub enum FetchWhitelistedRewardTokensError {
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response: {0:#?}")]
-    Errors(Vec<graphql_client::Error>),
-    #[error("No data in GraphQL response")]
-    NoData,
-    #[error("Could not convert bytes to address")]
-    ConvertAddress(#[source] AddressFromBytesError),
-    #[error("Could not convert bigint to biguint")]
-    ConvertBigUint(#[source] BigUintFromBigIntError),
-    #[error("Could not convert biguint to u32")]
-    ConvertU32,
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
+    #[error("Could not convert decimals number {0} to u32")]
+    ConvertDecimals(BigUint),
 }
 
-#[derive(Error, Debug)]
-pub enum FetchClaimedRewardsByCampaignAndAccount {
-    #[error("Network error")]
-    Network(#[source] reqwest::Error),
-    #[error("Could not deserialize response")]
-    Deserialize(#[source] reqwest::Error),
-    #[error("Could not parse campaign id")]
-    ParseCampaignId(#[source] Bytes32FromStringError),
-}
-
-pub struct MetromSubgraphClient {
-    url: reqwest::Url,
-    inner: Arc<reqwest::Client>,
-    rate_limiter:
-        Arc<RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>>,
-}
+pub struct MetromSubgraphClient(SubgraphClient);
 
 impl MetromSubgraphClient {
     pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            inner: Arc::new(
-                reqwest::Client::builder()
-                    .timeout(SUBGRAPH_TIMEOUT)
-                    .build()
-                    .map_err(|err| SubgraphClientError::InnerClient(err))?,
-            ),
-            url: url
-                .into_url()
-                .map_err(|err| SubgraphClientError::Url(err))?,
-            rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(
-                NonZeroU32::new(SUBGRAPH_MAX_RPS).unwrap(),
-            ))),
-        })
+        Ok(Self(SubgraphClient::new(
+            url,
+            SUBGRAPH_TIMEOUT,
+            SUBGRAPH_MAX_RPS,
+        )?))
     }
 
     #[tracing::instrument(skip_all)]
@@ -186,34 +232,22 @@ impl MetromSubgraphClient {
         &self,
         page_number: usize,
         page_size: usize,
-        order_by: CampaignsOrderBy,
-        order_direction: CampaignsOrderDirection,
-    ) -> Result<(usize, Vec<SubgraphCampaign>), FetchSortedPaginatedCampaignsError> {
-        self.rate_limiter.until_ready().await;
+        order_direction: OrderDirection,
+    ) -> Result<(BigUint, Vec<SubgraphCampaign>), FetchSortedPaginatedCampaignsError> {
+        let response = self
+            .0
+            .query(SortedPaginatedCampaignsQuery::build(
+                SortedPaginatedCampaignsVariables {
+                    limit: page_size as i32,
+                    skip: (page_number * page_size) as i32,
+                    order_direction,
+                },
+            ))
+            .await
+            .map_err(FetchSortedPaginatedCampaignsError::Query)?;
 
-        let response = post_graphql::<SortedPaginatedCampaigns, _>(
-            &self.inner,
-            self.url.clone(),
-            sorted_paginated_campaigns::Variables {
-                limit: page_size as i64,
-                skip: (page_number * page_size) as i64,
-                order_by,
-                order_direction,
-            },
-        )
-        .await
-        .map_err(|err| FetchSortedPaginatedCampaignsError::Network(err))?;
-
-        if let Some(errors) = response.errors {
-            Err(FetchSortedPaginatedCampaignsError::Errors(errors))?;
-        }
-
-        let raw_data = response
-            .data
-            .ok_or(FetchSortedPaginatedCampaignsError::NoData)?;
-
-        let raw_metroms = raw_data.metroms;
-        let raw_campaigns = raw_data.campaigns;
+        let mut raw_metroms = response.metroms;
+        let raw_campaigns = response.campaigns;
 
         let raw_metroms_len = raw_metroms.len();
         if raw_metroms_len != 1 {
@@ -222,104 +256,48 @@ impl MetromSubgraphClient {
             ))?
         }
 
-        let campaigns_amount = raw_metroms
-            .first()
-            .unwrap()
-            .campaigns_amount
-            .to_usize()
-            .ok_or(FetchSortedPaginatedCampaignsError::ConvertUsize)?;
+        let campaigns_amount = raw_metroms.pop().unwrap().campaigns_amount;
 
         let mut campaigns = vec![];
         for raw_campaign in raw_campaigns.into_iter() {
             let mut rewards = vec![];
-            for wrapped_raw_reward in raw_campaign.rewards.into_iter() {
-                let amount: BigUint = wrapped_raw_reward
-                    .amount
-                    .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
-                let claimed: BigUint = wrapped_raw_reward
-                    .claimed
-                    .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
-                let recovered: BigUint = wrapped_raw_reward
-                    .recovered
-                    .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBigUint)?;
-                let remaining = amount.clone() - claimed.clone() - recovered.clone();
-
+            for raw_reward in raw_campaign.rewards.into_iter() {
                 rewards.push(SubgraphReward {
-                    amount,
-                    claimed,
-                    recovered,
-                    remaining,
-                    address: wrapped_raw_reward
-                        .token
-                        .address
-                        .try_into()
-                        .map_err(FetchSortedPaginatedCampaignsError::ConvertAddress)?,
-                    symbol: wrapped_raw_reward.token.symbol,
-                    name: wrapped_raw_reward.token.name,
-                    decimals: wrapped_raw_reward
-                        .token
-                        .decimals
-                        .to_u32()
-                        .ok_or(FetchSortedPaginatedCampaignsError::ConvertU32)?,
+                    amount: raw_reward.amount.clone(),
+                    claimed: raw_reward.claimed.clone(),
+                    recovered: raw_reward.recovered.clone(),
+                    remaining: raw_reward.amount - raw_reward.claimed - raw_reward.recovered,
+                    address: raw_reward.token.id,
+                    symbol: raw_reward.token.symbol,
+                    name: raw_reward.token.name,
+                    decimals: raw_reward.token.decimals.clone().to_u32().ok_or(
+                        FetchSortedPaginatedCampaignsError::ConvertDecimals(
+                            raw_reward.token.decimals,
+                        ),
+                    )?,
                 });
             }
 
             campaigns.push(SubgraphCampaign {
-                id: raw_campaign
-                    .id
+                id: raw_campaign.id,
+                created_at: raw_campaign
+                    .creation_timestamp
                     .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBytes32)?,
-                created_at: DateTime::from_timestamp(
-                    raw_campaign
-                        .creation_timestamp
-                        .to_i64()
-                        .ok_or(FetchSortedPaginatedCampaignsError::ConvertI64)?,
-                    0,
-                )
-                .ok_or(FetchSortedPaginatedCampaignsError::BuildDateTime)?,
-                owner: raw_campaign
-                    .owner
+                    .map_err(FetchSortedPaginatedCampaignsError::ConvertTimestamp)?,
+                owner: raw_campaign.owner,
+                pending_owner: raw_campaign.pending_owner,
+                from: raw_campaign
+                    .from
                     .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertAddress)?,
-                pending_owner: raw_campaign
-                    .pending_owner
+                    .map_err(FetchSortedPaginatedCampaignsError::ConvertTimestamp)?,
+                to: raw_campaign
+                    .to
                     .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertAddress)?,
-                from: DateTime::from_timestamp(
-                    raw_campaign
-                        .from
-                        .to_i64()
-                        .ok_or(FetchSortedPaginatedCampaignsError::ConvertI64)?,
-                    0,
-                )
-                .ok_or(FetchSortedPaginatedCampaignsError::BuildDateTime)?,
-                to: DateTime::from_timestamp(
-                    raw_campaign
-                        .to
-                        .to_i64()
-                        .ok_or(FetchSortedPaginatedCampaignsError::ConvertI64)?,
-                    0,
-                )
-                .ok_or(FetchSortedPaginatedCampaignsError::BuildDateTime)?,
-                pool: raw_campaign
-                    .pool
-                    .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertAddress)?,
-                specification: raw_campaign
-                    .specification
-                    .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBytes32)?,
-                root: raw_campaign
-                    .root
-                    .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBytes32)?,
-                data: raw_campaign
-                    .data
-                    .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertBytes32)?,
+                    .map_err(FetchSortedPaginatedCampaignsError::ConvertTimestamp)?,
+                pool: raw_campaign.pool,
+                specification: raw_campaign.specification,
+                root: raw_campaign.root,
+                data: raw_campaign.data,
                 rewards,
             })
         }
@@ -328,60 +306,33 @@ impl MetromSubgraphClient {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn fetch_claimed_rewards_by_campaign_and_account(
+    pub async fn fetch_campaigns_claimed_rewards(
         &self,
-        bundles: HashSet<(Bytes32, Address)>,
-    ) -> Result<HashMap<Bytes32, HashMap<Address, BigUint>>, FetchClaimedRewardsByCampaignAndAccount>
-    {
-        if bundles.is_empty() {
+        campaign_ids: HashSet<Bytes32>,
+        account: Address,
+    ) -> Result<HashMap<Bytes32, HashMap<Address, BigUint>>, SubgraphQueryError> {
+        if campaign_ids.is_empty() {
             return Ok(HashMap::new());
         }
 
-        let body = bundles
-            .into_iter()
-            .map(|(campaign_id, account)| {
-                format!(
-                    "id_{campaign_id}: campaign(id: \"{campaign_id}\") {{
-                        rewards {{
-                            token {{
-                                address: id
-                            }}
-                            claimedByAccount(where: {{ account: \"{account}\" }}) {{
-                                amount
-                            }}
-                        }}
-                    }}"
-                )
-            })
-            .collect::<String>();
-        let query = format!("query ClaimedRewardsInCampaignByAccount {{ {body} }}");
-
-        self.rate_limiter.until_ready().await;
-
         let response = self
-            .inner
-            .post(self.url.clone())
-            .json(&GraphQLQuery { query })
-            .send()
-            .await
-            .map_err(FetchClaimedRewardsByCampaignAndAccount::Network)?
-            .json::<SubgraphClaimedRewardsByCampaignAndAccountResponse>()
-            .await
-            .map_err(FetchClaimedRewardsByCampaignAndAccount::Deserialize)?;
+            .0
+            .query(ClaimedRewardsByCampaignAndAccountQuery::build(
+                ClaimedRewardsByCampaignAndAccountVariables {
+                    campaign_ids: Some(campaign_ids.into_iter().collect::<Vec<Bytes32>>()),
+                    account: Some(account),
+                },
+            ))
+            .await?;
 
         let mut out = HashMap::<Bytes32, HashMap<Address, BigUint>>::new();
-        for (campaign_id_with_prefix, campaign_data) in response.data.into_iter() {
-            let campaign_id = campaign_id_with_prefix
-                .replace("id_", "")
-                .parse::<Bytes32>()
-                .map_err(FetchClaimedRewardsByCampaignAndAccount::ParseCampaignId)?;
-
-            for reward in campaign_data.rewards.into_iter() {
+        for campaign in response.campaigns.into_iter() {
+            for reward in campaign.rewards.into_iter() {
                 for claimed_by_account in reward.claimed_by_account.into_iter() {
                     let claimed_reward_amount = out
-                        .entry(campaign_id.clone())
+                        .entry(campaign.id)
                         .or_default()
-                        .entry(reward.token.address)
+                        .entry(reward.token.id)
                         .or_insert(BigUint::zero());
                     *claimed_reward_amount += claimed_by_account.amount;
                 }
@@ -395,47 +346,25 @@ impl MetromSubgraphClient {
     pub async fn fetch_whitelisted_reward_tokens(
         &self,
     ) -> Result<Vec<SubgraphWhitelistedRewardToken>, FetchWhitelistedRewardTokensError> {
-        self.rate_limiter.until_ready().await;
-
-        let response = post_graphql::<WhitelistedRewardTokens, _>(
-            &self.inner,
-            self.url.clone(),
-            whitelisted_reward_tokens::Variables {},
-        )
-        .await
-        .map_err(|err| FetchWhitelistedRewardTokensError::Network(err))?;
-
-        if let Some(errors) = response.errors {
-            Err(FetchWhitelistedRewardTokensError::Errors(errors))?;
-        }
-
-        let raw_data = response
-            .data
-            .ok_or(FetchWhitelistedRewardTokensError::NoData)?;
-
-        let raw_whitelisted_reward_tokens = raw_data.whitelisted_reward_tokens;
+        let response = self
+            .0
+            .query(WhitelistedRewardTokenQuery::build(()))
+            .await
+            .map_err(FetchWhitelistedRewardTokensError::Query)?
+            .whitelisted_reward_tokens;
 
         let mut whitelisted_reward_tokens = vec![];
-        for raw_whitelisted_reward_token in raw_whitelisted_reward_tokens.into_iter() {
+        for data in response.into_iter() {
             whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
                 token: Token {
-                    address: raw_whitelisted_reward_token
-                        .token
-                        .address
-                        .try_into()
-                        .map_err(FetchWhitelistedRewardTokensError::ConvertAddress)?,
-                    symbol: raw_whitelisted_reward_token.token.symbol,
-                    name: raw_whitelisted_reward_token.token.name,
-                    decimals: raw_whitelisted_reward_token
-                        .token
-                        .decimals
-                        .to_u32()
-                        .ok_or(FetchWhitelistedRewardTokensError::ConvertU32)?,
+                    address: data.token.id,
+                    symbol: data.token.symbol,
+                    name: data.token.name,
+                    decimals: data.token.decimals.clone().to_u32().ok_or(
+                        FetchWhitelistedRewardTokensError::ConvertDecimals(data.token.decimals),
+                    )?,
                 },
-                minimum_rate: raw_whitelisted_reward_token
-                    .minimum_rate
-                    .try_into()
-                    .map_err(FetchWhitelistedRewardTokensError::ConvertBigUint)?,
+                minimum_rate: data.minimum_rate,
             });
         }
 

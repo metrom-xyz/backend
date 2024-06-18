@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
-    subgraph::{CampaignsOrderBy, CampaignsOrderDirection},
+    subgraph::OrderDirection,
     types::{CallContext, Token},
 };
 
@@ -17,8 +17,7 @@ use crate::{
 pub struct GetCampaignsQuery {
     pub page_size: usize,
     pub page_number: usize,
-    pub order_by: CampaignsOrderBy,
-    pub order_direction: CampaignsOrderDirection,
+    pub order_direction: OrderDirection,
 }
 
 #[derive(Serialize)]
@@ -63,7 +62,7 @@ struct Campaign {
 #[serde(rename_all = "camelCase")]
 struct Response {
     pub campaigns: Vec<Campaign>,
-    pub amount: usize,
+    pub amount: BigUint,
 }
 
 pub async fn get_campaigns(
@@ -79,12 +78,7 @@ pub async fn get_campaigns(
 
     let (campaigns_amount, subgraph_campaigns) = match call_context
         .metrom_subgraph_client
-        .fetch_sorted_paginated_campaigns(
-            query.page_number,
-            query.page_size,
-            query.order_by,
-            query.order_direction,
-        )
+        .fetch_sorted_paginated_campaigns(query.page_number, query.page_size, query.order_direction)
         .await
     {
         Ok(subgraph_campaigns) => subgraph_campaigns,
@@ -187,11 +181,11 @@ pub async fn get_campaigns(
         if let Some(pool_info) = pool_infos.get(&subgraph_campaign.pool) {
             campaigns.push(Campaign {
                 id: subgraph_campaign.id,
-                created_at: subgraph_campaign.created_at.timestamp(),
+                created_at: subgraph_campaign.created_at.and_utc().timestamp(),
                 owner: subgraph_campaign.owner,
                 pending_owner: subgraph_campaign.pending_owner,
-                from: subgraph_campaign.from.timestamp(),
-                to: subgraph_campaign.to.timestamp(),
+                from: subgraph_campaign.from.and_utc().timestamp(),
+                to: subgraph_campaign.to.and_utc().timestamp(),
                 pool: PoolInfoWithChainId {
                     address: pool_info.address,
                     amm: pool_info.amm.clone(),

@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
+    clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::{One, ToPrimitive, Zero},
     types::{BigUint, NaiveDateTimeFromBigUintError},
 };
@@ -9,9 +10,7 @@ use metrom_commons::{
 use mockall::automock;
 use thiserror::Error;
 
-use super::{
-    blocks_subgraph_schema as schema, SubgraphClient, SubgraphClientError, SubgraphQueryError,
-};
+use super::blocks_subgraph_schema as schema;
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
     types::LightBlock,

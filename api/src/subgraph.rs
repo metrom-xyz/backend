@@ -1,17 +1,15 @@
+#[cynic::schema("amm-subgraph")]
+mod amm_subgraph_schema {}
+
+#[cynic::schema("metrom-subgraph")]
+mod metrom_subgraph_schema {}
+
 mod amm;
 mod metrom;
-mod queries;
 
-use thiserror::Error;
+use metrom_commons::impl_subgraph_scalars;
 
-#[derive(Error, Debug)]
-pub enum SubgraphClientError {
-    #[error("Could not parse URL")]
-    Url(#[source] reqwest::Error),
-    #[error("Could not build inner reqwest client from URL")]
-    InnerClient(#[source] reqwest::Error),
-}
+impl_subgraph_scalars!(amm_subgraph_schema, metrom_subgraph_schema);
 
 pub use amm::AmmSubgraphClient;
-
-pub use metrom::{CampaignsOrderBy, CampaignsOrderDirection, MetromSubgraphClient};
+pub use metrom::{MetromSubgraphClient, OrderDirection};

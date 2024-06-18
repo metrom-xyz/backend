@@ -8,7 +8,7 @@ const GENERATED_CONTRACTS_PATH: &str = "./src/contracts";
 fn main() {
     println!("cargo:rerun-if-changed=./abis");
     println!("cargo:rerun-if-changed=./src/contracts");
-    println!("cargo:rerun-if-changed=./subgraph-schemas");
+    println!("cargo:rerun-if-changed=../subgraph-schemas");
 
     if Path::new(GENERATED_CONTRACTS_PATH)
         .try_exists()
@@ -26,14 +26,14 @@ fn main() {
         .unwrap();
 
     cynic_codegen::register_schema("amm-subgraph")
-        .from_sdl_file("./subgraph-schemas/amm.graphql")
+        .from_sdl_file("../subgraph-schemas/amm.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("blocks-subgraph")
-        .from_sdl_file("./subgraph-schemas/blocks.graphql")
+        .from_sdl_file("../subgraph-schemas/blocks.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("metrom-subgraph")
-        .from_sdl_file("./subgraph-schemas/metrom.graphql")
+        .from_sdl_file("../subgraph-schemas/metrom.graphql")
         .unwrap();
 }

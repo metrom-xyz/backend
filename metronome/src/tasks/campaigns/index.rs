@@ -136,13 +136,16 @@ pub async fn resolve_from_block<DB: MetromDb, MS: MetromSubgraph>(
 mod test {
     use assert_matches::assert_matches;
     use chrono::DateTime;
-    use metrom_commons::types::{Checkpoint, CHECKPOINT_ID};
+    use metrom_commons::{
+        clients::subgraph::SubgraphQueryError,
+        types::{Checkpoint, CHECKPOINT_ID},
+    };
 
     use crate::{
         data_manager::MockDataManager,
         db::MockDb,
         s3::MockS3,
-        subgraph::{MockAmmSubgraph, MockMetromSubgraph, SubgraphQueryError},
+        subgraph::{MockAmmSubgraph, MockMetromSubgraph},
         types::LightBlock,
     };
 
