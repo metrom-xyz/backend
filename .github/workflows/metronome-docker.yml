@@ -1,5 +1,6 @@
 name: Metronome Docker
 on:
+  workflow_dispatch:
   push:
     tags:
       - v*
@@ -49,4 +50,3 @@ jobs:
           subject-name: ${{ env.REGISTRY }}/${{ env.ORG_NAME }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
-      
