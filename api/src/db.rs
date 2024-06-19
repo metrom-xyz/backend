@@ -43,7 +43,7 @@ pub trait MetromDb: Clone + Send + 'static {
         address: &Address,
     ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError>;
 
-    async fn get_campaigns_whitelist_blacklists(
+    async fn get_campaigns_whitelist_blacklist(
         &self,
         campaign_ids: Vec<Bytes32>,
     ) -> Result<HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
@@ -181,7 +181,7 @@ impl MetromDb for Db {
         Ok(out)
     }
 
-    async fn get_campaigns_whitelist_blacklists(
+    async fn get_campaigns_whitelist_blacklist(
         &self,
         campaign_ids: Vec<Bytes32>,
     ) -> Result<HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {

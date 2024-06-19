@@ -128,7 +128,7 @@ pub async fn get_campaigns(
     let mut whitelist_blacklists = unwrap_res_or_return_http_response!(
         call_context
             .db
-            .get_campaigns_whitelist_blacklists(
+            .get_campaigns_whitelist_blacklist(
                 subgraph_campaigns
                     .iter()
                     .map(|campaign| campaign.id)
