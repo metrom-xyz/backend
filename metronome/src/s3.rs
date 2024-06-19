@@ -1,7 +1,7 @@
 use std::{fmt::Debug, num::NonZeroU32};
 
 use async_trait::async_trait;
-use aws_config::Region;
+use aws_config::{retry::RetryConfig, Region};
 use aws_credential_types::Credentials;
 use aws_sdk_s3::{
     error::SdkError,
@@ -14,7 +14,10 @@ use governor::{
     state::{InMemoryState, NotKeyed},
     Quota, RateLimiter,
 };
-use metrom_commons::types::Bytes32;
+use metrom_commons::{
+    clients::{RETRY_POLICY_MAX_RETRY_BOUND, RETRY_POLICY_MIN_RETRY_BOUND},
+    types::Bytes32,
+};
 #[cfg(test)]
 use mockall::automock;
 use thiserror::Error;
@@ -71,6 +74,12 @@ impl S3Client {
                         config.secret_access_key,
                         None,
                     ))
+                    .retry_config(
+                        RetryConfig::standard()
+                            .with_initial_backoff(RETRY_POLICY_MIN_RETRY_BOUND)
+                            .with_max_backoff(RETRY_POLICY_MAX_RETRY_BOUND)
+                            .with_max_attempts(3),
+                    )
                     .build(),
             ),
             rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(RPS).unwrap())),

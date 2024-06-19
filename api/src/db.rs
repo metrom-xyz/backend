@@ -11,8 +11,8 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{claims, merkle_trees},
-    Address, Bytes32, Claim, MerkleTree,
+    db_schema::{blacklists, campaigns, claims, merkle_trees, whitelists},
+    Address, Blacklist, Bytes32, Claim, MerkleTree, Whitelist,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -21,11 +21,17 @@ use thiserror::Error;
 use crate::types::DbConfig;
 
 #[derive(Error, Debug)]
-pub enum GetClaimsDataInChainByAddressError {
+pub enum ReadDbError {
     #[error("Could not get database connection")]
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
+}
+
+#[derive(Error, Debug)]
+pub enum GetClaimsDataInChainByAddressError {
+    #[error("Could not read database data")]
+    Read(#[source] ReadDbError),
     #[error("Could not find Merkle tree for campaign with id {0}")]
     NoMerkleTree(Bytes32),
 }
@@ -36,6 +42,11 @@ pub trait MetromDb: Clone + Send + 'static {
         &self,
         address: &Address,
     ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError>;
+
+    async fn get_campaigns_whitelist_blacklists(
+        &self,
+        campaign_ids: Vec<Bytes32>,
+    ) -> Result<HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
 }
 
 #[derive(Error, Debug)]
@@ -119,14 +130,16 @@ impl MetromDb for Db {
             .connection_pool
             .get()
             .await
-            .map_err(GetClaimsDataInChainByAddressError::Connect)?;
+            .map_err(ReadDbError::Connect)
+            .map_err(GetClaimsDataInChainByAddressError::Read)?;
 
         let user_claims: Vec<Claim> = claims::table
             .filter(claims::account.eq(address))
             .select(Claim::as_select())
             .load(&mut connection)
             .await
-            .map_err(GetClaimsDataInChainByAddressError::Fetch)?;
+            .map_err(ReadDbError::Fetch)
+            .map_err(GetClaimsDataInChainByAddressError::Read)?;
 
         let claims_by_campaign_id = user_claims.into_iter().fold(
             HashMap::<Bytes32, Vec<Claim>>::new(),
@@ -142,7 +155,8 @@ impl MetromDb for Db {
             .select(MerkleTree::as_select())
             .load(&mut connection)
             .await
-            .map_err(GetClaimsDataInChainByAddressError::Fetch)?;
+            .map_err(ReadDbError::Fetch)
+            .map_err(GetClaimsDataInChainByAddressError::Read)?;
 
         let mut merkle_trees_by_campaign_id = merkle_trees.into_iter().fold(
             HashMap::<Bytes32, MerkleTree>::new(),
@@ -165,5 +179,37 @@ impl MetromDb for Db {
         }
 
         Ok(out)
+    }
+
+    async fn get_campaigns_whitelist_blacklists(
+        &self,
+        campaign_ids: Vec<Bytes32>,
+    ) -> Result<HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+
+        Ok(campaigns::table
+            .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
+            .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
+            .filter(campaigns::id.eq_any(campaign_ids))
+            .select((
+                campaigns::id,
+                Option::<Whitelist>::as_select(),
+                Option::<Blacklist>::as_select(),
+            ))
+            .load::<(Bytes32, Option<Whitelist>, Option<Blacklist>)>(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)?
+            .into_iter()
+            .fold(
+                HashMap::new(),
+                |mut accumulator, (campaign_id, whitelist, blacklist)| {
+                    accumulator.insert(campaign_id, (whitelist, blacklist));
+                    accumulator
+                },
+            ))
     }
 }

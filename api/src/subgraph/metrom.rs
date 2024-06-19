@@ -10,12 +10,9 @@ use metrom_commons::{
 use num_traits::ToPrimitive;
 use thiserror::Error;
 
-use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
-    types::Token,
-};
+use crate::types::Token;
 
-use super::metrom_subgraph_schema as schema;
+use super::{metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
 // sorted paginated campaigns query structs
 

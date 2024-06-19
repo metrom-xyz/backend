@@ -5,11 +5,13 @@ use metrom_commons::{
     types::{Address, BigDecimal, BigUint, Bytes32},
 };
 use serde::{Deserialize, Serialize};
-use warp::{Rejection, Reply};
+use warp::{http::StatusCode, Rejection, Reply};
 
 use crate::{
+    db::MetromDb,
     subgraph::OrderDirection,
     types::{CallContext, Token},
+    unwrap_res_or_return_http_response,
 };
 
 #[derive(Deserialize)]
@@ -56,6 +58,8 @@ struct Campaign {
     pub rewards_usd_value: Option<BigDecimal>,
     pub apr: Option<BigDecimal>,
     pub rewards: Vec<Reward>,
+    pub whitelist: Option<Vec<Address>>,
+    pub blacklist: Option<Vec<Address>>,
 }
 
 #[derive(Serialize)]
@@ -76,39 +80,31 @@ pub async fn get_campaigns(
         )));
     }
 
-    let (campaigns_amount, subgraph_campaigns) = match call_context
-        .metrom_subgraph_client
-        .fetch_sorted_paginated_campaigns(query.page_number, query.page_size, query.order_direction)
-        .await
-    {
-        Ok(subgraph_campaigns) => subgraph_campaigns,
-        Err(err) => {
-            tracing::error!(error = ?err, "Could not fetch campaigns from the subgraph");
-            return Ok(Box::new(warp::reply::with_status(
-                warp::reply::reply(),
-                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-            )));
-        }
-    };
+    let (campaigns_amount, subgraph_campaigns) = unwrap_res_or_return_http_response!(
+        call_context
+            .metrom_subgraph_client
+            .fetch_sorted_paginated_campaigns(
+                query.page_number,
+                query.page_size,
+                query.order_direction
+            )
+            .await,
+        "Could not fetch campaigns from the subgraph",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
 
     let unique_pools = subgraph_campaigns
         .iter()
         .map(|subgraph_campaign| subgraph_campaign.pool)
         .collect::<HashSet<Address>>();
-    let pool_infos = match call_context
-        .pool_info_provider
-        .fetch_unique_pools_info(unique_pools)
-        .await
-    {
-        Ok(pool_infos) => pool_infos,
-        Err(err) => {
-            tracing::error!(error = ?err, "Could not fetch unique pool infos");
-            return Ok(Box::new(warp::reply::with_status(
-                warp::reply::reply(),
-                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-            )));
-        }
-    };
+    let pool_infos = unwrap_res_or_return_http_response!(
+        call_context
+            .pool_info_provider
+            .fetch_unique_pools_info(unique_pools)
+            .await,
+        "Could not fetch unique pool infos",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
 
     let mut unique_reward_token_defillama_ids = HashSet::new();
     for subgraph_campaign in subgraph_campaigns.iter() {
@@ -120,20 +116,28 @@ pub async fn get_campaigns(
             ));
         }
     }
-    let reward_token_prices = match call_context
-        .token_prices_provider
-        .fetch_multiple_unique_token_prices(unique_reward_token_defillama_ids)
-        .await
-    {
-        Ok(prices) => prices,
-        Err(err) => {
-            tracing::error!(error = ?err, "Could not fetch unique reward token prices");
-            return Ok(Box::new(warp::reply::with_status(
-                warp::reply::reply(),
-                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-            )));
-        }
-    };
+    let reward_token_prices = unwrap_res_or_return_http_response!(
+        call_context
+            .token_prices_provider
+            .fetch_multiple_unique_token_prices(unique_reward_token_defillama_ids)
+            .await,
+        "Could not fetch unique reward token prices",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+
+    let mut whitelist_blacklists = unwrap_res_or_return_http_response!(
+        call_context
+            .db
+            .get_campaigns_whitelist_blacklists(
+                subgraph_campaigns
+                    .iter()
+                    .map(|campaign| campaign.id)
+                    .collect(),
+            )
+            .await,
+        "Could not fetch campaigns whitelists/blacklists",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
 
     let mut campaigns = vec![];
     for subgraph_campaign in subgraph_campaigns.into_iter() {
@@ -178,6 +182,21 @@ pub async fn get_campaigns(
             });
         }
 
+        let (whitelist, blacklist) = if let Some((whitelist, blacklist)) =
+            whitelist_blacklists.remove(&subgraph_campaign.id)
+        {
+            (
+                whitelist.map(|whitelist| whitelist.list),
+                blacklist.map(|blacklist| blacklist.list),
+            )
+        } else {
+            tracing::error!(pool = %subgraph_campaign.pool, "Whitelist/blacklist info is unavailable");
+            return Ok(Box::new(warp::reply::with_status(
+                warp::reply::reply(),
+                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
+            )));
+        };
+
         if let Some(pool_info) = pool_infos.get(&subgraph_campaign.pool) {
             campaigns.push(Campaign {
                 id: subgraph_campaign.id,
@@ -203,6 +222,8 @@ pub async fn get_campaigns(
                 // TODO: calculate this
                 apr: None,
                 rewards,
+                whitelist,
+                blacklist,
             });
         } else {
             tracing::error!(pool = %subgraph_campaign.pool, "Pool info is unavailable");

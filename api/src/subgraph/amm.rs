@@ -7,12 +7,9 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
-    types::{self, Token},
-};
+use crate::types::{self, Token};
 
-use super::amm_subgraph_schema as schema;
+use super::{amm_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
 // pool info query structs
 
