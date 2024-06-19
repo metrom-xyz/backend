@@ -160,8 +160,23 @@ struct WhitelistedRewardTokenQuery {
     whitelisted_reward_tokens: Vec<WhitelistedRewardToken>,
 }
 
-// pub type CampaignsOrderDirection = sorted_paginated_campaigns::OrderDirection;
-// pub type CampaignsOrderBy = sorted_paginated_campaigns::Campaign_orderBy;
+// erc20 tokens query structs
+
+#[derive(QueryVariables, Debug)]
+struct Erc20TokensVariables {
+    addresses: Option<Vec<Address>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "Erc20TokensVariables"
+)]
+struct Erc20TokensQuery {
+    #[arguments(where: { id_in: $addresses })]
+    tokens: Vec<SubgraphToken>,
+}
 
 pub struct SubgraphReward {
     pub amount: BigUint,
@@ -207,6 +222,14 @@ pub enum FetchSortedPaginatedCampaignsError {
 
 #[derive(Error, Debug)]
 pub enum FetchWhitelistedRewardTokensError {
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
+    #[error("Could not convert decimals number {0} to u32")]
+    ConvertDecimals(BigUint),
+}
+
+#[derive(Error, Debug)]
+pub enum FetchErc20TokensError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Could not convert decimals number {0} to u32")]
@@ -366,5 +389,42 @@ impl MetromSubgraphClient {
         }
 
         Ok(whitelisted_reward_tokens)
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn fetch_erc20_tokens(
+        &self,
+        addresses: HashSet<Address>,
+    ) -> Result<HashMap<Address, Token>, FetchErc20TokensError> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let response = self
+            .0
+            .query(Erc20TokensQuery::build(Erc20TokensVariables {
+                addresses: Some(addresses.into_iter().collect()),
+            }))
+            .await
+            .map_err(FetchErc20TokensError::Query)?;
+
+        let mut out = HashMap::new();
+        for token in response.tokens.into_iter() {
+            out.insert(
+                token.id,
+                Token {
+                    address: token.id,
+                    decimals: token
+                        .decimals
+                        .clone()
+                        .to_u32()
+                        .ok_or(FetchErc20TokensError::ConvertDecimals(token.decimals))?,
+                    name: token.name,
+                    symbol: token.symbol,
+                },
+            );
+        }
+
+        Ok(out)
     }
 }
