@@ -8,11 +8,10 @@ use metrom_commons::{
 use mockall::automock;
 use thiserror::Error;
 
-use super::metrom_subgraph_schema as schema;
-use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    types::{IndexedSubgraphCampaign, IndexedSubgraphReward, LightBlock},
+use super::{
+    metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
 };
+use crate::types::{IndexedSubgraphCampaign, IndexedSubgraphReward, LightBlock};
 
 // metrom deployment tx query structs
 

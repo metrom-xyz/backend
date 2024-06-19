@@ -6,9 +6,9 @@ use reqwest_retry::{policies::ExponentialBackoff, RetryTransientMiddleware};
 pub mod defillama;
 pub mod subgraph;
 
-const RETRY_POLICY_MIN_RETRY_BOUND: Duration = Duration::from_secs(1);
-const RETRY_POLICY_MAX_RETRY_BOUND: Duration = Duration::from_secs(2);
-const RETRY_POLICY_MAX_TOTAL_DURATION: Duration = Duration::from_secs(5);
+pub const RETRY_POLICY_MIN_RETRY_BOUND: Duration = Duration::from_secs(1);
+pub const RETRY_POLICY_MAX_RETRY_BOUND: Duration = Duration::from_secs(2);
+pub const RETRY_POLICY_MAX_TOTAL_DURATION: Duration = Duration::from_secs(5);
 
 pub fn get_retryable_http_client(
     timeout: Duration,

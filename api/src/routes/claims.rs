@@ -5,9 +5,13 @@ use metrom_commons::{
     types::{Address, BigUint, Bytes32},
 };
 use serde::{Deserialize, Serialize};
-use warp::{Rejection, Reply};
+use warp::{http::StatusCode, Rejection, Reply};
 
-use crate::{db::MetromDb, types::CallContext};
+use crate::{
+    db::MetromDb,
+    types::{CallContext, Token},
+    unwrap_res_or_return_http_response,
+};
 
 #[derive(Deserialize)]
 pub struct GetClaimsQuery {
@@ -19,7 +23,7 @@ pub struct GetClaimsQuery {
 pub struct ProcessedClaim {
     pub campaign_id: Bytes32,
     pub remaining: BigUint,
-    pub token: Address,
+    pub token: Token,
     pub amount: BigUint,
     pub proof: Vec<Bytes32>,
 }
@@ -34,42 +38,43 @@ pub async fn get_claims(
     call_context: CallContext,
     query: GetClaimsQuery,
 ) -> Result<Box<dyn Reply>, Rejection> {
-    let claims_data = match call_context
-        .db
-        .get_claims_data_in_chain_by_address(&query.address)
-        .await
-    {
-        Ok(data) => data,
-        Err(err) => {
-            tracing::error!("Could not fetch claims data from the database: {:?}", err);
-            return Ok(Box::new(warp::reply::with_status(
-                warp::reply::reply(),
-                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-            )));
-        }
-    };
+    let claims_data = unwrap_res_or_return_http_response!(
+        call_context
+            .db
+            .get_claims_data_in_chain_by_address(&query.address)
+            .await,
+        "Could not fetch claims data from the database",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+
+    // TODO: the claimed and tokens queries below could be condensed into one,
+    // saving one http roundtrip
 
     let mut campaign_ids = HashSet::new();
+    let mut token_addresses = HashSet::new();
     for (_, claims) in claims_data.iter() {
         for claim in claims.iter() {
             campaign_ids.insert(claim.campaign_id.clone());
+            token_addresses.insert(claim.token);
         }
     }
+    let tokens = unwrap_res_or_return_http_response!(
+        call_context
+            .metrom_subgraph_client
+            .fetch_erc20_tokens(token_addresses)
+            .await,
+        "Could not fetch claims ERC20 token data from the subgraph",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
 
-    let mut claimed = match call_context
-        .metrom_subgraph_client
-        .fetch_campaigns_claimed_rewards(campaign_ids, query.address)
-        .await
-    {
-        Ok(data) => data,
-        Err(err) => {
-            tracing::error!("Could not fetch claims data from the subgraph: {:?}", err);
-            return Ok(Box::new(warp::reply::with_status(
-                warp::reply::reply(),
-                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-            )));
-        }
-    };
+    let mut claimed = unwrap_res_or_return_http_response!(
+        call_context
+            .metrom_subgraph_client
+            .fetch_campaigns_claimed_rewards(campaign_ids, query.address)
+            .await,
+        "Could not fetch claimed token amounts data from the subgraph",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
 
     let mut processed_claims = vec![];
     for (merkle_tree, claims) in claims_data.into_iter() {
@@ -83,21 +88,29 @@ pub async fn get_claims(
                 BigUint::zero()
             };
 
-            let proof = match merkle_tree.data.proof(&claim) {
-                Ok(proof) => proof,
-                Err(err) => {
-                    tracing::error!("Could not generate Merkle proof for claim: {:?}", err);
-                    return Ok(Box::new(warp::reply::with_status(
-                        warp::reply::reply(),
-                        warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    )));
-                }
+            let token = if let Some(token) = tokens.get(&claim.token) {
+                token.clone()
+            } else {
+                tracing::error!(
+                    "Could not find ERC20 token data for address {}",
+                    claim.token
+                );
+                return Ok(Box::new(warp::reply::with_status(
+                    warp::reply::reply(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                )));
             };
+
+            let proof = unwrap_res_or_return_http_response!(
+                merkle_tree.data.proof(&claim),
+                "Could not generate Merkle proof for claim",
+                StatusCode::INTERNAL_SERVER_ERROR
+            );
 
             processed_claims.push(ProcessedClaim {
                 campaign_id: claim.campaign_id,
                 remaining: claim.amount.clone() - already_claimed,
-                token: claim.token,
+                token,
                 amount: claim.amount,
                 proof,
             });

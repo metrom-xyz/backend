@@ -15,12 +15,13 @@ use mockall::automock;
 use thiserror::Error;
 
 use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
     utils::{get_elapsed_seconds, GetElapsedSecondsError},
 };
 
-use super::amm_subgraph_schema as schema;
+use super::{
+    amm_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
+};
 
 // pool by id query structs
 
@@ -775,7 +776,7 @@ mod test {
             serde_json::to_string(&operation.variables).unwrap(),
             "{\"from\":\"223\",\"to\":\"225\",\"pageSize\":12,\"pool\":\"0x0000000000000000000000000000000000000002\",\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000031\",\"whitelist\":[\"0x0000000000000000000000000000000000000091\"]}"
         );
-        
+
         let operation =
             BlacklistedPoolEventsInRangeQuery::build(BlacklistedPoolEventsInRangeVariables {
                 pool: "0x0000000000000000000000000000000000000003".into(),

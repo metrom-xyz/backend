@@ -10,11 +10,8 @@ use metrom_commons::{
 use mockall::automock;
 use thiserror::Error;
 
-use super::blocks_subgraph_schema as schema;
-use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT},
-    types::LightBlock,
-};
+use super::{blocks_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
+use crate::types::LightBlock;
 
 // latest block with offset query structs
 
