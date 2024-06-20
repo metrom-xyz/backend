@@ -14,8 +14,6 @@ use diesel::{
 use rustc_hex::{FromHex, ToHex};
 use serde::de;
 
-use crate::types::{Address, Bytes32};
-
 #[derive(FromSqlRow, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]
 pub struct Bytes(Vec<u8>);
@@ -57,18 +55,18 @@ impl<'de> serde::Deserialize<'de> for Bytes {
             where
                 E: de::Error,
             {
-                Ok(value
+                value
                     .parse::<Bytes>()
-                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))
             }
 
             fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
             where
                 E: de::Error,
             {
-                Ok(value
+                value
                     .parse::<Bytes>()
-                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))
             }
         }
 
@@ -76,35 +74,17 @@ impl<'de> serde::Deserialize<'de> for Bytes {
     }
 }
 
-impl From<&Address> for Bytes {
-    fn from(value: &Address) -> Self {
-        Self(value.as_bytes().to_vec())
-    }
-}
-
-impl From<Address> for Bytes {
-    fn from(value: Address) -> Self {
-        Self(value.as_bytes().to_vec())
-    }
-}
-
-impl From<Bytes32> for Bytes {
-    fn from(value: Bytes32) -> Self {
-        Self(value.as_slice().to_vec())
-    }
-}
+// impl From<Bytes32> for Bytes {
+//     fn from(value: Bytes32) -> Self {
+//         Self(value.as_slice().to_vec())
+//     }
+// }
 
 impl FromStr for Bytes {
     type Err = rustc_hex::FromHexError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let value = if value.starts_with("0x") {
-            &value[2..]
-        } else {
-            value
-        };
-
-        Ok(Self(value.from_hex()?))
+        Ok(Self(value.strip_prefix("0x").unwrap_or(value).from_hex()?))
     }
 }
 
@@ -255,31 +235,5 @@ mod test {
         assert!(
             serde_json::from_str::<Bytes>(&format!("\"{value}\"")).is_err_and(|err| err.is_data())
         );
-    }
-
-    #[test]
-    fn test_from_address() {
-        // zero address
-        let bytes_from_address: Bytes = Address::zero().into();
-        assert_eq!(bytes_from_address, Bytes::new(vec![0u8; 20]));
-
-        // non-zero address
-        let address_bytes = vec![1u8; 20];
-        let bytes_from_address: Bytes =
-            Address::new(ethers::types::Address::from_slice(&address_bytes)).into();
-        assert_eq!(bytes_from_address, Bytes::new(address_bytes));
-    }
-
-    #[test]
-    fn test_from_address_ref() {
-        // zero address
-        let bytes_from_address: Bytes = (&Address::zero()).into();
-        assert_eq!(bytes_from_address, Bytes::new(vec![0u8; 20]));
-
-        // non-zero address
-        let address_bytes = vec![1u8; 20];
-        let bytes_from_address: Bytes =
-            (&Address::new(ethers::types::Address::from_slice(&address_bytes))).into();
-        assert_eq!(bytes_from_address, Bytes::new(address_bytes));
     }
 }

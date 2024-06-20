@@ -1,11 +1,11 @@
-use std::{
-    fmt,
-    ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign},
-};
+use std::fmt;
 
 use bigdecimal::BigDecimal as DieselBigDecimal;
 use chrono::{DateTime, NaiveDateTime};
-use derive_more::{Display, FromStr};
+use derive_more::{
+    Add, AddAssign, Deref, DerefMut, Display, Div, DivAssign, FromStr, Mul, MulAssign, Sub,
+    SubAssign,
+};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
@@ -15,7 +15,7 @@ use diesel::{
 };
 use num::{
     bigint::{BigUint as NumBigUint, ToBigInt},
-    traits::{CheckedSub, FromPrimitive, One, ToPrimitive, Zero},
+    traits::{FromPrimitive, One, ToPrimitive, Zero},
 };
 use serde::de;
 use thiserror::Error;
@@ -23,84 +23,46 @@ use thiserror::Error;
 use super::bigint::BigInt;
 
 #[derive(
-    FromSqlRow, Hash, AsExpression, Display, FromStr, Debug, PartialEq, Eq, PartialOrd, Ord, Clone,
+    FromSqlRow,
+    Hash,
+    AsExpression,
+    Deref,
+    DerefMut,
+    Display,
+    FromStr,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Clone,
+    Add,
+    AddAssign,
+    Sub,
+    SubAssign,
+    Mul,
+    MulAssign,
+    Div,
+    DivAssign,
 )]
+#[mul(forward)]
+#[mul_assign(forward)]
+#[div(forward)]
+#[div_assign(forward)]
 #[diesel(sql_type = Numeric)]
-pub struct BigUint(NumBigUint);
+pub struct BigUint(pub NumBigUint);
 
 impl BigUint {
-    pub fn new(biguint: NumBigUint) -> Self {
-        BigUint(biguint)
+    pub fn zero() -> Self {
+        Self(NumBigUint::zero())
+    }
+
+    pub fn one() -> Self {
+        Self(NumBigUint::one())
     }
 
     pub fn to_big_endian_bytes(&self) -> Vec<u8> {
         self.0.to_bytes_be()
-    }
-
-    pub fn unwrap(self) -> NumBigUint {
-        self.0
-    }
-}
-
-impl Add for BigUint {
-    type Output = Self;
-
-    fn add(self, rhs: Self) -> Self::Output {
-        Self(self.0 + rhs.0)
-    }
-}
-
-impl AddAssign for BigUint {
-    fn add_assign(&mut self, rhs: Self) {
-        self.0.add_assign(rhs.0);
-    }
-}
-
-impl Mul for BigUint {
-    type Output = Self;
-
-    fn mul(self, rhs: Self) -> Self::Output {
-        Self(self.0 * rhs.0)
-    }
-}
-
-impl MulAssign for BigUint {
-    fn mul_assign(&mut self, rhs: Self) {
-        self.0.mul_assign(rhs.0);
-    }
-}
-
-impl Sub<Self> for BigUint {
-    type Output = Self;
-
-    fn sub(self, rhs: Self) -> Self::Output {
-        Self(self.0 - rhs.0)
-    }
-}
-
-impl CheckedSub for BigUint {
-    fn checked_sub(&self, v: &Self) -> Option<Self> {
-        self.0.checked_sub(&v.0).map(Self)
-    }
-}
-
-impl SubAssign for BigUint {
-    fn sub_assign(&mut self, rhs: Self) {
-        self.0.sub_assign(rhs.0);
-    }
-}
-
-impl Div for BigUint {
-    type Output = Self;
-
-    fn div(self, rhs: Self) -> Self::Output {
-        Self(self.0 / rhs.0)
-    }
-}
-
-impl DivAssign for BigUint {
-    fn div_assign(&mut self, rhs: Self) {
-        self.0.div_assign(rhs.0);
     }
 }
 
@@ -110,95 +72,6 @@ impl serde::Serialize for BigUint {
         S: serde::Serializer,
     {
         serializer.serialize_str(&self.0.to_string())
-    }
-}
-
-impl ToPrimitive for BigUint {
-    fn to_f32(&self) -> Option<f32> {
-        self.0.to_f32()
-    }
-
-    fn to_f64(&self) -> Option<f64> {
-        self.0.to_f64()
-    }
-
-    fn to_i128(&self) -> Option<i128> {
-        self.0.to_i128()
-    }
-
-    fn to_i16(&self) -> Option<i16> {
-        self.0.to_i16()
-    }
-
-    fn to_i32(&self) -> Option<i32> {
-        self.0.to_i32()
-    }
-
-    fn to_i64(&self) -> Option<i64> {
-        self.0.to_i64()
-    }
-
-    fn to_i8(&self) -> Option<i8> {
-        self.0.to_i8()
-    }
-
-    fn to_isize(&self) -> Option<isize> {
-        self.0.to_isize()
-    }
-
-    fn to_u128(&self) -> Option<u128> {
-        self.0.to_u128()
-    }
-
-    fn to_u16(&self) -> Option<u16> {
-        self.0.to_u16()
-    }
-
-    fn to_u32(&self) -> Option<u32> {
-        self.0.to_u32()
-    }
-
-    fn to_u64(&self) -> Option<u64> {
-        self.0.to_u64()
-    }
-
-    fn to_u8(&self) -> Option<u8> {
-        self.0.to_u8()
-    }
-
-    fn to_usize(&self) -> Option<usize> {
-        self.0.to_usize()
-    }
-}
-
-impl Zero for BigUint {
-    fn is_zero(&self) -> bool {
-        self.0.is_zero()
-    }
-
-    fn set_zero(&mut self) {
-        self.0.set_zero()
-    }
-
-    fn zero() -> Self {
-        Self(NumBigUint::zero())
-    }
-}
-
-impl One for BigUint {
-    fn is_one(&self) -> bool
-    where
-        Self: PartialEq,
-    {
-        self.0.is_one()
-    }
-
-    fn set_one(&mut self) {
-        self.0.set_one()
-    }
-
-    fn one() -> Self {
-        Self(NumBigUint::one())
     }
 }
 
@@ -259,106 +132,6 @@ impl<'de> serde::Deserialize<'de> for BigUint {
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 formatter.write_str("an unsigned integer string")
-            }
-
-            fn visit_i8<E>(self, value: i8) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_i8(value)
-                        .ok_or(E::custom(format!("invalid i8: {}", value)))?,
-                ))
-            }
-
-            fn visit_i16<E>(self, value: i16) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_i16(value)
-                        .ok_or(E::custom(format!("invalid i16: {}", value)))?,
-                ))
-            }
-
-            fn visit_i32<E>(self, value: i32) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_i32(value)
-                        .ok_or(E::custom(format!("invalid i32: {}", value)))?,
-                ))
-            }
-
-            fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_i64(value)
-                        .ok_or(E::custom(format!("invalid i64: {}", value)))?,
-                ))
-            }
-
-            fn visit_i128<E>(self, value: i128) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_i128(value)
-                        .ok_or(E::custom(format!("invalid i128: {}", value)))?,
-                ))
-            }
-
-            fn visit_u8<E>(self, value: u8) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_u8(value)
-                        .ok_or(E::custom(format!("invalid u8: {}", value)))?,
-                ))
-            }
-
-            fn visit_u16<E>(self, value: u16) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_u16(value)
-                        .ok_or(E::custom(format!("invalid u16: {}", value)))?,
-                ))
-            }
-
-            fn visit_u32<E>(self, value: u32) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_u32(value)
-                        .ok_or(E::custom(format!("invalid u32: {}", value)))?,
-                ))
-            }
-
-            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_u64(value)
-                        .ok_or(E::custom(format!("invalid u64: {}", value)))?,
-                ))
-            }
-
-            fn visit_u128<E>(self, value: u128) -> Result<Self::Value, E>
-            where
-                E: serde::de::Error,
-            {
-                Ok(BigUint(
-                    NumBigUint::from_u128(value)
-                        .ok_or(E::custom(format!("invalid u128: {}", value)))?,
-                ))
             }
 
             fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>

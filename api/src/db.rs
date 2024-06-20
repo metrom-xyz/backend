@@ -213,7 +213,7 @@ impl MetromDb for Db {
         let claims_by_campaign_id = user_claims.into_iter().fold(
             HashMap::<Bytes32, Vec<Claim>>::new(),
             |mut map, user_claim| {
-                let entry = map.entry(user_claim.campaign_id.clone()).or_default();
+                let entry = map.entry(user_claim.campaign_id).or_default();
                 entry.push(user_claim);
                 map
             },
@@ -230,7 +230,7 @@ impl MetromDb for Db {
         let mut merkle_trees_by_campaign_id = merkle_trees.into_iter().fold(
             HashMap::<Bytes32, MerkleTree>::new(),
             |mut map, merkle_tree| {
-                map.insert(merkle_tree.campaign_id.clone(), merkle_tree);
+                map.insert(merkle_tree.campaign_id, merkle_tree);
                 map
             },
         );

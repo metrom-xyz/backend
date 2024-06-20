@@ -1,11 +1,11 @@
 mod cache;
 mod db;
+mod macros;
 mod pool_info_provider;
 mod routes;
 mod subgraph;
 mod token_prices_provider;
 mod types;
-mod macros;
 
 use std::{env, fs::File, path::PathBuf, sync::Arc};
 
@@ -71,7 +71,7 @@ fn setup_tracing() {
 }
 
 async fn get_config() -> Config {
-    let path = if let Some(alt_config_path) = env::var("CONFIG_PATH").ok() {
+    let path = if let Ok(alt_config_path) = env::var("CONFIG_PATH") {
         let mut path = PathBuf::new();
         path.push(alt_config_path);
         path

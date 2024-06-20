@@ -24,7 +24,7 @@ pub struct Leaf {
     pub amount: BigUint,
 }
 
-pub fn claims_to_leaves(claims: &Vec<Claim>) -> Vec<Leaf> {
+pub fn claims_to_leaves(claims: &[Claim]) -> Vec<Leaf> {
     claims
         .iter()
         .map(|claim| Leaf {
@@ -76,13 +76,13 @@ impl RawMerkleTree {
         Self(nodes)
     }
 
-    pub fn from_claims(claims: &Vec<Claim>) -> Result<Self, NewRawMerkleTreeError> {
+    pub fn from_claims(claims: &[Claim]) -> Result<Self, NewRawMerkleTreeError> {
         let claims_len = claims.len();
         if claims_len == 0 {
             Err(NewRawMerkleTreeError::Empty)?;
         }
 
-        let mut initial_nodes = claims.into_iter().map(hash_claim).collect::<Vec<Bytes32>>();
+        let mut initial_nodes = claims.iter().map(hash_claim).collect::<Vec<Bytes32>>();
         initial_nodes.sort();
 
         let tree_size = claims_len * 2 - 1;
@@ -102,7 +102,7 @@ impl RawMerkleTree {
     }
 
     pub fn root(&self) -> Bytes32 {
-        self.0.first().unwrap().clone()
+        *self.0.first().unwrap()
     }
 
     pub fn nodes_amount(&self) -> usize {
@@ -123,19 +123,14 @@ impl RawMerkleTree {
             let nodes_amount = self.nodes_amount();
             let leaves_amount = (nodes_amount + 1) / 2;
             for mut i in nodes_amount - 1 - leaves_amount..nodes_amount {
-                let hashed_leaf = self
-                    .0
-                    .get(i)
-                    .ok_or(GetMerkleProofError::GetAtIndex(i))?
-                    .clone();
+                let hashed_leaf = *self.0.get(i).ok_or(GetMerkleProofError::GetAtIndex(i))?;
                 if hashed_leaf == hashed_claim {
                     while i > 0 {
                         let sibling_index = sibling_index(i);
-                        let sibling = self
+                        let sibling = *self
                             .0
                             .get(sibling_index)
-                            .ok_or(GetMerkleProofError::SiblingIndex(sibling_index))?
-                            .clone();
+                            .ok_or(GetMerkleProofError::SiblingIndex(sibling_index))?;
                         proof.push(sibling);
                         i = parent_index(i);
                     }

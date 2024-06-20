@@ -136,7 +136,7 @@ pub async fn get_campaigns(
     for subgraph_campaign in subgraph_campaigns.iter() {
         for subgraph_reward in subgraph_campaign.rewards.iter() {
             unique_reward_token_defillama_ids.insert(reward_token_address_to_defillama_id(
-                subgraph_campaign.id.clone(),
+                subgraph_campaign.id,
                 subgraph_reward.address,
                 &call_context,
             ));
@@ -157,7 +157,7 @@ pub async fn get_campaigns(
         let mut rewards = vec![];
         for subgraph_reward in subgraph_campaign.rewards.into_iter() {
             let defillama_id = reward_token_address_to_defillama_id(
-                subgraph_campaign.id.clone(),
+                subgraph_campaign.id,
                 subgraph_reward.address,
                 &call_context,
             );

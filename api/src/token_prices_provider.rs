@@ -101,7 +101,7 @@ enum ResolveDefiLlamaIdError {
 
 fn resolve_defillama_id(id: String) -> Result<String, ResolveDefiLlamaIdError> {
     let splittable_id = id.clone();
-    let mut split = splittable_id.split(":");
+    let mut split = splittable_id.split(':');
 
     let sanitized_prefix = split
         .next()

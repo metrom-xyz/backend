@@ -53,7 +53,7 @@ pub async fn snapshot<D: MetromDb, DM: DataManager>(
         .await
         .map_err(SnapshotError::GetSnapshottableCampaigns)?;
 
-    if snapshottable_campaigns.len() > 0 {
+    if !snapshottable_campaigns.is_empty() {
         tracing::info!(
             "{} campaign(s) are in a snapshottable state",
             snapshottable_campaigns.len()
@@ -166,7 +166,7 @@ async fn snapshot_campaign<D: MetromDb, DM: DataManager>(
     };
 
     let merkle_tree = MerkleTree {
-        campaign_id: campaign.id.clone(),
+        campaign_id: campaign.id,
         data: RawMerkleTree::from_claims(&claims)
             .map_err(SnapshotCampaignError::BuildMerkleTree)?,
     };
@@ -177,7 +177,7 @@ async fn snapshot_campaign<D: MetromDb, DM: DataManager>(
         .map_err(SnapshotCampaignError::PersistLeaves)?;
 
     let on_chain_update = DistributeRewardsBundle {
-        campaign_id: *campaign.id.clone(),
+        campaign_id: *campaign.id,
         root: *merkle_tree.data.root(),
         data: *leaves_data_hash,
     };

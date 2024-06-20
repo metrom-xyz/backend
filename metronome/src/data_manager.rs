@@ -9,7 +9,7 @@ use governor::{
 };
 use metrom_commons::{
     clients::get_retryable_http_client,
-    types::{Bytes, Bytes32, Bytes32FromBytesError, Leaf},
+    types::{Bytes32, Leaf},
 };
 #[cfg(test)]
 use mockall::automock;
@@ -22,7 +22,7 @@ const DATA_MANAGER_MAX_RPS: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 struct WrappedHash {
-    pub hash: Bytes,
+    pub hash: Bytes32,
 }
 
 #[derive(Error, Debug)]
@@ -49,8 +49,6 @@ pub enum PersistLeavesError {
     Send(#[source] reqwest_middleware::Error),
     #[error("Could not deserialize the response")]
     Deserialize(#[source] reqwest::Error),
-    #[error("Could not convert the response hash to bytes32")]
-    ToBytes32(#[source] Bytes32FromBytesError),
 }
 
 #[async_trait]
@@ -58,7 +56,7 @@ pub enum PersistLeavesError {
 pub trait DataManager: Send + Sync + 'static {
     async fn persist_hash(&self, hash: Bytes32) -> Result<(), PersistHashError>;
 
-    async fn persist_leaves(&self, leaves: &Vec<Leaf>) -> Result<Bytes32, PersistLeavesError>;
+    async fn persist_leaves(&self, leaves: &[Leaf]) -> Result<Bytes32, PersistLeavesError>;
 }
 
 pub struct DataManagerClient {
@@ -103,9 +101,10 @@ impl DataManager for DataManagerClient {
         Ok(())
     }
 
-    async fn persist_leaves(&self, leaves: &Vec<Leaf>) -> Result<Bytes32, PersistLeavesError> {
+    async fn persist_leaves(&self, leaves: &[Leaf]) -> Result<Bytes32, PersistLeavesError> {
         self.rate_limiter.until_ready().await;
-        self.inner
+        Ok(self
+            .inner
             .post(
                 self.url
                     .clone()
@@ -122,8 +121,6 @@ impl DataManager for DataManagerClient {
             .json::<WrappedHash>()
             .await
             .map_err(PersistLeavesError::Deserialize)?
-            .hash
-            .try_into()
-            .map_err(PersistLeavesError::ToBytes32)
+            .hash)
     }
 }

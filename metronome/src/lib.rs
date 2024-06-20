@@ -78,7 +78,7 @@ fn setup_tracing() {
 }
 
 async fn get_config() -> Config {
-    let path = if let Some(alt_config_path) = env::var("CONFIG_PATH").ok() {
+    let path = if let Ok(alt_config_path) = env::var("CONFIG_PATH") {
         let mut path = PathBuf::new();
         path.push(alt_config_path);
         path

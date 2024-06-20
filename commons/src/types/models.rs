@@ -90,7 +90,7 @@ pub struct Position {
 
 impl Position {
     pub fn is_active(&self, tick: &BigInt) -> bool {
-        return !self.liquidity.is_zero() && self.lower_tick.le(tick) && self.upper_tick.ge(tick);
+        !self.liquidity.is_zero() && self.lower_tick.le(tick) && self.upper_tick.ge(tick)
     }
 }
 

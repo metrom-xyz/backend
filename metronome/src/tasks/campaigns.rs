@@ -124,7 +124,7 @@ pub async fn update_campaigns<
                 metrom_subgraph_client.clone(),
             )
             .in_current_span()
-            .map_err(|err| InnerTaskError::Index(err)),
+            .map_err(InnerTaskError::Index),
         );
 
         join_set.spawn(
@@ -135,7 +135,7 @@ pub async fn update_campaigns<
                 amm_subgraph_clients.clone(),
             )
             .in_current_span()
-            .map_err(|err| InnerTaskError::Update(err)),
+            .map_err(InnerTaskError::Update),
         );
 
         while let Some(join_result) = join_set.join_next().await {

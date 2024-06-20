@@ -8,7 +8,7 @@ pub mod db_schema;
 mod models;
 mod raw_merkle_tree;
 
-pub use address::{Address, AddressFromBytesError};
+pub use address::Address;
 
 pub use bigint::{BigInt, BigIntFromSqlError};
 
@@ -20,7 +20,7 @@ pub use biguint::{
 pub use bigdecimal::BigDecimal;
 
 pub use bytes::Bytes;
-pub use bytes32::{Bytes32, Bytes32FromBytesError, Bytes32FromSqlError, Bytes32FromStringError};
+pub use bytes32::{Bytes32, Bytes32FromSqlError, Bytes32FromStringError};
 pub use raw_merkle_tree::{
     claims_to_leaves, GetMerkleProofError, Leaf, NewRawMerkleTreeError, RawMerkleTree,
     RawMerkleTreeFromSqlError,

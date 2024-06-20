@@ -82,7 +82,7 @@ pub async fn validate<S: S3, DM: DataManager, AS: AmmSubgraph>(
             snapshotted_at: None,
         },
         pool: Pool {
-            campaign_id: indexed_campaign.id.clone(),
+            campaign_id: indexed_campaign.id,
             address: indexed_campaign.pool_address,
             amm,
             tick: None,
@@ -91,7 +91,7 @@ pub async fn validate<S: S3, DM: DataManager, AS: AmmSubgraph>(
             .rewards
             .into_iter()
             .map(|reward| Reward {
-                campaign_id: indexed_campaign.id.clone(),
+                campaign_id: indexed_campaign.id,
                 token: reward.token,
                 amount: reward.amount,
             })

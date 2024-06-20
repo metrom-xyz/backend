@@ -77,47 +77,22 @@ impl<'de> serde::Deserialize<'de> for Bytes32 {
             where
                 E: de::Error,
             {
-                Ok(value
+                value
                     .parse::<Bytes32>()
-                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))
             }
 
             fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
             where
                 E: de::Error,
             {
-                Ok(value
+                value
                     .parse::<Bytes32>()
-                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))?)
+                    .map_err(|err| E::custom(format!("invalid string {}: {}", value, err)))
             }
         }
 
         deserializer.deserialize_any(Bytes32Visitor)
-    }
-}
-
-#[derive(Error, Debug)]
-pub enum Bytes32FromBytesError {
-    #[error("Invalid bytes length {0}")]
-    InvalidLength(usize),
-}
-
-impl TryFrom<Bytes> for Bytes32 {
-    type Error = Bytes32FromBytesError;
-
-    fn try_from(value: Bytes) -> Result<Self, Self::Error> {
-        let mut value = value.as_ref().to_vec();
-        let value_len = value.len();
-        if value_len == 0 {
-            Ok(Self([0u8; 32]))
-        } else if value_len > 32 {
-            Err(Bytes32FromBytesError::InvalidLength(value_len))?
-        } else {
-            for _ in 0..32 - value_len {
-                value.insert(0, 0)
-            }
-            Ok(Self(value.try_into().unwrap()))
-        }
     }
 }
 
@@ -133,12 +108,7 @@ impl FromStr for Bytes32 {
     type Err = Bytes32FromStringError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let value = if value.starts_with("0x") {
-            &value[2..]
-        } else {
-            value
-        };
-
+        let value = value.strip_prefix("0x").unwrap_or(value);
         let value_len = value.len();
         if value_len > 64 || value_len % 2 == 1 {
             Err(Bytes32FromStringError::InvalidLength(value_len))?
@@ -162,8 +132,7 @@ impl Display for Bytes32 {
 
 impl Debug for Bytes32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let as_str: String = self.0.to_hex();
-        write!(f, "0x{}", as_str)
+        write!(f, "{}", self.to_string())
     }
 }
 
@@ -366,42 +335,5 @@ mod test {
         let value = "foo";
         assert!(serde_json::from_str::<Bytes32>(&format!("\"{value}\""))
             .is_err_and(|err| err.is_data()));
-    }
-
-    #[test]
-    fn test_from_bytes() {
-        // empty bytes
-        let bytes32: Bytes32 = Bytes::empty().try_into().unwrap();
-        assert_eq!(bytes32, Bytes32::zero());
-
-        // zero bytes with less than 32 in length
-        let bytes32: Bytes32 = Bytes::new(vec![0u8; 10]).try_into().unwrap();
-        assert_eq!(bytes32, Bytes32::zero());
-
-        // zero bytes with 32 in length
-        let bytes32: Bytes32 = Bytes::new(vec![0u8; 32]).try_into().unwrap();
-        assert_eq!(bytes32, Bytes32::zero());
-
-        // non-zero bytes with less than 32 in length
-        let bytes32: Bytes32 = Bytes::new(vec![1u8; 10]).try_into().unwrap();
-        assert_eq!(
-            bytes32,
-            "0000000000000000000000000000000000000000000001010101010101010101"
-                .parse::<Bytes32>()
-                .unwrap()
-        );
-
-        // non-zero bytes with 32 in length
-        let bytes32: Bytes32 = Bytes::new(vec![2u8; 32]).try_into().unwrap();
-        assert_eq!(
-            bytes32,
-            "0202020202020202020202020202020202020202020202020202020202020202"
-                .parse::<Bytes32>()
-                .unwrap()
-        );
-
-        // more than 32 bytes
-        let bytes32: Result<Bytes32, Bytes32FromBytesError> = Bytes::new(vec![2u8; 33]).try_into();
-        assert!(bytes32.is_err());
     }
 }

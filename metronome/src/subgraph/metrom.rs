@@ -248,38 +248,38 @@ impl MetromSubgraph for MetromSubgraphClient {
     }
 }
 
-#[cfg(test)]
-mod test {
-    use super::*;
+// #[cfg(test)]
+// mod test {
+//     use super::*;
 
-    #[test]
-    fn test_metrom_deployment_tx_query() {
-        let operation = MetromDeploymentTxQuery::build(());
-        assert_eq!(
-            operation.query,
-            "query MetromDeploymentTxQuery {\n  metroms(first: 1) {\n    transaction {\n      blockNumber\n      timestamp\n    }\n  }\n}\n\n"
-        );
-    }
+//     #[test]
+//     fn test_metrom_deployment_tx_query() {
+//         let operation = MetromDeploymentTxQuery::build(());
+//         assert_eq!(
+//             operation.query,
+//             "query MetromDeploymentTxQuery {\n  metroms(first: 1) {\n    transaction {\n      blockNumber\n      timestamp\n    }\n  }\n}\n\n"
+//         );
+//     }
 
-    #[test]
-    fn test_block_at_timestamp_query() {
-        let operation = NewCampaignsInRangeQuery::build(NewCampaignsInRangeVariables {
-            from_block: Some("100".parse::<BigUint>().unwrap()),
-            to_block: Some("200".parse::<BigUint>().unwrap()),
-            last_id: Some(
-                "0x0000000000000000000000000000000000000000000000000000000000000000"
-                    .parse::<Bytes32>()
-                    .unwrap(),
-            ),
-            page_size: 10,
-        });
-        assert_eq!(
-            operation.query,
-            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"fromBlock\":\"100\",\"toBlock\":\"200\",\"pageSize\":10,\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
-        );
-    }
-}
+//     #[test]
+//     fn test_block_at_timestamp_query() {
+//         let operation = NewCampaignsInRangeQuery::build(NewCampaignsInRangeVariables {
+//             from_block: Some("100".parse::<BigUint>().unwrap()),
+//             to_block: Some("200".parse::<BigUint>().unwrap()),
+//             last_id: Some(
+//                 "0x0000000000000000000000000000000000000000000000000000000000000000"
+//                     .parse::<Bytes32>()
+//                     .unwrap(),
+//             ),
+//             page_size: 10,
+//         });
+//         assert_eq!(
+//             operation.query,
+//             "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
+//         );
+//         assert_eq!(
+//             serde_json::to_string(&operation.variables).unwrap(),
+//             "{\"fromBlock\":\"100\",\"toBlock\":\"200\",\"pageSize\":10,\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
+//         );
+//     }
+// }

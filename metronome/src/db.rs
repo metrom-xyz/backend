@@ -78,8 +78,8 @@ pub trait MetromDb: Clone + Send + 'static {
         &self,
         campaign: &Campaign,
         pool: &Pool,
-        positions: &Vec<Position>,
-        ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
+        positions: &[Position],
+        ongoing_reward_assignments: &[OngoingRewardAssignment],
     ) -> Result<(), WriteDbError>;
 
     async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError>;
@@ -352,8 +352,8 @@ impl MetromDb for Db {
         &self,
         campaign: &Campaign,
         pool: &Pool,
-        updated_positions: &Vec<Position>,
-        updated_ongoing_reward_assignments: &Vec<OngoingRewardAssignment>,
+        updated_positions: &[Position],
+        updated_ongoing_reward_assignments: &[OngoingRewardAssignment],
     ) -> Result<(), WriteDbError> {
         self.connection_pool
             .get()
@@ -443,7 +443,7 @@ impl MetromDb for Db {
             .select(Campaign::as_select())
             .load(&mut connection)
             .await
-            .map_err(|err| ReadDbError::Fetch(err))
+            .map_err(ReadDbError::Fetch)
     }
 
     async fn get_campaign_ongoing_reward_assignments(
@@ -564,8 +564,8 @@ mockall::mock! {
             &self,
             campaign: &Campaign,
             pool: &Pool,
-            positions: &Vec<Position>,
-            ongoing_reward_assignments: &Vec<OngoingRewardAssignment>
+            positions: &[Position],
+            ongoing_reward_assignments: &[OngoingRewardAssignment]
         ) -> Result<(), WriteDbError>;
 
         async fn get_snapshottable_campaigns(

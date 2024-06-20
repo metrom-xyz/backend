@@ -4,7 +4,6 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    traits::Zero,
     types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError},
 };
 use num_traits::ToPrimitive;

@@ -45,7 +45,7 @@ pub async fn update<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
         .await
         .map_err(UpdateError::GetUpdatableCampaigns)?;
 
-    if updatable_campaigns.len() > 0 {
+    if !updatable_campaigns.is_empty() {
         tracing::info!(
             "{} campaign(s) are in an updatable state",
             updatable_campaigns.len()
@@ -135,7 +135,7 @@ async fn update_campaign<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
         .get(&pool.amm)
         .ok_or(UpdateCampaignError::InvalidAmm(pool.amm.clone()))?;
 
-    let (pool_updates_from_timestamp, positions) = if let None = campaign.updated_at {
+    let (pool_updates_from_timestamp, positions) = if campaign.updated_at.is_none() {
         activate_campaign(
             &mut campaign,
             &mut pool,
@@ -246,8 +246,8 @@ async fn activate_campaign<A: AmmSubgraph, B: BlocksSubgraph>(
 
     let positions = amm_subgraph_client
         .fetch_initial_campaign_positions(
-            &campaign,
-            &pool,
+            campaign,
+            pool,
             &campaign_activation_block.number,
             whitelist,
             blacklist,
@@ -259,7 +259,7 @@ async fn activate_campaign<A: AmmSubgraph, B: BlocksSubgraph>(
         "Fetched non-zero liquidity positions",
     );
 
-    campaign.updated_at = Some(campaign.from.clone());
+    campaign.updated_at = Some(campaign.from);
     pool.tick = Some(pool_tick);
 
     Ok((campaign_activation_block.timestamp, positions))

@@ -1,9 +1,6 @@
 use std::collections::HashSet;
 
-use metrom_commons::{
-    traits::Zero,
-    types::{Address, BigUint, Bytes32},
-};
+use metrom_commons::types::{Address, BigUint, Bytes32};
 use serde::{Deserialize, Serialize};
 use warp::{http::StatusCode, Rejection, Reply};
 
@@ -51,7 +48,7 @@ pub async fn get_claims(
     let mut token_addresses = HashSet::new();
     for (_, claims) in claims_data.iter() {
         for claim in claims.iter() {
-            campaign_ids.insert(claim.campaign_id.clone());
+            campaign_ids.insert(claim.campaign_id);
             token_addresses.insert(claim.token);
         }
     }
