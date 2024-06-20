@@ -1,10 +1,10 @@
 use std::{collections::HashMap, fs, io};
 
 use async_trait::async_trait;
-use diesel::prelude::*;
+use diesel::{dsl::count, prelude::*};
 use diesel_async::{
     pooled_connection::{
-        deadpool::{BuildError, Pool, PoolError},
+        deadpool::{BuildError, Pool as DeadpoolPool, PoolError},
         AsyncDieselConnectionManager, ManagerConfig,
     },
     AsyncPgConnection, RunQueryDsl,
@@ -12,13 +12,13 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{blacklists, campaigns, claims, merkle_trees, whitelists},
-    Address, Blacklist, Bytes32, Claim, MerkleTree, Whitelist,
+    Address, BigUint, Blacklist, Bytes32, Claim, MerkleTree, Whitelist,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::types::DbConfig;
+use crate::{subgraph::OrderDirection, types::DbConfig};
 
 #[derive(Error, Debug)]
 pub enum ReadDbError {
@@ -38,15 +38,23 @@ pub enum GetClaimsDataInChainByAddressError {
 
 #[async_trait]
 pub trait MetromDb: Clone + Send + 'static {
-    async fn get_claims_data_in_chain_by_address(
+    async fn get_sorted_paginated_campaigns_data(
+        &self,
+        offset: i64,
+        limit: i64,
+        order_by: OrderDirection,
+    ) -> Result<
+        (
+            BigUint,
+            HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>,
+        ),
+        ReadDbError,
+    >;
+
+    async fn get_claims_data(
         &self,
         address: &Address,
     ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError>;
-
-    async fn get_campaigns_whitelist_blacklist(
-        &self,
-        campaign_ids: Vec<Bytes32>,
-    ) -> Result<HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
 }
 
 #[derive(Error, Debug)]
@@ -64,7 +72,7 @@ pub enum ConnectError {
 }
 
 pub struct Db {
-    connection_pool: Pool<AsyncPgConnection>,
+    connection_pool: DeadpoolPool<AsyncPgConnection>,
 }
 
 impl Clone for Db {
@@ -105,7 +113,7 @@ impl Db {
             });
         }
 
-        let pool = Pool::builder(
+        let pool = DeadpoolPool::builder(
             AsyncDieselConnectionManager::<AsyncPgConnection>::new_with_config(
                 &db_config.connection_string,
                 config,
@@ -122,7 +130,67 @@ impl Db {
 
 #[async_trait]
 impl MetromDb for Db {
-    async fn get_claims_data_in_chain_by_address(
+    async fn get_sorted_paginated_campaigns_data(
+        &self,
+        offset: i64,
+        limit: i64,
+        order_by: OrderDirection,
+    ) -> Result<
+        (
+            BigUint,
+            HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>,
+        ),
+        ReadDbError,
+    > {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+
+        let count: BigUint = campaigns::table
+            .filter(campaigns::valid.eq(true))
+            .select(count(campaigns::id))
+            .first::<i64>(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)?
+            .into();
+
+        let query = campaigns::table
+            .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
+            .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
+            .filter(campaigns::valid.eq(true))
+            .offset(offset)
+            .limit(limit);
+
+        if order_by == OrderDirection::Asc {
+            query.order_by(campaigns::created_at.asc());
+        } else {
+            query.order_by(campaigns::created_at.desc());
+        }
+
+        let data = query
+            .select((
+                campaigns::id,
+                Option::<Whitelist>::as_select(),
+                Option::<Blacklist>::as_select(),
+            ))
+            .load(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)?
+            .into_iter()
+            .fold(
+                HashMap::new(),
+                |mut accumulator, (id, whitelist, blacklist)| {
+                    accumulator.insert(id, (whitelist, blacklist));
+                    accumulator
+                },
+            );
+
+        Ok((count, data))
+    }
+
+    async fn get_claims_data(
         &self,
         address: &Address,
     ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError> {
@@ -179,37 +247,5 @@ impl MetromDb for Db {
         }
 
         Ok(out)
-    }
-
-    async fn get_campaigns_whitelist_blacklist(
-        &self,
-        campaign_ids: Vec<Bytes32>,
-    ) -> Result<HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
-        let mut connection = self
-            .connection_pool
-            .get()
-            .await
-            .map_err(ReadDbError::Connect)?;
-
-        Ok(campaigns::table
-            .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
-            .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
-            .filter(campaigns::id.eq_any(campaign_ids))
-            .select((
-                campaigns::id,
-                Option::<Whitelist>::as_select(),
-                Option::<Blacklist>::as_select(),
-            ))
-            .load::<(Bytes32, Option<Whitelist>, Option<Blacklist>)>(&mut connection)
-            .await
-            .map_err(ReadDbError::Fetch)?
-            .into_iter()
-            .fold(
-                HashMap::new(),
-                |mut accumulator, (campaign_id, whitelist, blacklist)| {
-                    accumulator.insert(campaign_id, (whitelist, blacklist));
-                    accumulator
-                },
-            ))
     }
 }

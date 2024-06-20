@@ -13,6 +13,7 @@ diesel::table! {
         from -> Timestamp,
         to -> Timestamp,
         valid -> Bool,
+        created_at -> Timestamp,
         updated_at -> Nullable<Timestamp>,
         snapshotted_at -> Nullable<Timestamp>,
     }

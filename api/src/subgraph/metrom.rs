@@ -26,12 +26,6 @@ pub struct SubgraphToken {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Metrom")]
-struct Metrom {
-    campaigns_amount: BigUint,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Reward")]
 struct Reward {
     amount: BigUint,
@@ -56,7 +50,7 @@ struct Campaign {
     rewards: Vec<Reward>,
 }
 
-#[derive(cynic::Enum, Debug)]
+#[derive(cynic::Enum, Debug, PartialEq)]
 #[cynic(
     schema = "metrom-subgraph",
     graphql_type = "OrderDirection",
@@ -68,9 +62,8 @@ pub enum OrderDirection {
 }
 
 #[derive(QueryVariables, Debug)]
-struct SortedPaginatedCampaignsVariables {
-    limit: i32,
-    skip: i32,
+struct SortedCampaignsVariables {
+    ids: Option<Vec<Bytes32>>,
     order_direction: OrderDirection,
 }
 
@@ -78,15 +71,13 @@ struct SortedPaginatedCampaignsVariables {
 #[cynic(
     schema = "metrom-subgraph",
     graphql_type = "Query",
-    variables = "SortedPaginatedCampaignsVariables"
+    variables = "SortedCampaignsVariables"
 )]
-struct SortedPaginatedCampaignsQuery {
-    metroms: Vec<Metrom>,
+struct SortedCampaignsQuery {
     #[arguments(
-        first: $limit,
-        skip: $skip,
         orderBy: creationTimestamp,
-        orderDirection: $order_direction
+        orderDirection: $order_direction,
+        where: { id_in: $ids }
     )]
     campaigns: Vec<Campaign>,
 }
@@ -209,11 +200,9 @@ pub struct SubgraphWhitelistedRewardToken {
 }
 
 #[derive(Error, Debug)]
-pub enum FetchSortedPaginatedCampaignsError {
+pub enum FetchSortedCampaignsError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
-    #[error("Inconsistent Metroms amount {0} in in GraphQL response")]
-    InconsistentMetroms(usize),
     #[error("Could not convert decimals number {0} to u32")]
     ConvertDecimals(BigUint),
     #[error("Error while converting timestamp to date")]
@@ -248,38 +237,22 @@ impl MetromSubgraphClient {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn fetch_sorted_paginated_campaigns(
+    pub async fn fetch_sorted_campaigns(
         &self,
-        page_number: usize,
-        page_size: usize,
+        ids: Vec<Bytes32>,
         order_direction: OrderDirection,
-    ) -> Result<(BigUint, Vec<SubgraphCampaign>), FetchSortedPaginatedCampaignsError> {
+    ) -> Result<Vec<SubgraphCampaign>, FetchSortedCampaignsError> {
         let response = self
             .0
-            .query(SortedPaginatedCampaignsQuery::build(
-                SortedPaginatedCampaignsVariables {
-                    limit: page_size as i32,
-                    skip: (page_number * page_size) as i32,
-                    order_direction,
-                },
-            ))
+            .query(SortedCampaignsQuery::build(SortedCampaignsVariables {
+                ids: Some(ids.into_iter().collect()),
+                order_direction,
+            }))
             .await
-            .map_err(FetchSortedPaginatedCampaignsError::Query)?;
-
-        let mut raw_metroms = response.metroms;
-        let raw_campaigns = response.campaigns;
-
-        let raw_metroms_len = raw_metroms.len();
-        if raw_metroms_len != 1 {
-            Err(FetchSortedPaginatedCampaignsError::InconsistentMetroms(
-                raw_metroms_len,
-            ))?
-        }
-
-        let campaigns_amount = raw_metroms.pop().unwrap().campaigns_amount;
+            .map_err(FetchSortedCampaignsError::Query)?;
 
         let mut campaigns = vec![];
-        for raw_campaign in raw_campaigns.into_iter() {
+        for raw_campaign in response.campaigns.into_iter() {
             let mut rewards = vec![];
             for raw_reward in raw_campaign.rewards.into_iter() {
                 rewards.push(SubgraphReward {
@@ -291,9 +264,7 @@ impl MetromSubgraphClient {
                     symbol: raw_reward.token.symbol,
                     name: raw_reward.token.name,
                     decimals: raw_reward.token.decimals.clone().to_u32().ok_or(
-                        FetchSortedPaginatedCampaignsError::ConvertDecimals(
-                            raw_reward.token.decimals,
-                        ),
+                        FetchSortedCampaignsError::ConvertDecimals(raw_reward.token.decimals),
                     )?,
                 });
             }
@@ -303,17 +274,17 @@ impl MetromSubgraphClient {
                 created_at: raw_campaign
                     .creation_timestamp
                     .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertTimestamp)?,
+                    .map_err(FetchSortedCampaignsError::ConvertTimestamp)?,
                 owner: raw_campaign.owner,
                 pending_owner: raw_campaign.pending_owner,
                 from: raw_campaign
                     .from
                     .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertTimestamp)?,
+                    .map_err(FetchSortedCampaignsError::ConvertTimestamp)?,
                 to: raw_campaign
                     .to
                     .try_into()
-                    .map_err(FetchSortedPaginatedCampaignsError::ConvertTimestamp)?,
+                    .map_err(FetchSortedCampaignsError::ConvertTimestamp)?,
                 pool: raw_campaign.pool,
                 specification: raw_campaign.specification,
                 root: raw_campaign.root,
@@ -322,7 +293,7 @@ impl MetromSubgraphClient {
             })
         }
 
-        Ok((campaigns_amount, campaigns))
+        Ok(campaigns)
     }
 
     #[tracing::instrument(skip_all)]

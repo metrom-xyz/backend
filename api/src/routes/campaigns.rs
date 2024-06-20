@@ -80,16 +80,38 @@ pub async fn get_campaigns(
         )));
     }
 
-    let (campaigns_amount, subgraph_campaigns) = unwrap_res_or_return_http_response!(
+    let page_size = query.page_size;
+    let page_size: i64 = unwrap_res_or_return_http_response!(
+        query.page_size.try_into(),
+        "Could not convert page size {page_size} to i64",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+
+    let page_number = query.page_number;
+    let page_number: i64 = unwrap_res_or_return_http_response!(
+        query.page_number.try_into(),
+        "Could not convert page number {page_number} to i64",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+
+    let (campaigns_amount, mut db_campaigns) = unwrap_res_or_return_http_response!(
+        call_context
+            .db
+            .get_paginated_sorted_campaigns_data(page_number, page_size)
+            .await,
+        "Could not fetch campaigns data from the database",
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+
+    let subgraph_campaigns = unwrap_res_or_return_http_response!(
         call_context
             .metrom_subgraph_client
-            .fetch_sorted_paginated_campaigns(
-                query.page_number,
-                query.page_size,
+            .fetch_sorted_campaigns(
+                db_campaigns.keys().cloned().collect(),
                 query.order_direction
             )
             .await,
-        "Could not fetch campaigns from the subgraph",
+        "Could not fetch campaigns data from the subgraph",
         StatusCode::INTERNAL_SERVER_ERROR
     );
 
@@ -122,20 +144,6 @@ pub async fn get_campaigns(
             .fetch_multiple_unique_token_prices(unique_reward_token_defillama_ids)
             .await,
         "Could not fetch unique reward token prices",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
-
-    let mut whitelist_blacklists = unwrap_res_or_return_http_response!(
-        call_context
-            .db
-            .get_campaigns_whitelist_blacklist(
-                subgraph_campaigns
-                    .iter()
-                    .map(|campaign| campaign.id)
-                    .collect(),
-            )
-            .await,
-        "Could not fetch campaigns whitelists/blacklists",
         StatusCode::INTERNAL_SERVER_ERROR
     );
 
@@ -183,7 +191,7 @@ pub async fn get_campaigns(
         }
 
         let (whitelist, blacklist) = if let Some((whitelist, blacklist)) =
-            whitelist_blacklists.remove(&subgraph_campaign.id)
+            db_campaigns.remove(&subgraph_campaign.id)
         {
             (
                 whitelist.map(|whitelist| whitelist.list),

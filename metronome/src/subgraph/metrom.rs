@@ -44,6 +44,12 @@ struct NewCampaignRewardToken {
 }
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
+struct NewCampaignCreateTransaction {
+    timestamp: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "CreatedCampaignReward")]
 struct NewCampaignReward {
     token: NewCampaignRewardToken,
@@ -53,6 +59,7 @@ struct NewCampaignReward {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "CreateCampaignEvent")]
 struct NewCampaignCreateEvent {
+    transaction: NewCampaignCreateTransaction,
     from: BigUint,
     to: BigUint,
     pool: Address,
@@ -110,10 +117,8 @@ pub enum FetchNewCampaignsInRangeError {
     Query(#[source] SubgraphQueryError),
     #[error("No rewards for campaign")]
     NoRewards,
-    #[error("Error while converting from timestamp to date")]
-    ConvertFrom(NaiveDateTimeFromBigUintError),
-    #[error("Error while converting to timestamp to date")]
-    ConvertTo(NaiveDateTimeFromBigUintError),
+    #[error("Error while converting timestamp to date")]
+    ConvertTimestamp(NaiveDateTimeFromBigUintError),
 }
 
 #[async_trait]
@@ -204,16 +209,22 @@ impl MetromSubgraph for MetromSubgraphClient {
 
                 indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
                     id: new_campaign.id,
+                    created_at: new_campaign
+                        .create_event
+                        .transaction
+                        .timestamp
+                        .try_into()
+                        .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
                     from: new_campaign
                         .create_event
                         .from
                         .try_into()
-                        .map_err(FetchNewCampaignsInRangeError::ConvertFrom)?,
+                        .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
                     to: new_campaign
                         .create_event
                         .to
                         .try_into()
-                        .map_err(FetchNewCampaignsInRangeError::ConvertTo)?,
+                        .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
                     specification: new_campaign.create_event.specification,
                     pool_address: new_campaign.create_event.pool,
                     rewards: new_campaign
