@@ -50,7 +50,7 @@ struct Campaign {
     rewards: Vec<Reward>,
 }
 
-#[derive(cynic::Enum, Debug, PartialEq)]
+#[derive(cynic::Enum, Debug, PartialEq, Clone)]
 #[cynic(
     schema = "metrom-subgraph",
     graphql_type = "OrderDirection",

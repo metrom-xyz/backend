@@ -97,7 +97,11 @@ pub async fn get_campaigns(
     let (campaigns_amount, mut db_campaigns) = unwrap_res_or_return_http_response!(
         call_context
             .db
-            .get_paginated_sorted_campaigns_data(page_number, page_size)
+            .get_paginated_sorted_campaigns_data(
+                page_number,
+                page_size,
+                query.order_direction.clone()
+            )
             .await,
         "Could not fetch campaigns data from the database",
         StatusCode::INTERNAL_SERVER_ERROR

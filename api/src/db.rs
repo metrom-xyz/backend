@@ -38,7 +38,7 @@ pub enum GetClaimsDataInChainByAddressError {
 
 #[async_trait]
 pub trait MetromDb: Clone + Send + 'static {
-    async fn get_sorted_paginated_campaigns_data(
+    async fn get_paginated_sorted_campaigns_data(
         &self,
         offset: i64,
         limit: i64,
@@ -130,7 +130,7 @@ impl Db {
 
 #[async_trait]
 impl MetromDb for Db {
-    async fn get_sorted_paginated_campaigns_data(
+    async fn get_paginated_sorted_campaigns_data(
         &self,
         offset: i64,
         limit: i64,
@@ -156,18 +156,19 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Fetch)?
             .into();
 
-        let query = campaigns::table
+        let mut query = campaigns::table
             .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
             .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
             .filter(campaigns::valid.eq(true))
             .offset(offset)
-            .limit(limit);
+            .limit(limit)
+            .into_boxed();
 
-        if order_by == OrderDirection::Asc {
-            query.order_by(campaigns::created_at.asc());
+        query = if order_by == OrderDirection::Asc {
+            query.order_by(campaigns::created_at.asc())
         } else {
-            query.order_by(campaigns::created_at.desc());
-        }
+            query.order_by(campaigns::created_at.desc())
+        };
 
         let data = query
             .select((
