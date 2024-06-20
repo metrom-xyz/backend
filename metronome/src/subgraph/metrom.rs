@@ -275,7 +275,7 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
+            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
