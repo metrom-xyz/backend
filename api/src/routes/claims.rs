@@ -39,10 +39,7 @@ pub async fn get_claims(
     query: GetClaimsQuery,
 ) -> Result<Box<dyn Reply>, Rejection> {
     let claims_data = unwrap_res_or_return_http_response!(
-        call_context
-            .db
-            .get_claims_data_in_chain_by_address(&query.address)
-            .await,
+        call_context.db.get_claims_data(&query.address).await,
         "Could not fetch claims data from the database",
         StatusCode::INTERNAL_SERVER_ERROR
     );

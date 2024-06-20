@@ -399,6 +399,7 @@ mod test {
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
             valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
             updated_at: Some(from),
             snapshotted_at: None,
         };
@@ -481,6 +482,7 @@ mod test {
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
             valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
             updated_at: Some(from),
             snapshotted_at: None,
         };
@@ -581,6 +583,7 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
             valid: true,
             updated_at: Some(from),
             snapshotted_at: None,

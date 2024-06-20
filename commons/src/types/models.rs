@@ -36,6 +36,7 @@ pub struct Campaign {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub valid: bool,
+    pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
     pub snapshotted_at: Option<NaiveDateTime>,
 }
