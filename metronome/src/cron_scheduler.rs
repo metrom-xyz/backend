@@ -51,8 +51,15 @@ where
 
         Ok(tokio::spawn(async move {
             let params = Arc::new(params);
+            let mut last_execution_time = None;
             loop {
-                let execution_time = schedule.upcoming(Utc).next().ok_or(TaskError::Upcoming)?;
+                let execution_time = if let Some(last_execution_time) = last_execution_time {
+                    schedule.after(&last_execution_time)
+                } else {
+                    schedule.upcoming(Utc)
+                }
+                .next()
+                .ok_or(TaskError::Upcoming)?;
                 let wait_seconds = execution_time
                     .signed_duration_since(Utc::now())
                     .num_seconds();
@@ -60,6 +67,7 @@ where
                     sleep(Duration::from_secs(wait_seconds as u64)).await;
                 }
                 task(execution_time, params.clone()).await;
+                last_execution_time = Some(execution_time);
             }
         }))
     }

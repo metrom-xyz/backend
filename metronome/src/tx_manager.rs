@@ -103,6 +103,11 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
             .await
             .map_err(RefreshTransactionsError::GetTransactions)?;
 
+        if transactions.is_empty() {
+            tracing::info!("No currently active transaction, skipping refresh");
+            return Ok(());
+        }
+
         let now = Utc::now().naive_utc();
         let mut deletable_transaction_hashes = vec![];
         let mut updated_transaction = None;
@@ -120,13 +125,18 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
                 if let Some(status) = receipt.status {
                     if status == U64::zero() {
                         tracing::error!(
-                            "Transaction with hash {} failed on-chain, not resumbitting",
+                            "Tx with hash {} failed on-chain, not resumbitting",
                             transaction.hash,
+                        );
+                    } else {
+                        tracing::info!(
+                            "Tx with hash {} got successfully confirmed on-chain",
+                            transaction.hash
                         );
                     }
                 } else {
                     tracing::error!(
-                        "Could not get status field from receipt of transaction with hash {}",
+                        "Could not get status field from receipt of confirmed tx with hash {}",
                         transaction.hash,
                     );
                 }
@@ -139,7 +149,14 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
                 let previous_gas_price = raw_tx
                     .gas_price()
                     .ok_or(RefreshTransactionsError::NoGasPrice(transaction.hash))?;
-                raw_tx.set_gas_price(previous_gas_price * 11250 / 10000);
+                let bumped_gas_price = previous_gas_price * 11250 / 10000;
+                raw_tx.set_gas_price(bumped_gas_price);
+                tracing::info!(
+                    "Replacing tx with hash {} with bumped gas price tx (from {} to {})",
+                    transaction.hash,
+                    previous_gas_price,
+                    bumped_gas_price
+                );
 
                 let tx_signature = self
                     .signer
@@ -153,9 +170,14 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
                     .await
                 {
                     Ok(tx) => {
+                        let new_hash: Bytes32 = tx.tx_hash().into();
+                        tracing::info!(
+                            "Replacement tx with hash {} successfully submitted",
+                            new_hash
+                        );
                         updated_transaction = Some(UpdatedTransaction {
                             old_hash: transaction.hash,
-                            new_hash: tx.tx_hash().into(),
+                            new_hash,
                             new_body: Tx(raw_tx.into()),
                             broadcasted_at: Utc::now().naive_utc(),
                         });
@@ -163,10 +185,12 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
                     }
                     Err(err) => {
                         if err.to_string().contains("nonce too low") {
-                            // ignore "nonce too low" errors because they
-                            // may happen if we try to broadcast a higher
-                            // gas price tx when one of the previous ones
-                            // was already mined
+                            tracing::warn!(
+                                "Got nonce too low error while replacing tx with hash {}: not resubmitting",
+                                transaction.hash
+                            );
+                            // "nonce too low" errors may happen if we try to broadcast a higher
+                            // gas price tx and meanwhile the replacement tx got mined
                             deletable_transaction_hashes.push(transaction.hash);
                             continue;
                         } else {
@@ -175,6 +199,9 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
                     }
                 };
             } else {
+                tracing::info!(
+                    "Not enough time passed in order to resubmit the first non-confirmed tx"
+                );
                 break;
             }
         }
