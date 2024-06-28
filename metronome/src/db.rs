@@ -521,7 +521,7 @@ impl Db {
             .map_err(WriteDbError::Write)
     }
 
-    pub async fn get_max_transactions_nonce(&self) -> Result<i32, ReadDbError> {
+    pub async fn get_max_transactions_nonce(&self) -> Result<Option<i32>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -532,7 +532,6 @@ impl Db {
             .select(max(transactions::nonce))
             .first::<Option<i32>>(&mut connection)
             .await
-            .map(|max| max.unwrap_or(0))
             .map_err(ReadDbError::Fetch)
     }
 
@@ -615,7 +614,7 @@ mockall::mock! {
             updated_transaction: Option<UpdatedTransaction>,
         ) -> Result<(), WriteDbError>;
 
-        pub async fn get_max_transactions_nonce(&self) -> Result<i32, ReadDbError>;
+        pub async fn get_max_transactions_nonce(&self) -> Result<Option<i32>, ReadDbError>;
 
         pub async fn insert_transactions(
             &self,

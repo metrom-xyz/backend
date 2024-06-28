@@ -10,7 +10,7 @@ use ethers::{
 use futures::FutureExt;
 use metrom_commons::types::{Bytes32, Transaction, Tx};
 use thiserror::Error;
-use tokio::{sync::Mutex, task::JoinHandle};
+use tokio::task::JoinHandle;
 
 use crate::{
     contract::metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
@@ -38,10 +38,12 @@ pub enum RefreshTransactionsError<C: JsonRpcClient + 'static> {
 
 #[derive(Error, Debug)]
 pub enum SendTransactionsError<C: JsonRpcClient + 'static> {
-    #[error("Could not get initial transaction nonce")]
-    Refresh(#[source] RefreshTransactionsError<C>),
     #[error("Could not get max nonce from the database")]
-    GetInitialNonce(#[source] ReadDbError),
+    GetDatabaseNonce(#[source] ReadDbError),
+    #[error("Could not current nonce from the blockchain")]
+    GetOnChainNonce(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
+    #[error("Could not convert on-chain nonce from u256 to i32: {0}")]
+    ConvertOnChainNonce(String),
     #[error("Could not fill transaction")]
     FillTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
     #[error("Could not sign transaction")]
@@ -53,7 +55,6 @@ pub enum SendTransactionsError<C: JsonRpcClient + 'static> {
 }
 
 pub struct TxManager<C: JsonRpcClient + 'static> {
-    state_lock: Mutex<()>,
     db: Db,
     metrom_contract: Arc<MetromContract<C>>,
     signer: Arc<Signer<C>>,
@@ -70,7 +71,6 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         min_resubmission_time_seconds: i64,
     ) -> Self {
         Self {
-            state_lock: Mutex::new(()),
             db,
             metrom_contract,
             signer,
@@ -86,7 +86,6 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         CronScheduler::start(schedule, (), move |_, _| {
             let this = self.clone();
             async move {
-                let _lock = this.state_lock.lock().await;
                 if let Err(err) = this.refresh_transactions().await {
                     tracing::error!("Could not refresh transactions state: {err:?}");
                 }
@@ -220,17 +219,22 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         &self,
         raw_transactions: Vec<TypedTransaction>,
     ) -> Result<(), SendTransactionsError<C>> {
-        let _lock = self.state_lock.lock().await;
-
-        self.refresh_transactions()
-            .await
-            .map_err(SendTransactionsError::Refresh)?;
-
-        let mut nonce = self
+        let nonce = self
             .db
             .get_max_transactions_nonce()
             .await
-            .map_err(SendTransactionsError::GetInitialNonce)?;
+            .map_err(SendTransactionsError::GetDatabaseNonce)?;
+        let mut nonce: i32 = if let Some(nonce) = nonce {
+            nonce
+        } else {
+            let nonce = self
+                .signer
+                .get_transaction_count(self.signer.address(), None)
+                .await
+                .map_err(SendTransactionsError::GetOnChainNonce)?;
+            i32::try_from(nonce)
+                .map_err(|err| SendTransactionsError::ConvertOnChainNonce(err.into()))?
+        };
 
         let mut transactions = vec![];
         for mut raw_transaction in raw_transactions.into_iter() {
@@ -667,13 +671,9 @@ mod test {
             serde_json::to_value(&block.clone()).unwrap(),
         ));
 
-        db.expect_get_transactions_sorted_by_nonce()
-            .times(1)
-            .return_once(move || Ok(vec![]));
-
         db.expect_get_max_transactions_nonce()
             .times(1)
-            .return_once(move || Ok(2i32));
+            .return_once(move || Ok(Some(2i32)));
 
         db.expect_insert_transactions()
             .times(1)
