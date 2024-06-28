@@ -64,6 +64,7 @@ pub struct Reward {
     pub amount: BigUint,
 }
 
+#[allow(clippy::from_over_into)]
 impl Into<Claim> for Reward {
     fn into(self) -> Claim {
         Claim {
@@ -106,6 +107,7 @@ pub struct OngoingRewardAssignment {
     pub amount: BigUint,
 }
 
+#[allow(clippy::from_over_into)]
 impl Into<Claim> for OngoingRewardAssignment {
     fn into(self) -> Claim {
         Claim {

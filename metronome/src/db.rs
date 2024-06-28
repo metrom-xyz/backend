@@ -127,13 +127,13 @@ impl Db {
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
-        Ok(checkpoints::table
+        checkpoints::table
             .find(CHECKPOINT_ID)
             .select(Checkpoint::as_select())
             .first(&mut connection)
             .await
             .optional()
-            .map_err(ReadDbError::Fetch)?)
+            .map_err(ReadDbError::Fetch)
     }
 
     pub async fn advance_indexing(
@@ -239,7 +239,7 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?;
 
-        Ok(campaigns::table
+        campaigns::table
             .inner_join(pools::table.on(campaigns::id.eq(pools::campaign_id)))
             .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
             .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
@@ -261,7 +261,7 @@ impl Db {
             ))
             .load(&mut connection)
             .await
-            .map_err(ReadDbError::Fetch)?)
+            .map_err(ReadDbError::Fetch)
     }
 
     pub async fn get_campaign_rewards(

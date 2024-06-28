@@ -80,7 +80,7 @@ impl DataManagerClient {
             )
             .header("authorization", self.bearer.clone())
             .header("content-type", "application/json")
-            .json(&WrappedHash { hash: hash.into() })
+            .json(&WrappedHash { hash })
             .send()
             .await
             .map_err(PersistHashError::Send)?;

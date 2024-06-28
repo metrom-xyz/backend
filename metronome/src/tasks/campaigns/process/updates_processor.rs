@@ -327,7 +327,7 @@ impl CampaignUpdatesProcessor {
             for (reward_token, earned) in earnings.into_iter() {
                 let assignment = reward_assignments_by_lp
                     .entry(position.owner)
-                    .or_insert_with(HashMap::new)
+                    .or_default()
                     .entry(reward_token)
                     .or_insert_with(|| OngoingRewardAssignment {
                         campaign_id: self.campaign.id,
@@ -347,7 +347,7 @@ impl CampaignUpdatesProcessor {
             if !recoverable.is_zero() {
                 let assignment = reward_assignments_by_lp
                     .entry(Address::zero())
-                    .or_insert_with(HashMap::new)
+                    .or_default()
                     .entry(reward.token)
                     .or_insert_with(|| OngoingRewardAssignment {
                         campaign_id: self.campaign.id,

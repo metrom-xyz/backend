@@ -124,6 +124,7 @@ pub enum ProcessCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(to_timestamp = %to_timestamp, campaign_id = %campaign.id))]
+#[allow(clippy::too_many_arguments)]
 async fn process_campaign(
     db: Db,
     to_timestamp: NaiveDateTime,
@@ -204,6 +205,7 @@ async fn process_campaign(
 }
 
 #[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
 pub enum ActivateCampaignError {
     #[error("Could not fetch campaign's activation block")]
     FetchActivationBlock(#[source] FetchBlockAtError),

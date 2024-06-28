@@ -116,7 +116,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
             if let Some(receipt) = self
                 .signer
                 .provider()
-                .get_transaction_receipt(transaction.hash.clone())
+                .get_transaction_receipt(transaction.hash)
                 .await
                 .map_err(|err| {
                     RefreshTransactionsError::GetTransactionReceipt(transaction.hash, err)
@@ -234,7 +234,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
         let mut transactions = vec![];
         for mut raw_transaction in raw_transactions.into_iter() {
-            nonce = nonce + 1;
+            nonce += 1;
             raw_transaction.set_nonce(nonce);
 
             self.signer
@@ -256,7 +256,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
             transactions.push(Transaction {
                 hash: Bytes32(sent_tx.tx_hash().0),
-                nonce: nonce.into(),
+                nonce,
                 body: Tx(raw_transaction.into()),
                 broadcasted_at: Utc::now().naive_utc(),
             });
@@ -277,7 +277,6 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         self.send_transactions(
             updates
                 .chunks(self.max_campaign_updates_per_tx)
-                .into_iter()
                 .map(|chunk| self.metrom_contract.distribute_rewards(chunk.to_vec()).tx)
                 .collect(),
         )

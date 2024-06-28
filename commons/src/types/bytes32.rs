@@ -37,6 +37,7 @@ impl Bytes32 {
     }
 }
 
+#[allow(clippy::from_over_into)]
 impl Into<String> for Bytes32 {
     fn into(self) -> String {
         self.to_string()
@@ -137,7 +138,7 @@ impl Display for Bytes32 {
 
 impl Debug for Bytes32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.to_string())
+        write!(f, "{}", self)
     }
 }
 
