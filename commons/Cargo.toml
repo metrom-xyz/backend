@@ -24,7 +24,5 @@ tokio = "1.38.0"
 [dev-dependencies]
 diesel = { version = "2.1.6", features = ["chrono", "postgres"] }
 diesel_migrations = "2.1.0"
-lazy_static = "1.4.0"
-mockall = "0.12.1"
 testcontainers = "0.18.0"
-reqwest = { version = "0.12.4", features = ["json"] }
+testcontainers-modules = { version = "0.6.1", features = ["postgres"] }

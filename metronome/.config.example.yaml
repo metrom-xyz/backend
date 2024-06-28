@@ -12,14 +12,17 @@ s3:
   bucket: "metrom-data"
 metronome:
   # celo alfajores
-  chain_id: 44787
+  chain_id: "44787"
   update_schedule: "*/10 * * * * *"
   snapshot_schedule: "*/30 * * * * *"
-  reorg_offset: 10
+  reorg_offset: "10"
   rpc_url: https://alfajores-forno.celo-testnet.org
   metrom_contract_address: 0x0000000000000000000000000000000000000000
-  campaigns_updater_private_key: 0000000000000000000000000000000000000000000000000000000000000001
-  rates_updater_private_key: 0000000000000000000000000000000000000000000000000000000000000001
+  tx_manager:
+    refresh_schedule: "0 */2 * * * *"
+    min_resubmission_time_seconds: 60
+    max_campaign_updates_per_tx: "30"
+    updater_private_key: 0000000000000000000000000000000000000000000000000000000000000001
   subgraphs:
     metrom: https://api.studio.thegraph.com/query/68570/metrom-celo-alfajores/version/latest
     blocks: https://api.studio.thegraph.com/query/68570/metrom-blocks-celo-alfajores/version/latest
@@ -30,7 +33,7 @@ metronome:
     multicall_address: 0x0000000000000000000000000000000000000000
     tokens:
       - address: 0x94373a4919B3240D86eA41593D5eBa789FEF3848
-        decimals: 18
+        decimals: "18"
         defillama_id: coingecko:ethereum
         minimum_update_percentage_change: 0.05
-        desired_usd_hourly_rate: 100
+        desired_usd_hourly_rate: "100"

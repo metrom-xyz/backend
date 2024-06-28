@@ -11,6 +11,7 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Bytea,
 };
+use ethers::types::H256;
 use rustc_hex::{FromHex, ToHex};
 use serde::de;
 use thiserror::Error;
@@ -19,13 +20,9 @@ use crate::types::Bytes;
 
 #[derive(FromSqlRow, Copy, AsExpression, Clone, Eq, PartialEq, Hash, PartialOrd, Ord, Deref)]
 #[diesel(sql_type = Bytea)]
-pub struct Bytes32([u8; 32]);
+pub struct Bytes32(pub [u8; 32]);
 
 impl Bytes32 {
-    pub fn new(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
-
     pub fn zero() -> Self {
         Self([0; 32])
     }
@@ -38,12 +35,9 @@ impl Bytes32 {
         let out: Vec<u8> = [self.0, other.0].concat();
         Bytes::new(out)
     }
-
-    pub fn as_slice(&self) -> &[u8; 32] {
-        &self.0
-    }
 }
 
+#[allow(clippy::from_over_into)]
 impl Into<String> for Bytes32 {
     fn into(self) -> String {
         self.to_string()
@@ -123,6 +117,18 @@ impl FromStr for Bytes32 {
     }
 }
 
+impl From<H256> for Bytes32 {
+    fn from(value: H256) -> Self {
+        Bytes32(value.0)
+    }
+}
+
+impl From<Bytes32> for H256 {
+    fn from(value: Bytes32) -> Self {
+        H256(value.0)
+    }
+}
+
 impl Display for Bytes32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let as_str: String = self.0.to_hex();
@@ -132,7 +138,7 @@ impl Display for Bytes32 {
 
 impl Debug for Bytes32 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.to_string())
+        write!(f, "{}", self)
     }
 }
 
@@ -172,14 +178,14 @@ mod test {
     #[test]
     fn test_from_str() {
         // empty string
-        assert_eq!("".parse::<Bytes32>().unwrap(), Bytes32::new([0u8; 32]));
+        assert_eq!("".parse::<Bytes32>().unwrap(), Bytes32([0u8; 32]));
 
         // less than 32 bytes
         let mut expected = [0u8; 32];
         expected[29] = 1;
         expected[30] = 1;
         expected[31] = 1;
-        assert_eq!("010101".parse::<Bytes32>().unwrap(), Bytes32::new(expected));
+        assert_eq!("010101".parse::<Bytes32>().unwrap(), Bytes32(expected));
 
         let mut expected = [0u8; 32];
         expected[0] = 1;
@@ -189,7 +195,7 @@ mod test {
             "0102030000000000000000000000000000000000000000000000000000000000"
                 .parse::<Bytes32>()
                 .unwrap(),
-            Bytes32::new(expected)
+            Bytes32(expected)
         );
 
         // without 0x prefix
@@ -197,7 +203,7 @@ mod test {
             "0101010101010101010101010101010101010101010101010101010101010101"
                 .parse::<Bytes32>()
                 .unwrap(),
-            Bytes32::new([1u8; 32])
+            Bytes32([1u8; 32])
         );
 
         // with 0x prefix
@@ -205,7 +211,7 @@ mod test {
             "0101010101010101010101010101010101010101010101010101010101010101"
                 .parse::<Bytes32>()
                 .unwrap(),
-            Bytes32::new([1u8; 32])
+            Bytes32([1u8; 32])
         );
     }
 

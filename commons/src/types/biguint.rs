@@ -13,9 +13,10 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Numeric,
 };
+use ethers::types::U256;
 use num::{
     bigint::{BigUint as NumBigUint, ToBigInt},
-    traits::{FromPrimitive, One, ToPrimitive, Zero},
+    traits::{FromBytes, FromPrimitive, One, ToPrimitive, Zero},
 };
 use serde::de;
 use thiserror::Error;
@@ -120,6 +121,14 @@ impl TryFrom<BigInt> for BigUint {
     }
 }
 
+impl From<U256> for BigUint {
+    fn from(value: U256) -> Self {
+        let mut bytes = [0u8; 32];
+        value.to_big_endian(&mut bytes);
+        Self(NumBigUint::from_be_bytes(&bytes))
+    }
+}
+
 impl<'de> serde::Deserialize<'de> for BigUint {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -220,8 +229,7 @@ mod test {
     fn test_deserialize_json() {
         // missing quotes
         let value = "1562";
-        let deserialized: BigUint = serde_json::from_str(value).unwrap();
-        assert_eq!(deserialized, value.parse::<BigUint>().unwrap());
+        assert!(serde_json::from_str::<BigUint>(value).is_err_and(|err| err.is_data()));
 
         // zero
         let value = "0";
@@ -390,5 +398,16 @@ mod test {
         let b = "1".parse::<BigUint>().unwrap();
         a /= b;
         assert_eq!(a, "2".parse::<BigUint>().unwrap());
+    }
+
+    #[test]
+    fn test_from_u256() {
+        let a = "0".parse::<U256>().unwrap();
+        let a: BigUint = a.into();
+        assert_eq!(a, "0".parse::<BigUint>().unwrap());
+
+        let a = "1".parse::<U256>().unwrap();
+        let a: BigUint = a.into();
+        assert_eq!(a, "1".parse::<BigUint>().unwrap());
     }
 }

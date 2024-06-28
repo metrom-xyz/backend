@@ -1,6 +1,5 @@
 use std::{fmt::Debug, num::NonZeroU32};
 
-use async_trait::async_trait;
 use aws_config::{retry::RetryConfig, Region};
 use aws_credential_types::Credentials;
 use aws_sdk_s3::{
@@ -18,8 +17,6 @@ use metrom_commons::{
     clients::{RETRY_POLICY_MAX_RETRY_BOUND, RETRY_POLICY_MIN_RETRY_BOUND},
     types::Bytes32,
 };
-#[cfg(test)]
-use mockall::automock;
 use thiserror::Error;
 
 use crate::types::{S3Config, Specification};
@@ -46,21 +43,13 @@ pub enum FetchSpecificationError {
     Deserialize(String, #[source] serde_json::Error),
 }
 
-#[async_trait]
-#[cfg_attr(test, automock)]
-pub trait S3: Send + Sync + 'static {
-    async fn fetch_specification(
-        &self,
-        key: Bytes32,
-    ) -> Result<Specification, FetchSpecificationError>;
-}
-
 pub struct S3Client {
     bucket: String,
     inner: aws_sdk_s3::Client,
     rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
 }
 
+#[cfg_attr(test, mockall::automock)]
 impl S3Client {
     pub fn new(config: S3Config) -> Self {
         Self {
@@ -85,11 +74,8 @@ impl S3Client {
             rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(RPS).unwrap())),
         }
     }
-}
 
-#[async_trait]
-impl S3 for S3Client {
-    async fn fetch_specification(
+    pub async fn fetch_specification(
         &self,
         specification: Bytes32,
     ) -> Result<Specification, FetchSpecificationError> {

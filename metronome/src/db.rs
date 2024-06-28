@@ -1,8 +1,7 @@
 use std::{fs, io};
 
-use async_trait::async_trait;
 use chrono::NaiveDateTime;
-use diesel::{prelude::*, upsert::excluded};
+use diesel::{dsl::max, prelude::*, upsert::excluded};
 use diesel_async::{
     pooled_connection::{
         deadpool::{self, BuildError, PoolError},
@@ -15,10 +14,10 @@ use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
         blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, whitelists,
+        pools, positions, rewards, transactions, whitelists,
     },
-    BigUint, Blacklist, Campaign, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment, Pool,
-    Position, Reward, Whitelist, CHECKPOINT_ID,
+    BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment,
+    Pool, Position, Reward, Transaction, Tx, Whitelist, CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -52,50 +51,11 @@ struct IndexingAccumulator {
     pub blacklists: Vec<Blacklist>,
 }
 
-#[async_trait]
-pub trait MetromDb: Clone + Send + 'static {
-    async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError>;
-
-    async fn advance_indexing(
-        &self,
-        checkpoint_block: &BigUint,
-        indexed_campaigns: Vec<IndexedCampaign>,
-    ) -> Result<(usize, usize), WriteDbError>;
-
-    async fn get_updatable_campaigns(
-        &self,
-        update_time: &NaiveDateTime,
-    ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
-
-    async fn get_campaign_rewards(&self, campaign: &Campaign) -> Result<Vec<Reward>, ReadDbError>;
-
-    async fn get_campaign_positions(
-        &self,
-        campaign: &Campaign,
-    ) -> Result<Vec<Position>, ReadDbError>;
-
-    async fn update_campaign(
-        &self,
-        campaign: &Campaign,
-        pool: &Pool,
-        positions: &[Position],
-        ongoing_reward_assignments: &[OngoingRewardAssignment],
-    ) -> Result<(), WriteDbError>;
-
-    async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError>;
-
-    async fn get_campaign_ongoing_reward_assignments(
-        &self,
-        campaign: &Campaign,
-    ) -> Result<Vec<OngoingRewardAssignment>, ReadDbError>;
-
-    async fn update_snapshot(
-        &self,
-        time: NaiveDateTime,
-        campaign: &Campaign,
-        claims: Vec<Claim>,
-        merkle_tree: Option<MerkleTree>,
-    ) -> Result<(), WriteDbError>;
+pub struct UpdatedTransaction {
+    pub old_hash: Bytes32,
+    pub new_hash: Bytes32,
+    pub new_body: Tx,
+    pub broadcasted_at: NaiveDateTime,
 }
 
 #[derive(Error, Debug)]
@@ -112,16 +72,9 @@ pub enum ConnectError {
     GetConnection(#[source] PoolError),
 }
 
+#[derive(Clone)]
 pub struct Db {
     connection_pool: deadpool::Pool<AsyncPgConnection>,
-}
-
-impl Clone for Db {
-    fn clone(&self) -> Self {
-        Self {
-            connection_pool: self.connection_pool.clone(),
-        }
-    }
 }
 
 impl Db {
@@ -167,26 +120,23 @@ impl Db {
             connection_pool: pool,
         })
     }
-}
 
-#[async_trait]
-impl MetromDb for Db {
-    async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError> {
+    pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
-        Ok(checkpoints::table
+        checkpoints::table
             .find(CHECKPOINT_ID)
             .select(Checkpoint::as_select())
             .first(&mut connection)
             .await
             .optional()
-            .map_err(ReadDbError::Fetch)?)
+            .map_err(ReadDbError::Fetch)
     }
 
-    async fn advance_indexing(
+    pub async fn advance_indexing(
         &self,
         checkpoint_block: &BigUint,
         indexed_campaigns: Vec<IndexedCampaign>,
@@ -268,7 +218,6 @@ impl MetromDb for Db {
                         .set(checkpoints::block_number.eq(excluded(checkpoints::block_number)))
                         .execute(tx_connection)
                         .await?;
-                    tracing::info!(block = %checkpoint_block, "Updated chain checkpointing block");
 
                     diesel::result::QueryResult::Ok(())
                 }
@@ -280,7 +229,7 @@ impl MetromDb for Db {
         Ok((accumulator.valid_campaigns, accumulator.invalid_campaigns))
     }
 
-    async fn get_updatable_campaigns(
+    pub async fn get_processable_campaigns(
         &self,
         update_time: &NaiveDateTime,
     ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
@@ -290,7 +239,7 @@ impl MetromDb for Db {
             .await
             .map_err(ReadDbError::Connect)?;
 
-        Ok(campaigns::table
+        campaigns::table
             .inner_join(pools::table.on(campaigns::id.eq(pools::campaign_id)))
             .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
             .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
@@ -312,10 +261,13 @@ impl MetromDb for Db {
             ))
             .load(&mut connection)
             .await
-            .map_err(ReadDbError::Fetch)?)
+            .map_err(ReadDbError::Fetch)
     }
 
-    async fn get_campaign_rewards(&self, campaign: &Campaign) -> Result<Vec<Reward>, ReadDbError> {
+    pub async fn get_campaign_rewards(
+        &self,
+        campaign: &Campaign,
+    ) -> Result<Vec<Reward>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -330,7 +282,7 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    async fn get_campaign_positions(
+    pub async fn get_campaign_positions(
         &self,
         campaign: &Campaign,
     ) -> Result<Vec<Position>, ReadDbError> {
@@ -348,7 +300,7 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    async fn update_campaign(
+    pub async fn save_processed_campaign(
         &self,
         campaign: &Campaign,
         pool: &Pool,
@@ -376,10 +328,6 @@ impl MetromDb for Db {
                         )
                         .execute(tx_connection)
                         .await?;
-                    tracing::debug!(
-                        reward_assignments_amount = updated_ongoing_reward_assignments.len(),
-                        "Reward assignments upserted into database"
-                    );
 
                     diesel::insert_into(positions::table)
                         .values(updated_positions)
@@ -388,10 +336,6 @@ impl MetromDb for Db {
                         .set(positions::liquidity.eq(excluded(positions::liquidity)))
                         .execute(tx_connection)
                         .await?;
-                    tracing::debug!(
-                        positions_amount = updated_positions.len(),
-                        "Positions upserted into database"
-                    );
 
                     diesel::update(pools::table)
                         .filter(
@@ -402,14 +346,12 @@ impl MetromDb for Db {
                         .set((pools::tick.eq(&pool.tick), pools::amm.eq(&pool.amm)))
                         .execute(tx_connection)
                         .await?;
-                    tracing::debug!("Pool updated in the database");
 
                     diesel::update(campaigns::table)
                         .filter(campaigns::id.eq(&campaign.id))
                         .set(campaigns::updated_at.eq(&campaign.updated_at))
                         .execute(tx_connection)
                         .await?;
-                    tracing::debug!("Campaign updated in the database");
 
                     diesel::result::QueryResult::Ok(())
                 }
@@ -419,7 +361,7 @@ impl MetromDb for Db {
             .map_err(WriteDbError::Write)
     }
 
-    async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError> {
+    pub async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -446,7 +388,7 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    async fn get_campaign_ongoing_reward_assignments(
+    pub async fn get_campaign_ongoing_reward_assignments(
         &self,
         campaign: &Campaign,
     ) -> Result<Vec<OngoingRewardAssignment>, ReadDbError> {
@@ -464,7 +406,7 @@ impl MetromDb for Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    async fn update_snapshot(
+    pub async fn update_snapshot(
         &self,
         snapshot_time: NaiveDateTime,
         campaign: &Campaign,
@@ -484,10 +426,6 @@ impl MetromDb for Db {
                         .set(claims::amount.eq(excluded(claims::amount)))
                         .execute(tx_connection)
                         .await?;
-                    tracing::debug!(
-                        claims_amount = updated_claims.len(),
-                        "Claims upserted into database"
-                    );
 
                     if let Some(merkle_tree) = merkle_tree {
                         diesel::insert_into(merkle_trees::table)
@@ -529,60 +467,158 @@ impl MetromDb for Db {
             .await
             .map_err(WriteDbError::Write)
     }
+
+    pub async fn get_transactions_sorted_by_nonce(&self) -> Result<Vec<Transaction>, ReadDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+
+        transactions::table
+            .select(Transaction::as_select())
+            .order_by(transactions::nonce.asc())
+            .load(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)
+    }
+
+    pub async fn update_transactions(
+        &self,
+        deletable_transaction_hashes: Vec<Bytes32>,
+        updated_transaction: Option<UpdatedTransaction>,
+    ) -> Result<(), WriteDbError> {
+        self.connection_pool
+            .get()
+            .await
+            .map_err(WriteDbError::Connect)?
+            .transaction(move |tx_connection| {
+                async move {
+                    diesel::delete(
+                        transactions::table
+                            .filter(transactions::hash.eq_any(deletable_transaction_hashes)),
+                    )
+                    .execute(tx_connection)
+                    .await?;
+
+                    if let Some(updated_transaction) = updated_transaction {
+                        diesel::update(transactions::table)
+                            .filter(transactions::hash.eq(updated_transaction.old_hash))
+                            .set((
+                                transactions::hash.eq(updated_transaction.new_hash),
+                                transactions::body.eq(updated_transaction.new_body),
+                                transactions::broadcasted_at.eq(updated_transaction.broadcasted_at),
+                            ))
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    diesel::result::QueryResult::Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
+            .map_err(WriteDbError::Write)
+    }
+
+    pub async fn get_max_transactions_nonce(&self) -> Result<Option<i32>, ReadDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+
+        transactions::table
+            .select(max(transactions::nonce))
+            .first::<Option<i32>>(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)
+    }
+
+    pub async fn insert_transactions(
+        &self,
+        new_transactions: Vec<Transaction>,
+    ) -> Result<(), WriteDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(WriteDbError::Connect)?;
+
+        diesel::insert_into(transactions::table)
+            .values(new_transactions)
+            .execute(&mut connection)
+            .await
+            .map_err(WriteDbError::Write)?;
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mockall::mock! {
-    pub Db {}
+    pub Db {
+        pub async fn connect(db_config: &DbConfig) -> Result<Self, ConnectError>;
 
-    #[async_trait]
-    impl MetromDb for Db {
-        async fn get_checkpoint(
-            &self,
-        ) -> Result<Option<Checkpoint>, ReadDbError>;
+        pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError>;
 
-        async fn advance_indexing(
+        pub async fn advance_indexing(
             &self,
             checkpoint_block: &BigUint,
-            indexed_campaigns: Vec<IndexedCampaign>
+            indexed_campaigns: Vec<IndexedCampaign>,
         ) -> Result<(usize, usize), WriteDbError>;
 
-        async fn get_updatable_campaigns(
+        pub async fn get_processable_campaigns(
             &self,
             update_time: &NaiveDateTime,
         ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
 
-        async fn get_campaign_rewards(
+        pub async fn get_campaign_rewards(
             &self,
-            campaign: &Campaign
+            campaign: &Campaign,
         ) -> Result<Vec<Reward>, ReadDbError>;
 
-        async fn get_campaign_positions(&self, campaign: &Campaign)
-            -> Result<Vec<Position>, ReadDbError>;
+        pub async fn get_campaign_positions(
+            &self,
+            campaign: &Campaign,
+        ) -> Result<Vec<Position>, ReadDbError>;
 
-        async fn update_campaign(
+        pub async fn save_processed_campaign(
             &self,
             campaign: &Campaign,
             pool: &Pool,
-            positions: &[Position],
-            ongoing_reward_assignments: &[OngoingRewardAssignment]
+            updated_positions: &[Position],
+            updated_ongoing_reward_assignments: &[OngoingRewardAssignment],
         ) -> Result<(), WriteDbError>;
 
-        async fn get_snapshottable_campaigns(
-            &self,
-        ) -> Result<Vec<Campaign>, ReadDbError>;
+        pub async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError>;
 
-        async fn get_campaign_ongoing_reward_assignments(
+        pub async fn get_campaign_ongoing_reward_assignments(
             &self,
             campaign: &Campaign,
         ) -> Result<Vec<OngoingRewardAssignment>, ReadDbError>;
 
-        async fn update_snapshot(
+        pub async fn update_snapshot(
             &self,
             snapshot_time: NaiveDateTime,
             campaign: &Campaign,
-            claims: Vec<Claim>,
-            merkle_tree: Option<MerkleTree>
+            updated_claims: Vec<Claim>,
+            merkle_tree: Option<MerkleTree>,
+        ) -> Result<(), WriteDbError>;
+
+        pub async fn get_transactions_sorted_by_nonce(&self) -> Result<Vec<Transaction>, ReadDbError>;
+
+        pub async fn update_transactions(
+            &self,
+            deletable_transaction_hashes: Vec<Bytes32>,
+            updated_transaction: Option<UpdatedTransaction>,
+        ) -> Result<(), WriteDbError>;
+
+        pub async fn get_max_transactions_nonce(&self) -> Result<Option<i32>, ReadDbError>;
+
+        pub async fn insert_transactions(
+            &self,
+            new_transactions: Vec<Transaction>,
         ) -> Result<(), WriteDbError>;
     }
 

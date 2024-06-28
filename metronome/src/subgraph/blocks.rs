@@ -1,4 +1,3 @@
-use async_trait::async_trait;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -6,8 +5,6 @@ use metrom_commons::{
     traits::{ToPrimitive, Zero},
     types::{BigUint, NaiveDateTimeFromBigUintError},
 };
-#[cfg(test)]
-use mockall::automock;
 use thiserror::Error;
 
 use super::{blocks_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
@@ -80,35 +77,19 @@ pub enum FetchBlockAtError {
     ConvertTimestamp(NaiveDateTimeFromBigUintError),
 }
 
-#[async_trait]
-#[cfg_attr(test, automock)]
-pub trait BlocksSubgraph: Send + Sync + 'static {
-    async fn fetch_latest_block(
-        &self,
-        offset: &BigUint,
-    ) -> Result<LightBlock, FetchLatestBlockError>;
-
-    async fn fetch_block_at(
-        &self,
-        timestamp: NaiveDateTime,
-    ) -> Result<LightBlock, FetchBlockAtError>;
-}
-
 pub struct BlocksSubgraphClient(SubgraphClient);
 
+#[cfg_attr(test, mockall::automock)]
 impl BlocksSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
+    pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
         Ok(Self(SubgraphClient::new(
             url,
             SUBGRAPH_TIMEOUT,
             SUBGRAPH_MAX_RPS,
         )?))
     }
-}
 
-#[async_trait]
-impl BlocksSubgraph for BlocksSubgraphClient {
-    async fn fetch_latest_block(
+    pub async fn fetch_latest_block(
         &self,
         offset: &BigUint,
     ) -> Result<LightBlock, FetchLatestBlockError> {
@@ -142,14 +123,16 @@ impl BlocksSubgraph for BlocksSubgraphClient {
         })
     }
 
-    async fn fetch_block_at(
+    pub async fn fetch_block_at(
         &self,
         timestamp: NaiveDateTime,
     ) -> Result<LightBlock, FetchBlockAtError> {
+        let timestamp = timestamp.and_utc().timestamp();
+
         let block = self
             .0
             .query(BlockAtTimestampQuery::build(BlockAtTimestampVariables {
-                timestamp: Some(timestamp.and_utc().timestamp().into()),
+                timestamp: Some(timestamp.into()),
             }))
             .await
             .map_err(FetchBlockAtError::Query)?
@@ -167,36 +150,36 @@ impl BlocksSubgraph for BlocksSubgraphClient {
     }
 }
 
-// #[cfg(test)]
-// mod test {
-//     use super::*;
+#[cfg(test)]
+mod test {
+    use super::*;
 
-//     #[test]
-//     fn test_latest_block_with_offset_query() {
-//         let operation =
-//             LatestBlockWithOffsetQuery::build(LatestBlockWithOffsetVariables { skip: 2 });
-//         assert_eq!(
-//             operation.query,
-//             "query LatestBlockWithOffsetQuery($skip: Int!) {\n  blocks(orderBy: number, orderDirection: desc, first: 1, skip: $skip) {\n    number\n    timestamp\n  }\n}\n\n"
-//         );
-//         assert_eq!(
-//             serde_json::to_string(&operation.variables).unwrap(),
-//             "{\"skip\":2}"
-//         );
-//     }
+    #[test]
+    fn test_latest_block_with_offset_query() {
+        let operation =
+            LatestBlockWithOffsetQuery::build(LatestBlockWithOffsetVariables { skip: 2 });
+        assert_eq!(
+            operation.query,
+            "query LatestBlockWithOffsetQuery($skip: Int!) {\n  blocks(orderBy: number, orderDirection: desc, first: 1, skip: $skip) {\n    number\n    timestamp\n  }\n}\n\n"
+        );
+        assert_eq!(
+            serde_json::to_string(&operation.variables).unwrap(),
+            "{\"skip\":2}"
+        );
+    }
 
-//     #[test]
-//     fn test_block_at_timestamp_query() {
-//         let operation = BlockAtTimestampQuery::build(BlockAtTimestampVariables {
-//             timestamp: Some("100".parse::<BigUint>().unwrap()),
-//         });
-//         assert_eq!(
-//             operation.query,
-//             "query BlockAtTimestampQuery($timestamp: BigInt) {\n  blocks(first: 1, orderBy: timestamp, orderDirection: asc, where: {timestamp_gte: $timestamp, }) {\n    number\n    timestamp\n  }\n}\n\n"
-//         );
-//         assert_eq!(
-//             serde_json::to_string(&operation.variables).unwrap(),
-//             "{\"timestamp\":\"100\"}"
-//         );
-//     }
-// }
+    #[test]
+    fn test_block_at_timestamp_query() {
+        let operation = BlockAtTimestampQuery::build(BlockAtTimestampVariables {
+            timestamp: Some("100".parse::<BigUint>().unwrap()),
+        });
+        assert_eq!(
+            operation.query,
+            "query BlockAtTimestampQuery($timestamp: BigInt) {\n  blocks(first: 1, orderBy: timestamp, orderDirection: asc, where: {timestamp_gte: $timestamp, }) {\n    number\n    timestamp\n  }\n}\n\n"
+        );
+        assert_eq!(
+            serde_json::to_string(&operation.variables).unwrap(),
+            "{\"timestamp\":\"100\"}"
+        );
+    }
+}

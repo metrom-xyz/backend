@@ -10,3 +10,4 @@ metronome/src/main.rs
 metronome/src/tasks.rs
 metronome/src/types.rs
 metronome/src/contracts
+metronome/src/tasks/campaigns.rs

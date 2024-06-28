@@ -5,22 +5,29 @@ use thiserror::Error;
 use tokio::task::{JoinError, JoinSet};
 
 use crate::{
-    data_manager::DataManager,
-    s3::{FetchSpecificationError, S3},
-    subgraph::AmmSubgraph,
+    s3::FetchSpecificationError,
     types::{
         IndexedCampaign, IndexedSubgraphCampaign, ValidateSpecificationError,
         ValidatedSpecification,
     },
 };
 
+#[cfg_attr(test, mockall_double::double)]
+use crate::{data_manager::DataManagerClient, s3::S3Client, subgraph::AmmSubgraphClient};
+
 #[tracing::instrument(skip_all)]
-pub async fn validate<S: S3, DM: DataManager, AS: AmmSubgraph>(
-    s3: Arc<S>,
-    data_manager_client: Arc<DM>,
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
+pub async fn validate(
+    s3: Arc<S3Client>,
+    data_manager_client: Arc<DataManagerClient>,
+    amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexedCampaign {
+    tracing::info!(
+        "Validating specification with key {} for campaign with id {}",
+        indexed_campaign.specification,
+        indexed_campaign.id
+    );
+
     let amm = match resolve_amm(amm_subgraph_clients, &indexed_campaign).await {
         Ok(amm) => amm,
         Err(err) => {
@@ -109,16 +116,13 @@ pub enum ResolveSpecificationError {
     Validate(#[source] ValidateSpecificationError),
 }
 
-#[tracing::instrument(skip_all)]
-async fn resolve_specification<S: S3>(
-    s3: Arc<S>,
+async fn resolve_specification(
+    s3: Arc<S3Client>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<ValidatedSpecification, ResolveSpecificationError> {
-    let specification = s3
-        .fetch_specification(indexed_campaign.specification)
+    s3.fetch_specification(indexed_campaign.specification)
         .await
-        .map_err(ResolveSpecificationError::Fetch)?;
-    specification
+        .map_err(ResolveSpecificationError::Fetch)?
         .validate()
         .map_err(ResolveSpecificationError::Validate)
 }
@@ -131,9 +135,8 @@ pub enum ResolveAmmError {
     Resolve(Address),
 }
 
-#[tracing::instrument(skip_all)]
-async fn resolve_amm<AS: AmmSubgraph>(
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
+async fn resolve_amm(
+    amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<String, ResolveAmmError> {
     let mut join_set = JoinSet::new();

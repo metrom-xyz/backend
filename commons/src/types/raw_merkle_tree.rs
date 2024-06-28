@@ -42,7 +42,7 @@ fn hash_claim(claim: &Claim) -> Bytes32 {
         U256::from_big_endian(&claim.amount.to_big_endian_bytes()).into_token(),
     ]
     .encode();
-    Bytes32::new(keccak256(keccak256(encoded)))
+    Bytes32(keccak256(keccak256(encoded)))
 }
 
 fn parent_index(i: usize) -> usize {
@@ -95,7 +95,7 @@ impl RawMerkleTree {
         for i in (0..tree_size - claims_len).rev() {
             let a = &nodes[i * 2 + 2];
             let b = &nodes[i * 2 + 1];
-            nodes[i] = Bytes32::new(keccak256(if a < b { a.concat(b) } else { b.concat(a) }));
+            nodes[i] = Bytes32(keccak256(if a < b { a.concat(b) } else { b.concat(a) }));
         }
 
         Ok(Self(nodes))
@@ -167,7 +167,7 @@ impl FromSql<Bytea, Pg> for RawMerkleTree {
             let node: [u8; 32] = bytes[i..i + 32]
                 .try_into()
                 .map_err(RawMerkleTreeFromSqlError::Slice)?;
-            nodes.push(Bytes32::new(node));
+            nodes.push(Bytes32(node));
             i += 32;
         }
 
