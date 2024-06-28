@@ -10,7 +10,7 @@ use ethers::{
 use futures::FutureExt;
 use metrom_commons::types::{Bytes32, Transaction, Tx};
 use thiserror::Error;
-use tokio::task::JoinHandle;
+use tokio::{sync::Mutex, task::JoinHandle};
 
 use crate::{
     contract::metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
@@ -55,6 +55,7 @@ pub enum SendTransactionsError<C: JsonRpcClient + 'static> {
 }
 
 pub struct TxManager<C: JsonRpcClient + 'static> {
+    state_lock: Arc<Mutex<()>>,
     db: Db,
     metrom_contract: Arc<MetromContract<C>>,
     signer: Arc<Signer<C>>,
@@ -71,6 +72,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         min_resubmission_time_seconds: i64,
     ) -> Self {
         Self {
+            state_lock: Arc::new(Mutex::new(())),
             db,
             metrom_contract,
             signer,
@@ -219,6 +221,8 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         &self,
         raw_transactions: Vec<TypedTransaction>,
     ) -> Result<(), SendTransactionsError<C>> {
+        let _lock = self.state_lock.lock().await;
+
         let nonce = self
             .db
             .get_max_transactions_nonce()
