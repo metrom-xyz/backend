@@ -22,24 +22,20 @@ impl_subgraph_scalars!(
 );
 
 #[cfg(test)]
-pub use metrom::MockMetromSubgraph;
-
+pub use amm::MockAmmSubgraphClient;
 pub use amm::{
-    AmmSubgraph, AmmSubgraphClient, FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
+    AmmSubgraphClient, FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
     FetchPoolUpdatesInRangeError,
 };
 
 #[cfg(test)]
-pub use amm::MockAmmSubgraph;
-
-pub use blocks::{BlocksSubgraph, BlocksSubgraphClient, FetchBlockAtError, FetchLatestBlockError};
+pub use blocks::MockBlocksSubgraphClient;
+pub use blocks::{BlocksSubgraphClient, FetchBlockAtError, FetchLatestBlockError};
 
 #[cfg(test)]
-pub use blocks::MockBlocksSubgraph;
-
+pub use metrom::MockMetromSubgraphClient;
 pub use metrom::{
-    FetchMetromDeploymentBlockError, FetchNewCampaignsInRangeError, MetromSubgraph,
-    MetromSubgraphClient,
+    FetchMetromDeploymentBlockError, FetchNewCampaignsInRangeError, MetromSubgraphClient,
 };
 
 const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(10);

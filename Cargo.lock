@@ -114,12 +114,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "assert_matches"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b34d609dfbaf33d6889b2b7106d3ca345eacad44200913df5ba02bfd31d2ba9"
-
-[[package]]
 name = "async-trait"
 version = "0.1.80"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3173,8 +3167,6 @@ dependencies = [
  "diesel_migrations",
  "ethers",
  "governor",
- "lazy_static",
- "mockall",
  "num",
  "reqwest 0.12.4",
  "reqwest-middleware",
@@ -3183,6 +3175,7 @@ dependencies = [
  "serde",
  "serde_json",
  "testcontainers",
+ "testcontainers-modules",
  "thiserror",
  "tokio",
 ]
@@ -3191,8 +3184,6 @@ dependencies = [
 name = "metrom-metronome"
 version = "0.12.0"
 dependencies = [
- "assert_matches",
- "async-trait",
  "aws-config",
  "aws-credential-types",
  "aws-sdk-s3",
@@ -3210,6 +3201,7 @@ dependencies = [
  "lazy_static",
  "metrom-commons",
  "mockall",
+ "mockall_double",
  "native-tls",
  "postgres-native-tls",
  "reqwest 0.12.4",
@@ -3310,6 +3302,18 @@ name = "mockall_derive"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "af7cbce79ec385a1d4f54baa90a76401eb15d9cab93685f62e7e9f942aa00ae2"
+dependencies = [
+ "cfg-if",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.66",
+]
+
+[[package]]
+name = "mockall_double"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1ca96e5ac35256ae3e13536edd39b172b88f41615e1d7b653c8ad24524113e8"
 dependencies = [
  "cfg-if",
  "proc-macro2",
@@ -5359,6 +5363,15 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "url",
+]
+
+[[package]]
+name = "testcontainers-modules"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "322fe829905e734f38a73be07e200a25713fe4baa65074277af7b30dbc4ea487"
+dependencies = [
+ "testcontainers",
 ]
 
 [[package]]

@@ -10,9 +10,10 @@ use super::{
     bytes32::Bytes32,
     db_schema::{
         blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, whitelists,
+        pools, positions, rewards, transactions, whitelists,
     },
     raw_merkle_tree::RawMerkleTree,
+    tx::Tx,
 };
 
 pub const CHECKPOINT_ID: i32 = 1;
@@ -152,4 +153,15 @@ pub struct Whitelist {
 pub struct Blacklist {
     pub campaign_id: Bytes32,
     pub list: Vec<Address>,
+}
+
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = transactions)]
+#[diesel(primary_key(hash))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct Transaction {
+    pub hash: Bytes32,
+    pub nonce: i32,
+    pub body: Tx,
+    pub broadcasted_at: NaiveDateTime,
 }

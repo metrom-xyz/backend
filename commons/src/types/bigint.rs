@@ -174,8 +174,7 @@ mod test {
     fn test_deserialize_json() {
         // missing quotes
         let value = "1562";
-        let deserialized: BigInt = serde_json::from_str(value).unwrap();
-        assert_eq!(deserialized, value.parse::<BigInt>().unwrap());
+        assert!(serde_json::from_str::<BigInt>(value).is_err_and(|err| err.is_data()));
 
         // zero
         let value = "0";

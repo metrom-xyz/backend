@@ -1,11 +1,8 @@
-use async_trait::async_trait;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError},
 };
-#[cfg(test)]
-use mockall::automock;
 use thiserror::Error;
 
 use super::{
@@ -121,36 +118,19 @@ pub enum FetchNewCampaignsInRangeError {
     ConvertTimestamp(NaiveDateTimeFromBigUintError),
 }
 
-#[async_trait]
-#[cfg_attr(test, automock)]
-pub trait MetromSubgraph: Send + Sync + 'static {
-    async fn fetch_metrom_deployment_block(
-        &self,
-    ) -> Result<LightBlock, FetchMetromDeploymentBlockError>;
-
-    async fn fetch_new_campaigns_in_blocks_range(
-        &self,
-        from_block: &BigUint,
-        to_block: &BigUint,
-    ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaignsInRangeError>;
-}
-
 pub struct MetromSubgraphClient(SubgraphClient);
 
+#[cfg_attr(test, mockall::automock)]
 impl MetromSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
+    pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
         Ok(Self(SubgraphClient::new(
             url,
             SUBGRAPH_TIMEOUT,
             SUBGRAPH_MAX_RPS,
         )?))
     }
-}
 
-#[async_trait]
-impl MetromSubgraph for MetromSubgraphClient {
-    #[tracing::instrument(skip_all)]
-    async fn fetch_metrom_deployment_block(
+    pub async fn fetch_metrom_deployment_block(
         &self,
     ) -> Result<LightBlock, FetchMetromDeploymentBlockError> {
         let deployment_tx = self
@@ -172,8 +152,7 @@ impl MetromSubgraph for MetromSubgraphClient {
         })
     }
 
-    #[tracing::instrument(skip_all, fields(from_block = %from_block, to_block = %to_block))]
-    async fn fetch_new_campaigns_in_blocks_range(
+    pub async fn fetch_new_campaigns_in_blocks_range(
         &self,
         from_block: &BigUint,
         to_block: &BigUint,
@@ -248,38 +227,38 @@ impl MetromSubgraph for MetromSubgraphClient {
     }
 }
 
-// #[cfg(test)]
-// mod test {
-//     use super::*;
+#[cfg(test)]
+mod test {
+    use super::*;
 
-//     #[test]
-//     fn test_metrom_deployment_tx_query() {
-//         let operation = MetromDeploymentTxQuery::build(());
-//         assert_eq!(
-//             operation.query,
-//             "query MetromDeploymentTxQuery {\n  metroms(first: 1) {\n    transaction {\n      blockNumber\n      timestamp\n    }\n  }\n}\n\n"
-//         );
-//     }
+    #[test]
+    fn test_metrom_deployment_tx_query() {
+        let operation = MetromDeploymentTxQuery::build(());
+        assert_eq!(
+            operation.query,
+            "query MetromDeploymentTxQuery {\n  metroms(first: 1) {\n    transaction {\n      blockNumber\n      timestamp\n    }\n  }\n}\n\n"
+        );
+    }
 
-//     #[test]
-//     fn test_block_at_timestamp_query() {
-//         let operation = NewCampaignsInRangeQuery::build(NewCampaignsInRangeVariables {
-//             from_block: Some("100".parse::<BigUint>().unwrap()),
-//             to_block: Some("200".parse::<BigUint>().unwrap()),
-//             last_id: Some(
-//                 "0x0000000000000000000000000000000000000000000000000000000000000000"
-//                     .parse::<Bytes32>()
-//                     .unwrap(),
-//             ),
-//             page_size: 10,
-//         });
-//         assert_eq!(
-//             operation.query,
-//             "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
-//         );
-//         assert_eq!(
-//             serde_json::to_string(&operation.variables).unwrap(),
-//             "{\"fromBlock\":\"100\",\"toBlock\":\"200\",\"pageSize\":10,\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
-//         );
-//     }
-// }
+    #[test]
+    fn test_block_at_timestamp_query() {
+        let operation = NewCampaignsInRangeQuery::build(NewCampaignsInRangeVariables {
+            from_block: Some("100".parse::<BigUint>().unwrap()),
+            to_block: Some("200".parse::<BigUint>().unwrap()),
+            last_id: Some(
+                "0x0000000000000000000000000000000000000000000000000000000000000000"
+                    .parse::<Bytes32>()
+                    .unwrap(),
+            ),
+            page_size: 10,
+        });
+        assert_eq!(
+            operation.query,
+            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
+        );
+        assert_eq!(
+            serde_json::to_string(&operation.variables).unwrap(),
+            "{\"fromBlock\":\"100\",\"toBlock\":\"200\",\"pageSize\":10,\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
+        );
+    }
+}

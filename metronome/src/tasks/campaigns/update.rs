@@ -1,266 +1,79 @@
-mod updater;
-
 use std::{collections::HashMap, sync::Arc};
 
-use chrono::NaiveDateTime;
 use futures::TryFutureExt;
-use metrom_commons::types::{Blacklist, Bytes32, Campaign, Pool, Position, Whitelist};
+use metrom_commons::types::BigUint;
 use thiserror::Error;
-use tokio::task::JoinSet;
-use tracing_futures::Instrument;
+use tokio::try_join;
 
-use self::updater::{
-    CampaignStateUpdater, FinalizeError, NewCampaignStateUpdaterError, ProcessUpdateError,
-};
+#[cfg_attr(test, mockall_double::double)]
 use crate::{
-    db::{MetromDb, ReadDbError, WriteDbError},
-    subgraph::{
-        AmmSubgraph, BlocksSubgraph, FetchBlockAtError, FetchInitialCampaignPositionsError,
-        FetchPoolTickAtBlockError, FetchPoolUpdatesInRangeError,
-    },
+    data_manager::DataManagerClient,
+    db::Db,
+    s3::S3Client,
+    subgraph::{AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient},
+};
+
+use super::{
+    index::{self, IndexCampaignsError},
+    process::{self, ProcessCampaignsError},
 };
 
 #[derive(Error, Debug)]
-pub enum UpdateError {
-    #[error("Could not get updatable campaigns")]
-    GetUpdatableCampaigns(#[source] ReadDbError),
-    #[error("Error while updating campaign {0}")]
-    UpdateCampaign(Bytes32, #[source] UpdateCampaignError),
+enum InnerTaskError {
+    #[error("Could not finish the indexing task")]
+    Index(#[source] IndexCampaignsError),
+    #[error("Could not finish the processing task")]
+    Process(#[source] ProcessCampaignsError),
 }
 
-#[tracing::instrument(
-    skip_all,
-    fields(timestamp = %to_timestamp)
-)]
-pub async fn update<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
-    db: DB,
-    to_timestamp: NaiveDateTime,
-    blocks_subgraph_client: Arc<BS>,
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
-) -> Result<(), UpdateError> {
-    tracing::info!("Running updater");
+#[derive(Clone)]
+pub struct UpdateCampaignsParams {
+    pub db: Db,
+    pub s3: Arc<S3Client>,
+    pub data_manager_client: Arc<DataManagerClient>,
+    pub reorg_offset: BigUint,
+    pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
+    pub amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
+}
 
-    let updatable_campaigns = db
-        .get_updatable_campaigns(&to_timestamp)
+#[tracing::instrument(skip_all)]
+pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
+    tracing::info!("Updating campaigns");
+
+    let latest_valid_block = match params
+        .blocks_subgraph_client
+        .fetch_latest_block(&params.reorg_offset)
         .await
-        .map_err(UpdateError::GetUpdatableCampaigns)?;
-
-    if !updatable_campaigns.is_empty() {
-        tracing::info!(
-            "{} campaign(s) are in an updatable state",
-            updatable_campaigns.len()
-        );
-    } else {
-        tracing::info!("No updatable campaigns found, returning early");
-        return Ok(());
-    }
-
-    let mut join_set = JoinSet::new();
-    for (campaign, pool, whitelist, blacklist) in updatable_campaigns.into_iter() {
-        let campaign_id = campaign.id;
-        join_set.spawn(
-            update_campaign(
-                db.clone(),
-                to_timestamp,
-                campaign,
-                pool,
-                whitelist,
-                blacklist,
-                blocks_subgraph_client.clone(),
-                amm_subgraph_clients.clone(),
-            )
-            .in_current_span()
-            .map_err(move |err| UpdateError::UpdateCampaign(campaign_id, err)),
-        );
-    }
-
-    while let Some(join_result) = join_set.join_next().await {
-        match join_result {
-            Err(err) => {
-                tracing::error!(
-                    error = ?err,
-                    "An error happened while joining a campaign update task"
-                );
-            }
-            Ok(task_result) => {
-                if let Err(err) = task_result {
-                    tracing::error!(
-                        error = ?err,
-                        "An error happened in a campaign update task"
-                    );
-                }
-            }
-        };
-    }
-
-    Ok(())
-}
-
-#[derive(Error, Debug)]
-pub enum UpdateCampaignError {
-    #[error("Could not resolve AMM subgraph client, invalid AMM {0}")]
-    InvalidAmm(String),
-    #[error("Could not activate campaign")]
-    ActivateCampaign(#[source] ActivateCampaignError),
-    #[error("Could not get positions from database")]
-    GetPositions(#[source] ReadDbError),
-    #[error("Could not fetch campaign rewards from the database")]
-    FetchRewards(#[source] ReadDbError),
-    #[error("Could not get current updated at value for campaign")]
-    UndefinedUpdatedAt,
-    #[error("Could not fetch campaign rewards from the database")]
-    FetchUpdates(#[source] FetchPoolUpdatesInRangeError),
-    #[error("Could not process position update event")]
-    NewCampaignStateUpdater(#[source] NewCampaignStateUpdaterError),
-    #[error("Could not process position update event")]
-    ProcessUpdate(#[source] ProcessUpdateError),
-    #[error("Could not get the updated campaign entities at the update range upper block")]
-    FinalizeError(#[source] FinalizeError),
-    #[error("Could not update the campaign in the database")]
-    UpdateDatabase(#[source] WriteDbError),
-}
-
-#[tracing::instrument(skip_all, fields(to_timestamp = %to_timestamp, campaign_id = %campaign.id))]
-async fn update_campaign<DB: MetromDb, AS: AmmSubgraph, BS: BlocksSubgraph>(
-    db: DB,
-    to_timestamp: NaiveDateTime,
-    mut campaign: Campaign,
-    mut pool: Pool,
-    whitelist: Option<Whitelist>,
-    blacklist: Option<Blacklist>,
-    blocks_subgraph_client: Arc<BS>,
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AS>>>,
-) -> Result<(), UpdateCampaignError> {
-    let amm_subgraph_client = amm_subgraph_clients
-        .get(&pool.amm)
-        .ok_or(UpdateCampaignError::InvalidAmm(pool.amm.clone()))?;
-
-    let (pool_updates_from_timestamp, positions) = if campaign.updated_at.is_none() {
-        activate_campaign(
-            &mut campaign,
-            &mut pool,
-            whitelist.as_ref(),
-            blacklist.as_ref(),
-            amm_subgraph_client.clone(),
-            blocks_subgraph_client.clone(),
-        )
-        .await
-        .map_err(UpdateCampaignError::ActivateCampaign)?
-    } else {
-        tracing::debug!("Getting campaign positions from database");
-        let positions = db
-            .get_campaign_positions(&campaign)
-            .await
-            .map_err(UpdateCampaignError::GetPositions)?;
-
-        let pool_updates_from_timestamp = campaign
-            .updated_at
-            .ok_or(UpdateCampaignError::UndefinedUpdatedAt)?;
-
-        (pool_updates_from_timestamp, positions)
+    {
+        Ok(res) => res,
+        Err(err) => {
+            tracing::error!(
+                error = ?err,
+                "Could not fetch latest block number with reorg offset, skipping update cycle"
+            );
+            return;
+        }
     };
 
-    tracing::debug!(
-        positions_amount = positions.len(),
-        "Campaign positions fetched"
-    );
-
-    let rewards = db
-        .get_campaign_rewards(&campaign)
-        .await
-        .map_err(UpdateCampaignError::FetchRewards)?;
-    tracing::debug!(rewards_amount = rewards.len(), "Campaign rewards fetched");
-
-    let update_to = to_timestamp.min(campaign.to);
-
-    let updates = amm_subgraph_client
-        .fetch_pool_updates_in_range(
-            pool.address,
-            pool_updates_from_timestamp,
-            update_to,
-            whitelist.as_ref(),
-            blacklist.as_ref(),
+    if let Err(err) = try_join!(
+        index::index_campaigns(
+            params.db.clone(),
+            params.s3.clone(),
+            params.data_manager_client.clone(),
+            params.amm_subgraph_clients.clone(),
+            latest_valid_block.number.clone(),
+            params.metrom_subgraph_client.clone(),
         )
-        .await
-        .map_err(UpdateCampaignError::FetchUpdates)?;
-    tracing::debug!(from = %pool_updates_from_timestamp, to = %update_to, updates_amount = positions.len(), "Fetched update events in block range");
-
-    let mut updater = CampaignStateUpdater::new(campaign, pool, rewards, positions)
-        .map_err(UpdateCampaignError::NewCampaignStateUpdater)?;
-
-    for update in updates.into_iter() {
-        updater
-            .process_update(update)
-            .map_err(UpdateCampaignError::ProcessUpdate)?;
+        .map_err(InnerTaskError::Index),
+        process::process_campaigns(
+            params.db.clone(),
+            latest_valid_block.timestamp,
+            params.blocks_subgraph_client.clone(),
+            params.amm_subgraph_clients.clone(),
+        )
+        .map_err(InnerTaskError::Process)
+    ) {
+        tracing::error!("An error occurred in a campaigns indexing/processing task: {err:?}");
     }
-
-    let (updated_campaign, updated_pool, updated_positions, reward_assignments) = updater
-        .finalize(update_to)
-        .map_err(UpdateCampaignError::FinalizeError)?;
-
-    db.update_campaign(
-        &updated_campaign,
-        &updated_pool,
-        &updated_positions,
-        &reward_assignments,
-    )
-    .await
-    .map_err(UpdateCampaignError::UpdateDatabase)
-}
-
-#[derive(Error, Debug)]
-pub enum ActivateCampaignError {
-    #[error("Could not fetch campaign's activation block")]
-    FetchActivationBlock(#[source] FetchBlockAtError),
-    #[error("Could not fetch campaign pool's tick at activation block")]
-    FetchPoolTick(#[source] FetchPoolTickAtBlockError),
-    #[error("Could not fetch campaign positions at activation block")]
-    FetchPositions(#[source] FetchInitialCampaignPositionsError),
-}
-
-#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
-async fn activate_campaign<A: AmmSubgraph, B: BlocksSubgraph>(
-    campaign: &mut Campaign,
-    pool: &mut Pool,
-    whitelist: Option<&Whitelist>,
-    blacklist: Option<&Blacklist>,
-    amm_subgraph_client: Arc<A>,
-    blocks_subgraph_client: Arc<B>,
-) -> Result<(NaiveDateTime, Vec<Position>), ActivateCampaignError> {
-    tracing::info!("Activating campaign");
-
-    let campaign_activation_block = blocks_subgraph_client
-        .fetch_block_at(campaign.from)
-        .await
-        .map_err(ActivateCampaignError::FetchActivationBlock)?;
-
-    let pool_tick = amm_subgraph_client
-        .fetch_pool_tick_at_block(&pool.address, &campaign_activation_block.number)
-        .await
-        .map_err(ActivateCampaignError::FetchPoolTick)?;
-    tracing::debug!(
-        activation_block_number = %campaign_activation_block.number,
-        pool_tick = %pool_tick,
-        "Fetched pool tick at campaign's activation block",
-    );
-
-    let positions = amm_subgraph_client
-        .fetch_initial_campaign_positions(
-            campaign,
-            pool,
-            &campaign_activation_block.number,
-            whitelist,
-            blacklist,
-        )
-        .await
-        .map_err(ActivateCampaignError::FetchPositions)?;
-    tracing::debug!(
-        positions_amount = positions.len(),
-        "Fetched non-zero liquidity positions",
-    );
-
-    campaign.updated_at = Some(campaign.from);
-    pool.tick = Some(pool_tick);
-
-    Ok((campaign_activation_block.timestamp, positions))
 }

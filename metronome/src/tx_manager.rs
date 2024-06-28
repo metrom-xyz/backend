@@ -1,0 +1,676 @@
+use std::sync::Arc;
+
+use chrono::Utc;
+use ethers::{
+    middleware::signer::SignerMiddlewareError,
+    providers::{JsonRpcClient, Middleware, Provider, ProviderError},
+    signers::LocalWallet,
+    types::{transaction::eip2718::TypedTransaction, U64},
+};
+use futures::FutureExt;
+use metrom_commons::types::{Bytes32, Transaction, Tx};
+use thiserror::Error;
+use tokio::{sync::Mutex, task::JoinHandle};
+
+use crate::{
+    contract::metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
+    cron_scheduler::{CronScheduler, StartTaskError, TaskError},
+    db::{ReadDbError, UpdatedTransaction, WriteDbError},
+    types::{MetromContract, Signer},
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+
+#[derive(Error, Debug)]
+pub enum RefreshTransactionsError<C: JsonRpcClient + 'static> {
+    #[error("Could not fetch currently active transactions from database")]
+    GetTransactions(#[source] ReadDbError),
+    #[error("Could not fetch receipt for transaction {0}")]
+    GetTransactionReceipt(Bytes32, #[source] ProviderError),
+    #[error("No gas price available on transaction {0}")]
+    NoGasPrice(Bytes32),
+    #[error("Could not broadcast transaction with bumped gas price")]
+    SendTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
+    #[error("Could not update the database")]
+    UpdateDb(#[source] WriteDbError),
+}
+
+#[derive(Error, Debug)]
+pub enum SendTransactionsError<C: JsonRpcClient + 'static> {
+    #[error("Could not get initial transaction nonce")]
+    Refresh(#[source] RefreshTransactionsError<C>),
+    #[error("Could not get max nonce from the database")]
+    GetInitialNonce(#[source] ReadDbError),
+    #[error("Could not fill transaction")]
+    FillTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
+    #[error("Could not sign transaction")]
+    SignTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
+    #[error("Could not broadcast transaction")]
+    SendTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
+    #[error("Could not insert new transactions to database: ADDRESS IMMEDIATELY")]
+    Database(#[source] WriteDbError),
+}
+
+pub struct TxManager<C: JsonRpcClient + 'static> {
+    state_lock: Mutex<()>,
+    db: Db,
+    metrom_contract: Arc<MetromContract<C>>,
+    signer: Arc<Signer<C>>,
+    max_campaign_updates_per_tx: usize,
+    min_resubmission_time_seconds: i64,
+}
+
+impl<C: JsonRpcClient + 'static> TxManager<C> {
+    pub fn new(
+        db: Db,
+        metrom_contract: Arc<MetromContract<C>>,
+        signer: Arc<Signer<C>>,
+        max_campaign_updates_per_tx: usize,
+        min_resubmission_time_seconds: i64,
+    ) -> Self {
+        Self {
+            state_lock: Mutex::new(()),
+            db,
+            metrom_contract,
+            signer,
+            max_campaign_updates_per_tx,
+            min_resubmission_time_seconds,
+        }
+    }
+
+    pub fn start_background_checker(
+        self: Arc<Self>,
+        schedule: String,
+    ) -> Result<JoinHandle<Result<(), TaskError>>, StartTaskError> {
+        CronScheduler::start(schedule, (), move |_, _| {
+            let this = self.clone();
+            async move {
+                let _lock = this.state_lock.lock().await;
+                if let Err(err) = this.refresh_transactions().await {
+                    tracing::error!("Could not refresh transactions state: {err:?}");
+                }
+            }
+            .boxed()
+        })
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn refresh_transactions(&self) -> Result<(), RefreshTransactionsError<C>> {
+        let transactions = self
+            .db
+            .get_transactions_sorted_by_nonce()
+            .await
+            .map_err(RefreshTransactionsError::GetTransactions)?;
+
+        let now = Utc::now().naive_utc();
+        let mut deletable_transaction_hashes = vec![];
+        let mut updated_transaction = None;
+
+        for transaction in transactions.into_iter() {
+            if let Some(receipt) = self
+                .signer
+                .provider()
+                .get_transaction_receipt(transaction.hash.clone())
+                .await
+                .map_err(|err| {
+                    RefreshTransactionsError::GetTransactionReceipt(transaction.hash, err)
+                })?
+            {
+                if let Some(status) = receipt.status {
+                    if status == U64::zero() {
+                        tracing::error!(
+                            "Transaction with hash {} failed on-chain, not resumbitting",
+                            transaction.hash,
+                        );
+                    }
+                } else {
+                    tracing::error!(
+                        "Could not get status field from receipt of transaction with hash {}",
+                        transaction.hash,
+                    );
+                }
+                deletable_transaction_hashes.push(transaction.hash);
+            } else if (now - transaction.broadcasted_at).num_seconds()
+                >= self.min_resubmission_time_seconds
+            {
+                let mut raw_tx: TypedTransaction = transaction.body.0.into();
+
+                let previous_gas_price = raw_tx
+                    .gas_price()
+                    .ok_or(RefreshTransactionsError::NoGasPrice(transaction.hash))?;
+                raw_tx.set_gas_price(previous_gas_price * 11250 / 10000);
+
+                let tx_signature = self
+                    .signer
+                    .sign_transaction(&raw_tx, self.signer.address())
+                    .await
+                    .map_err(RefreshTransactionsError::SendTransaction)?;
+
+                match self
+                    .signer
+                    .send_raw_transaction(raw_tx.rlp_signed(&tx_signature))
+                    .await
+                {
+                    Ok(tx) => {
+                        updated_transaction = Some(UpdatedTransaction {
+                            old_hash: transaction.hash,
+                            new_hash: tx.tx_hash().into(),
+                            new_body: Tx(raw_tx.into()),
+                            broadcasted_at: Utc::now().naive_utc(),
+                        });
+                        break;
+                    }
+                    Err(err) => {
+                        if err.to_string().contains("nonce too low") {
+                            // ignore "nonce too low" errors because they
+                            // may happen if we try to broadcast a higher
+                            // gas price tx when one of the previous ones
+                            // was already mined
+                            deletable_transaction_hashes.push(transaction.hash);
+                            continue;
+                        } else {
+                            return Err(RefreshTransactionsError::SendTransaction(err));
+                        }
+                    }
+                };
+            } else {
+                break;
+            }
+        }
+
+        if !deletable_transaction_hashes.is_empty() || updated_transaction.is_some() {
+            self.db
+                .update_transactions(deletable_transaction_hashes, updated_transaction)
+                .await
+                .map_err(RefreshTransactionsError::UpdateDb)?;
+        }
+
+        Ok(())
+    }
+
+    async fn send_transactions(
+        &self,
+        raw_transactions: Vec<TypedTransaction>,
+    ) -> Result<(), SendTransactionsError<C>> {
+        let _lock = self.state_lock.lock().await;
+
+        self.refresh_transactions()
+            .await
+            .map_err(SendTransactionsError::Refresh)?;
+
+        let mut nonce = self
+            .db
+            .get_max_transactions_nonce()
+            .await
+            .map_err(SendTransactionsError::GetInitialNonce)?;
+
+        let mut transactions = vec![];
+        for mut raw_transaction in raw_transactions.into_iter() {
+            nonce = nonce + 1;
+            raw_transaction.set_nonce(nonce);
+
+            self.signer
+                .fill_transaction(&mut raw_transaction, None)
+                .await
+                .map_err(SendTransactionsError::FillTransaction)?;
+
+            let tx_signature = self
+                .signer
+                .sign_transaction(&raw_transaction, self.signer.address())
+                .await
+                .map_err(SendTransactionsError::SignTransaction)?;
+
+            let sent_tx = self
+                .signer
+                .send_raw_transaction(raw_transaction.rlp_signed(&tx_signature))
+                .await
+                .map_err(SendTransactionsError::SendTransaction)?;
+
+            transactions.push(Transaction {
+                hash: Bytes32(sent_tx.tx_hash().0),
+                nonce: nonce.into(),
+                body: Tx(raw_transaction.into()),
+                broadcasted_at: Utc::now().naive_utc(),
+            });
+        }
+
+        self.db
+            .insert_transactions(transactions)
+            .await
+            .map_err(SendTransactionsError::Database)?;
+
+        Ok(())
+    }
+
+    pub async fn update_campaigns(
+        &self,
+        updates: Vec<DistributeRewardsBundle>,
+    ) -> Result<(), SendTransactionsError<C>> {
+        self.send_transactions(
+            updates
+                .chunks(self.max_campaign_updates_per_tx)
+                .into_iter()
+                .map(|chunk| self.metrom_contract.distribute_rewards(chunk.to_vec()).tx)
+                .collect(),
+        )
+        .await
+    }
+
+    pub async fn update_whitelisted_reward_token_rates(
+        &self,
+        updates: Vec<SetMinimumRewardTokenRateBundle>,
+    ) -> Result<(), SendTransactionsError<C>> {
+        self.send_transactions(vec![
+            self.metrom_contract
+                .set_minimum_reward_token_rates(updates)
+                .tx,
+        ])
+        .await
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use ethers::{
+        middleware::SignerMiddleware,
+        providers::{JsonRpcError, MockProvider, MockResponse, RpcError},
+        types::{Block, FeeHistory, TransactionReceipt, TransactionRequest, H256, U256},
+        utils::hex::ToHexExt,
+    };
+    use metrom_commons::types::Address;
+
+    use crate::contract::Metrom;
+
+    use super::*;
+
+    fn get_signer(mocked_provider: Arc<Provider<MockProvider>>) -> Arc<Signer<MockProvider>> {
+        H256::random()
+            .encode_hex()
+            .parse::<LocalWallet>()
+            .map(|wallet| SignerMiddleware::new(mocked_provider.clone(), wallet))
+            .map(Arc::new)
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_refresh_transactions_nothing_in_queue() {
+        let mut db = Db::default();
+        let (provider, _client) = Provider::mocked();
+        let provider = Arc::new(provider);
+        let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+
+        db.expect_get_transactions_sorted_by_nonce()
+            .times(1)
+            .return_once(|| Ok(vec![]));
+
+        let manager = TxManager::new(
+            db,
+            Arc::new(metrom_contract),
+            get_signer(provider.clone()),
+            1,
+            0,
+        );
+
+        manager.refresh_transactions().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_refresh_transactions_one_in_queue_fails_get_receipt() {
+        let mut db = Db::default();
+        let (provider, client) = Provider::mocked();
+        let provider = Arc::new(provider);
+        let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+
+        let json_rpc_error = JsonRpcError {
+            code: 100010101010,
+            message: "Test purposes".into(),
+            data: None,
+        };
+        client.push_response(MockResponse::Error(json_rpc_error.clone()));
+
+        let tx_hash = Bytes32(H256::random().0);
+        db.expect_get_transactions_sorted_by_nonce()
+            .times(1)
+            .return_once(move || {
+                Ok(vec![Transaction {
+                    hash: tx_hash.clone(),
+                    nonce: 1,
+                    body: Tx(TransactionRequest {
+                        ..Default::default()
+                    }),
+                    broadcasted_at: Utc::now().naive_utc(),
+                }])
+            });
+
+        let manager = TxManager::new(
+            db,
+            Arc::new(metrom_contract),
+            get_signer(provider.clone()),
+            1,
+            0,
+        );
+
+        assert!(manager.refresh_transactions().await.is_err_and(|err| {
+            match err {
+                RefreshTransactionsError::GetTransactionReceipt(hash, err) => {
+                    let response = err.as_error_response().unwrap().clone();
+                    hash == tx_hash && response.code == json_rpc_error.code
+                }
+                _ => false,
+            }
+        }));
+    }
+
+    #[tokio::test]
+    async fn test_refresh_transactions_2_in_queue_second_fails_get_receipt() {
+        let mut db = Db::default();
+        let (provider, client) = Provider::mocked();
+        let provider = Arc::new(provider);
+        let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+
+        // second get receipt fails
+        let json_rpc_error = JsonRpcError {
+            code: 10001,
+            message: "Test purposes".into(),
+            data: None,
+        };
+        client.push_response(MockResponse::Error(json_rpc_error.clone()));
+
+        // first get receipt succeeds and marks the tx as confirmed on-chain
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&TransactionReceipt {
+                status: Some(U64::one()),
+                ..Default::default()
+            })
+            .unwrap(),
+        ));
+
+        let tx_hash = Bytes32(H256::random().0);
+        db.expect_get_transactions_sorted_by_nonce()
+            .times(1)
+            .return_once(move || {
+                Ok(vec![
+                    Transaction {
+                        hash: Bytes32(H256::random().0),
+                        nonce: 1,
+                        body: Tx(TransactionRequest {
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                    Transaction {
+                        hash: tx_hash.clone(),
+                        nonce: 1,
+                        body: Tx(TransactionRequest {
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                ])
+            });
+
+        let manager = TxManager::new(
+            db,
+            Arc::new(metrom_contract),
+            get_signer(provider.clone()),
+            1,
+            0,
+        );
+
+        assert!(manager.refresh_transactions().await.is_err_and(|err| {
+            match err {
+                RefreshTransactionsError::GetTransactionReceipt(hash, err) => {
+                    let response = err.as_error_response().unwrap().clone();
+                    hash == tx_hash && response.code == json_rpc_error.code
+                }
+                _ => false,
+            }
+        }));
+    }
+
+    #[tokio::test]
+    async fn test_refresh_transactions_1_in_queue_confirmed() {
+        let mut db = Db::default();
+        let (provider, client) = Provider::mocked();
+        let provider = Arc::new(provider);
+        let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+
+        // get receipt succeeds and marks the tx as confirmed on-chain
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&TransactionReceipt {
+                status: Some(U64::one()),
+                ..Default::default()
+            })
+            .unwrap(),
+        ));
+
+        let tx_hash = Bytes32(H256::random().0);
+        db.expect_get_transactions_sorted_by_nonce()
+            .times(1)
+            .return_once(move || {
+                Ok(vec![Transaction {
+                    hash: tx_hash.clone(),
+                    nonce: 1,
+                    body: Tx(TransactionRequest {
+                        ..Default::default()
+                    }),
+                    broadcasted_at: Utc::now().naive_utc(),
+                }])
+            });
+
+        db.expect_update_transactions()
+            .times(1)
+            .withf(move |deletable_hashes, updated| {
+                deletable_hashes.len() == 1
+                    && *deletable_hashes.first().unwrap() == tx_hash
+                    && updated.is_none()
+            })
+            .return_once(move |_, _| Ok(()));
+
+        let manager = TxManager::new(
+            db,
+            Arc::new(metrom_contract),
+            get_signer(provider.clone()),
+            1,
+            0,
+        );
+
+        manager.refresh_transactions().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_refresh_transactions_2_in_queue_one_confirmed() {
+        let mut db = Db::default();
+        let (provider, client) = Provider::mocked();
+        let provider = Arc::new(provider);
+        let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+
+        // mock the the bumped gas price tx send (by returning its hash)
+        let bumped_second_tx_hash = Bytes32(H256::random().0);
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&bumped_second_tx_hash.clone()).unwrap(),
+        ));
+
+        // second get receipt succeeds but returns none (tx not confirmed scenario)
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&None::<()>).unwrap(),
+        ));
+
+        // first get receipt succeeds and marks the tx as confirmed on-chain (whether it failed or not)
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&TransactionReceipt {
+                ..Default::default()
+            })
+            .unwrap(),
+        ));
+
+        let first_hash = Bytes32(H256::random().0);
+        let second_hash = Bytes32(H256::random().0);
+        let second_initial_gas_price = U256::from_dec_str("1000000000").unwrap();
+        db.expect_get_transactions_sorted_by_nonce()
+            .times(1)
+            .return_once(move || {
+                Ok(vec![
+                    Transaction {
+                        hash: first_hash.clone(),
+                        nonce: 0,
+                        body: Tx(TransactionRequest {
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                    Transaction {
+                        hash: second_hash.clone(),
+                        nonce: 1,
+                        body: Tx(TransactionRequest {
+                            gas_price: Some(second_initial_gas_price),
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                    Transaction {
+                        hash: Bytes32(H256::random().0),
+                        nonce: 1,
+                        body: Tx(TransactionRequest {
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                ])
+            });
+
+        db.expect_update_transactions()
+            .times(1)
+            .withf(move |deletable_hashes, updated| {
+                assert_eq!(deletable_hashes.len(), 1);
+                assert_eq!(*deletable_hashes.first().unwrap(), first_hash);
+                let updated = updated.as_ref().unwrap();
+                assert_eq!(updated.old_hash, second_hash);
+                assert_eq!(updated.new_hash, bumped_second_tx_hash);
+                assert_eq!(
+                    updated.new_body.gas_price.unwrap(),
+                    U256::from_dec_str("1125000000").unwrap()
+                );
+                true
+            })
+            .return_once(move |_, _| Ok(()));
+
+        let manager = TxManager::new(
+            db,
+            Arc::new(metrom_contract),
+            get_signer(provider.clone()),
+            1,
+            0,
+        );
+
+        manager.refresh_transactions().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_refresh_transactions_one_in_queue_not_enough_time_passed() {
+        let mut db = Db::default();
+        let (provider, client) = Provider::mocked();
+        let provider = Arc::new(provider);
+        let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+
+        // get receipt succeeds but returns none (tx not confirmed scenario)
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&None::<()>).unwrap(),
+        ));
+
+        let first_hash = Bytes32(H256::random().0);
+        db.expect_get_transactions_sorted_by_nonce()
+            .times(1)
+            .return_once(move || {
+                Ok(vec![Transaction {
+                    hash: first_hash.clone(),
+                    nonce: 0,
+                    body: Tx(TransactionRequest {
+                        ..Default::default()
+                    }),
+                    broadcasted_at: Utc::now().naive_utc(),
+                }])
+            });
+
+        let manager = TxManager::new(
+            db,
+            Arc::new(metrom_contract),
+            get_signer(provider.clone()),
+            1,
+            100000,
+        );
+
+        manager.refresh_transactions().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_send_transactions_single_no_previous() {
+        let mut db = Db::default();
+        let (provider, client) = Provider::mocked();
+        let provider = Arc::new(provider);
+        let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+
+        // mock the tx send by returning its hash
+        let sent_tx_hash = Bytes32(H256::random().0);
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&sent_tx_hash.clone()).unwrap(),
+        ));
+
+        // mock the estimate gas call
+        let sent_tx_gas = U256::from_dec_str("100000").unwrap();
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&sent_tx_gas.clone()).unwrap(),
+        ));
+
+        // mock the fee history call that is issued in order to set the fees
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&FeeHistory {
+                base_fee_per_gas: vec![],
+                gas_used_ratio: vec![],
+                oldest_block: U256::from_dec_str("1").unwrap(),
+                reward: vec![],
+            })
+            .unwrap(),
+        ));
+
+        // mock the get block call that is issued in order to set the fees
+        let mut block = Block::<H256>::default();
+        block.base_fee_per_gas = Some(U256::from_dec_str("10000000").unwrap());
+        client.push_response(MockResponse::Value(
+            serde_json::to_value(&block.clone()).unwrap(),
+        ));
+
+        db.expect_get_transactions_sorted_by_nonce()
+            .times(1)
+            .return_once(move || Ok(vec![]));
+
+        db.expect_get_max_transactions_nonce()
+            .times(1)
+            .return_once(move || Ok(2i32));
+
+        db.expect_insert_transactions()
+            .times(1)
+            .withf(move |inserted| {
+                assert_eq!(inserted.len(), 1);
+                let tx = inserted.first().unwrap();
+                assert_eq!(tx.hash, sent_tx_hash);
+                assert_eq!(tx.nonce, 3);
+                assert_eq!(tx.body.nonce, Some(U256::from_dec_str("3").unwrap()));
+                assert_eq!(tx.body.gas, Some(sent_tx_gas));
+                true
+            })
+            .return_once(move |_| Ok(()));
+
+        TxManager::new(
+            db,
+            Arc::new(metrom_contract),
+            get_signer(provider.clone()),
+            1,
+            100000,
+        )
+        .send_transactions(vec![TypedTransaction::default()])
+        .await
+        .unwrap();
+    }
+}

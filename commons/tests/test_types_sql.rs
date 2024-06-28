@@ -1,21 +1,25 @@
-mod context;
-
 use diesel::{
-    sql_types::{Bytea, Numeric},
-    IntoSql, PgConnection, RunQueryDsl,
+    sql_types::{Bytea, Jsonb, Numeric},
+    Connection, IntoSql, PgConnection, RunQueryDsl,
 };
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
-use metrom_commons::types::{Address, BigInt, BigUint, Bytes32, RawMerkleTree};
+use ethers::types::{NameOrAddress, TransactionRequest, H160, U256};
+use metrom_commons::types::{Address, BigInt, BigUint, Bytes32, RawMerkleTree, Tx};
 
-use context::Pg;
+use testcontainers::runners::AsyncRunner;
+use testcontainers_modules::postgres::Postgres;
 
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../migrations");
 
 #[tokio::test]
 async fn test_types_sql_serde() {
-    let pg = Pg::new().await;
-    let db = pg.create_database("types_sql_serde".into()).await;
-    let mut connection = db.connection();
+    let pg = Postgres::default().start().await.unwrap();
+    let mut connection = PgConnection::establish(&format!(
+        "postgres://postgres:postgres@{}:{}/postgres",
+        pg.get_host().await.unwrap(),
+        pg.get_host_port_ipv4(5432).await.unwrap()
+    ))
+    .unwrap();
 
     connection.run_pending_migrations(MIGRATIONS).unwrap();
 
@@ -23,6 +27,7 @@ async fn test_types_sql_serde() {
     test_bigint(&mut connection);
     test_biguint(&mut connection);
     test_raw_merkle_tree(&mut connection);
+    test_tx(&mut connection);
 }
 
 fn test_address(connection: &mut PgConnection) {
@@ -132,4 +137,18 @@ fn test_raw_merkle_tree(connection: &mut PgConnection) {
         .get_result::<RawMerkleTree>(connection)
         .unwrap();
     assert_eq!(from_db, value);
+}
+
+fn test_tx(connection: &mut PgConnection) {
+    let tx = TransactionRequest::pay(
+        NameOrAddress::Address(H160(Address::random().0)),
+        U256::from_dec_str("10000000").unwrap(),
+    );
+    let value = Tx(tx);
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Jsonb>())
+            .get_result::<Tx>(connection)
+            .unwrap(),
+        value
+    );
 }

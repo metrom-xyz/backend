@@ -1,6 +1,5 @@
 use std::{fmt::Debug, num::NonZeroU32, time::Duration};
 
-use async_trait::async_trait;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
     middleware::NoOpMiddleware,
@@ -11,8 +10,6 @@ use metrom_commons::{
     clients::get_retryable_http_client,
     types::{Bytes32, Leaf},
 };
-#[cfg(test)]
-use mockall::automock;
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -51,14 +48,6 @@ pub enum PersistLeavesError {
     Deserialize(#[source] reqwest::Error),
 }
 
-#[async_trait]
-#[cfg_attr(test, automock)]
-pub trait DataManager: Send + Sync + 'static {
-    async fn persist_hash(&self, hash: Bytes32) -> Result<(), PersistHashError>;
-
-    async fn persist_leaves(&self, leaves: &[Leaf]) -> Result<Bytes32, PersistLeavesError>;
-}
-
 pub struct DataManagerClient {
     url: reqwest::Url,
     bearer: String,
@@ -66,8 +55,9 @@ pub struct DataManagerClient {
     rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
 }
 
+#[cfg_attr(test, mockall::automock)]
 impl DataManagerClient {
-    pub async fn new<U: IntoUrl>(url: U, jwt: String) -> Result<Self, NewError> {
+    pub async fn new<U: IntoUrl + 'static>(url: U, jwt: String) -> Result<Self, NewError> {
         Ok(Self {
             url: url.into_url().map_err(NewError::Url)?,
             bearer: format!("Bearer {jwt}"),
@@ -78,11 +68,8 @@ impl DataManagerClient {
             )),
         })
     }
-}
 
-#[async_trait]
-impl DataManager for DataManagerClient {
-    async fn persist_hash(&self, hash: Bytes32) -> Result<(), PersistHashError> {
+    pub async fn persist_hash(&self, hash: Bytes32) -> Result<(), PersistHashError> {
         self.rate_limiter.until_ready().await;
         self.inner
             .post(
@@ -101,7 +88,7 @@ impl DataManager for DataManagerClient {
         Ok(())
     }
 
-    async fn persist_leaves(&self, leaves: &[Leaf]) -> Result<Bytes32, PersistLeavesError> {
+    pub async fn persist_leaves(&self, leaves: &[Leaf]) -> Result<Bytes32, PersistLeavesError> {
         self.rate_limiter.until_ready().await;
         Ok(self
             .inner

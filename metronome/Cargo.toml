@@ -4,7 +4,6 @@ version = "0.12.0"
 edition = "2021"
 
 [dependencies]
-async-trait = "0.1.80"
 aws-config = "1.5.1"
 aws-credential-types = { version = "1.2.0", features = ["hardcoded-credentials"] }
 aws-sdk-s3 = { version = "1.36.0", features = ["behavior-version-latest"] }
@@ -15,7 +14,7 @@ cynic = "3.7.3"
 diesel = { version = "2.1.6", features = ["postgres", "serde_json", "numeric", "chrono"] }
 diesel-async = { version = "0.4.1", features = ["postgres", "deadpool", "async-connection-wrapper"] }
 directories = "5.0.1"
-ethers = { version = "2.0.14", features = ["rustls"] }
+ethers = { version = "2.0.14", features = ["rustls", "abigen"] }
 futures = "0.3.30"
 governor = "0.6.3"
 lazy_static = "1.4.0"
@@ -42,8 +41,7 @@ url = "2.5.1"
 
 [build-dependencies]
 cynic-codegen = "3.7.3"
-ethers = { version = "2.0.14", features = ["abigen"] }
 
 [dev-dependencies]
-assert_matches = "1.5.0"
 mockall = "0.12.1"
+mockall_double = "0.3.1"

@@ -1,11 +1,7 @@
 use std::sync::Arc;
 
 use chrono::NaiveDateTime;
-use ethers::{
-    middleware::signer::SignerMiddlewareError,
-    providers::{Http, Middleware, Provider, ProviderError},
-    signers::LocalWallet,
-};
+use ethers::providers::JsonRpcClient;
 use metrom_commons::types::{
     claims_to_leaves, Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError,
     RawMerkleTree,
@@ -13,14 +9,16 @@ use metrom_commons::types::{
 use serde::Serialize;
 use thiserror::Error;
 use tokio::task::JoinSet;
-use tracing_futures::Instrument;
 
 use crate::{
-    contracts::metrom::DistributeRewardsBundle,
-    data_manager::{DataManager, PersistLeavesError},
-    db::{MetromDb, ReadDbError, WriteDbError},
-    types::{MetromContract, Signer},
+    contract::metrom::DistributeRewardsBundle,
+    data_manager::PersistLeavesError,
+    db::{ReadDbError, WriteDbError},
+    tx_manager::{SendTransactionsError, TxManager},
 };
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::{data_manager::DataManagerClient, db::Db};
 
 #[derive(Debug, Serialize)]
 pub struct WeightedLp {
@@ -29,26 +27,29 @@ pub struct WeightedLp {
 }
 
 #[derive(Error, Debug)]
-pub enum SnapshotError {
+pub enum SnapshotError<C: JsonRpcClient + 'static> {
     #[error("Could not get snapshottable campaigns from the database")]
     GetSnapshottableCampaigns(#[source] ReadDbError),
-    #[error("Could not send on-chain batch update tx")]
-    SendTx(#[source] SignerMiddlewareError<Arc<Provider<Http>>, LocalWallet>),
-    #[error("The on-chain batch update tx failed")]
-    Tx(#[source] ProviderError),
+    #[error("Could not update on-chain state")]
+    OnChain(#[source] SendTransactionsError<C>),
+}
+
+#[derive(Clone)]
+pub struct SnapshotCampaignsParams<C: JsonRpcClient + 'static> {
+    pub db: Db,
+    pub data_manager_client: Arc<DataManagerClient>,
+    pub tx_manager: Arc<TxManager<C>>,
 }
 
 #[tracing::instrument(skip_all, fields(snapshot_time))]
-pub async fn snapshot<D: MetromDb, DM: DataManager>(
+pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
     time: NaiveDateTime,
-    db: D,
-    data_manager_client: Arc<DM>,
-    metrom_contract: Arc<MetromContract>,
-    campaigns_updater_signer: Arc<Signer>,
-) -> Result<(), SnapshotError> {
+    params: Arc<SnapshotCampaignsParams<C>>,
+) -> Result<(), SnapshotError<C>> {
     tracing::info!("Running snapshotter");
 
-    let snapshottable_campaigns = db
+    let snapshottable_campaigns = params
+        .db
         .get_snapshottable_campaigns()
         .await
         .map_err(SnapshotError::GetSnapshottableCampaigns)?;
@@ -65,10 +66,12 @@ pub async fn snapshot<D: MetromDb, DM: DataManager>(
 
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
-        join_set.spawn(
-            snapshot_campaign(time, db.clone(), data_manager_client.clone(), campaign)
-                .in_current_span(),
-        );
+        join_set.spawn(snapshot_campaign(
+            time,
+            params.db.clone(),
+            params.data_manager_client.clone(),
+            campaign,
+        ));
     }
 
     let mut on_chain_updates = vec![];
@@ -99,15 +102,11 @@ pub async fn snapshot<D: MetromDb, DM: DataManager>(
     let on_chain_updates_len = on_chain_updates.len();
     if on_chain_updates_len > 0 {
         tracing::info!(amount = on_chain_updates_len, "Updating campaigns on-chain");
-        campaigns_updater_signer
-            .send_transaction(
-                metrom_contract.distribute_rewards(on_chain_updates).tx,
-                None,
-            )
+        params
+            .tx_manager
+            .update_campaigns(on_chain_updates)
             .await
-            .map_err(SnapshotError::SendTx)?
-            .await
-            .map_err(SnapshotError::Tx)?;
+            .map_err(SnapshotError::OnChain)?;
     } else {
         tracing::info!("No campaigns are in an on-chain updatable state, returning early");
     }
@@ -129,11 +128,10 @@ pub enum SnapshotCampaignError {
     UpdateDb(#[source] WriteDbError),
 }
 
-#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id, snapshot_time))]
-async fn snapshot_campaign<D: MetromDb, DM: DataManager>(
+async fn snapshot_campaign(
     time: NaiveDateTime,
-    db: D,
-    data_manager_client: Arc<DM>,
+    db: Db,
+    data_manager_client: Arc<DataManagerClient>,
     campaign: Campaign,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
     // in case the campaign is invalid we reimbourse its creator for
@@ -185,7 +183,6 @@ async fn snapshot_campaign<D: MetromDb, DM: DataManager>(
     db.update_snapshot(time, &campaign, claims, Some(merkle_tree))
         .await
         .map_err(SnapshotCampaignError::UpdateDb)?;
-    tracing::debug!("Updated campaign snapshot on the database");
 
     Ok(Some(on_chain_update))
 }

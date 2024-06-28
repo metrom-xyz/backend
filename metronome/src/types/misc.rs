@@ -2,20 +2,17 @@ use std::sync::Arc;
 
 use chrono::NaiveDateTime;
 use ethers::{
-    contract::Multicall,
-    middleware::SignerMiddleware,
-    providers::{Http, Provider},
-    signers::LocalWallet,
+    contract::Multicall, middleware::SignerMiddleware, providers::Provider, signers::LocalWallet,
 };
 use metrom_commons::types::{
     Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Pool, Reward, Whitelist,
 };
 
-use crate::contracts::metrom::Metrom;
+use crate::contract::metrom::Metrom;
 
-pub type Signer = SignerMiddleware<Arc<Provider<Http>>, LocalWallet>;
-pub type MetromContract = Metrom<Provider<Http>>;
-pub type MulticallContract = Multicall<Provider<Http>>;
+pub type Signer<C> = SignerMiddleware<Arc<Provider<C>>, LocalWallet>;
+pub type MetromContract<C> = Metrom<Provider<C>>;
+pub type MulticallContract<C> = Multicall<Provider<C>>;
 
 #[derive(Clone, Debug)]
 pub struct LightBlock {

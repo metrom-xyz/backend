@@ -1,33 +1,45 @@
-pub mod contracts;
+pub mod cron_scheduler;
 pub mod data_manager;
 pub mod db;
 pub mod s3;
 pub mod subgraph;
 pub mod tasks;
+pub mod tx_manager;
 pub mod types;
-pub mod utils;
+
+pub mod contract {
+    use ethers::contract::abigen;
+
+    abigen!(Metrom, "./abis/Metrom.json");
+}
 
 use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc};
 
-use cron::Schedule;
-use data_manager::DataManagerClient;
+use cron_scheduler::CronScheduler;
 use ethers::{
     contract::{Multicall, MulticallVersion},
     middleware::SignerMiddleware,
     providers::{Http, Provider},
     signers::{LocalWallet, Signer},
 };
+use futures::stream::{FuturesUnordered, StreamExt};
+use futures::FutureExt;
 use metrom_commons::{clients::defillama::DefiLlamaClient, traits::ToPrimitive};
-use s3::S3Client;
-use tokio::{sync::Mutex, task::JoinSet};
-use tracing_futures::Instrument;
+use tasks::{
+    SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
+};
+use tokio::sync::Mutex;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
+use tx_manager::TxManager;
 
+use crate::{contract::metrom::Metrom, types::Config};
+
+#[cfg_attr(test, mockall_double::double)]
 use crate::{
-    contracts::metrom::Metrom,
+    data_manager::DataManagerClient,
     db::Db,
+    s3::S3Client,
     subgraph::{AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient},
-    types::Config,
 };
 
 macro_rules! unwrap_res_or_exit_with_message {
@@ -95,7 +107,6 @@ async fn get_config() -> Config {
         tracing::error!("Could not convert config path to string")
     );
 
-    tracing::info!("Reading config at path {}", path);
     let file = unwrap_res_or_exit_with_message!(File::open(path), |err| tracing::error!(
         "Could not open config file at path {}: {:?}",
         path,
@@ -114,7 +125,6 @@ fn get_amm_subgraph_clients(
 ) -> HashMap<String, Arc<AmmSubgraphClient>> {
     let mut amm_subgraph_clients = HashMap::with_capacity(config.len());
 
-    tracing::info!("Getting AMM subgraph clients");
     for (amm, url) in config.into_iter() {
         let client = unwrap_res_or_exit_with_message!(
             AmmSubgraphClient::new(url.clone()).map(Arc::new),
@@ -184,101 +194,131 @@ pub async fn start() {
         )
         .await
         .map(|multicall| Arc::new(Mutex::new(multicall.version(MulticallVersion::Multicall3)))),
-        |err| tracing::error!("Could not build multicall: {:?}", err)
+        |err| tracing::error!("Could not build multicall: {err:?}")
     );
 
-    let campaigns_updater_wallet = unwrap_res_or_exit_with_message!(
+    let updater_signer = unwrap_res_or_exit_with_message!(
         config
             .metronome
-            .campaigns_updater_private_key
+            .tx_manager
+            .updater_private_key
             .parse::<LocalWallet>()
-            .map(|pk| pk.with_chain_id(config.metronome.chain_id.to_u64().unwrap())),
-        |err| tracing::error!("Could not parse campaigns updater private key: {:?}", err)
+            .map(|wallet| {
+                SignerMiddleware::new(
+                    rpc_provider.clone(),
+                    wallet.with_chain_id(config.metronome.chain_id.clone().to_u64().unwrap()),
+                )
+            })
+            .map(Arc::new),
+        |err| tracing::error!("Could not build updater signer: {err:?}")
     );
-
-    let campaigns_updater_signer = Arc::new(SignerMiddleware::new(
-        rpc_provider.clone(),
-        campaigns_updater_wallet,
-    ));
-
-    let rates_updater_wallet = unwrap_res_or_exit_with_message!(
-        config
-            .metronome
-            .rates_updater_private_key
-            .parse::<LocalWallet>()
-            .map(|pk| pk.with_chain_id(config.metronome.chain_id.to_u64().unwrap())),
-        |err| tracing::error!("Could not parse rates updater private key: {:?}", err)
-    );
-
-    let rates_updater_signer = Arc::new(SignerMiddleware::new(
-        rpc_provider.clone(),
-        rates_updater_wallet,
-    ));
 
     let blocks_subgraph_client = unwrap_res_or_exit_with_message!(
         BlocksSubgraphClient::new(config.metronome.subgraphs.blocks).map(Arc::new),
-        |err| tracing::error!(error = ?err, "Could not build blocks subgraph client")
+        |err| tracing::error!("Could not build blocks subgraph client: {err:?}")
     );
 
     let metrom_subgraph_client = unwrap_res_or_exit_with_message!(
         MetromSubgraphClient::new(config.metronome.subgraphs.metrom).map(Arc::new),
-        |err| tracing::error!(error = ?err, "Could not build Metrom subgraph client")
+        |err| tracing::error!("Could not build Metrom subgraph client: {err:?}")
     );
 
-    let campaigns_update_schedule = unwrap_res_or_exit_with_message!(
-        config.metronome.update_schedule.parse::<Schedule>(),
-        |err| tracing::error!(error = ?err, "Could not parse campaigns update schedule cron expression")
-    );
+    let mut tasks = FuturesUnordered::new();
 
-    let campaigns_snapshot_schedule = unwrap_res_or_exit_with_message!(
-        config.metronome.snapshot_schedule.parse::<Schedule>(),
-        |err| tracing::error!(error = ?err, "Could not parse campaigns snapshot schedule cron expression")
-    );
+    let tx_manager = Arc::new(TxManager::new(
+        db.clone(),
+        metrom_contract.clone(),
+        updater_signer,
+        config.metronome.tx_manager.max_campaign_updates_per_tx,
+        config.metronome.tx_manager.min_resubmission_time_seconds,
+    ));
+    tasks.push(unwrap_res_or_exit_with_message!(
+        tx_manager
+            .clone()
+            .start_background_checker(config.metronome.tx_manager.refresh_schedule),
+        |err| tracing::error!("Could not start tx manager background checker: {err:?}")
+    ));
 
-    let whitelisted_reward_token_rates_update_schedule = unwrap_res_or_exit_with_message!(
-        config
-            .metronome
-            .whitelisted_rewards
-            .update_schedule
-            .parse::<Schedule>(),
-        |err| tracing::error!(error = ?err, "Could not parse whitelisted reward token rates update schedule cron expression")
-    );
-
-    let mut join_set = JoinSet::new();
-
-    join_set.spawn(
-        tasks::update_campaigns(
-            db.clone(),
-            s3.clone(),
-            data_manager_client.clone(),
-            metrom_contract.clone(),
-            campaigns_updater_signer,
-            campaigns_update_schedule,
-            campaigns_snapshot_schedule,
-            config.metronome.reorg_offset,
-            blocks_subgraph_client,
-            metrom_subgraph_client,
-            amm_subgraph_clients,
+    let snapshot_campaigns_task = unwrap_res_or_exit_with_message!(
+        CronScheduler::new(
+            config.metronome.snapshot_schedule,
+            Arc::new(SnapshotCampaignsParams {
+                db: db.clone(),
+                data_manager_client: data_manager_client.clone(),
+                tx_manager: tx_manager.clone(),
+            }),
+            |execution_time, params| {
+                async move {
+                    if let Err(err) = tasks::snapshot_campaigns(execution_time.naive_utc(), params).await {
+                        tracing::error!(
+                            "An error occurred while executing a campaigns snapshotting task: {err:?}"
+                        )
+                    }
+                }
+                .boxed()
+            }
+        ).map(Mutex::new).map(Arc::new),
+        |err| tracing::error!(
+            "Could not setup cron-scheduled campaigns snapshotting task: {err:?}"
         )
-        .in_current_span(),
     );
 
-    join_set.spawn(
-        tasks::update_whitelisted_reward_tokens(
-            multicall_contract,
-            metrom_contract,
-            rates_updater_signer,
-            whitelisted_reward_token_rates_update_schedule,
-            Arc::new(config.metronome.whitelisted_rewards.tokens),
-            defillama_client,
-        )
-        .in_current_span(),
-    );
+    tasks.push(unwrap_res_or_exit_with_message!(
+        CronScheduler::start(
+            config.metronome.update_schedule,
+            UpdateCampaignsParams {
+                db: db.clone(),
+                s3: s3.clone(),
+                data_manager_client: data_manager_client.clone(),
+                reorg_offset: config.metronome.reorg_offset,
+                blocks_subgraph_client: blocks_subgraph_client.clone(),
+                metrom_subgraph_client: metrom_subgraph_client.clone(),
+                amm_subgraph_clients: amm_subgraph_clients.clone(),
+            },
+            move |_, params| {
+                let snapshot_campaigns_task = snapshot_campaigns_task.clone();
+                async move {
+                    tasks::update_campaigns(params).await;
+                    if let Err(err) = snapshot_campaigns_task.lock().await.run_if_allowed().await {
+                        tracing::error!(
+                            "An error occurred while running the campaigns snapshotting task if allowed by the cron expression: {err:?}"
+                        )
+                    }
+                }
+                .boxed()
+            }
+        ),
+        |err| tracing::error!("Could not start campaigns update task: {err:?}")
+    ));
 
-    while let Some(res) = join_set.join_next().await {
-        tracing::error!(
-            result = ?res,
-            "The chain watcher task unexpectedly stopped, address immediately"
-        );
+    tasks.push(unwrap_res_or_exit_with_message!(
+        CronScheduler::start(
+            config.metronome.whitelisted_rewards.update_schedule,
+            UpdateWhitelistedRewardTokenRatesParams {
+                multicall_contract,
+                metrom_contract: metrom_contract.clone(),
+                tx_manager: tx_manager.clone(),
+                whitelisted_reward_tokens: Arc::new(config.metronome.whitelisted_rewards.tokens),
+                defillama_client,
+            },
+            |_, params| {
+            async move {
+                if let Err(err) = tasks::update_whitelisted_reward_token_rates(
+                    params,
+                )
+                .await
+                {
+                    tracing::error!(
+                        "An error occurred while executing a whitelisted reward token rates update task: {err:?}"
+                    )
+                }
+            }
+            .boxed()
+        }),
+        |err| tracing::error!("Could not start campaigns update task: {err:?}")
+    ));
+
+    while let Some(res) = tasks.next().await {
+        tracing::error!("A task unexpectedly stopped, address immediately: {res:?}");
     }
 }

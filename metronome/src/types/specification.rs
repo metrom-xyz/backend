@@ -63,114 +63,114 @@ impl Specification {
     }
 }
 
-// #[cfg(test)]
-// mod test {
-//     use super::*;
+#[cfg(test)]
+mod test {
+    use super::*;
 
-//     #[test]
-//     fn test_validate() {
-//         // no fields
-//         assert!(Specification {
-//             whitelist: None,
-//             blacklist: None
-//         }
-//         .validate()
-//         .is_err_and(|err| matches!(err, ValidateSpecificationError::Empty)));
+    #[test]
+    fn test_validate() {
+        // no fields
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None
+        }
+        .validate()
+        .is_err_and(|err| matches!(err, ValidateSpecificationError::Empty)));
 
-//         // whitelist too long
-//         let whitelist_len = MAX_WHITELIST_LENGTH + 1;
-//         assert!(Specification {
-//             whitelist: Some(vec![Address::random(); whitelist_len]),
-//             blacklist: None
-//         }
-//         .validate()
-//         .is_err_and(|err| matches!(
-//             err,
-//             ValidateSpecificationError::WhitelistTooLong(whitelist_len)
-//         )));
+        // whitelist too long
+        let whitelist_len = MAX_WHITELIST_LENGTH + 1;
+        assert!(Specification {
+            whitelist: Some(vec![Address::random(); whitelist_len]),
+            blacklist: None
+        }
+        .validate()
+        .is_err_and(|err| matches!(
+            err,
+            ValidateSpecificationError::WhitelistTooLong(len) if len == whitelist_len
+        )));
 
-//         // blacklist too long
-//         let blacklist_len = MAX_BLACKLIST_LENGTH + 1;
-//         assert!(Specification {
-//             whitelist: None,
-//             blacklist: Some(vec![Address::random(); blacklist_len]),
-//         }
-//         .validate()
-//         .is_err_and(|err| matches!(
-//             err,
-//             ValidateSpecificationError::BlacklistTooLong(blacklist_len)
-//         )));
+        // blacklist too long
+        let blacklist_len = MAX_BLACKLIST_LENGTH + 1;
+        assert!(Specification {
+            whitelist: None,
+            blacklist: Some(vec![Address::random(); blacklist_len]),
+        }
+        .validate()
+        .is_err_and(|err| matches!(
+            err,
+            ValidateSpecificationError::BlacklistTooLong(len) if len == blacklist_len
+        )));
 
-//         // whitelist with duplicates
-//         let address = Address::random();
-//         let mut expected_whitelist = HashSet::new();
-//         expected_whitelist.insert(address);
+        // whitelist with duplicates
+        let address = Address::random();
+        let mut expected_whitelist = HashSet::new();
+        expected_whitelist.insert(address);
 
-//         assert_eq!(
-//             Specification {
-//                 whitelist: Some(vec![address, address]),
-//                 blacklist: None
-//             }
-//             .validate()
-//             .unwrap(),
-//             ValidatedSpecification {
-//                 whitelist: Some(expected_whitelist),
-//                 blacklist: None
-//             }
-//         );
+        assert_eq!(
+            Specification {
+                whitelist: Some(vec![address, address]),
+                blacklist: None
+            }
+            .validate()
+            .unwrap(),
+            ValidatedSpecification {
+                whitelist: Some(expected_whitelist),
+                blacklist: None
+            }
+        );
 
-//         // blacklist with duplicates
-//         let address = Address::random();
-//         let mut expected_blacklist = HashSet::new();
-//         expected_blacklist.insert(address);
+        // blacklist with duplicates
+        let address = Address::random();
+        let mut expected_blacklist = HashSet::new();
+        expected_blacklist.insert(address);
 
-//         assert_eq!(
-//             Specification {
-//                 whitelist: None,
-//                 blacklist: Some(vec![address, address])
-//             }
-//             .validate()
-//             .unwrap(),
-//             ValidatedSpecification {
-//                 whitelist: None,
-//                 blacklist: Some(expected_blacklist)
-//             }
-//         );
+        assert_eq!(
+            Specification {
+                whitelist: None,
+                blacklist: Some(vec![address, address])
+            }
+            .validate()
+            .unwrap(),
+            ValidatedSpecification {
+                whitelist: None,
+                blacklist: Some(expected_blacklist)
+            }
+        );
 
-//         // valid whitelist
-//         let address = Address::random();
-//         let mut expected_whitelist = HashSet::new();
-//         expected_whitelist.insert(address);
+        // valid whitelist
+        let address = Address::random();
+        let mut expected_whitelist = HashSet::new();
+        expected_whitelist.insert(address);
 
-//         assert_eq!(
-//             Specification {
-//                 whitelist: Some(vec![address]),
-//                 blacklist: None
-//             }
-//             .validate()
-//             .unwrap(),
-//             ValidatedSpecification {
-//                 whitelist: Some(expected_whitelist),
-//                 blacklist: None
-//             }
-//         );
+        assert_eq!(
+            Specification {
+                whitelist: Some(vec![address]),
+                blacklist: None
+            }
+            .validate()
+            .unwrap(),
+            ValidatedSpecification {
+                whitelist: Some(expected_whitelist),
+                blacklist: None
+            }
+        );
 
-//         // valid blacklist
-//         let address = Address::random();
-//         let mut expected_blacklist = HashSet::new();
-//         expected_blacklist.insert(address);
+        // valid blacklist
+        let address = Address::random();
+        let mut expected_blacklist = HashSet::new();
+        expected_blacklist.insert(address);
 
-//         assert_eq!(
-//             Specification {
-//                 whitelist: None,
-//                 blacklist: Some(vec![address])
-//             }
-//             .validate()
-//             .unwrap(),
-//             ValidatedSpecification {
-//                 whitelist: None,
-//                 blacklist: Some(expected_blacklist)
-//             }
-//         );
-//     }
-// }
+        assert_eq!(
+            Specification {
+                whitelist: None,
+                blacklist: Some(vec![address])
+            }
+            .validate()
+            .unwrap(),
+            ValidatedSpecification {
+                whitelist: None,
+                blacklist: Some(expected_blacklist)
+            }
+        );
+    }
+}

@@ -82,6 +82,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    transactions (hash) {
+        hash -> Bytea,
+        nonce -> Int4,
+        body -> Jsonb,
+        broadcasted_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     whitelists (campaign_id) {
         campaign_id -> Bytea,
         list -> Array<Bytea>,
@@ -107,5 +116,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     pools,
     positions,
     rewards,
+    transactions,
     whitelists,
 );

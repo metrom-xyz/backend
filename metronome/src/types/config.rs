@@ -25,6 +25,14 @@ pub struct S3Config {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+pub struct TxManagerConfig {
+    pub refresh_schedule: String,
+    pub min_resubmission_time_seconds: i64,
+    pub max_campaign_updates_per_tx: usize,
+    pub updater_private_key: String,
+}
+
+#[derive(Debug, Deserialize, Clone)]
 pub struct SubgraphsConfig {
     pub blocks: String,
     pub metrom: String,
@@ -55,8 +63,7 @@ pub struct MetronomeConfig {
     pub reorg_offset: BigUint,
     pub rpc_url: String,
     pub metrom_contract_address: Address,
-    pub campaigns_updater_private_key: String,
-    pub rates_updater_private_key: String,
+    pub tx_manager: TxManagerConfig,
     pub subgraphs: SubgraphsConfig,
     pub whitelisted_rewards: WhitelistedRewardsConfig,
 }
