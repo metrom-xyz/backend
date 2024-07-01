@@ -27,11 +27,11 @@ pub struct WeightedLp {
 }
 
 #[derive(Error, Debug)]
-pub enum SnapshotError<C: JsonRpcClient + 'static> {
+pub enum SnapshotError {
     #[error("Could not get snapshottable campaigns from the database")]
     GetSnapshottableCampaigns(#[source] ReadDbError),
     #[error("Could not update on-chain state")]
-    OnChain(#[source] SendTransactionsError<C>),
+    OnChain(#[source] SendTransactionsError),
 }
 
 #[derive(Clone)]
@@ -45,7 +45,7 @@ pub struct SnapshotCampaignsParams<C: JsonRpcClient + 'static> {
 pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
     time: NaiveDateTime,
     params: Arc<SnapshotCampaignsParams<C>>,
-) -> Result<(), SnapshotError<C>> {
+) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
     let snapshottable_campaigns = params

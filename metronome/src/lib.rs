@@ -18,13 +18,12 @@ use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc};
 use cron_scheduler::CronScheduler;
 use ethers::{
     contract::{Multicall, MulticallVersion},
-    middleware::SignerMiddleware,
     providers::{Http, Provider},
-    signers::{LocalWallet, Signer},
+    signers::LocalWallet,
 };
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
-use metrom_commons::{clients::defillama::DefiLlamaClient, traits::ToPrimitive};
+use metrom_commons::clients::defillama::DefiLlamaClient;
 use tasks::{
     SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
 };
@@ -197,19 +196,12 @@ pub async fn start() {
         |err| tracing::error!("Could not build multicall: {err:?}")
     );
 
-    let updater_signer = unwrap_res_or_exit_with_message!(
+    let updater_wallet = unwrap_res_or_exit_with_message!(
         config
             .metronome
             .tx_manager
             .updater_private_key
-            .parse::<LocalWallet>()
-            .map(|wallet| {
-                SignerMiddleware::new(
-                    rpc_provider.clone(),
-                    wallet.with_chain_id(config.metronome.chain_id.clone().to_u64().unwrap()),
-                )
-            })
-            .map(Arc::new),
+            .parse::<LocalWallet>(),
         |err| tracing::error!("Could not build updater signer: {err:?}")
     );
 
@@ -227,8 +219,9 @@ pub async fn start() {
 
     let tx_manager = Arc::new(TxManager::new(
         db.clone(),
+        rpc_provider.clone(),
+        updater_wallet,
         metrom_contract.clone(),
-        updater_signer,
         config.metronome.tx_manager.max_campaign_updates_per_tx,
         config.metronome.tx_manager.min_resubmission_time_seconds,
     ));
