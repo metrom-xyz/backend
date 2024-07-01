@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use ethers::{
-    middleware::Middleware,
+    middleware::{signer::SignerMiddlewareError, Middleware},
     providers::{JsonRpcClient, Provider, ProviderError},
-    signers::{LocalWallet, Signer, WalletError},
+    signers::LocalWallet,
     types::{transaction::eip2718::TypedTransaction, U64},
 };
 use futures::FutureExt;
@@ -16,14 +16,14 @@ use crate::{
     contract::metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
     cron_scheduler::{CronScheduler, StartTaskError, TaskError},
     db::{ReadDbError, UpdatedTransaction, WriteDbError},
-    types::MetromContract,
+    types::{MetromContract, MetromSigner},
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
 #[derive(Error, Debug)]
-pub enum RefreshTransactionsError {
+pub enum RefreshTransactionsError<C: JsonRpcClient + 'static> {
     #[error("Could not fetch currently active transactions from database")]
     GetTransactions(#[source] ReadDbError),
     #[error("Could not fetch receipt for transaction {0}")]
@@ -31,27 +31,27 @@ pub enum RefreshTransactionsError {
     #[error("No gas price available on transaction {0}")]
     NoGasPrice(Bytes32),
     #[error("Could not sign transaction with bumped gas price")]
-    SignTransaction(#[source] WalletError),
+    SignTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
     #[error("Could not broadcast transaction with bumped gas price")]
-    SendTransaction(#[source] ProviderError),
+    SendTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
     #[error("Could not update the database")]
     UpdateDb(#[source] WriteDbError),
 }
 
 #[derive(Error, Debug)]
-pub enum SendTransactionsError {
+pub enum SendTransactionsError<C: JsonRpcClient + 'static> {
     #[error("Could not get max nonce from the database")]
     GetDatabaseNonce(#[source] ReadDbError),
     #[error("Could not current nonce from the blockchain")]
-    GetOnChainNonce(#[source] ProviderError),
+    GetOnChainNonce(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
     #[error("Could not convert on-chain nonce from u256 to i32: {0}")]
     ConvertOnChainNonce(String),
     #[error("Could not fill transaction")]
-    FillTransaction(#[source] ProviderError),
+    FillTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
     #[error("Could not sign transaction")]
-    SignTransaction(#[source] WalletError),
+    SignTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
     #[error("Could not broadcast transaction")]
-    SendTransaction(#[source] ProviderError),
+    SendTransaction(#[source] SignerMiddlewareError<Arc<Provider<C>>, LocalWallet>),
     #[error("Could not insert new transactions to database: ADDRESS IMMEDIATELY")]
     Database(#[source] WriteDbError),
 }
@@ -59,8 +59,7 @@ pub enum SendTransactionsError {
 pub struct TxManager<C: JsonRpcClient + 'static> {
     state_lock: Arc<Mutex<()>>,
     db: Db,
-    rpc_provider: Arc<Provider<C>>,
-    signer: LocalWallet,
+    updater_client: MetromSigner<C>,
     metrom_contract: Arc<MetromContract<C>>,
     max_campaign_updates_per_tx: usize,
     min_resubmission_time_seconds: i64,
@@ -69,8 +68,7 @@ pub struct TxManager<C: JsonRpcClient + 'static> {
 impl<C: JsonRpcClient + 'static> TxManager<C> {
     pub fn new(
         db: Db,
-        rpc_provider: Arc<Provider<C>>,
-        signer: LocalWallet,
+        updater_client: MetromSigner<C>,
         metrom_contract: Arc<MetromContract<C>>,
         max_campaign_updates_per_tx: usize,
         min_resubmission_time_seconds: i64,
@@ -78,8 +76,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         Self {
             state_lock: Arc::new(Mutex::new(())),
             db,
-            rpc_provider,
-            signer,
+            updater_client,
             metrom_contract,
             max_campaign_updates_per_tx,
             min_resubmission_time_seconds,
@@ -102,7 +99,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
     }
 
     #[tracing::instrument(skip_all)]
-    async fn refresh_transactions(&self) -> Result<(), RefreshTransactionsError> {
+    async fn refresh_transactions(&self) -> Result<(), RefreshTransactionsError<C>> {
         let transactions = self
             .db
             .get_transactions_sorted_by_nonce()
@@ -120,7 +117,8 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
         for transaction in transactions.into_iter() {
             if let Some(receipt) = self
-                .rpc_provider
+                .updater_client
+                .provider()
                 .get_transaction_receipt(transaction.hash)
                 .await
                 .map_err(|err| {
@@ -164,13 +162,13 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
                 );
 
                 let tx_signature = self
-                    .signer
-                    .sign_transaction(&raw_tx)
+                    .updater_client
+                    .sign_transaction(&raw_tx, self.updater_client.address())
                     .await
                     .map_err(RefreshTransactionsError::SignTransaction)?;
 
                 match self
-                    .rpc_provider
+                    .updater_client
                     .send_raw_transaction(raw_tx.rlp_signed(&tx_signature))
                     .await
                 {
@@ -224,7 +222,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
     async fn send_transactions(
         &self,
         raw_transactions: Vec<TypedTransaction>,
-    ) -> Result<(), SendTransactionsError> {
+    ) -> Result<(), SendTransactionsError<C>> {
         let _lock = self.state_lock.lock().await;
 
         let nonce = self
@@ -236,49 +234,47 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
             nonce
         } else {
             let nonce = self
-                .rpc_provider
-                .get_transaction_count(self.signer.address(), None)
+                .updater_client
+                .get_transaction_count(self.updater_client.address(), None)
                 .await
                 .map_err(SendTransactionsError::GetOnChainNonce)?;
             i32::try_from(nonce)
                 .map_err(|err| SendTransactionsError::ConvertOnChainNonce(err.into()))?
         };
 
-        let mut transactions = vec![];
         for mut raw_transaction in raw_transactions.into_iter() {
-            nonce += 1;
             raw_transaction.set_nonce(nonce);
-            raw_transaction.set_from(self.signer.address());
+            nonce += 1;
 
-            self.rpc_provider
+            self.updater_client
                 .fill_transaction(&mut raw_transaction, None)
                 .await
                 .map_err(SendTransactionsError::FillTransaction)?;
 
             let tx_signature = self
-                .signer
-                .sign_transaction(&raw_transaction)
+                .updater_client
+                .sign_transaction(&raw_transaction, self.updater_client.address())
                 .await
                 .map_err(SendTransactionsError::SignTransaction)?;
 
             let sent_tx = self
-                .rpc_provider
+                .updater_client
                 .send_raw_transaction(raw_transaction.rlp_signed(&tx_signature))
                 .await
                 .map_err(SendTransactionsError::SendTransaction)?;
 
-            transactions.push(Transaction {
-                hash: Bytes32(sent_tx.tx_hash().0),
-                nonce,
-                body: Tx(raw_transaction.into()),
-                broadcasted_at: Utc::now().naive_utc(),
-            });
-        }
+            self.db
+                .insert_transaction(Transaction {
+                    hash: Bytes32(sent_tx.tx_hash().0),
+                    nonce,
+                    body: Tx(raw_transaction.into()),
+                    broadcasted_at: Utc::now().naive_utc(),
+                })
+                .await
+                .map_err(SendTransactionsError::Database)?;
 
-        self.db
-            .insert_transactions(transactions)
-            .await
-            .map_err(SendTransactionsError::Database)?;
+            tracing::info!("Tx with hash 0x{:x} acknowledged", sent_tx.tx_hash());
+        }
 
         Ok(())
     }
@@ -286,7 +282,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
     pub async fn update_campaigns(
         &self,
         updates: Vec<DistributeRewardsBundle>,
-    ) -> Result<(), SendTransactionsError> {
+    ) -> Result<(), SendTransactionsError<C>> {
         self.send_transactions(
             updates
                 .chunks(self.max_campaign_updates_per_tx)
@@ -299,7 +295,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
     pub async fn update_whitelisted_reward_token_rates(
         &self,
         updates: Vec<SetMinimumRewardTokenRateBundle>,
-    ) -> Result<(), SendTransactionsError> {
+    ) -> Result<(), SendTransactionsError<C>> {
         self.send_transactions(vec![
             self.metrom_contract
                 .set_minimum_reward_token_rates(updates)
@@ -312,7 +308,8 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 #[cfg(test)]
 mod test {
     use ethers::{
-        providers::{JsonRpcError, MockResponse, RpcError},
+        middleware::SignerMiddleware,
+        providers::{JsonRpcError, MockProvider, MockResponse, RpcError},
         types::{Block, FeeHistory, TransactionReceipt, TransactionRequest, H256, U256},
         utils::hex::ToHexExt,
     };
@@ -321,6 +318,14 @@ mod test {
     use crate::contract::Metrom;
 
     use super::*;
+
+    fn get_signer(mocked_provider: Arc<Provider<MockProvider>>) -> MetromSigner<MockProvider> {
+        H256::random()
+            .encode_hex()
+            .parse::<LocalWallet>()
+            .map(|wallet| SignerMiddleware::new(mocked_provider.clone(), wallet))
+            .unwrap()
+    }
 
     #[tokio::test]
     async fn test_refresh_transactions_nothing_in_queue() {
@@ -335,8 +340,7 @@ mod test {
 
         let manager = TxManager::new(
             db,
-            provider,
-            H256::random().encode_hex().parse::<LocalWallet>().unwrap(),
+            get_signer(provider.clone()),
             Arc::new(metrom_contract),
             1,
             0,
@@ -375,8 +379,7 @@ mod test {
 
         let manager = TxManager::new(
             db,
-            provider,
-            H256::random().encode_hex().parse::<LocalWallet>().unwrap(),
+            get_signer(provider.clone()),
             Arc::new(metrom_contract),
             1,
             0,
@@ -443,8 +446,7 @@ mod test {
 
         let manager = TxManager::new(
             db,
-            provider,
-            H256::random().encode_hex().parse::<LocalWallet>().unwrap(),
+            get_signer(provider.clone()),
             Arc::new(metrom_contract),
             1,
             0,
@@ -502,8 +504,7 @@ mod test {
 
         let manager = TxManager::new(
             db,
-            provider,
-            H256::random().encode_hex().parse::<LocalWallet>().unwrap(),
+            get_signer(provider.clone()),
             Arc::new(metrom_contract),
             1,
             0,
@@ -591,8 +592,7 @@ mod test {
 
         let manager = TxManager::new(
             db,
-            provider,
-            H256::random().encode_hex().parse::<LocalWallet>().unwrap(),
+            get_signer(provider.clone()),
             Arc::new(metrom_contract),
             1,
             0,
@@ -629,8 +629,7 @@ mod test {
 
         let manager = TxManager::new(
             db,
-            provider,
-            H256::random().encode_hex().parse::<LocalWallet>().unwrap(),
+            get_signer(provider.clone()),
             Arc::new(metrom_contract),
             1,
             100000,
@@ -680,11 +679,9 @@ mod test {
             .times(1)
             .return_once(move || Ok(Some(2i32)));
 
-        db.expect_insert_transactions()
+        db.expect_insert_transaction()
             .times(1)
-            .withf(move |inserted| {
-                assert_eq!(inserted.len(), 1);
-                let tx = inserted.first().unwrap();
+            .withf(move |tx| {
                 assert_eq!(tx.hash, sent_tx_hash);
                 assert_eq!(tx.nonce, 3);
                 assert_eq!(tx.body.nonce, Some(U256::from_dec_str("3").unwrap()));
@@ -695,8 +692,7 @@ mod test {
 
         TxManager::new(
             db,
-            provider,
-            H256::random().encode_hex().parse::<LocalWallet>().unwrap(),
+            get_signer(provider.clone()),
             Arc::new(metrom_contract),
             1,
             100000,

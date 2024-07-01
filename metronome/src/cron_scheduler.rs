@@ -60,11 +60,11 @@ where
                 }
                 .next()
                 .ok_or(TaskError::Upcoming)?;
-                let wait_seconds = execution_time
+                let wait_millis = execution_time
                     .signed_duration_since(Utc::now())
-                    .num_seconds();
-                if wait_seconds > 0 {
-                    sleep(Duration::from_secs(wait_seconds as u64)).await;
+                    .num_milliseconds();
+                if wait_millis > 0 {
+                    sleep(Duration::from_millis(wait_millis as u64)).await;
                 }
                 task(execution_time, params.clone()).await;
                 last_execution_time = Some(execution_time);

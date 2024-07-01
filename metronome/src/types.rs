@@ -20,7 +20,7 @@ pub use misc::MulticallContract;
 pub use misc::PoolUpdate;
 pub use misc::PoolUpdatePayload;
 pub use misc::PositionUpdate;
-pub use misc::Signer;
+pub use misc::MetromSigner;
 pub use misc::TickUpdate;
 
 pub use specification::Specification;

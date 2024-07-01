@@ -18,6 +18,7 @@ use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc};
 use cron_scheduler::CronScheduler;
 use ethers::{
     contract::{Multicall, MulticallVersion},
+    middleware::MiddlewareBuilder,
     providers::{Http, Provider},
     signers::{LocalWallet, Signer},
 };
@@ -196,18 +197,21 @@ pub async fn start() {
         |err| tracing::error!("Could not build multicall: {err:?}")
     );
 
-    let updater_wallet = unwrap_res_or_exit_with_message!(
+    let updater_client = unwrap_res_or_exit_with_message!(
         config
             .metronome
             .tx_manager
             .updater_private_key
             .parse::<LocalWallet>()
-            .map(|wallet| wallet.with_chain_id(config.metronome.chain_id.to_u64().unwrap())),
+            .map(|wallet| {
+                let wallet = wallet.with_chain_id(config.metronome.chain_id.to_u64().unwrap());
+                rpc_provider.clone().with_signer(wallet)
+            }),
         |err| tracing::error!("Could not build updater signer: {err:?}")
     );
     tracing::info!(
-        "Submitting update transactions from address 0x{}",
-        updater_wallet.address()
+        "Submitting update transactions from address 0x{:x}",
+        updater_client.address()
     );
 
     let blocks_subgraph_client = unwrap_res_or_exit_with_message!(
@@ -224,8 +228,7 @@ pub async fn start() {
 
     let tx_manager = Arc::new(TxManager::new(
         db.clone(),
-        rpc_provider.clone(),
-        updater_wallet,
+        updater_client,
         metrom_contract.clone(),
         config.metronome.tx_manager.max_campaign_updates_per_tx,
         config.metronome.tx_manager.min_resubmission_time_seconds,

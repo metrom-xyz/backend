@@ -535,9 +535,9 @@ impl Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    pub async fn insert_transactions(
+    pub async fn insert_transaction(
         &self,
-        new_transactions: Vec<Transaction>,
+        new_transaction: Transaction,
     ) -> Result<(), WriteDbError> {
         let mut connection = self
             .connection_pool
@@ -546,7 +546,7 @@ impl Db {
             .map_err(WriteDbError::Connect)?;
 
         diesel::insert_into(transactions::table)
-            .values(new_transactions)
+            .values(new_transaction)
             .execute(&mut connection)
             .await
             .map_err(WriteDbError::Write)?;
@@ -616,9 +616,9 @@ mockall::mock! {
 
         pub async fn get_max_transactions_nonce(&self) -> Result<Option<i32>, ReadDbError>;
 
-        pub async fn insert_transactions(
+        pub async fn insert_transaction(
             &self,
-            new_transactions: Vec<Transaction>,
+            new_transaction: Transaction,
         ) -> Result<(), WriteDbError>;
     }
 

@@ -10,7 +10,7 @@ use metrom_commons::types::{
 
 use crate::contract::metrom::Metrom;
 
-pub type Signer<C> = SignerMiddleware<Arc<Provider<C>>, LocalWallet>;
+pub type MetromSigner<C> = SignerMiddleware<Arc<Provider<C>>, LocalWallet>;
 pub type MetromContract<C> = Metrom<Provider<C>>;
 pub type MulticallContract<C> = Multicall<Provider<C>>;
 

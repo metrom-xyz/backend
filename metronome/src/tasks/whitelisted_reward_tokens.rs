@@ -35,7 +35,7 @@ pub enum UpdateError<C: JsonRpcClient + 'static> {
     #[error("Could not get current on-chain rate at index {0}")]
     GetCurrentRateAtIndex(usize),
     #[error("Could not update on-chain state")]
-    OnChain(#[source] SendTransactionsError),
+    OnChain(#[source] SendTransactionsError<C>),
 }
 
 #[derive(Clone)]
