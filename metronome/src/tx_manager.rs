@@ -225,12 +225,12 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
     ) -> Result<(), SendTransactionsError<C>> {
         let _lock = self.state_lock.lock().await;
 
-        let nonce = self
+        let mut nonce: i32 = if let Some(nonce) = self
             .db
             .get_max_transactions_nonce()
             .await
-            .map_err(SendTransactionsError::GetDatabaseNonce)?;
-        let mut nonce: i32 = if let Some(nonce) = nonce {
+            .map_err(SendTransactionsError::GetDatabaseNonce)?
+        {
             nonce + 1
         } else {
             let nonce = self
@@ -244,7 +244,6 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
         for mut raw_transaction in raw_transactions.into_iter() {
             raw_transaction.set_nonce(nonce);
-            nonce += 1;
 
             self.updater_client
                 .fill_transaction(&mut raw_transaction, None)
@@ -273,6 +272,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
                 .await
                 .map_err(SendTransactionsError::Database)?;
 
+            nonce += 1;
             tracing::info!("Tx with hash 0x{:x} acknowledged", sent_tx.tx_hash());
         }
 
