@@ -19,7 +19,7 @@ use cron_scheduler::CronScheduler;
 use ethers::{
     contract::{Multicall, MulticallVersion},
     providers::{Http, Provider},
-    signers::LocalWallet,
+    signers::{LocalWallet, Signer},
 };
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
@@ -203,6 +203,10 @@ pub async fn start() {
             .updater_private_key
             .parse::<LocalWallet>(),
         |err| tracing::error!("Could not build updater signer: {err:?}")
+    );
+    tracing::info!(
+        "Submitting update transactions from address 0x{}",
+        updater_wallet.address()
     );
 
     let blocks_subgraph_client = unwrap_res_or_exit_with_message!(

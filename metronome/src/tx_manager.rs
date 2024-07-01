@@ -248,6 +248,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
         for mut raw_transaction in raw_transactions.into_iter() {
             nonce += 1;
             raw_transaction.set_nonce(nonce);
+            raw_transaction.set_from(self.signer.address());
 
             self.rpc_provider
                 .fill_transaction(&mut raw_transaction, None)
