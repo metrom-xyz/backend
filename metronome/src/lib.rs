@@ -23,7 +23,7 @@ use ethers::{
 };
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
-use metrom_commons::clients::defillama::DefiLlamaClient;
+use metrom_commons::{clients::defillama::DefiLlamaClient, traits::ToPrimitive};
 use tasks::{
     SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
 };
@@ -201,7 +201,8 @@ pub async fn start() {
             .metronome
             .tx_manager
             .updater_private_key
-            .parse::<LocalWallet>(),
+            .parse::<LocalWallet>()
+            .map(|wallet| wallet.with_chain_id(config.metronome.chain_id.to_u64().unwrap())),
         |err| tracing::error!("Could not build updater signer: {err:?}")
     );
     tracing::info!(
