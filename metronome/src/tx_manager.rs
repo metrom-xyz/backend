@@ -231,7 +231,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
             .await
             .map_err(SendTransactionsError::GetDatabaseNonce)?;
         let mut nonce: i32 = if let Some(nonce) = nonce {
-            nonce
+            nonce + 1
         } else {
             let nonce = self
                 .updater_client
