@@ -475,15 +475,10 @@ impl Db {
                     if let Some(updated_at) = campaign.updated_at {
                         if updated_at == campaign.to {
                             // the campaign was finalized, we can AT LEAST remove the ongoing reward
-                            // assignments and the positions
+                            // assignments
 
                             diesel::delete(ongoing_reward_assignments::table)
                                 .filter(ongoing_reward_assignments::campaign_id.eq(&campaign.id))
-                                .execute(tx_connection)
-                                .await?;
-
-                            diesel::delete(positions::table)
-                                .filter(positions::campaign_id.eq(&campaign.id))
                                 .execute(tx_connection)
                                 .await?;
                         }
