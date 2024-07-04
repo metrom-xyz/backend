@@ -25,6 +25,8 @@ use thiserror::Error;
 
 use crate::types::{DbConfig, IndexedCampaign};
 
+const RECORDS_CHUNK_SIZE: usize = 200;
+
 #[derive(Error, Debug)]
 pub enum ReadDbError {
     #[error("Could not get database connection")]
@@ -182,31 +184,45 @@ impl Db {
             .map_err(WriteDbError::Connect)?
             .transaction(|tx_connection| {
                 async move {
-                    diesel::insert_into(campaigns::table)
-                        .values(accumulator.campaigns)
-                        .on_conflict_do_nothing()
-                        .execute(tx_connection)
-                        .await?;
-                    diesel::insert_into(pools::table)
-                        .values(accumulator.pools)
-                        .on_conflict_do_nothing()
-                        .execute(tx_connection)
-                        .await?;
-                    diesel::insert_into(rewards::table)
-                        .values(accumulator.rewards)
-                        .on_conflict_do_nothing()
-                        .execute(tx_connection)
-                        .await?;
-                    diesel::insert_into(whitelists::table)
-                        .values(accumulator.whitelists)
-                        .on_conflict_do_nothing()
-                        .execute(tx_connection)
-                        .await?;
-                    diesel::insert_into(blacklists::table)
-                        .values(accumulator.blacklists)
-                        .on_conflict_do_nothing()
-                        .execute(tx_connection)
-                        .await?;
+                    for campaigns in accumulator.campaigns.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(campaigns::table)
+                            .values(campaigns)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    for pools in accumulator.pools.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(pools::table)
+                            .values(pools)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    for rewards in accumulator.rewards.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(rewards::table)
+                            .values(rewards)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    for whitelists in accumulator.whitelists.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(whitelists::table)
+                            .values(whitelists)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    for blacklists in accumulator.blacklists.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(blacklists::table)
+                            .values(blacklists)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
 
                     diesel::insert_into(checkpoints::table)
                         .values((
@@ -313,29 +329,35 @@ impl Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    diesel::insert_into(ongoing_reward_assignments::table)
-                        .values(updated_ongoing_reward_assignments)
-                        .on_conflict((
-                            ongoing_reward_assignments::campaign_id,
-                            ongoing_reward_assignments::account,
-                            ongoing_reward_assignments::token,
-                        ))
-                        .do_update()
-                        .set(
-                            ongoing_reward_assignments::amount
-                                .eq(ongoing_reward_assignments::amount
-                                    + excluded(ongoing_reward_assignments::amount)),
-                        )
-                        .execute(tx_connection)
-                        .await?;
+                    for updated_ongoing_reward_assignments in
+                        updated_ongoing_reward_assignments.chunks(RECORDS_CHUNK_SIZE)
+                    {
+                        diesel::insert_into(ongoing_reward_assignments::table)
+                            .values(updated_ongoing_reward_assignments)
+                            .on_conflict((
+                                ongoing_reward_assignments::campaign_id,
+                                ongoing_reward_assignments::account,
+                                ongoing_reward_assignments::token,
+                            ))
+                            .do_update()
+                            .set(
+                                ongoing_reward_assignments::amount
+                                    .eq(ongoing_reward_assignments::amount
+                                        + excluded(ongoing_reward_assignments::amount)),
+                            )
+                            .execute(tx_connection)
+                            .await?;
+                    }
 
-                    diesel::insert_into(positions::table)
-                        .values(updated_positions)
-                        .on_conflict((positions::campaign_id, positions::id))
-                        .do_update()
-                        .set(positions::liquidity.eq(excluded(positions::liquidity)))
-                        .execute(tx_connection)
-                        .await?;
+                    for updated_positions in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(positions::table)
+                            .values(updated_positions)
+                            .on_conflict((positions::campaign_id, positions::id))
+                            .do_update()
+                            .set(positions::liquidity.eq(excluded(positions::liquidity)))
+                            .execute(tx_connection)
+                            .await?;
+                    }
 
                     diesel::update(pools::table)
                         .filter(
@@ -419,13 +441,15 @@ impl Db {
             .map_err(WriteDbError::Connect)?
             .transaction(move |tx_connection| {
                 async move {
-                    diesel::insert_into(claims::table)
-                        .values(&updated_claims)
-                        .on_conflict((claims::campaign_id, claims::account, claims::token))
-                        .do_update()
-                        .set(claims::amount.eq(excluded(claims::amount)))
-                        .execute(tx_connection)
-                        .await?;
+                    for updated_claims in updated_claims.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(claims::table)
+                            .values(updated_claims)
+                            .on_conflict((claims::campaign_id, claims::account, claims::token))
+                            .do_update()
+                            .set(claims::amount.eq(excluded(claims::amount)))
+                            .execute(tx_connection)
+                            .await?;
+                    }
 
                     if let Some(merkle_tree) = merkle_tree {
                         diesel::insert_into(merkle_trees::table)
@@ -451,10 +475,15 @@ impl Db {
                     if let Some(updated_at) = campaign.updated_at {
                         if updated_at == campaign.to {
                             // the campaign was finalized, we can AT LEAST remove the ongoing reward
-                            // assignments as the claims have crystallized those
+                            // assignments and the positions
 
                             diesel::delete(ongoing_reward_assignments::table)
                                 .filter(ongoing_reward_assignments::campaign_id.eq(&campaign.id))
+                                .execute(tx_connection)
+                                .await?;
+
+                            diesel::delete(positions::table)
+                                .filter(positions::campaign_id.eq(&campaign.id))
                                 .execute(tx_connection)
                                 .await?;
                         }
