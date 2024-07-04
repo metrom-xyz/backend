@@ -35,7 +35,7 @@ jobs:
         uses: docker/metadata-action@v3
         with:
           tags: |
-            type=edge
+            type=raw,value={{sha}}
           images: ${{ env.REGISTRY }}/${{ env.ORG_NAME }}/${{ env.IMAGE_NAME }}
       - name: Build and push Docker image
         id: push
