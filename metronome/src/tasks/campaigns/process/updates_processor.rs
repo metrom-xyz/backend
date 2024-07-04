@@ -48,6 +48,9 @@ impl EarningPosition {
     }
 
     pub fn increase_earning(&mut self, reward_token: Address, delta: BigUint) {
+        if delta.is_zero() {
+            return;
+        }
         let earning = self
             .earnings
             .entry(reward_token)
