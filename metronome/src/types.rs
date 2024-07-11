@@ -16,11 +16,11 @@ pub use misc::IndexedSubgraphCampaign;
 pub use misc::IndexedSubgraphReward;
 pub use misc::LightBlock;
 pub use misc::MetromContract;
+pub use misc::MetromSigner;
 pub use misc::MulticallContract;
 pub use misc::PoolUpdate;
 pub use misc::PoolUpdatePayload;
 pub use misc::PositionUpdate;
-pub use misc::MetromSigner;
 pub use misc::TickUpdate;
 
 pub use specification::Specification;

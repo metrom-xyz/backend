@@ -1,8 +1,8 @@
-use metrom_commons::types::{Address, BigUint};
+use metrom_commons::types::{Address, BigUint, GenericRejection};
 use serde::Serialize;
-use warp::{http::StatusCode, Rejection, Reply};
+use warp::{Rejection, Reply};
 
-use crate::{types::CallContext, unwrap_res_or_return_http_response};
+use crate::types::CallContext;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,17 +26,17 @@ pub struct WhitelistedRewardTokens {
 // blockchain and here
 pub async fn get_whitelisted_reward_tokens(
     call_context: CallContext,
-) -> Result<Box<dyn Reply>, Rejection> {
-    let whitelisted_tokens = unwrap_res_or_return_http_response!(
-        call_context
-            .metrom_subgraph_client
-            .fetch_whitelisted_reward_tokens()
-            .await,
-        "Could not fetch whitelisted reward tokens",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+) -> Result<impl Reply, Rejection> {
+    let whitelisted_tokens = call_context
+        .metrom_subgraph_client
+        .fetch_whitelisted_reward_tokens()
+        .await
+        .map_err(|err| {
+            tracing::error!("Could not fetch whitelisted reward tokens: {err:?}");
+            warp::reject::custom(GenericRejection)
+        })?;
 
-    Ok(Box::new(warp::reply::json(&WhitelistedRewardTokens {
+    Ok(warp::reply::json(&WhitelistedRewardTokens {
         tokens: whitelisted_tokens
             .into_iter()
             .map(|whitelisted_token| WhitelistedRewardToken {
@@ -47,5 +47,5 @@ pub async fn get_whitelisted_reward_tokens(
                 minimum_rate: whitelisted_token.minimum_rate,
             })
             .collect::<Vec<WhitelistedRewardToken>>(),
-    })))
+    }))
 }

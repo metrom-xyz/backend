@@ -1,6 +1,13 @@
+use std::fmt::{Debug, Display, Formatter};
+
 use bigdecimal::{BigDecimal as InnerBigDecimal, FromPrimitive, One, Zero};
-use derive_more::{
-    Add, AddAssign, Deref, DerefMut, Display, Div, FromStr, Mul, MulAssign, Sub, SubAssign,
+use derive_more::{Add, AddAssign, Deref, DerefMut, Div, FromStr, Mul, MulAssign, Sub, SubAssign};
+use diesel::{
+    deserialize::{self, FromSql, FromSqlRow},
+    expression::AsExpression,
+    pg::{Pg, PgValue},
+    serialize::{self, ToSql},
+    sql_types::Numeric,
 };
 use ethers::types::U256;
 use num::{bigint::ToBigInt, pow::Pow};
@@ -9,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use super::{BigInt, BigUint};
 
 #[derive(
-    Display,
+    AsExpression,
     FromStr,
-    Debug,
+    FromSqlRow,
     Clone,
     PartialEq,
     Deref,
@@ -32,6 +39,7 @@ use super::{BigInt, BigUint};
 #[mul(forward)]
 #[mul_assign(forward)]
 #[div(forward)]
+#[diesel(sql_type = Numeric)]
 pub struct BigDecimal(pub InnerBigDecimal);
 
 impl BigDecimal {
@@ -49,6 +57,18 @@ impl BigDecimal {
             out *= self.clone();
         }
         out
+    }
+}
+
+impl Display for BigDecimal {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl Debug for BigDecimal {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
     }
 }
 
@@ -86,6 +106,20 @@ impl From<U256> for BigDecimal {
     fn from(value: U256) -> Self {
         let bigint: BigInt = value.into();
         Self(InnerBigDecimal::from(bigint.0))
+    }
+}
+
+impl FromSql<Numeric, Pg> for BigDecimal {
+    fn from_sql(bytes: PgValue) -> deserialize::Result<Self> {
+        Ok(BigDecimal(
+            <InnerBigDecimal as FromSql<Numeric, Pg>>::from_sql(bytes)?,
+        ))
+    }
+}
+
+impl ToSql<Numeric, Pg> for BigDecimal {
+    fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
+        <InnerBigDecimal as ToSql<Numeric, Pg>>::to_sql(&self.0, &mut out.reborrow())
     }
 }
 

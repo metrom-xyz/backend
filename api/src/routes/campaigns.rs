@@ -1,17 +1,16 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, num::TryFromIntError};
 
 use metrom_commons::{
     traits::{Pow, Zero},
-    types::{Address, BigDecimal, BigUint, Bytes32},
+    types::{Address, BigDecimal, BigUint, Bytes32, GenericRejection},
 };
 use serde::{Deserialize, Serialize};
-use warp::{http::StatusCode, Rejection, Reply};
+use warp::{Rejection, Reply};
 
 use crate::{
     db::MetromDb,
     subgraph::OrderDirection,
     types::{CallContext, Token},
-    unwrap_res_or_return_http_response,
 };
 
 #[derive(Deserialize)]
@@ -72,65 +71,65 @@ struct Response {
 pub async fn get_campaigns(
     mut call_context: CallContext,
     query: GetCampaignsQuery,
-) -> Result<Box<dyn Reply>, Rejection> {
+) -> Result<impl Reply, Rejection> {
     if query.page_size == 0 || query.page_size > 20 {
-        return Ok(Box::new(warp::reply::with_status(
-            warp::reply::reply(),
-            warp::http::StatusCode::BAD_REQUEST,
-        )));
+        return Err(warp::reject::custom(GenericRejection));
     }
 
-    let page_size = query.page_size;
-    let page_size: i64 = unwrap_res_or_return_http_response!(
-        query.page_size.try_into(),
-        "Could not convert page size {page_size} to i64",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let page_size: i64 = query.page_size.try_into().map_err(|err| {
+        tracing::error!(
+            "Could not convert page size {} to i64: {:?}",
+            query.page_size,
+            err
+        );
+        warp::reject::custom(GenericRejection)
+    })?;
 
-    let page_number = query.page_number;
-    let page_number: i64 = unwrap_res_or_return_http_response!(
-        query.page_number.try_into(),
-        "Could not convert page number {page_number} to i64",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let page_number: i64 = query
+        .page_number
+        .try_into()
+        .map_err(|err: TryFromIntError| {
+            tracing::error!(
+                "Could not convert page number {} to i64: {:?}",
+                query.page_number,
+                err
+            );
+            warp::reject::custom(GenericRejection)
+        })?;
 
-    let (campaigns_amount, mut db_campaigns) = unwrap_res_or_return_http_response!(
-        call_context
-            .db
-            .get_paginated_sorted_campaigns_data(
-                page_number,
-                page_size,
-                query.order_direction.clone()
-            )
-            .await,
-        "Could not fetch campaigns data from the database",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let (campaigns_amount, mut db_campaigns) = call_context
+        .db
+        .get_paginated_sorted_campaigns_data(page_number, page_size, query.order_direction.clone())
+        .await
+        .map_err(|err| {
+            tracing::error!("Could not fetch campaigns data from the database: {err:?}");
+            warp::reject::custom(GenericRejection)
+        })?;
 
-    let subgraph_campaigns = unwrap_res_or_return_http_response!(
-        call_context
-            .metrom_subgraph_client
-            .fetch_sorted_campaigns(
-                db_campaigns.keys().cloned().collect(),
-                query.order_direction
-            )
-            .await,
-        "Could not fetch campaigns data from the subgraph",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let subgraph_campaigns = call_context
+        .metrom_subgraph_client
+        .fetch_sorted_campaigns(
+            db_campaigns.keys().cloned().collect(),
+            query.order_direction,
+        )
+        .await
+        .map_err(|err| {
+            tracing::error!("Could not fetch campaigns data from the subgraph: {err:?}");
+            warp::reject::custom(GenericRejection)
+        })?;
 
     let unique_pools = subgraph_campaigns
         .iter()
         .map(|subgraph_campaign| subgraph_campaign.pool)
         .collect::<HashSet<Address>>();
-    let pool_infos = unwrap_res_or_return_http_response!(
-        call_context
-            .pool_info_provider
-            .fetch_unique_pools_info(unique_pools)
-            .await,
-        "Could not fetch unique pool infos",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let pool_infos = call_context
+        .pool_info_provider
+        .fetch_unique_pools_info(unique_pools)
+        .await
+        .map_err(|err| {
+            tracing::error!("Could not fetch unique pool infos: {err:?}");
+            warp::reject::custom(GenericRejection)
+        })?;
 
     let mut unique_reward_token_defillama_ids = HashSet::new();
     for subgraph_campaign in subgraph_campaigns.iter() {
@@ -142,14 +141,14 @@ pub async fn get_campaigns(
             ));
         }
     }
-    let reward_token_prices = unwrap_res_or_return_http_response!(
-        call_context
-            .token_prices_provider
-            .fetch_multiple_unique_token_prices(unique_reward_token_defillama_ids)
-            .await,
-        "Could not fetch unique reward token prices",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let reward_token_prices = call_context
+        .token_prices_provider
+        .fetch_multiple_unique_token_prices(unique_reward_token_defillama_ids)
+        .await
+        .map_err(|err| {
+            tracing::error!("Could not fetch unique reward token prices: {err:?}");
+            warp::reject::custom(GenericRejection)
+        })?;
 
     let mut campaigns = vec![];
     for subgraph_campaign in subgraph_campaigns.into_iter() {
@@ -194,20 +193,19 @@ pub async fn get_campaigns(
             });
         }
 
-        let (whitelist, blacklist) = if let Some((whitelist, blacklist)) =
-            db_campaigns.remove(&subgraph_campaign.id)
-        {
-            (
-                whitelist.map(|whitelist| whitelist.list),
-                blacklist.map(|blacklist| blacklist.list),
-            )
-        } else {
-            tracing::error!(pool = %subgraph_campaign.pool, "Whitelist/blacklist info is unavailable");
-            return Ok(Box::new(warp::reply::with_status(
-                warp::reply::reply(),
-                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-            )));
-        };
+        let (whitelist, blacklist) =
+            if let Some((whitelist, blacklist)) = db_campaigns.remove(&subgraph_campaign.id) {
+                (
+                    whitelist.map(|whitelist| whitelist.list),
+                    blacklist.map(|blacklist| blacklist.list),
+                )
+            } else {
+                tracing::error!(
+                    "Whitelist/blacklist info is unavailable for pool {}",
+                    subgraph_campaign.pool
+                );
+                return Err(warp::reject::custom(GenericRejection));
+            };
 
         if let Some(pool_info) = pool_infos.get(&subgraph_campaign.pool) {
             campaigns.push(Campaign {
@@ -238,18 +236,15 @@ pub async fn get_campaigns(
                 blacklist,
             });
         } else {
-            tracing::error!(pool = %subgraph_campaign.pool, "Pool info is unavailable");
-            return Ok(Box::new(warp::reply::with_status(
-                warp::reply::reply(),
-                warp::http::StatusCode::INTERNAL_SERVER_ERROR,
-            )));
+            tracing::error!("Info for pool {} is unavailable", subgraph_campaign.pool);
+            return Err(warp::reject::custom(GenericRejection));
         }
     }
 
-    Ok(Box::new(warp::reply::json(&Response {
+    Ok(warp::reply::json(&Response {
         campaigns,
         amount: campaigns_amount,
-    })))
+    }))
 }
 
 fn reward_token_address_to_defillama_id(

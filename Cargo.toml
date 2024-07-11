@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["api", "commons", "metronome"]
+members = ["api", "commons", "metronome", "tracker"]
 
 [profile.release]
 codegen-units = 1

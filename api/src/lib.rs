@@ -1,6 +1,5 @@
 mod cache;
 mod db;
-mod macros;
 mod pool_info_provider;
 mod routes;
 mod subgraph;
@@ -23,37 +22,11 @@ use crate::{
     types::CallContext,
 };
 
-macro_rules! unwrap_res_or_exit_with_message {
-    ($res:expr, $before_exit:expr) => {{
-        let result = $res;
-        if let Err(err) = result {
-            $before_exit(err);
-            std::process::exit(1);
-        } else {
-            result.unwrap()
-        }
-    }};
-}
-
-macro_rules! unwrap_opt_or_exit_with_message {
-    ($res:expr, $before_exit:expr) => {{
-        let result = $res;
-        if let None = result {
-            $before_exit;
-            std::process::exit(1);
-        } else {
-            result.unwrap()
-        }
-    }};
-}
-
 fn setup_tracing() {
-    let tracing_env_filter = unwrap_res_or_exit_with_message!(
-        EnvFilter::builder()
-            .with_default_directive(LevelFilter::INFO.into())
-            .from_env(),
-        |err| println!("Could not setup tracing env filter: {err:?}")
-    );
+    let tracing_env_filter = EnvFilter::builder()
+        .with_default_directive(LevelFilter::INFO.into())
+        .from_env()
+        .expect("Could not setup tracing env filter");
 
     let subscriber = FmtSubscriber::builder()
         .json()
@@ -64,10 +37,8 @@ fn setup_tracing() {
         .with_ansi(true)
         .finish();
 
-    unwrap_res_or_exit_with_message!(
-        tracing::subscriber::set_global_default(subscriber),
-        |err| println!("Could not setup global subscriber for tracing purposes: {err:?}")
-    )
+    tracing::subscriber::set_global_default(subscriber)
+        .expect("Could not setup global subscriber for tracing purposes")
 }
 
 async fn get_config() -> Config {
@@ -76,29 +47,21 @@ async fn get_config() -> Config {
         path.push(alt_config_path);
         path
     } else {
-        unwrap_opt_or_exit_with_message!(
-            directories::ProjectDirs::from("xyz", "metrom", "backend")
-                .map(|dirs| PathBuf::from(dirs.config_dir())),
-            tracing::error!("Could not get base project directory")
-        )
+        directories::ProjectDirs::from("xyz", "metrom", "backend")
+            .map(|dirs| PathBuf::from(dirs.config_dir()))
+            .expect("Could not get base project directory")
     };
 
-    let path = unwrap_opt_or_exit_with_message!(
-        path.to_str(),
-        tracing::error!("Could not convert config path to string")
-    );
+    let path = path
+        .to_str()
+        .expect("Could not convert config path to string");
 
     tracing::info!("Reading config at path {}", path);
-    let file = unwrap_res_or_exit_with_message!(File::open(path), |err| tracing::error!(
-        "Could not open config file at path {}: {:?}",
-        path,
-        err
-    ));
+    let file = File::open(path).expect(&format!("Could not open config file at path {}", path));
 
-    unwrap_res_or_exit_with_message!(serde_yaml::from_reader(file), |err| tracing::error!(
-        "Could not deserialize config file at path {}: {:?}",
-        path,
-        err
+    serde_yaml::from_reader(file).expect(&format!(
+        "Could not deserialize config file at path {}",
+        path
     ))
 }
 
@@ -107,27 +70,24 @@ pub async fn start() {
 
     let config = get_config().await;
 
-    let db = unwrap_res_or_exit_with_message!(
-        Db::connect(&config.db).await,
-        |err| tracing::error!(error=?err, "Could not get database connection pool")
-    );
+    let db = Db::connect(&config.db)
+        .await
+        .expect("Could not get database connection pool");
 
-    let token_prices_provider = unwrap_res_or_exit_with_message!(
-        TokenPricesProvider::new(),
-        |err| tracing::error!(error=?err, "Could not get token prices provider")
-    );
+    let token_prices_provider =
+        TokenPricesProvider::new().expect("Could not get token prices provider");
 
-    let metrom_subgraph_client = unwrap_res_or_exit_with_message!(
-        MetromSubgraphClient::new(config.api.subgraphs.metrom).map(Arc::new),
-        |err| tracing::error!(error= ?err, "Could not instantiate Metrom subgraph client")
-    );
+    let metrom_subgraph_client = MetromSubgraphClient::new(config.api.subgraphs.metrom)
+        .map(Arc::new)
+        .expect("Could not instantiate Metrom subgraph client");
 
     let mut amm_subgraph_clients = vec![];
     for (amm, url) in config.api.subgraphs.amms.into_iter() {
-        let client = unwrap_res_or_exit_with_message!(
-            AmmSubgraphClient::new(amm.clone(), url.clone()).map(Arc::new),
-            |err| tracing::error!(error = ?err, amm, "Could not instantiate subgraph client for AMM")
-        );
+        let client = AmmSubgraphClient::new(amm.clone(), url.clone())
+            .map(Arc::new)
+            .expect(&format!(
+                "Could not instantiate subgraph client for AMM {amm}"
+            ));
         amm_subgraph_clients.push(client);
     }
 

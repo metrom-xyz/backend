@@ -1,13 +1,12 @@
 use std::collections::HashSet;
 
-use metrom_commons::types::{Address, BigUint, Bytes32};
+use metrom_commons::types::{Address, BigUint, Bytes32, GenericRejection};
 use serde::{Deserialize, Serialize};
-use warp::{http::StatusCode, Rejection, Reply};
+use warp::{Rejection, Reply};
 
 use crate::{
     db::MetromDb,
     types::{CallContext, Token},
-    unwrap_res_or_return_http_response,
 };
 
 #[derive(Deserialize)]
@@ -34,12 +33,15 @@ pub struct CampaignClaims {
 pub async fn get_claims(
     call_context: CallContext,
     query: GetClaimsQuery,
-) -> Result<Box<dyn Reply>, Rejection> {
-    let claims_data = unwrap_res_or_return_http_response!(
-        call_context.db.get_claims_data(&query.address).await,
-        "Could not fetch claims data from the database",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+) -> Result<impl Reply, Rejection> {
+    let claims_data = call_context
+        .db
+        .get_claims_data(&query.address)
+        .await
+        .map_err(|err| {
+            tracing::error!("Could not fetch claims data from the database: {err:?}");
+            warp::reject::custom(GenericRejection)
+        })?;
 
     // TODO: the claimed and tokens queries below could be condensed into one,
     // saving one http roundtrip
@@ -52,23 +54,25 @@ pub async fn get_claims(
             token_addresses.insert(claim.token);
         }
     }
-    let tokens = unwrap_res_or_return_http_response!(
-        call_context
-            .metrom_subgraph_client
-            .fetch_erc20_tokens(token_addresses)
-            .await,
-        "Could not fetch claims ERC20 token data from the subgraph",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let tokens = call_context
+        .metrom_subgraph_client
+        .fetch_erc20_tokens(token_addresses)
+        .await
+        .map_err(|err| {
+            tracing::error!("Could not fetch claims ERC20 token data from the subgraph: {err:?}",);
+            warp::reject::custom(GenericRejection)
+        })?;
 
-    let mut claimed = unwrap_res_or_return_http_response!(
-        call_context
-            .metrom_subgraph_client
-            .fetch_campaigns_claimed_rewards(campaign_ids, query.address)
-            .await,
-        "Could not fetch claimed token amounts data from the subgraph",
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
+    let mut claimed = call_context
+        .metrom_subgraph_client
+        .fetch_campaigns_claimed_rewards(campaign_ids, query.address)
+        .await
+        .map_err(|err| {
+            tracing::error!(
+                "Could not fetch claimed token amounts data from the subgraph: {err:?}"
+            );
+            warp::reject::custom(GenericRejection)
+        })?;
 
     let mut processed_claims = vec![];
     for (merkle_tree, claims) in claims_data.into_iter() {
@@ -89,17 +93,13 @@ pub async fn get_claims(
                     "Could not find ERC20 token data for address {}",
                     claim.token
                 );
-                return Ok(Box::new(warp::reply::with_status(
-                    warp::reply::reply(),
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                )));
+                return Err(warp::reject::custom(GenericRejection));
             };
 
-            let proof = unwrap_res_or_return_http_response!(
-                merkle_tree.data.proof(&claim),
-                "Could not generate Merkle proof for claim",
-                StatusCode::INTERNAL_SERVER_ERROR
-            );
+            let proof = merkle_tree.data.proof(&claim).map_err(|err| {
+                tracing::error!("Could not generate Merkle proof for claim: {err:?}");
+                warp::reject::custom(GenericRejection)
+            })?;
 
             processed_claims.push(ProcessedClaim {
                 campaign_id: claim.campaign_id,
@@ -111,7 +111,7 @@ pub async fn get_claims(
         }
     }
 
-    Ok(Box::new(warp::reply::json(&CampaignClaims {
+    Ok(warp::reply::json(&CampaignClaims {
         claims: processed_claims,
-    })))
+    }))
 }

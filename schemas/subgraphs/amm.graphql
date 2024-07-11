@@ -203,7 +203,10 @@ enum Event_orderBy {
   logIndex
   pool
   pool__id
-  pool__liquidity
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__token0Price
+  pool__token1Price
   pool__tick
   pool__fee
   liquidityDelta
@@ -235,7 +238,10 @@ type Pool {
   id: Bytes!
   token0: Token!
   token1: Token!
-  liquidity: BigInt!
+  token0Tvl: BigInt!
+  token1Tvl: BigInt!
+  token0Price: BigDecimal!
+  token1Price: BigDecimal!
   tick: BigInt!
   fee: BigInt!
   positions(
@@ -307,14 +313,38 @@ input Pool_filter {
   token1_not_ends_with: String
   token1_not_ends_with_nocase: String
   token1_: Token_filter
-  liquidity: BigInt
-  liquidity_not: BigInt
-  liquidity_gt: BigInt
-  liquidity_lt: BigInt
-  liquidity_gte: BigInt
-  liquidity_lte: BigInt
-  liquidity_in: [BigInt!]
-  liquidity_not_in: [BigInt!]
+  token0Tvl: BigInt
+  token0Tvl_not: BigInt
+  token0Tvl_gt: BigInt
+  token0Tvl_lt: BigInt
+  token0Tvl_gte: BigInt
+  token0Tvl_lte: BigInt
+  token0Tvl_in: [BigInt!]
+  token0Tvl_not_in: [BigInt!]
+  token1Tvl: BigInt
+  token1Tvl_not: BigInt
+  token1Tvl_gt: BigInt
+  token1Tvl_lt: BigInt
+  token1Tvl_gte: BigInt
+  token1Tvl_lte: BigInt
+  token1Tvl_in: [BigInt!]
+  token1Tvl_not_in: [BigInt!]
+  token0Price: BigDecimal
+  token0Price_not: BigDecimal
+  token0Price_gt: BigDecimal
+  token0Price_lt: BigDecimal
+  token0Price_gte: BigDecimal
+  token0Price_lte: BigDecimal
+  token0Price_in: [BigDecimal!]
+  token0Price_not_in: [BigDecimal!]
+  token1Price: BigDecimal
+  token1Price_not: BigDecimal
+  token1Price_gt: BigDecimal
+  token1Price_lt: BigDecimal
+  token1Price_gte: BigDecimal
+  token1Price_lte: BigDecimal
+  token1Price_in: [BigDecimal!]
+  token1Price_not_in: [BigDecimal!]
   tick: BigInt
   tick_not: BigInt
   tick_gt: BigInt
@@ -353,7 +383,10 @@ enum Pool_orderBy {
   token1__name
   token1__symbol
   token1__decimals
-  liquidity
+  token0Tvl
+  token1Tvl
+  token0Price
+  token1Price
   tick
   fee
   positions
@@ -465,7 +498,10 @@ enum Position_orderBy {
   direct
   pool
   pool__id
-  pool__liquidity
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__token0Price
+  pool__token1Price
   pool__tick
   pool__fee
   events

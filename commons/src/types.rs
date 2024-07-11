@@ -9,6 +9,8 @@ mod models;
 mod raw_merkle_tree;
 mod tx;
 
+use warp::reject::Reject;
+
 pub use address::Address;
 
 pub use bigint::{BigInt, BigIntFromSqlError};
@@ -42,3 +44,8 @@ pub use models::Reward;
 pub use models::Transaction;
 pub use models::Whitelist;
 pub use models::CHECKPOINT_ID;
+
+#[derive(Debug)]
+pub struct GenericRejection;
+
+impl Reject for GenericRejection {}
