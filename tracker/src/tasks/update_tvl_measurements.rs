@@ -192,16 +192,22 @@ fn resolve_token_prices(
         if let Some(base_token_usd_prices) = base_token_usd_prices_by_chain.get(chain_id) {
             let prices = prices.entry(chain_id.clone()).or_default();
             for pool in pools.into_iter() {
-                if let Some(token0_usd_price) = base_token_usd_prices.get(&pool.token0.address) {
+                let token0_usd_price = base_token_usd_prices.get(&pool.token0.address);
+                let token1_usd_price = base_token_usd_prices.get(&pool.token1.address);
+
+                if token0_usd_price.is_some() && token1_usd_price.is_some() {
+                    // this loop has to find the price for those tokens that are paired with
+                    // base tokens, but if both tokens in a pair are base tokens, we just do
+                    // nothing as they are both already priced
+                    continue;
+                } else if let Some(token0_usd_price) = token0_usd_price {
                     update_token_price(
                         prices,
                         token0_usd_price.clone(),
                         &pool.token0,
                         &pool.token1,
                     )?;
-                } else if let Some(token1_usd_price) =
-                    base_token_usd_prices.get(&pool.token1.address)
-                {
+                } else if let Some(token1_usd_price) = token1_usd_price {
                     update_token_price(
                         prices,
                         token1_usd_price.clone(),
