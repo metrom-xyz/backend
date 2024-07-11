@@ -9,7 +9,7 @@ use metrom_commons::types::{Address, BigInt, BigUint, Bytes32, RawMerkleTree, Tx
 use testcontainers::runners::AsyncRunner;
 use testcontainers_modules::postgres::Postgres;
 
-const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../db-schemas/metronome/migrations");
+const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../schemas/db/metronome/migrations");
 
 #[tokio::test]
 async fn test_types_sql_serde() {

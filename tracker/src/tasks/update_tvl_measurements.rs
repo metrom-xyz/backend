@@ -67,6 +67,12 @@ pub async fn update_tvl_measurements(
     tracing::info!("Resolving token prices");
     let mut prices = resolve_token_prices(&pools_by_chain, base_token_usd_prices)
         .map_err(UpdateTvlMeasurementsError::ResolveTokenPrices)?;
+    tracing::info!(
+        "{} Token prices resolved",
+        prices.values().fold(0, |accumulator, chain_prices| {
+            accumulator + chain_prices.len()
+        })
+    );
 
     tracing::info!("Measuring TVLs");
     let mut measurements = vec![];
