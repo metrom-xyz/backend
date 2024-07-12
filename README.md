@@ -29,9 +29,10 @@ of liquidity possible in the way that is the most efficient through the creation
 of dedicated incentivization campaigns.
 
 Campaign creators can come to Metrom and create an incentivization campaign by
-specifying a targeted pool, a running period, a list of up to 5 rewards and **how** exactly they want their rewards to be distributed (by for example specifying an allowlist/blocklist ) that
-will be distributed to active LPs proportional to their liquidity contribution
-in the pool.
+specifying a targeted pool, a running period, a list of up to 5 rewards and
+**how** exactly they want their rewards to be distributed (by for example
+specifying an allowlist/blocklist ) that will be distributed to active LPs
+proportional to their liquidity contribution in the pool.
 
 Once a campaign is created and activated, Metrom's backend monitors the targeted
 pool, processing all the meaningful on-chain event that happen on it and
