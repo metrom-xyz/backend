@@ -1,4 +1,3 @@
-pub mod cron_scheduler;
 pub mod data_manager;
 pub mod db;
 pub mod s3;
@@ -15,16 +14,18 @@ pub mod contract {
 
 use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc};
 
-use cron_scheduler::CronScheduler;
 use ethers::{
     contract::{Multicall, MulticallVersion},
     middleware::MiddlewareBuilder,
     providers::{Http, Provider},
     signers::{LocalWallet, Signer},
+    utils::hex::ToHexExt,
 };
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
-use metrom_commons::{clients::defillama::DefiLlamaClient, traits::ToPrimitive};
+use metrom_commons::{
+    clients::defillama::DefiLlamaClient, cron_scheduler::CronScheduler, traits::ToPrimitive,
+};
 use tasks::{
     SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
 };
@@ -42,37 +43,11 @@ use crate::{
     subgraph::{AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient},
 };
 
-macro_rules! unwrap_res_or_exit_with_message {
-    ($res:expr, $before_exit:expr) => {{
-        let result = $res;
-        if let Err(err) = result {
-            $before_exit(err);
-            std::process::exit(1);
-        } else {
-            result.unwrap()
-        }
-    }};
-}
-
-macro_rules! unwrap_opt_or_exit_with_message {
-    ($res:expr, $before_exit:expr) => {{
-        let result = $res;
-        if let None = result {
-            $before_exit;
-            std::process::exit(1);
-        } else {
-            result.unwrap()
-        }
-    }};
-}
-
 fn setup_tracing() {
-    let tracing_env_filter = unwrap_res_or_exit_with_message!(
-        EnvFilter::builder()
-            .with_default_directive(LevelFilter::INFO.into())
-            .from_env(),
-        |err| println!("Could not setup tracing env filter: {err:?}")
-    );
+    let tracing_env_filter = EnvFilter::builder()
+        .with_default_directive(LevelFilter::INFO.into())
+        .from_env()
+        .expect("Could not setup tracing env filter: {err:?}");
 
     let subscriber = FmtSubscriber::builder()
         .json()
@@ -83,10 +58,8 @@ fn setup_tracing() {
         .with_ansi(true)
         .finish();
 
-    unwrap_res_or_exit_with_message!(
-        tracing::subscriber::set_global_default(subscriber),
-        |err| println!("Could not setup global subscriber for tracing purposes: {err:?}")
-    )
+    tracing::subscriber::set_global_default(subscriber)
+        .expect("Could not setup global subscriber for tracing purposes");
 }
 
 async fn get_config() -> Config {
@@ -95,29 +68,19 @@ async fn get_config() -> Config {
         path.push(alt_config_path);
         path
     } else {
-        unwrap_opt_or_exit_with_message!(
-            directories::ProjectDirs::from("xyz", "metrom", "backend")
-                .map(|dirs| PathBuf::from(dirs.config_dir())),
-            tracing::error!("Could not get base project directory")
-        )
+        directories::ProjectDirs::from("xyz", "metrom", "backend")
+            .map(|dirs| PathBuf::from(dirs.config_dir()))
+            .expect("Could not get base project directory")
     };
 
-    let path = unwrap_opt_or_exit_with_message!(
-        path.to_str(),
-        tracing::error!("Could not convert config path to string")
-    );
+    let path = path
+        .to_str()
+        .expect("Could not convert config path to string");
 
-    let file = unwrap_res_or_exit_with_message!(File::open(path), |err| tracing::error!(
-        "Could not open config file at path {}: {:?}",
-        path,
-        err
-    ));
+    let file = File::open(path).expect(&format!("Could not open config file at path {path}"));
 
-    unwrap_res_or_exit_with_message!(serde_yaml::from_reader(file), |err| tracing::error!(
-        "Could not deserialize config file at path {}: {:?}",
-        path,
-        err
-    ))
+    serde_yaml::from_reader(file)
+        .expect(&format!("Could not deserialize config file at path {path}",))
 }
 
 fn get_amm_subgraph_clients(
@@ -126,15 +89,11 @@ fn get_amm_subgraph_clients(
     let mut amm_subgraph_clients = HashMap::with_capacity(config.len());
 
     for (amm, url) in config.into_iter() {
-        let client = unwrap_res_or_exit_with_message!(
-            AmmSubgraphClient::new(url.clone()).map(Arc::new),
-            |err| tracing::error!(
-                "Could not build AMM subgraph client for {} with URL {}: {:?}",
-                amm,
-                url,
-                err
-            )
-        );
+        let client = AmmSubgraphClient::new(url.clone())
+            .map(Arc::new)
+            .expect(&format!(
+                "Could not build AMM subgraph client for {amm} with URL {url}"
+            ));
         amm_subgraph_clients.insert(amm, client);
     }
 
@@ -148,81 +107,70 @@ pub async fn start() {
 
     let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(config.metronome.subgraphs.amms));
 
-    let data_manager_client = unwrap_res_or_exit_with_message!(
+    let data_manager_client =
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
             .await
-            .map(Arc::new),
-        |err| tracing::error!(error = ?err, "Could not get data manager client")
-    );
+            .map(Arc::new)
+            .expect("Could not get data manager client");
 
-    let db = unwrap_res_or_exit_with_message!(
-        Db::connect(&config.db).await,
-        |err| tracing::error!(error = ?err, "Could not get database connection pool")
-    );
+    let db = Db::connect(&config.db)
+        .await
+        .expect("Could not get database connection pool");
 
     let s3 = Arc::new(S3Client::new(config.s3));
 
-    let defillama_client = unwrap_res_or_exit_with_message!(
-        DefiLlamaClient::new().map(Arc::new),
-        |err| tracing::error!(error = ?err,"Could not build DefiLlama client")
-    );
+    let defillama_client = DefiLlamaClient::new()
+        .map(Arc::new)
+        .expect("Could not build DefiLlama client");
 
-    let rpc_provider = unwrap_res_or_exit_with_message!(
-        Provider::<Http>::try_from(config.metronome.rpc_url.clone()).map(Arc::new),
-        |err| tracing::error!(
-            "Could not build RPC provider from RPC URL {} :{:?}",
+    let rpc_provider = Provider::<Http>::try_from(config.metronome.rpc_url.clone())
+        .map(Arc::new)
+        .expect(&format!(
+            "Could not build RPC provider from RPC URL {}",
             config.metronome.rpc_url,
-            err
-        )
-    );
+        ));
 
     let metrom_contract = Arc::new(Metrom::new(
         config.metronome.metrom_contract_address.unwrap(),
         rpc_provider.clone(),
     ));
 
-    let multicall_contract = unwrap_res_or_exit_with_message!(
-        Multicall::new(
-            rpc_provider.clone(),
-            Some(
-                config
-                    .metronome
-                    .whitelisted_rewards
-                    .multicall_address
-                    .unwrap()
-            )
-        )
-        .await
-        .map(|multicall| Arc::new(Mutex::new(multicall.version(MulticallVersion::Multicall3)))),
-        |err| tracing::error!("Could not build multicall: {err:?}")
-    );
+    let multicall_contract = Multicall::new(
+        rpc_provider.clone(),
+        Some(
+            config
+                .metronome
+                .whitelisted_rewards
+                .multicall_address
+                .unwrap(),
+        ),
+    )
+    .await
+    .map(|multicall| Arc::new(Mutex::new(multicall.version(MulticallVersion::Multicall3))))
+    .expect("Could not build multicall");
 
-    let updater_client = unwrap_res_or_exit_with_message!(
-        config
-            .metronome
-            .tx_manager
-            .updater_private_key
-            .parse::<LocalWallet>()
-            .map(|wallet| {
-                let wallet = wallet.with_chain_id(config.metronome.chain_id.to_u64().unwrap());
-                rpc_provider.clone().with_signer(wallet)
-            }),
-        |err| tracing::error!("Could not build updater signer: {err:?}")
-    );
+    let updater_client = config
+        .metronome
+        .tx_manager
+        .updater_private_key
+        .parse::<LocalWallet>()
+        .map(|wallet| {
+            let wallet = wallet.with_chain_id(config.metronome.chain_id.to_u64().unwrap());
+            rpc_provider.clone().with_signer(wallet)
+        })
+        .expect("Could not build updater signer");
     tracing::info!(
-        "Submitting update transactions from address 0x{:x}",
-        updater_client.address()
+        "Submitting update transactions from address {}",
+        updater_client.address().encode_hex_with_prefix()
     );
 
-    let blocks_subgraph_client = unwrap_res_or_exit_with_message!(
-        BlocksSubgraphClient::new(config.metronome.subgraphs.blocks).map(Arc::new),
-        |err| tracing::error!("Could not build blocks subgraph client: {err:?}")
-    );
+    let blocks_subgraph_client = BlocksSubgraphClient::new(config.metronome.subgraphs.blocks)
+        .map(Arc::new)
+        .expect("Could not build blocks subgraph client");
 
-    let metrom_subgraph_client = unwrap_res_or_exit_with_message!(
-        MetromSubgraphClient::new(config.metronome.subgraphs.metrom).map(Arc::new),
-        |err| tracing::error!("Could not build Metrom subgraph client: {err:?}")
-    );
+    let metrom_subgraph_client = MetromSubgraphClient::new(config.metronome.subgraphs.metrom)
+        .map(Arc::new)
+        .expect("Could not build Metrom subgraph client");
 
     let mut tasks = FuturesUnordered::new();
 
@@ -233,38 +181,38 @@ pub async fn start() {
         config.metronome.tx_manager.max_campaign_updates_per_tx,
         config.metronome.tx_manager.min_resubmission_time_seconds,
     ));
-    tasks.push(unwrap_res_or_exit_with_message!(
+    tasks.push(
         tx_manager
             .clone()
-            .start_background_checker(config.metronome.tx_manager.refresh_schedule),
-        |err| tracing::error!("Could not start tx manager background checker: {err:?}")
-    ));
-
-    let snapshot_campaigns_task = unwrap_res_or_exit_with_message!(
-        CronScheduler::new(
-            config.metronome.snapshot_schedule,
-            Arc::new(SnapshotCampaignsParams {
-                db: db.clone(),
-                data_manager_client: data_manager_client.clone(),
-                tx_manager: tx_manager.clone(),
-            }),
-            |execution_time, params| {
-                async move {
-                    if let Err(err) = tasks::snapshot_campaigns(execution_time.naive_utc(), params).await {
-                        tracing::error!(
-                            "An error occurred while executing a campaigns snapshotting task: {err:?}"
-                        )
-                    }
-                }
-                .boxed()
-            }
-        ).map(Mutex::new).map(Arc::new),
-        |err| tracing::error!(
-            "Could not setup cron-scheduled campaigns snapshotting task: {err:?}"
-        )
+            .start_background_checker(config.metronome.tx_manager.refresh_schedule)
+            .expect("Could not start tx manager background checker"),
     );
 
-    tasks.push(unwrap_res_or_exit_with_message!(
+    let snapshot_campaigns_task = CronScheduler::new(
+        config.metronome.snapshot_schedule,
+        Arc::new(SnapshotCampaignsParams {
+            db: db.clone(),
+            data_manager_client: data_manager_client.clone(),
+            tx_manager: tx_manager.clone(),
+        }),
+        |execution_time, params| {
+            async move {
+                if let Err(err) =
+                    tasks::snapshot_campaigns(execution_time.naive_utc(), params).await
+                {
+                    tracing::error!(
+                        "An error occurred while executing a campaigns snapshotting task: {err:?}"
+                    )
+                }
+            }
+            .boxed()
+        },
+    )
+    .map(Mutex::new)
+    .map(Arc::new)
+    .expect("Could not setup cron-scheduled campaigns snapshotting task");
+
+    tasks.push(
         CronScheduler::start(
             config.metronome.update_schedule,
             UpdateCampaignsParams {
@@ -288,11 +236,10 @@ pub async fn start() {
                 }
                 .boxed()
             }
-        ),
-        |err| tracing::error!("Could not start campaigns update task: {err:?}")
-    ));
+        ).expect("Could not start campaigns update task")
+    );
 
-    tasks.push(unwrap_res_or_exit_with_message!(
+    tasks.push(
         CronScheduler::start(
             config.metronome.whitelisted_rewards.update_schedule,
             UpdateWhitelistedRewardTokenRatesParams {
@@ -315,9 +262,8 @@ pub async fn start() {
                 }
             }
             .boxed()
-        }),
-        |err| tracing::error!("Could not start campaigns update task: {err:?}")
-    ));
+        }).expect("Could not start campaigns update task")
+    );
 
     while let Some(res) = tasks.next().await {
         tracing::error!("A task unexpectedly stopped, address immediately: {res:?}");

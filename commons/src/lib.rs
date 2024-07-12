@@ -1,4 +1,5 @@
 pub mod clients;
+pub mod cron_scheduler;
 pub mod macros;
 pub mod types;
 

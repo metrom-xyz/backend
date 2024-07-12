@@ -8,13 +8,15 @@ use ethers::{
     types::{transaction::eip2718::TypedTransaction, U64},
 };
 use futures::FutureExt;
-use metrom_commons::types::{Bytes32, Transaction, Tx};
+use metrom_commons::{
+    cron_scheduler::{CronScheduler, StartTaskError, TaskError},
+    types::{Bytes32, Transaction, Tx},
+};
 use thiserror::Error;
 use tokio::{sync::Mutex, task::JoinHandle};
 
 use crate::{
     contract::metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
-    cron_scheduler::{CronScheduler, StartTaskError, TaskError},
     db::{ReadDbError, UpdatedTransaction, WriteDbError},
     types::{MetromContract, MetromSigner},
 };

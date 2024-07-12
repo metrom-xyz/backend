@@ -1,5 +1,5 @@
 [package]
-name = "metrom-metronome"
+name = "metronome"
 version = "0.12.0"
 edition = "2021"
 

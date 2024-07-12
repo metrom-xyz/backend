@@ -1,6 +1,6 @@
 version: "3"
 services:
-  postgres:
+  pg-metronome:
     image: postgres:latest
     ports:
       - 55433:5432
@@ -8,3 +8,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: metrom-backend
+  pg-tracker:
+    image: postgres:latest
+    ports:
+      - 55434:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: metrom-tracker
