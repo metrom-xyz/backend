@@ -56,10 +56,11 @@ async fn get_config() -> Config {
         .to_str()
         .expect("Could not convert config path to string");
 
-    let file = File::open(path).expect(&format!("Could not open config file at path {path}"));
+    let file =
+        File::open(path).unwrap_or_else(|_| panic!("Could not open config file at path {path}"));
 
     serde_yaml::from_reader(file)
-        .expect(&format!("Could not deserialize config file at path {path}"))
+        .unwrap_or_else(|_| panic!("Could not deserialize config file at path {path}"))
 }
 
 pub async fn start() {
@@ -84,9 +85,9 @@ pub async fn start() {
     for chain in config.chains.into_iter() {
         for url in chain.amm_subgraphs.into_iter() {
             amm_subgraph_clients.push(
-                AmmSubgraphClient::new(url.clone(), chain.id.clone()).expect(&format!(
-                    "Could not build AMM subgraph client for with URL {url}"
-                )),
+                AmmSubgraphClient::new(url.clone(), chain.id.clone()).unwrap_or_else(|_| {
+                    panic!("Could not build AMM subgraph client for with URL {url}")
+                }),
             );
         }
     }
@@ -137,7 +138,7 @@ pub async fn start() {
 
     tasks.push(serve_api(config.api, db.clone()).boxed());
 
-    while let Some(_) = tasks.next().await {
+    while tasks.next().await.is_some() {
         tracing::error!("A task unexpectedly stopped, address immediately");
     }
 }

@@ -164,7 +164,7 @@ async fn fetch_base_token_usd_prices(
         let chain_prices = prices.entry(chain_id.clone()).or_default();
         for (id, address) in base_tokens.iter() {
             if let Some(price) = fetched.get(id) {
-                chain_prices.insert(address.clone(), price.clone());
+                chain_prices.insert(*address, price.clone());
             } else {
                 tracing::error!(
                     "Could not fetch price for base token {} in chain {}",
@@ -194,10 +194,10 @@ fn resolve_token_prices(
     // with base tokens, and then we use these prices to potentially resolve prices
     // for pairs with no base tokens in them
     let mut unpriced_pools = vec![];
-    for (chain_id, pools) in pools_by_chain.into_iter() {
+    for (chain_id, pools) in pools_by_chain.iter() {
         if let Some(base_token_usd_prices) = base_token_usd_prices_by_chain.get(chain_id) {
             let prices = prices.entry(chain_id.clone()).or_default();
-            for pool in pools.into_iter() {
+            for pool in pools.iter() {
                 let token0_usd_price = base_token_usd_prices.get(&pool.token0.address);
                 let token1_usd_price = base_token_usd_prices.get(&pool.token1.address);
 

@@ -77,10 +77,11 @@ async fn get_config() -> Config {
         .to_str()
         .expect("Could not convert config path to string");
 
-    let file = File::open(path).expect(&format!("Could not open config file at path {path}"));
+    let file =
+        File::open(path).unwrap_or_else(|_| panic!("Could not open config file at path {path}"));
 
     serde_yaml::from_reader(file)
-        .expect(&format!("Could not deserialize config file at path {path}",))
+        .unwrap_or_else(|_| panic!("Could not deserialize config file at path {path}",))
 }
 
 fn get_amm_subgraph_clients(
@@ -91,9 +92,9 @@ fn get_amm_subgraph_clients(
     for (amm, url) in config.into_iter() {
         let client = AmmSubgraphClient::new(url.clone())
             .map(Arc::new)
-            .expect(&format!(
-                "Could not build AMM subgraph client for {amm} with URL {url}"
-            ));
+            .unwrap_or_else(|_| {
+                panic!("Could not build AMM subgraph client for {amm} with URL {url}")
+            });
         amm_subgraph_clients.insert(amm, client);
     }
 
@@ -125,10 +126,12 @@ pub async fn start() {
 
     let rpc_provider = Provider::<Http>::try_from(config.metronome.rpc_url.clone())
         .map(Arc::new)
-        .expect(&format!(
-            "Could not build RPC provider from RPC URL {}",
-            config.metronome.rpc_url,
-        ));
+        .unwrap_or_else(|_| {
+            panic!(
+                "Could not build RPC provider from RPC URL {}",
+                config.metronome.rpc_url,
+            )
+        });
 
     let metrom_contract = Arc::new(Metrom::new(
         config.metronome.metrom_contract_address.unwrap(),

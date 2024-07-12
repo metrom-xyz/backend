@@ -57,12 +57,11 @@ async fn get_config() -> Config {
         .expect("Could not convert config path to string");
 
     tracing::info!("Reading config at path {}", path);
-    let file = File::open(path).expect(&format!("Could not open config file at path {}", path));
+    let file =
+        File::open(path).unwrap_or_else(|_| panic!("Could not open config file at path {}", path));
 
-    serde_yaml::from_reader(file).expect(&format!(
-        "Could not deserialize config file at path {}",
-        path
-    ))
+    serde_yaml::from_reader(file)
+        .unwrap_or_else(|_| panic!("Could not deserialize config file at path {path}"))
 }
 
 pub async fn start() {
@@ -85,9 +84,7 @@ pub async fn start() {
     for (amm, url) in config.api.subgraphs.amms.into_iter() {
         let client = AmmSubgraphClient::new(amm.clone(), url.clone())
             .map(Arc::new)
-            .expect(&format!(
-                "Could not instantiate subgraph client for AMM {amm}"
-            ));
+            .unwrap_or_else(|_| panic!("Could not instantiate subgraph client for AMM {amm}"));
         amm_subgraph_clients.push(client);
     }
 
