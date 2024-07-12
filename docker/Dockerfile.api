@@ -24,8 +24,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN addgroup --system metrom-api-runners
-RUN adduser  --system --group metrom-api-runners metrom-api-runner
+RUN groupadd -r metrom-api-runners
+RUN useradd -r -g metrom-api-runners metrom-api-runner
 USER metrom-api-runner
 
 CMD ["/api"]

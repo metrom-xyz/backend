@@ -17,66 +17,65 @@
     <img src="https://github.com/metrom-xyz/contracts/actions/workflows/ci.yml/badge.svg" alt="CI">
 </p>
 
-# Metrom backend
+# Metrom Backend
 
 This is a Rust workspace containing all backend services for Metrom.
 
 ## What is Metrom
 
-Metrom is a tool that dexes (especially those based on concentrated liquidity
+Metrom is a tool that DEXes (especially those based on concentrated liquidity
 AMMs) can use to incentivize liquidity providers to provide the maximum amount
-of liquidity possible in the way that is the most efficient through the creation
-of dedicated incentivization campaigns.
+of liquidity efficiently through the creation of dedicated incentivization
+campaigns.
 
-Campaign creators can come to Metrom and create an incentivization campaign by
-specifying a targeted pool, a running period, a list of up to 5 rewards and
-**how** exactly they want their rewards to be distributed (by for example
-specifying an allowlist/blocklist ) that will be distributed to active LPs
-proportional to their liquidity contribution in the pool.
+Campaign creators can create an incentivization campaign by specifying a
+targeted pool, a running period, a list of up to 5 rewards, and **how** exactly
+they want their rewards to be distributed (e.g., by specifying an
+allowlist/blocklist or by specifting some KPI proportional to which the rewards
+must be distributed). Rewards are then distributed to active LPs proportional to
+their liquidity contribution in the pool.
 
 Once a campaign is created and activated, Metrom's backend monitors the targeted
-pool, processing all the meaningful on-chain event that happen on it and
-computing a rewards distribution list off-chain depending on the specific
-contribution of the various LPs. A Merkle tree is constructed from the list and
-its root is then pushed on-chain. Eligible LPs can then claim their rewards (if
-any) by simply providing a tree inclusion proof to the Metrom smart contract.
+pool, processes all meaningful on-chain events, and computes a rewards
+distribution list off-chain depending on the specific contributions of various
+LPs. A Merkle tree is constructed from the list, the leaves of which are pushed
+to IPFS and the root of which is then pushed on-chain. Eligible LPs can then
+claim their rewards (if any) by providing a tree inclusion proof to the Metrom
+smart contract.
 
-## Repo structure
+## Repo Structure
 
-This section details at a high level how the services in this repo work and how
-they interact together. For more information on how to contribute to the single
-services, each package contains a `README.md` file that explains in more details
-how the service works and a `CONTRIBUTING.md` file that explains how to get the
-service set up and run it.
+This section details at a high level how the services in this repo work and
+interact. For more information about the individual services, each package
+contains a `README.md` file that explains in more detail how the service works
+and a `CONTRIBUTING.md` file that explains how to set up and run the service.
 
 Metrom's backend is made up of 3 main service binaries (`metronome`, `api`,
-`tracker`) and one `common` library containing code that is shared by these 3
-services.
+`tracker`) and one `common` library containing code shared by these 3 services.
 
-Following is a high level explanation of what these services do and how they
+Following is a high-level explanation of what these services do and how they
 work.
 
 ### Metronome
 
 The `metronome` service is the heart of Metrom. This service indexes new
-campaigns to a database and processes them every regular, configurable amount of
-time (a cron expression can be used to tell the service how often to index new
-campaigns and process already indexed ones).
+campaigns to a database and processes them at regular, configurable intervals (a
+cron expression can be used to specify how often to index new campaigns and
+process already indexed ones).
 
-In this case "processing" means assigning rewards to the various LPs in the
-referenced pools of indexed campaigns in steps, as the time passes, by analyzing
-the on-chain events that were emitted from the referenced pool from the last
-time the campaign was processed up until now. These events can be used to
-determine the LPs that are currently in range and with how much liquidity, data
-that is all used to compute reward assignments for them.
+In this case, "processing" means assigning rewards to various LPs in the
+referenced pools of indexed campaigns in steps, over time, by analyzing the
+on-chain events that were emitted from the referenced pool since the last
+processing took place. These events can be used to determine the LPs that are
+currently in range and their liquidity, which is used to compute reward
+assignments.
 
-An additional extremely important role of the service is snapshotting. That is,
-every time a configurable amount of time passes (this one too specifiable using
-a cron expression) processed campaigns are taken, and the already computed
-reward assignments for them are converted to a Merkle tree, the leaves of which
-are pushed to IPFS (and to our S3 own service), and the root of which is pushed
-on-chain. The tree has the following format and can be used by LPs to compute
-inclusion proofs and consequently be able to claim rewards assigned to them:
+An additional crucial role of the service is snapshotting. Every configurable
+interval (specifiable using a cron expression), processed campaigns are taken,
+and the already computed reward assignments for them are converted to a Merkle
+tree. The leaves are pushed to IPFS (and our own S3 service), and the root is
+pushed on-chain. The tree has the following format and can be used by LPs to
+compute inclusion proofs and claim their assigned rewards:
 
 ```json
 [
@@ -98,20 +97,25 @@ inclusion proofs and consequently be able to claim rewards assigned to them:
 ]
 ```
 
-There are more details to the algorithm such as allowlists and blocklists that
-will be expanded on in the specific service's `README.md`/`CONTRIBUTING.md`.
+An additional duty of the service is to keep the minimum required whitelisted
+reward token rate updated on-chain. A better explanation of this aspect is
+provided in the service's `README.md`.
+
+There are more details to the algorithm, such as allowlists, blocklists and
+KPIs, which will be expanded on in the specific service's
+`README.md`/`CONTRIBUTING.md`.
 
 ### API
 
 As the name implies, this is the main API for Metrom, implemented using `warp`.
-This is a simpler service that relies on subgraph-pulled data as well as data
-pulled from the same database where `metronome` stores entities in order to
-return useful information to the caller about the protocol.
+This is a simpler service that relies on subgraph-pulled data and data from the
+same database where `metronome` stores entities to return useful information to
+the caller about the protocol.
 
 ### Tracker
 
-This service is used to take various kind of measurements on the on-chain
-entities Metrom deals with. To start, this service will take pool TVL
-measurements for all Metrom-supported pools (at least for those it can price),
-and these measurements will get used in the KPI side of Metrom, when that is
-implemented in the `metronome` service.
+This service is used to take various measurements on the on-chain entities
+Metrom deals with. Initially, this service will take pool TVL measurements for
+all Metrom-supported pools (at least for those it can price), and these
+measurements will be used in the KPI side of Metrom when that is implemented in
+the `metronome` service.
