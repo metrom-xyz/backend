@@ -24,7 +24,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN useradd -D metrom-metronome-runner
+RUN groupadd -r metrom-metronome-runners
+RUN useradd -r -g metrom-metronome-runners metrom-metronome-runner
 USER metrom-metronome-runner
 
 CMD ["/metronome"]

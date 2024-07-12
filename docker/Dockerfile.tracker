@@ -24,7 +24,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN useradd -D metrom-tracker-runner
+RUN addgroup --system metrom-tracker-runners
+RUN adduser --system --group metrom-tracker-runners metrom-tracker-runner
 USER metrom-tracker-runner
 
 CMD ["/tracker"]
