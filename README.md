@@ -31,7 +31,7 @@ campaigns.
 Campaign creators can create an incentivization campaign by specifying a
 targeted pool, a running period, a list of up to 5 rewards, and **how** exactly
 they want their rewards to be distributed (e.g., by specifying an
-allowlist/blocklist or by specifting some KPI proportional to which the rewards
+allowlist/blocklist or by specifying some KPI proportional to which the rewards
 must be distributed). Rewards are then distributed to active LPs proportional to
 their liquidity contribution in the pool.
 

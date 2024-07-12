@@ -20,7 +20,7 @@ pushed on-chain. Eligible LPs can then claim their rewards (if any) by simply
 providing a tree inclusion proof to the Metrom smart contract.
 
 This makes it possible to reward LPs "passively" and with no need to lock
-liquidity anywhere, achieving a smooth experience for both campaign creatros and
+liquidity anywhere, achieving a smooth experience for both campaign creators and
 LPs.
 
 # Audit competition scope
