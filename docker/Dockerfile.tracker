@@ -16,7 +16,7 @@ RUN apt-get install -y libpq5
 RUN apt-get install -y ca-certificates
 RUN update-ca-certificates
 
-COPY --from=builder /metrom/target/release/metrom-tracker /metrom-tracker
+COPY --from=builder /metrom/target/release/tracker /tracker
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH
@@ -27,4 +27,4 @@ ENV LOG_LEVEL=$LOG_LEVEL
 RUN useradd -D metrom-tracker-runner
 USER metrom-tracker-runner
 
-CMD ["/metrom-tracker"]
+CMD ["/tracker"]
