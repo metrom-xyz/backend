@@ -100,7 +100,7 @@ pub async fn get_campaigns(
     let (campaigns_amount, mut db_campaigns) = call_context
         .db
         .get_paginated_sorted_campaigns_data(
-            page_number - 1 * page_size,
+            (page_number - 1) * page_size,
             page_size,
             query.order_direction.clone(),
         )
