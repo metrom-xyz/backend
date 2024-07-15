@@ -99,7 +99,11 @@ pub async fn get_campaigns(
 
     let (campaigns_amount, mut db_campaigns) = call_context
         .db
-        .get_paginated_sorted_campaigns_data(page_number, page_size, query.order_direction.clone())
+        .get_paginated_sorted_campaigns_data(
+            page_number - 1 * page_size,
+            page_size,
+            query.order_direction.clone(),
+        )
         .await
         .map_err(|err| {
             tracing::error!("Could not fetch campaigns data from the database: {err:?}");
