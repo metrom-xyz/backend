@@ -18,7 +18,6 @@ pub struct GetClaimsQuery {
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedClaim {
     pub campaign_id: Bytes32,
-    pub remaining: BigUint,
     pub token: Token,
     pub amount: BigUint,
     pub proof: Vec<Bytes32>,
@@ -63,29 +62,9 @@ pub async fn get_claims(
             warp::reject::custom(GenericRejection)
         })?;
 
-    let mut claimed = call_context
-        .metrom_subgraph_client
-        .fetch_campaigns_claimed_rewards(campaign_ids, query.address)
-        .await
-        .map_err(|err| {
-            tracing::error!(
-                "Could not fetch claimed token amounts data from the subgraph: {err:?}"
-            );
-            warp::reject::custom(GenericRejection)
-        })?;
-
     let mut processed_claims = vec![];
     for (merkle_tree, claims) in claims_data.into_iter() {
-        let already_claimed_by_campaign = claimed.entry(merkle_tree.campaign_id).or_default();
         for claim in claims.into_iter() {
-            let already_claimed = if let Some(already_claimed_by_reward) =
-                already_claimed_by_campaign.remove(&claim.token)
-            {
-                already_claimed_by_reward
-            } else {
-                BigUint::zero()
-            };
-
             let token = if let Some(token) = tokens.get(&claim.token) {
                 token.clone()
             } else {
@@ -103,7 +82,6 @@ pub async fn get_claims(
 
             processed_claims.push(ProcessedClaim {
                 campaign_id: claim.campaign_id,
-                remaining: claim.amount.clone() - already_claimed,
                 token,
                 amount: claim.amount,
                 proof,
