@@ -81,60 +81,6 @@ struct SortedCampaignsQuery {
     campaigns: Vec<Campaign>,
 }
 
-// claimed rewards by campaign and account query structs
-
-#[derive(QueryVariables, Debug)]
-struct ClaimedRewardsByCampaignAndAccountVariables {
-    campaign_ids: Option<Vec<Bytes32>>,
-    account: Option<Address>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
-pub struct ClaimedRewardsByCampaignAndAccountRewardAddress {
-    pub id: Address,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "ClaimedByAccount")]
-struct ClaimedRewardsByCampaignAndAccountClaimedByAccount {
-    amount: BigUint,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "metrom-subgraph",
-    graphql_type = "Reward",
-    variables = "ClaimedRewardsByCampaignAndAccountVariables"
-)]
-struct ClaimedRewardsByCampaignAndAccountReward {
-    pub token: ClaimedRewardsByCampaignAndAccountRewardAddress,
-    #[arguments(where: { account: $account })]
-    pub claimed_by_account: Vec<ClaimedRewardsByCampaignAndAccountClaimedByAccount>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "metrom-subgraph",
-    graphql_type = "Campaign",
-    variables = "ClaimedRewardsByCampaignAndAccountVariables"
-)]
-struct ClaimedRewardsByCampaignAndAccountCampaign {
-    id: Bytes32,
-    rewards: Vec<ClaimedRewardsByCampaignAndAccountReward>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "metrom-subgraph",
-    graphql_type = "Query",
-    variables = "ClaimedRewardsByCampaignAndAccountVariables"
-)]
-struct ClaimedRewardsByCampaignAndAccountQuery {
-    #[arguments(where: { id_in: $campaign_ids })]
-    campaigns: Vec<ClaimedRewardsByCampaignAndAccountCampaign>,
-}
-
 // whitelisted reward tokens query structs
 
 #[derive(QueryFragment, Debug)]
@@ -293,43 +239,6 @@ impl MetromSubgraphClient {
         }
 
         Ok(campaigns)
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub async fn fetch_campaigns_claimed_rewards(
-        &self,
-        campaign_ids: HashSet<Bytes32>,
-        account: Address,
-    ) -> Result<HashMap<Bytes32, HashMap<Address, BigUint>>, SubgraphQueryError> {
-        if campaign_ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-
-        let response = self
-            .0
-            .query(ClaimedRewardsByCampaignAndAccountQuery::build(
-                ClaimedRewardsByCampaignAndAccountVariables {
-                    campaign_ids: Some(campaign_ids.into_iter().collect::<Vec<Bytes32>>()),
-                    account: Some(account),
-                },
-            ))
-            .await?;
-
-        let mut out = HashMap::<Bytes32, HashMap<Address, BigUint>>::new();
-        for campaign in response.campaigns.into_iter() {
-            for reward in campaign.rewards.into_iter() {
-                for claimed_by_account in reward.claimed_by_account.into_iter() {
-                    let claimed_reward_amount = out
-                        .entry(campaign.id)
-                        .or_default()
-                        .entry(reward.token.id)
-                        .or_insert(BigUint::zero());
-                    *claimed_reward_amount += claimed_by_account.amount;
-                }
-            }
-        }
-
-        Ok(out)
     }
 
     #[tracing::instrument(skip_all)]
