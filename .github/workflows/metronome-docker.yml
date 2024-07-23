@@ -7,8 +7,6 @@ on:
     branches:
       - develop
       - staging
-    paths:
-      - metronome/**
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz

@@ -7,8 +7,6 @@ on:
     branches:
       - develop
       - staging
-    paths:
-      - tracker/**
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
