@@ -9,7 +9,7 @@ chrono = "0.4.38"
 cron = "0.12.1"
 cynic = "3.7.3"
 derive_more = "0.99.18"
-diesel = { version = "2.1.6", features = ["postgres", "chrono", "numeric"] }
+diesel = { version = "2.1.6", features = ["postgres", "chrono", "numeric", "serde_json"] }
 ethers = "2.0.14"
 futures = "0.3.30"
 governor = "0.6.3"
