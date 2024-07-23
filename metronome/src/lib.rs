@@ -230,7 +230,7 @@ pub async fn start() {
             move |_, params| {
                 // TODO: remove these test logs
                 tracing::error!("Test error log");
-                tracing::warn!("Test error log");
+                tracing::warn!("Test warn log");
                 let snapshot_campaigns_task = snapshot_campaigns_task.clone();
                 async move {
                     tasks::update_campaigns(params).await;
