@@ -1,4 +1,7 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::HashSet,
+    sync::{Arc, OnceLock},
+};
 
 use ethers::{
     contract::MulticallError,
@@ -6,7 +9,6 @@ use ethers::{
     types::U256,
     utils::{parse_units, ConversionError},
 };
-use lazy_static::lazy_static;
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
     types::BigDecimal,
@@ -20,8 +22,11 @@ use crate::{
     types::{MetromContract, MulticallContract, WhitelistedRewardToken},
 };
 
-lazy_static! {
-    pub static ref BD_2: BigDecimal = "2".parse::<BigDecimal>().unwrap();
+fn bd_2() -> BigDecimal {
+    static VALUE: OnceLock<BigDecimal> = OnceLock::new();
+    VALUE
+        .get_or_init(|| "2".parse::<BigDecimal>().unwrap())
+        .clone()
 }
 
 #[derive(Error, Debug)]
@@ -152,7 +157,7 @@ fn absolute_percentage_difference(a: U256, b: U256) -> BigDecimal {
     let a: BigDecimal = a.into();
     let b: BigDecimal = b.into();
     let num = BigDecimal((a.clone() - b.clone()).abs());
-    num / ((a + b) / BD_2.clone())
+    num / ((a + b) / bd_2())
 }
 
 #[cfg(test)]

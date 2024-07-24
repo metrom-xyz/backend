@@ -1,11 +1,10 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use chrono::NaiveDateTime;
 use futures::{stream::FuturesUnordered, StreamExt};
-use lazy_static::lazy_static;
 use metrom_commons::{
     clients::{
         defillama::{DefiLlamaClient, FetchPricesError},
@@ -22,8 +21,11 @@ use crate::{
     subgraph::{AmmSubgraphClient, Pool, Token},
 };
 
-lazy_static! {
-    static ref BD_10: BigDecimal = "10".parse::<BigDecimal>().unwrap();
+fn bd_10() -> BigDecimal {
+    static VALUE: OnceLock<BigDecimal> = OnceLock::new();
+    VALUE
+        .get_or_init(|| "10".parse::<BigDecimal>().unwrap())
+        .clone()
 }
 
 pub struct UpdateTvlMeasurementsParams {
@@ -330,5 +332,5 @@ fn resolve_tvl(tvl: BigUint, decimals: BigUint) -> Result<BigDecimal, ResolveTvl
         .clone()
         .to_u32()
         .ok_or(ResolveTvlError::ConvertDecimals(decimals))?;
-    Ok(tvl / BD_10.clone().pow(decimals))
+    Ok(tvl / bd_10().pow(decimals))
 }
