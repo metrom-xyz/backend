@@ -10,7 +10,7 @@ use metrom_commons::{
         defillama::{DefiLlamaClient, FetchPricesError},
         subgraph::SubgraphQueryError,
     },
-    traits::ToPrimitive,
+    traits::{Pow, ToPrimitive},
     types::{Address, BigDecimal, BigUint},
 };
 use thiserror::Error;
