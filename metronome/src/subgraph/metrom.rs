@@ -92,7 +92,8 @@ struct NewCampaignsInRangeQuery {
         orderDirection: asc,
         where: {
             id_gt: $last_id,
-            transaction_: { blockNumber_gt: $from_block, blockNumber_lte: $to_block }
+            creationBlockNumber_gt: $from_block,
+            creationBlockNumber_lte: $to_block
         }
     )]
     campaigns: Vec<NewCampaign>,
