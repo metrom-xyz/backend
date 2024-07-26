@@ -114,7 +114,7 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
             } else {
                 let difference =
                     absolute_percentage_difference(current_rate, updated_rate).with_scale(4);
-                if difference > token.minimum_update_percentage_change {
+                if difference >= token.minimum_update_percentage_change {
                     tracing::info!(
                         "Updating rate for token {} as the %age difference is {}",
                         token.address,
