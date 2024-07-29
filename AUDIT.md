@@ -39,20 +39,20 @@ The repo under audit is a Rust workspace containing 4 packages:
   effectively distributing the rewards of the affected campaigns to LPs. This
   service is chain-bound, meaning that one instance is meant to be ran (with a
   separate and dedicated database) for each Metrom-supported chain.
-- `tracker`: this is a heavily under development service meant to track metrics
-  around Metrom entities. It will start by tracking Metrom-supported AMM pools
-  TVL in order to allow a first implementation of the KPI feature on the
+- `kpi-tracker`: this is a heavily under development service meant to track
+  metrics around Metrom entities. It will start by tracking Metrom-supported AMM
+  pools TVL in order to allow a first implementation of the KPI feature on the
   `metronome` service.
 
 Of these services only `commons` and `metronome` must be audited. The `api` and
-`tracker` packages are thus left out.
+`kpi-tracker` packages are thus left out.
 
 # Out of scope
 
-As stated above, the `api` and `tracker` packages in the workspaces repo are out
-of scope. It's also worth mentioning that the subgraphs are assumed to behave in
-the "right" way here, returning the expected data as per the GQL queries made.
-Pretty much all the rest is in scope.
+As stated above, the `api` and `kpi-tracker` packages in the workspaces repo are
+out of scope. It's also worth mentioning that the subgraphs are assumed to
+behave in the "right" way here, returning the expected data as per the GQL
+queries made. Pretty much all the rest is in scope.
 
 # Environment setup instruction
 

@@ -10,7 +10,7 @@ on:
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
-  IMAGE_NAME: tracker
+  IMAGE_NAME: kpi-tracker
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
@@ -39,7 +39,7 @@ jobs:
         id: push
         uses: docker/build-push-action@v6
         with:
-          file: docker/Dockerfile.tracker
+          file: docker/Dockerfile.kpi-tracker
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}

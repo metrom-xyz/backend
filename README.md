@@ -51,7 +51,8 @@ contains a `README.md` file that explains in more detail how the service works
 and a `CONTRIBUTING.md` file that explains how to set up and run the service.
 
 Metrom's backend is made up of 3 main service binaries (`metronome`, `api`,
-`tracker`) and one `common` library containing code shared by these 3 services.
+`kpi-tracker`) and one `common` library containing code shared by these 3
+services.
 
 Following is a high-level explanation of what these services do and how they
 work.

@@ -8,11 +8,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: metrom-backend
-  pg-tracker:
+  pg-kpi-tracker:
     image: postgres:latest
     ports:
       - 55434:5432
     environment:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
-      POSTGRES_DB: metrom-tracker
+      POSTGRES_DB: metrom-kpi-tracker
