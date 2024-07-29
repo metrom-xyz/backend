@@ -11,12 +11,12 @@ use metrom_commons::{
         subgraph::SubgraphQueryError,
     },
     traits::{Pow, ToPrimitive},
-    types::{Address, BigDecimal, BigUint},
+    types::{Address, BigDecimal, BigUint, InsertableTvlMeasurement},
 };
 use thiserror::Error;
 
 use crate::{
-    commons::{BaseTokens, InsertableTvlMeasurement},
+    commons::BaseTokens,
     db::{Db, WriteDbError},
     subgraph::{AmmSubgraphClient, Pool, Token},
 };

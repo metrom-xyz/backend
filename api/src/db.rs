@@ -1,6 +1,5 @@
 use std::{collections::HashMap, fs, io};
 
-use async_trait::async_trait;
 use diesel::{dsl::count, prelude::*};
 use diesel_async::{
     pooled_connection::{
@@ -36,27 +35,6 @@ pub enum GetClaimsDataInChainByAddressError {
     NoMerkleTree(Bytes32),
 }
 
-#[async_trait]
-pub trait MetromDb: Clone + Send + 'static {
-    async fn get_paginated_sorted_campaigns_data(
-        &self,
-        offset: i64,
-        limit: i64,
-        order_by: OrderDirection,
-    ) -> Result<
-        (
-            BigUint,
-            HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>,
-        ),
-        ReadDbError,
-    >;
-
-    async fn get_claims_data(
-        &self,
-        address: &Address,
-    ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError>;
-}
-
 #[derive(Error, Debug)]
 pub enum ConnectError {
     #[error("Could not read certificate file at the provided path")]
@@ -71,16 +49,9 @@ pub enum ConnectError {
     GetConnection(#[source] PoolError),
 }
 
+#[derive(Clone)]
 pub struct Db {
     connection_pool: DeadpoolPool<AsyncPgConnection>,
-}
-
-impl Clone for Db {
-    fn clone(&self) -> Self {
-        Self {
-            connection_pool: self.connection_pool.clone(),
-        }
-    }
 }
 
 impl Db {
@@ -126,11 +97,8 @@ impl Db {
             connection_pool: pool,
         })
     }
-}
 
-#[async_trait]
-impl MetromDb for Db {
-    async fn get_paginated_sorted_campaigns_data(
+    pub async fn get_paginated_sorted_campaigns_data(
         &self,
         offset: i64,
         limit: i64,
@@ -191,7 +159,7 @@ impl MetromDb for Db {
         Ok((count, data))
     }
 
-    async fn get_claims_data(
+    pub async fn get_claims_data(
         &self,
         address: &Address,
     ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError> {

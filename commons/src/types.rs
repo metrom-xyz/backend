@@ -36,6 +36,7 @@ pub use models::Blacklist;
 pub use models::Campaign;
 pub use models::Checkpoint;
 pub use models::Claim;
+pub use models::InsertableTvlMeasurement;
 pub use models::MerkleTree;
 pub use models::OngoingRewardAssignment;
 pub use models::Pool;

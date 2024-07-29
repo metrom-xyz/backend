@@ -5,7 +5,6 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
-async-trait = "0.1.80"
 chrono = "0.4.38"
 cynic = "3.7.3"
 diesel = { version = "2.1.6", features = ["postgres", "serde_json", "numeric", "chrono"] }

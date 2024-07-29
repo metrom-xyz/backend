@@ -11,26 +11,15 @@ use diesel_async::{
     AsyncConnection, AsyncPgConnection, RunQueryDsl,
 };
 use futures::FutureExt;
-use metrom_commons::types::{Address, BigDecimal, BigUint};
+use metrom_commons::types::{db_schema::tvl_measurements, InsertableTvlMeasurement};
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::{
-    commons::{DbConfig, InsertableTvlMeasurement},
-    db_schema::tvl_measurements,
-};
+use crate::commons::DbConfig;
 
 const RECORDS_CHUNK_SIZE: usize = 500;
 const MAX_MEASUREMENTS_DURATION: Duration = Duration::from_secs(60 * 60 * 4); // 4 hours
-
-#[derive(Error, Debug)]
-pub enum ReadDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] PoolError),
-    #[error("Could not fetch entities from the database")]
-    Fetch(#[source] diesel::result::Error),
-}
 
 #[derive(Error, Debug)]
 pub enum WriteDbError {
@@ -132,32 +121,5 @@ impl Db {
             })
             .await
             .map_err(WriteDbError::Write)
-    }
-
-    pub async fn get_tvl_measurements(
-        &self,
-        chain_id: BigUint,
-        pool: Address,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-    ) -> Result<Vec<(NaiveDateTime, BigDecimal)>, ReadDbError> {
-        let mut connection = self
-            .connection_pool
-            .get()
-            .await
-            .map_err(ReadDbError::Connect)?;
-
-        tvl_measurements::table
-            .filter(
-                tvl_measurements::chain_id
-                    .eq(chain_id)
-                    .and(tvl_measurements::pool_address.eq(pool))
-                    .and(tvl_measurements::created_at.ge(from))
-                    .and(tvl_measurements::created_at.le(to)),
-            )
-            .select((tvl_measurements::created_at, tvl_measurements::tvl))
-            .load(&mut connection)
-            .await
-            .map_err(ReadDbError::Fetch)
     }
 }
