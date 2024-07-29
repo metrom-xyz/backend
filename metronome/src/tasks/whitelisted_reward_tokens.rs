@@ -1,6 +1,6 @@
 use std::{
     collections::HashSet,
-    sync::{Arc, OnceLock},
+    sync::{Arc, LazyLock},
 };
 
 use ethers::{
@@ -22,12 +22,7 @@ use crate::{
     types::{MetromContract, MulticallContract, WhitelistedRewardToken},
 };
 
-fn bd_2() -> BigDecimal {
-    static VALUE: OnceLock<BigDecimal> = OnceLock::new();
-    VALUE
-        .get_or_init(|| "2".parse::<BigDecimal>().unwrap())
-        .clone()
-}
+static BD_2: LazyLock<BigDecimal> = LazyLock::new(|| "2".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
 pub enum UpdateError<C: JsonRpcClient + 'static> {
@@ -157,7 +152,7 @@ fn absolute_percentage_difference(a: U256, b: U256) -> BigDecimal {
     let a: BigDecimal = a.into();
     let b: BigDecimal = b.into();
     let num = BigDecimal((a.clone() - b.clone()).abs());
-    num / ((a + b) / bd_2())
+    num / ((a + b) / BD_2.clone())
 }
 
 #[cfg(test)]

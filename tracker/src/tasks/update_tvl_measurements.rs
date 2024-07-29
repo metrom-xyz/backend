@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, OnceLock},
+    sync::{Arc, LazyLock},
 };
 
 use chrono::NaiveDateTime;
@@ -21,12 +21,7 @@ use crate::{
     subgraph::{AmmSubgraphClient, Pool, Token},
 };
 
-fn bd_10() -> BigDecimal {
-    static VALUE: OnceLock<BigDecimal> = OnceLock::new();
-    VALUE
-        .get_or_init(|| "10".parse::<BigDecimal>().unwrap())
-        .clone()
-}
+static BD_10: LazyLock<BigDecimal> = LazyLock::new(|| "10".parse::<BigDecimal>().unwrap());
 
 pub struct UpdateTvlMeasurementsParams {
     pub db: Db,
@@ -332,5 +327,5 @@ fn resolve_tvl(tvl: BigUint, decimals: BigUint) -> Result<BigDecimal, ResolveTvl
         .clone()
         .to_u32()
         .ok_or(ResolveTvlError::ConvertDecimals(decimals))?;
-    Ok(tvl / bd_10().pow(decimals))
+    Ok(tvl / BD_10.clone().pow(decimals))
 }
