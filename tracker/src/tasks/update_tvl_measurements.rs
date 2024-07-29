@@ -1,17 +1,16 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, LazyLock},
 };
 
 use chrono::NaiveDateTime;
 use futures::{stream::FuturesUnordered, StreamExt};
-use lazy_static::lazy_static;
 use metrom_commons::{
     clients::{
         defillama::{DefiLlamaClient, FetchPricesError},
         subgraph::SubgraphQueryError,
     },
-    traits::ToPrimitive,
+    traits::{Pow, ToPrimitive},
     types::{Address, BigDecimal, BigUint},
 };
 use thiserror::Error;
@@ -22,9 +21,7 @@ use crate::{
     subgraph::{AmmSubgraphClient, Pool, Token},
 };
 
-lazy_static! {
-    static ref BD_10: BigDecimal = "10".parse::<BigDecimal>().unwrap();
-}
+static BD_10: LazyLock<BigDecimal> = LazyLock::new(|| "10".parse::<BigDecimal>().unwrap());
 
 pub struct UpdateTvlMeasurementsParams {
     pub db: Db,

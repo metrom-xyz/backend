@@ -1,10 +1,10 @@
 use std::{
     collections::HashMap,
     ops::{Deref, DerefMut},
+    sync::LazyLock,
 };
 
 use chrono::{NaiveDateTime, TimeDelta};
-use lazy_static::lazy_static;
 use metrom_commons::{
     traits::{CheckedSub, Signed, Zero},
     types::{
@@ -16,9 +16,7 @@ use thiserror::Error;
 
 use crate::types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate};
 
-lazy_static! {
-    pub static ref MILLION_BIG_UINT: BigUint = "1000000".parse::<BigUint>().unwrap();
-}
+static MILLION_BU: LazyLock<BigUint> = LazyLock::new(|| "1000000".parse::<BigUint>().unwrap());
 
 struct EarningPosition {
     inner: Position,
@@ -199,12 +197,12 @@ impl CampaignUpdatesProcessor {
             .map_err(ConsolidateRewardsError::GetLastUpdateIntervalDuration)?;
 
         let period_rewards_percentage =
-            update_period_duration * MILLION_BIG_UINT.clone() / self.campaign_duration.clone();
+            update_period_duration * MILLION_BU.clone() / self.campaign_duration.clone();
 
         for recoverable_reward in self.recoverable_rewards.iter_mut() {
             let assignable_reward_amount = recoverable_reward.amount.clone()
                 * period_rewards_percentage.clone()
-                / MILLION_BIG_UINT.clone();
+                / MILLION_BU.clone();
 
             if self.total_active_liquidity.is_zero() {
                 recoverable_reward.increase_recoverable(assignable_reward_amount);
@@ -212,11 +210,11 @@ impl CampaignUpdatesProcessor {
                 for earning_position in self.earning_positions_by_id.values_mut() {
                     if earning_position.is_active(&self.current_pool_tick) {
                         let liquidity_percentage = earning_position.liquidity.clone()
-                            * MILLION_BIG_UINT.clone()
+                            * MILLION_BU.clone()
                             / self.total_active_liquidity.clone();
                         let earned_reward = assignable_reward_amount.clone()
                             * liquidity_percentage.clone()
-                            / MILLION_BIG_UINT.clone();
+                            / MILLION_BU.clone();
                         earning_position.increase_earning(recoverable_reward.token, earned_reward)
                     }
                 }

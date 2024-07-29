@@ -50,14 +50,6 @@ impl BigDecimal {
     pub fn with_scale(&self, new_scale: i64) -> Self {
         Self(self.0.with_scale(new_scale))
     }
-
-    pub fn pow(&self, rhs: u32) -> Self {
-        let mut out = self.clone();
-        for _ in 1..rhs {
-            out *= self.clone();
-        }
-        out
-    }
 }
 
 impl Display for BigDecimal {
@@ -78,7 +70,7 @@ impl Pow<u32> for BigDecimal {
     fn pow(self, rhs: u32) -> Self::Output {
         if self.0.is_zero() {
             Self(InnerBigDecimal::zero())
-        } else if self.0.is_one() {
+        } else if self.0.is_one() || rhs == 0 {
             Self(InnerBigDecimal::one())
         } else {
             let mut out = self.clone();
@@ -423,6 +415,14 @@ mod test {
 
     #[test]
     fn test_pow() {
+        let value = "2".parse::<BigDecimal>().unwrap();
+        let value = value.pow(0);
+        assert!(value.is_one());
+
+        let value = "2".parse::<BigDecimal>().unwrap();
+        let value = value.pow(1);
+        assert_eq!(value, "2".parse::<BigDecimal>().unwrap());
+
         let value = "0".parse::<BigDecimal>().unwrap();
         let value = value.pow(100029);
         assert!(value.is_zero());

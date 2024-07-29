@@ -72,10 +72,6 @@ pub async fn get_campaigns(
     mut call_context: CallContext,
     query: GetCampaignsQuery,
 ) -> Result<impl Reply, Rejection> {
-    // TODO: remove these test logs
-    tracing::error!("Test error log");
-    tracing::warn!("Test warn log");
-
     if query.page_size == 0 || query.page_size > 20 {
         return Err(warp::reject::custom(GenericRejection));
     }

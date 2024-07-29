@@ -79,6 +79,7 @@ impl DataManagerClient {
                     .map_err(PersistHashError::Url)?,
             )
             .header("authorization", self.bearer.clone())
+            .header("accept", "application/json")
             .header("content-type", "application/json")
             .json(&WrappedHash { hash })
             .send()

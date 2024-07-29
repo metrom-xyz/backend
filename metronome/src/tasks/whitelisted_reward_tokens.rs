@@ -1,4 +1,7 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::HashSet,
+    sync::{Arc, LazyLock},
+};
 
 use ethers::{
     contract::MulticallError,
@@ -6,7 +9,6 @@ use ethers::{
     types::U256,
     utils::{parse_units, ConversionError},
 };
-use lazy_static::lazy_static;
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
     types::BigDecimal,
@@ -20,9 +22,7 @@ use crate::{
     types::{MetromContract, MulticallContract, WhitelistedRewardToken},
 };
 
-lazy_static! {
-    pub static ref BD_2: BigDecimal = "2".parse::<BigDecimal>().unwrap();
-}
+static BD_2: LazyLock<BigDecimal> = LazyLock::new(|| "2".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
 pub enum UpdateError<C: JsonRpcClient + 'static> {
@@ -109,7 +109,7 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
             } else {
                 let difference =
                     absolute_percentage_difference(current_rate, updated_rate).with_scale(4);
-                if difference > token.minimum_update_percentage_change {
+                if difference >= token.minimum_update_percentage_change {
                     tracing::info!(
                         "Updating rate for token {} as the %age difference is {}",
                         token.address,

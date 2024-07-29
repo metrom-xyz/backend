@@ -92,7 +92,8 @@ struct NewCampaignsInRangeQuery {
         orderDirection: asc,
         where: {
             id_gt: $last_id,
-            transaction_: { blockNumber_gt: $from_block, blockNumber_lte: $to_block }
+            creationBlockNumber_gt: $from_block,
+            creationBlockNumber_lte: $to_block
         }
     )]
     campaigns: Vec<NewCampaign>,
@@ -254,7 +255,7 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, transaction_: {blockNumber_gt: $fromBlock, blockNumber_lte: $toBlock, }, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
+            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
