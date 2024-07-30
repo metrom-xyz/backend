@@ -1,4 +1,4 @@
-use std::{collections::HashMap, net::IpAddr};
+use std::collections::HashMap;
 
 use metrom_commons::types::{Address, BigUint};
 use serde::Deserialize;
