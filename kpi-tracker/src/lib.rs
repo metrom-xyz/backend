@@ -1,7 +1,6 @@
 mod commons;
 mod db;
 mod db_schema;
-mod routes;
 mod subgraph;
 mod tasks;
 
@@ -16,7 +15,7 @@ use metrom_commons::clients::defillama::DefiLlamaClient;
 use metrom_commons::cron_scheduler::CronScheduler;
 use metrom_commons::types::BigUint;
 use subgraph::AmmSubgraphClient;
-use tasks::{serve_api, UpdateTvlMeasurementsParams};
+use tasks::UpdateTvlMeasurementsParams;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, FmtSubscriber};
 
@@ -115,28 +114,7 @@ pub async fn start() {
 
     let mut tasks = FuturesUnordered::new();
 
-    tasks.push(
-        async {
-            match update_tvl_measurements_tasks.await {
-                Ok(res) => {
-                    match res {
-                        Ok(_) => {
-                            tracing::error!("The TVL measurements update task stopped without errors, address immediately");
-                        },
-                        Err(err) => {
-                            tracing::error!("The TVL measurements update task stopped with an error, address immediately: {err:?}");
-                        }
-                    }
-                },
-                Err(err) => {
-                    tracing::error!("The TVL measurements update task stopped, address immediately: {err:?}");
-                }
-            }
-        }
-        .boxed(),
-    );
-
-    tasks.push(serve_api(config.api, db.clone()).boxed());
+    tasks.push(update_tvl_measurements_tasks);
 
     while tasks.next().await.is_some() {
         tracing::error!("A task unexpectedly stopped, address immediately");

@@ -91,6 +91,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    tvl_measurements (id) {
+        id -> Int4,
+        chain_id -> Numeric,
+        pool_address -> Bytea,
+        created_at -> Timestamp,
+        tvl -> Numeric,
+    }
+}
+
+diesel::table! {
     whitelists (campaign_id) {
         campaign_id -> Bytea,
         list -> Array<Bytea>,
@@ -117,5 +127,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     positions,
     rewards,
     transactions,
+    tvl_measurements,
     whitelists,
 );

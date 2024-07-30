@@ -4,13 +4,14 @@ use diesel::prelude::*;
 use super::{
     super::traits::Zero,
     address::Address,
+    bigdecimal::BigDecimal,
     bigint::BigInt,
     biguint::BigUint,
     bytes::Bytes,
     bytes32::Bytes32,
     db_schema::{
         blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, transactions, whitelists,
+        pools, positions, rewards, transactions, tvl_measurements, whitelists,
     },
     raw_merkle_tree::RawMerkleTree,
     tx::Tx,
@@ -166,4 +167,14 @@ pub struct Transaction {
     pub nonce: i32,
     pub body: Tx,
     pub broadcasted_at: NaiveDateTime,
+}
+
+#[derive(Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = tvl_measurements)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct InsertableTvlMeasurement {
+    pub chain_id: BigUint,
+    pub pool_address: Address,
+    pub created_at: NaiveDateTime,
+    pub tvl: BigDecimal,
 }

@@ -1,5 +1,5 @@
 [print_schema]
-file = "../../../commons/src/types/db_schema.rs"
+file = "../../commons/src/types/db_schema.rs"
 custom_type_derives = ["diesel::query_builder::QueryId"]
 
 [migrations_directory]

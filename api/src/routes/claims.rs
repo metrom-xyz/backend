@@ -4,10 +4,7 @@ use metrom_commons::types::{Address, BigUint, Bytes32, GenericRejection};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::{
-    db::MetromDb,
-    types::{CallContext, Token},
-};
+use crate::types::{CallContext, Token};
 
 #[derive(Deserialize)]
 pub struct GetClaimsQuery {

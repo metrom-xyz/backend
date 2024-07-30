@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
-    db::MetromDb,
     subgraph::OrderDirection,
     types::{CallContext, Token},
 };
