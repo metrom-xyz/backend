@@ -5,7 +5,7 @@ use ethers::{
     contract::Multicall, middleware::SignerMiddleware, providers::Provider, signers::LocalWallet,
 };
 use metrom_commons::types::{
-    Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Pool, Reward, Whitelist,
+    Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Reward, Whitelist,
 };
 
 use crate::contract::metrom::Metrom;
@@ -40,7 +40,6 @@ pub struct IndexedSubgraphCampaign {
 #[derive(Clone, Debug)]
 pub struct IndexedCampaign {
     pub campaign: Campaign,
-    pub pool: Pool,
     pub rewards: Vec<Reward>,
     pub whitelist: Option<Whitelist>,
     pub blacklist: Option<Blacklist>,

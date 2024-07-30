@@ -9,7 +9,7 @@ use metrom_commons::{
     traits::{CheckedSub, Signed, Zero},
     types::{
         Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, OngoingRewardAssignment,
-        Pool, Position, Reward,
+        Position, Reward,
     },
 };
 use thiserror::Error;
@@ -133,7 +133,6 @@ pub enum FinalizeError {
 
 pub struct CampaignUpdatesProcessor {
     campaign: Campaign,
-    pool: Pool,
     recoverable_rewards: Vec<RecoverableReward>,
     campaign_duration: BigUint,
     current_pool_tick: BigInt,
@@ -144,11 +143,10 @@ pub struct CampaignUpdatesProcessor {
 impl CampaignUpdatesProcessor {
     pub fn new(
         campaign: Campaign,
-        pool: Pool,
         rewards: Vec<Reward>,
         positions: Vec<Position>,
     ) -> Result<Self, NewCampaignUpdatesProcessorError> {
-        let current_pool_tick = pool
+        let current_pool_tick = campaign
             .tick
             .clone()
             .ok_or(NewCampaignUpdatesProcessorError::NoPoolTick)?;
@@ -173,7 +171,6 @@ impl CampaignUpdatesProcessor {
 
         Ok(Self {
             campaign,
-            pool,
             recoverable_rewards,
             campaign_duration,
             current_pool_tick,
@@ -314,7 +311,7 @@ impl CampaignUpdatesProcessor {
     pub fn finalize(
         mut self,
         timestamp: NaiveDateTime,
-    ) -> Result<(Campaign, Pool, Vec<Position>, Vec<OngoingRewardAssignment>), FinalizeError> {
+    ) -> Result<(Campaign, Vec<Position>, Vec<OngoingRewardAssignment>), FinalizeError> {
         self.consolidate_rewards(timestamp)
             .map_err(FinalizeError::ConsolidateRewards)?;
 
@@ -360,11 +357,10 @@ impl CampaignUpdatesProcessor {
             }
         }
 
-        self.pool.tick = Some(self.current_pool_tick);
+        self.campaign.tick = Some(self.current_pool_tick);
 
         Ok((
             self.campaign,
-            self.pool,
             updated_positions,
             reward_assignments_by_lp
                 .into_values()
@@ -410,17 +406,12 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
             valid: true,
             created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
             updated_at: Some(from),
             snapshotted_at: None,
-        };
-
-        let pool = Pool {
-            campaign_id: campaign.id.clone(),
-            address: Address::random(),
-            amm: "test".into(),
-            tick: Some("0".parse().unwrap()),
         };
 
         let mut rewards: Vec<Reward> = vec![];
@@ -436,7 +427,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), pool, rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), rewards, positions).unwrap();
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -458,7 +449,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, _, mut reward_assignments) = updater
+        let (_, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
@@ -493,17 +484,12 @@ mod test {
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
             valid: true,
             created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
             updated_at: Some(from),
             snapshotted_at: None,
-        };
-
-        let pool = Pool {
-            campaign_id: campaign.id.clone(),
-            address: Address::random(),
-            amm: "test".into(),
-            tick: Some("0".parse().unwrap()),
         };
 
         let mut rewards: Vec<Reward> = vec![];
@@ -519,7 +505,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), pool, rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), rewards, positions).unwrap();
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -560,7 +546,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, _, mut reward_assignments) = updater
+        let (_, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 
@@ -596,16 +582,11 @@ mod test {
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
             created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
             valid: true,
             updated_at: Some(from),
             snapshotted_at: None,
-        };
-
-        let pool = Pool {
-            campaign_id: campaign.id.clone(),
-            address: Address::random(),
-            amm: "test".into(),
-            tick: Some("0".parse().unwrap()),
         };
 
         let mut rewards: Vec<Reward> = vec![];
@@ -633,7 +614,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), pool, rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), rewards, positions).unwrap();
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -674,7 +655,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, _, mut reward_assignments) = updater
+        let (_, _, mut reward_assignments) = updater
             .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
             .unwrap();
 

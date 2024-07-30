@@ -15,6 +15,8 @@ use super::{
 pub struct SubgraphToken {
     #[cynic(rename = "id")]
     pub address: Address,
+    pub symbol: String,
+    pub name: String,
     pub decimals: BigUint,
 }
 
@@ -49,6 +51,8 @@ struct PoolsQuery {
         first: $page_size,
         where: {
             id_gt: $last_id,
+            // TODO: investigate why the following filter is necessary,
+            // as there should be no negative decimal tokens in the subgraph
             token0_: { decimals_gt: $decimals_gt },
             token1_: { decimals_gt: $decimals_gt }
         }
@@ -58,6 +62,8 @@ struct PoolsQuery {
 
 pub struct Token {
     pub address: Address,
+    pub symbol: String,
+    pub name: String,
     pub decimals: BigUint,
     pub tvl: BigUint,
     pub price: BigDecimal,
@@ -70,22 +76,22 @@ pub struct Pool {
 }
 
 pub struct AmmSubgraphClient {
-    chain_id: BigUint,
+    amm: String,
     inner: SubgraphClient,
 }
 
 impl AmmSubgraphClient {
     pub fn new<U: reqwest::IntoUrl + 'static>(
+        amm: String,
         url: U,
-        chain_id: BigUint,
     ) -> Result<Self, SubgraphClientError> {
         Ok(Self {
-            chain_id,
+            amm,
             inner: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
         })
     }
 
-    pub async fn fetch_pools(&self) -> Result<(BigUint, Vec<Pool>), SubgraphQueryError> {
+    pub async fn fetch_pools(&self) -> Result<(String, Vec<Pool>), SubgraphQueryError> {
         let mut last_id = Address::zero();
 
         let mut pools = vec![];
@@ -110,12 +116,16 @@ impl AmmSubgraphClient {
                 address: pool.address,
                 token0: Token {
                     address: pool.token0.address,
+                    symbol: pool.token0.symbol,
+                    name: pool.token0.name,
                     decimals: pool.token0.decimals,
                     price: pool.token0_price,
                     tvl: pool.token0_tvl,
                 },
                 token1: Token {
                     address: pool.token1.address,
+                    symbol: pool.token1.symbol,
+                    name: pool.token1.name,
                     decimals: pool.token1.decimals,
                     price: pool.token1_price,
                     tvl: pool.token1_tvl,
@@ -127,6 +137,6 @@ impl AmmSubgraphClient {
             }
         }
 
-        Ok((self.chain_id.clone(), pools))
+        Ok((self.amm.clone(), pools))
     }
 }

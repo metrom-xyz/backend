@@ -11,13 +11,13 @@ use super::{
     bytes32::Bytes32,
     db_schema::{
         blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, transactions, tvl_measurements, whitelists,
+        pools, positions, rewards, tokens, transactions, tvl_measurements, whitelists,
     },
     raw_merkle_tree::RawMerkleTree,
     tx::Tx,
 };
 
-pub const CHECKPOINT_ID: i32 = 1;
+pub const CAMPAIGNS_CHECKPOINT_ID: i32 = 0;
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = checkpoints)]
@@ -29,6 +29,29 @@ pub struct Checkpoint {
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = tokens)]
+#[diesel(primary_key(address))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct Token {
+    pub address: Address,
+    pub decimals: BigUint,
+    pub symbol: String,
+    pub name: String,
+}
+
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = pools)]
+#[diesel(primary_key(address))]
+#[diesel(treat_none_as_null = true)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct Pool {
+    pub address: Address,
+    pub token0_address: Address,
+    pub token1_address: Address,
+    pub amm: String,
+}
+
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = campaigns)]
 #[diesel(primary_key(id))]
 #[diesel(treat_none_as_null = true)]
@@ -37,22 +60,12 @@ pub struct Campaign {
     pub id: Bytes32,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
+    pub pool_address: Address,
+    pub tick: Option<BigInt>,
     pub valid: bool,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
     pub snapshotted_at: Option<NaiveDateTime>,
-}
-
-#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = pools)]
-#[diesel(primary_key(campaign_id, address))]
-#[diesel(treat_none_as_null = true)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct Pool {
-    pub campaign_id: Bytes32,
-    pub address: Address,
-    pub amm: String,
-    pub tick: Option<BigInt>,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
@@ -169,12 +182,21 @@ pub struct Transaction {
     pub broadcasted_at: NaiveDateTime,
 }
 
+#[derive(Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = tvl_measurements)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct TvlMeasurement {
+    pub id: i32,
+    pub pool_address: Address,
+    pub measured_at: NaiveDateTime,
+    pub tvl: BigDecimal,
+}
+
 #[derive(Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = tvl_measurements)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct InsertableTvlMeasurement {
-    pub chain_id: BigUint,
+pub struct NewTvlMeasurement {
     pub pool_address: Address,
-    pub created_at: NaiveDateTime,
+    pub measured_at: NaiveDateTime,
     pub tvl: BigDecimal,
 }

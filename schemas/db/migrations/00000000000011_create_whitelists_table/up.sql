@@ -15,7 +15,7 @@ CREATE TABLE whitelists (
     list BYTEA[] NOT NULL,
 
     CONSTRAINT fk_campaign FOREIGN KEY (campaign_id)
-        REFERENCES campaigns(id) ON DELETE CASCADE,
+        REFERENCES campaigns(id),
     CONSTRAINT list_length CHECK (array_length(list, 1) <= 20),
     CONSTRAINT valid_list CHECK (validate_addresses_array(list))
 );

@@ -3,19 +3,18 @@ mod db;
 mod db_schema;
 mod subgraph;
 mod tasks;
+mod utils;
 
-use std::collections::HashMap;
+use std::sync::Arc;
 use std::{env, fs::File, path::PathBuf};
 
-use commons::BaseTokens;
 use db::Db;
 use futures::stream::FuturesUnordered;
 use futures::{stream::StreamExt, FutureExt};
 use metrom_commons::clients::defillama::DefiLlamaClient;
 use metrom_commons::cron_scheduler::CronScheduler;
-use metrom_commons::types::BigUint;
 use subgraph::AmmSubgraphClient;
-use tasks::UpdateTvlMeasurementsParams;
+use tasks::{UpdateTokensAndPoolsParams, UpdateTvlMeasurementsParams};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, FmtSubscriber};
 
@@ -73,29 +72,40 @@ pub async fn start() {
 
     let defillama_client = DefiLlamaClient::new().expect("Could not build DefiLlama client");
 
-    let base_tokens = config
-        .chains
-        .clone()
-        .into_iter()
-        .map(|chain| (chain.id, chain.base_tokens))
-        .collect::<HashMap<BigUint, BaseTokens>>();
-
     let mut amm_subgraph_clients = vec![];
-    for chain in config.chains.into_iter() {
-        for url in chain.amm_subgraphs.into_iter() {
-            amm_subgraph_clients.push(
-                AmmSubgraphClient::new(url.clone(), chain.id.clone()).unwrap_or_else(|_| {
-                    panic!("Could not build AMM subgraph client for with URL {url}")
-                }),
-            );
-        }
+    for (amm, url) in config.amm_subgraphs.into_iter() {
+        amm_subgraph_clients.push(
+            AmmSubgraphClient::new(amm.clone(), url.clone()).unwrap_or_else(|_| {
+                panic!("Could not build AMM subgraph client for AMM {amm} with URL {url}")
+            }),
+        );
     }
+    let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
 
-    let update_tvl_measurements_tasks = CronScheduler::start(
-        config.measurements_schedule,
+    let update_tokens_and_pools_task = CronScheduler::start(
+        config.tokens_and_pools_schedule,
+        UpdateTokensAndPoolsParams {
+            db: db.clone(),
+            amm_subgraph_clients: amm_subgraph_clients.clone(),
+        },
+        move |execution_time, params| {
+            async move {
+                if let Err(err) =
+                    tasks::update_tokens_and_pools(execution_time.naive_utc(), params).await
+                {
+                    tracing::error!("An error occurred while updating tokens and pools: {err:?}")
+                }
+            }
+            .boxed()
+        },
+    )
+    .expect("Could not start TVL measurements update task");
+
+    let update_tvl_measurements_task = CronScheduler::start(
+        config.tvl_measurements_schedule,
         UpdateTvlMeasurementsParams {
             db: db.clone(),
-            base_tokens,
+            base_tokens: config.base_tokens,
             amm_subgraph_clients,
             defillama_client,
         },
@@ -114,7 +124,8 @@ pub async fn start() {
 
     let mut tasks = FuturesUnordered::new();
 
-    tasks.push(update_tvl_measurements_tasks);
+    tasks.push(update_tokens_and_pools_task);
+    tasks.push(update_tvl_measurements_task);
 
     while tasks.next().await.is_some() {
         tracing::error!("A task unexpectedly stopped, address immediately");

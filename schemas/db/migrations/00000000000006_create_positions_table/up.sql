@@ -10,7 +10,7 @@ CREATE TABLE positions (
     PRIMARY KEY (campaign_id, id),
 
     CONSTRAINT fk_campaign FOREIGN KEY (campaign_id)
-        REFERENCES campaigns(id) ON DELETE CASCADE,
+        REFERENCES campaigns(id),
     CONSTRAINT owner_length CHECK(LENGTH(owner) = 20),
     CONSTRAINT valid_ticks CHECK(lower_tick < upper_tick),
     CONSTRAINT positive_liquidity CHECK(liquidity >= 0)

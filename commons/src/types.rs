@@ -36,15 +36,17 @@ pub use models::Blacklist;
 pub use models::Campaign;
 pub use models::Checkpoint;
 pub use models::Claim;
-pub use models::InsertableTvlMeasurement;
 pub use models::MerkleTree;
+pub use models::NewTvlMeasurement;
 pub use models::OngoingRewardAssignment;
 pub use models::Pool;
 pub use models::Position;
 pub use models::Reward;
+pub use models::Token;
 pub use models::Transaction;
+pub use models::TvlMeasurement;
 pub use models::Whitelist;
-pub use models::CHECKPOINT_ID;
+pub use models::CAMPAIGNS_CHECKPOINT_ID;
 
 #[derive(Debug)]
 pub struct GenericRejection;

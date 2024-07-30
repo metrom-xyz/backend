@@ -4,7 +4,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use chrono::NaiveDateTime;
 use futures::TryFutureExt;
-use metrom_commons::types::{Blacklist, Bytes32, Campaign, Pool, Position, Whitelist};
+use metrom_commons::types::{Blacklist, Bytes32, Campaign, Position, Whitelist};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use updates_processor::CampaignUpdatesProcessor;
@@ -60,14 +60,14 @@ pub async fn process_campaigns(
     }
 
     let mut join_set = JoinSet::new();
-    for (campaign, pool, whitelist, blacklist) in processable_campaigns.into_iter() {
+    for (campaign, amm, whitelist, blacklist) in processable_campaigns.into_iter() {
         let campaign_id = campaign.id;
         join_set.spawn(
             process_campaign(
                 db.clone(),
                 to_timestamp,
                 campaign,
-                pool,
+                amm,
                 whitelist,
                 blacklist,
                 blocks_subgraph_client.clone(),
@@ -129,20 +129,19 @@ async fn process_campaign(
     db: Db,
     to_timestamp: NaiveDateTime,
     mut campaign: Campaign,
-    mut pool: Pool,
+    amm: String,
     whitelist: Option<Whitelist>,
     blacklist: Option<Blacklist>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
 ) -> Result<(), ProcessCampaignError> {
     let amm_subgraph_client = amm_subgraph_clients
-        .get(&pool.amm)
-        .ok_or(ProcessCampaignError::InvalidAmm(pool.amm.clone()))?;
+        .get(&amm)
+        .ok_or(ProcessCampaignError::InvalidAmm(amm))?;
 
     let (pool_updates_from_timestamp, positions) = if campaign.updated_at.is_none() {
         activate_campaign(
             &mut campaign,
-            &mut pool,
             whitelist.as_ref(),
             blacklist.as_ref(),
             amm_subgraph_client.clone(),
@@ -172,7 +171,7 @@ async fn process_campaign(
 
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(
-            pool.address,
+            campaign.pool_address,
             pool_updates_from_timestamp,
             update_to,
             whitelist.as_ref(),
@@ -181,7 +180,7 @@ async fn process_campaign(
         .await
         .map_err(ProcessCampaignError::FetchUpdates)?;
 
-    let mut updates_processor = CampaignUpdatesProcessor::new(campaign, pool, rewards, positions)
+    let mut updates_processor = CampaignUpdatesProcessor::new(campaign, rewards, positions)
         .map_err(ProcessCampaignError::NewCampaignUpdatesProcessor)?;
 
     for update in updates.into_iter() {
@@ -190,18 +189,13 @@ async fn process_campaign(
             .map_err(ProcessCampaignError::ProcessUpdate)?;
     }
 
-    let (updated_campaign, updated_pool, updated_positions, reward_assignments) = updates_processor
+    let (updated_campaign, updated_positions, reward_assignments) = updates_processor
         .finalize(update_to)
         .map_err(ProcessCampaignError::FinalizeError)?;
 
-    db.save_processed_campaign(
-        &updated_campaign,
-        &updated_pool,
-        &updated_positions,
-        &reward_assignments,
-    )
-    .await
-    .map_err(ProcessCampaignError::UpdateDatabase)
+    db.save_processed_campaign(&updated_campaign, &updated_positions, &reward_assignments)
+        .await
+        .map_err(ProcessCampaignError::UpdateDatabase)
 }
 
 #[derive(Error, Debug)]
@@ -218,7 +212,6 @@ pub enum ActivateCampaignError {
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
 async fn activate_campaign(
     campaign: &mut Campaign,
-    pool: &mut Pool,
     whitelist: Option<&Whitelist>,
     blacklist: Option<&Blacklist>,
     amm_subgraph_client: Arc<AmmSubgraphClient>,
@@ -232,14 +225,13 @@ async fn activate_campaign(
         .map_err(ActivateCampaignError::FetchActivationBlock)?;
 
     let pool_tick = amm_subgraph_client
-        .fetch_pool_tick_at_block(&pool.address, &campaign_activation_block.number)
+        .fetch_pool_tick_at_block(&campaign.pool_address, &campaign_activation_block.number)
         .await
         .map_err(ActivateCampaignError::FetchPoolTick)?;
 
     let positions = amm_subgraph_client
         .fetch_initial_campaign_positions(
             campaign,
-            pool,
             &campaign_activation_block.number,
             whitelist,
             blacklist,
@@ -248,7 +240,7 @@ async fn activate_campaign(
         .map_err(ActivateCampaignError::FetchPositions)?;
 
     campaign.updated_at = Some(campaign.from);
-    pool.tick = Some(pool_tick);
+    campaign.tick = Some(pool_tick);
 
     Ok((campaign_activation_block.timestamp, positions))
 }

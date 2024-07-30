@@ -1,12 +1,14 @@
 CREATE TABLE pools (
-    campaign_id BYTEA NOT NULL,
-    address BYTEA NOT NULL,
+    address BYTEA PRIMARY KEY,
+    token0_address BYTEA NOT NULL,
+    token1_address BYTEA NOT NULL,
     amm CHARACTER VARYING(32) NOT NULL,
-    tick NUMERIC,
 
-    PRIMARY KEY (campaign_id, address),
-
-    CONSTRAINT fk_campaign FOREIGN KEY (campaign_id)
-        REFERENCES campaigns(id) ON DELETE CASCADE,
-    CONSTRAINT address_length CHECK (LENGTH(address) = 20)
+    CONSTRAINT fk_token0 FOREIGN KEY (token0_address)
+        REFERENCES tokens(address),
+    CONSTRAINT fk_token1 FOREIGN KEY (token1_address)
+        REFERENCES tokens(address),
+    CONSTRAINT address_length CHECK (LENGTH(address) = 20),
+    CONSTRAINT token0_address_length CHECK (LENGTH(token0_address) = 20),
+    CONSTRAINT token1_address_length CHECK (LENGTH(token1_address) = 20)
 );

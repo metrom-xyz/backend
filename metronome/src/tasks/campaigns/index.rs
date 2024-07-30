@@ -1,6 +1,6 @@
 mod validate;
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use metrom_commons::types::BigUint;
 use thiserror::Error;
@@ -13,10 +13,7 @@ use crate::{
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{
-    data_manager::DataManagerClient,
-    db::Db,
-    s3::S3Client,
-    subgraph::{AmmSubgraphClient, MetromSubgraphClient},
+    data_manager::DataManagerClient, db::Db, s3::S3Client, subgraph::MetromSubgraphClient,
 };
 
 #[derive(Error, Debug)]
@@ -34,7 +31,6 @@ pub async fn index_campaigns(
     db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
     to_block: BigUint,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
 ) -> Result<(), IndexCampaignsError> {
@@ -58,9 +54,9 @@ pub async fn index_campaigns(
     let mut join_set = JoinSet::new();
     for indexed_campaign in indexed_campaigns.into_iter() {
         join_set.spawn(validate::validate(
+            db.clone(),
             s3.clone(),
             data_manager_client.clone(),
-            amm_subgraph_clients.clone(),
             indexed_campaign,
         ));
     }
@@ -138,7 +134,7 @@ mod test {
     use chrono::DateTime;
     use metrom_commons::{
         clients::subgraph::SubgraphQueryError,
-        types::{Checkpoint, CHECKPOINT_ID},
+        types::{Checkpoint, CAMPAIGNS_CHECKPOINT_ID},
     };
 
     use crate::types::LightBlock;
@@ -150,7 +146,6 @@ mod test {
         let mut mocked_db = Db::default();
         let mocked_s3 = S3Client::default();
         let mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
-        let mocked_amm_sugbraph_client = AmmSubgraphClient::default();
         let mocked_data_manager = DataManagerClient::default();
 
         mocked_db.expect_clone().times(1).return_once(|| {
@@ -164,14 +159,10 @@ mod test {
             cloned_db
         });
 
-        let mut amm_subgraph_clients = HashMap::new();
-        amm_subgraph_clients.insert("foo".to_owned(), Arc::new(mocked_amm_sugbraph_client));
-
         assert!(index_campaigns(
             mocked_db,
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
-            Arc::new(amm_subgraph_clients),
             "1001".parse::<BigUint>().unwrap(),
             Arc::new(mocked_metrom_sugbraph_client),
         )
@@ -188,7 +179,6 @@ mod test {
         let mut mocked_db = Db::default();
         let mocked_s3 = S3Client::default();
         let mut mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
-        let mocked_amm_sugbraph_client = AmmSubgraphClient::default();
         let mocked_data_manager = DataManagerClient::default();
 
         let from_block = "1234".parse::<BigUint>().unwrap();
@@ -203,7 +193,7 @@ mod test {
                 .times(1)
                 .return_once(move || {
                     Ok(Some(Checkpoint {
-                        id: CHECKPOINT_ID,
+                        id: CAMPAIGNS_CHECKPOINT_ID,
                         block_number: mock_from_block,
                     }))
                 });
@@ -220,14 +210,10 @@ mod test {
                 ))
             });
 
-        let mut amm_subgraph_clients = HashMap::new();
-        amm_subgraph_clients.insert("foo".to_owned(), Arc::new(mocked_amm_sugbraph_client));
-
         assert!(index_campaigns(
             mocked_db,
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
-            Arc::new(amm_subgraph_clients),
             to_block.clone(),
             Arc::new(mocked_metrom_sugbraph_client),
         )
@@ -299,7 +285,7 @@ mod test {
         let expected_from_block = "1234".parse::<BigUint>().unwrap();
 
         let checkpoint = Checkpoint {
-            id: CHECKPOINT_ID,
+            id: CAMPAIGNS_CHECKPOINT_ID,
             block_number: expected_from_block.clone(),
         };
         mocked_db
