@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    sync::Arc,
+};
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
@@ -44,40 +47,34 @@ pub async fn update_tokens_and_pools(
     let mut pools = vec![];
     for (amm, amm_pools) in pools_by_amm.into_iter() {
         for amm_pool in amm_pools.into_iter() {
-            if !tokens.contains_key(&amm_pool.token0.address) {
+            if let Entry::Vacant(entry) = tokens.entry(amm_pool.token0.address) {
                 let mut symbol = amm_pool.token0.symbol;
                 symbol.truncate(64);
 
                 let mut name = amm_pool.token0.name;
                 name.truncate(64);
 
-                tokens.insert(
-                    amm_pool.token0.address,
-                    DbToken {
-                        address: amm_pool.token0.address,
-                        symbol,
-                        name,
-                        decimals: amm_pool.token0.decimals,
-                    },
-                );
+                entry.insert(DbToken {
+                    address: amm_pool.token0.address,
+                    symbol,
+                    name,
+                    decimals: amm_pool.token0.decimals,
+                });
             }
 
-            if !tokens.contains_key(&amm_pool.token1.address) {
+            if let Entry::Vacant(entry) = tokens.entry(amm_pool.token1.address) {
                 let mut symbol = amm_pool.token1.symbol;
                 symbol.truncate(64);
 
                 let mut name = amm_pool.token1.name;
                 name.truncate(64);
 
-                tokens.insert(
-                    amm_pool.token1.address,
-                    DbToken {
-                        address: amm_pool.token1.address,
-                        symbol,
-                        name,
-                        decimals: amm_pool.token1.decimals,
-                    },
-                );
+                entry.insert(DbToken {
+                    address: amm_pool.token1.address,
+                    symbol,
+                    name,
+                    decimals: amm_pool.token1.decimals,
+                });
             }
 
             pools.push(DbPool {

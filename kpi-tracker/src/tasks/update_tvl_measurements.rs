@@ -62,10 +62,7 @@ pub async fn update_tvl_measurements(
     tracing::info!("Base token prices fetched");
 
     tracing::info!("Resolving token prices");
-    let pools = pools_by_amm
-        .into_values()
-        .flat_map(|pools| pools)
-        .collect::<Vec<Pool>>();
+    let pools = pools_by_amm.into_values().flatten().collect::<Vec<Pool>>();
     let prices = resolve_token_prices(&pools, base_token_usd_prices)
         .map_err(UpdateTvlMeasurementsError::ResolveTokenPrices)?;
     tracing::info!("{} Token prices resolved", prices.len());
