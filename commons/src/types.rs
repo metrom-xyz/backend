@@ -9,6 +9,7 @@ mod models;
 mod raw_merkle_tree;
 mod tx;
 
+use chrono::NaiveDateTime;
 use warp::reject::Reject;
 
 pub use address::Address;
@@ -52,3 +53,9 @@ pub use models::CAMPAIGNS_CHECKPOINT_ID;
 pub struct GenericRejection;
 
 impl Reject for GenericRejection {}
+
+#[derive(Clone, Debug)]
+pub struct LightBlock {
+    pub number: BigUint,
+    pub timestamp: NaiveDateTime,
+}

@@ -46,9 +46,9 @@ pub struct Token {
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Pool {
     pub address: Address,
+    pub amm: String,
     pub token0_address: Address,
     pub token1_address: Address,
-    pub amm: String,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]

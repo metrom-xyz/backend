@@ -134,10 +134,8 @@ mod test {
     use chrono::DateTime;
     use metrom_commons::{
         clients::subgraph::SubgraphQueryError,
-        types::{Checkpoint, CAMPAIGNS_CHECKPOINT_ID},
+        types::{Checkpoint, LightBlock, CAMPAIGNS_CHECKPOINT_ID},
     };
-
-    use crate::types::LightBlock;
 
     use super::*;
 

@@ -1,8 +1,8 @@
 CREATE TABLE pools (
     address BYTEA PRIMARY KEY,
+    amm CHARACTER VARYING(32) NOT NULL,
     token0_address BYTEA NOT NULL,
     token1_address BYTEA NOT NULL,
-    amm CHARACTER VARYING(32) NOT NULL,
 
     CONSTRAINT fk_token0 FOREIGN KEY (token0_address)
         REFERENCES tokens(address),

@@ -1,14 +1,14 @@
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
+    traits::ToPrimitive,
     types::{Address, BigDecimal, BigUint},
 };
+use thiserror::Error;
 
 use super::{
     amm_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
 };
-
-// get pools query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Token")]
@@ -33,10 +33,12 @@ pub struct SubgraphPool {
     pub token1_price: BigDecimal,
 }
 
+// get pools at block query structs
+
 #[derive(QueryVariables, Debug)]
-pub struct PoolsVariables {
+pub struct PoolsAtBlockVariables {
     page_size: i32,
-    decimals_gt: Option<BigUint>,
+    block: i32,
     last_id: Option<Address>,
 }
 
@@ -44,18 +46,13 @@ pub struct PoolsVariables {
 #[cynic(
     schema = "amm-subgraph",
     graphql_type = "Query",
-    variables = "PoolsVariables"
+    variables = "PoolsAtBlockVariables"
 )]
-struct PoolsQuery {
+struct PoolsAtBlockQuery {
     #[arguments(
         first: $page_size,
-        where: {
-            id_gt: $last_id,
-            // TODO: investigate why the following filter is necessary,
-            // as there should be no negative decimal tokens in the subgraph
-            token0_: { decimals_gt: $decimals_gt },
-            token1_: { decimals_gt: $decimals_gt }
-        }
+        block: { number: $block },
+        where: { id_gt: $last_id }
     )]
     pools: Vec<SubgraphPool>,
 }
@@ -75,6 +72,14 @@ pub struct Pool {
     pub token1: Token,
 }
 
+#[derive(Error, Debug)]
+pub enum FetchPoolsError {
+    #[error("Cannot convert given block value {0} to i32")]
+    ConvertBlock(BigUint),
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
+}
+
 pub struct AmmSubgraphClient {
     amm: String,
     inner: SubgraphClient,
@@ -91,19 +96,27 @@ impl AmmSubgraphClient {
         })
     }
 
-    pub async fn fetch_pools(&self) -> Result<(String, Vec<Pool>), SubgraphQueryError> {
+    pub async fn fetch_pools(
+        &self,
+        block: &BigUint,
+    ) -> Result<(String, Vec<Pool>), FetchPoolsError> {
         let mut last_id = Address::zero();
 
         let mut pools = vec![];
         loop {
+            let block = block
+                .clone()
+                .to_i32()
+                .ok_or(FetchPoolsError::ConvertBlock(block.clone()))?;
             let paged_pools = self
                 .inner
-                .query(PoolsQuery::build(PoolsVariables {
+                .query(PoolsAtBlockQuery::build(PoolsAtBlockVariables {
                     page_size: SUBGRAPH_PAGE_SIZE,
-                    decimals_gt: Some(BigUint::zero()),
+                    block,
                     last_id: Some(last_id),
                 }))
-                .await?
+                .await
+                .map_err(FetchPoolsError::Query)?
                 .pools;
 
             last_id = if paged_pools.len() < SUBGRAPH_PAGE_SIZE as usize {

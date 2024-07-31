@@ -56,10 +56,10 @@ diesel::table! {
 diesel::table! {
     pools (address) {
         address -> Bytea,
-        token0_address -> Bytea,
-        token1_address -> Bytea,
         #[max_length = 32]
         amm -> Varchar,
+        token0_address -> Bytea,
+        token1_address -> Bytea,
     }
 }
 

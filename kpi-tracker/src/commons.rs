@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use metrom_commons::types::Address;
+use metrom_commons::types::{Address, BigUint};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -14,8 +14,9 @@ pub type BaseTokens = HashMap<String, Address>;
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub db: DbConfig,
-    pub tokens_and_pools_schedule: String,
-    pub tvl_measurements_schedule: String,
+    pub blocks_subgraph: String,
+    pub reorg_offset: BigUint,
+    pub update_schedule: String,
     pub amm_subgraphs: HashMap<String, String>,
     pub base_tokens: BaseTokens,
 }

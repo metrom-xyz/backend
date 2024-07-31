@@ -1,14 +1,14 @@
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError},
+    types::{Address, BigUint, Bytes32, LightBlock, NaiveDateTimeFromBigUintError},
 };
 use thiserror::Error;
 
 use super::{
     metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
 };
-use crate::types::{IndexedSubgraphCampaign, IndexedSubgraphReward, LightBlock};
+use crate::types::{IndexedSubgraphCampaign, IndexedSubgraphReward};
 
 // metrom deployment tx query structs
 

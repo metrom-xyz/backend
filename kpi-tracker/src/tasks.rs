@@ -1,5 +1,5 @@
-mod update_tvl_measurements;
+mod update;
 mod update_tokens_and_pools;
+mod update_tvl_measurements;
 
-pub use update_tvl_measurements::{update_tvl_measurements, UpdateTvlMeasurementsParams};
-pub use update_tokens_and_pools::{update_tokens_and_pools, UpdateTokensAndPoolsParams};
+pub use update::{update, UpdateParams};

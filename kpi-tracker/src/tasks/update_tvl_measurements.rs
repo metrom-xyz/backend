@@ -3,37 +3,23 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use chrono::NaiveDateTime;
 use metrom_commons::{
-    clients::{
-        defillama::{DefiLlamaClient, FetchPricesError},
-        subgraph::SubgraphQueryError,
-    },
+    clients::defillama::{DefiLlamaClient, FetchPricesError},
     traits::{Pow, ToPrimitive},
-    types::{Address, BigDecimal, BigUint, NewTvlMeasurement},
+    types::{Address, BigDecimal, BigUint, LightBlock, NewTvlMeasurement},
 };
 use thiserror::Error;
 
 use crate::{
     commons::BaseTokens,
     db::{Db, WriteDbError},
-    subgraph::{AmmSubgraphClient, Pool, Token},
-    utils::fetch_pools_across_amms,
+    subgraph::{Pool, Token},
 };
 
 static BD_10: LazyLock<BigDecimal> = LazyLock::new(|| "10".parse::<BigDecimal>().unwrap());
 
-pub struct UpdateTvlMeasurementsParams {
-    pub db: Db,
-    pub base_tokens: BaseTokens,
-    pub amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
-    pub defillama_client: DefiLlamaClient,
-}
-
 #[derive(Error, Debug)]
 pub enum UpdateTvlMeasurementsError {
-    #[error("Could not fetch pools")]
-    FetchPools(#[source] SubgraphQueryError),
     #[error("Could not fetch base token USD prices")]
     FetchBaseTokenUsdPrices(#[source] FetchPricesError),
     #[error("Could not resolve token")]
@@ -43,26 +29,21 @@ pub enum UpdateTvlMeasurementsError {
 }
 
 pub async fn update_tvl_measurements(
-    execution_time: NaiveDateTime,
-    params: Arc<UpdateTvlMeasurementsParams>,
+    latest_valid_block: LightBlock,
+    pools: Vec<Pool>,
+    db: Db,
+    base_tokens: Arc<BaseTokens>,
+    defillama_client: DefiLlamaClient,
 ) -> Result<(), UpdateTvlMeasurementsError> {
     tracing::info!("Updating TVL measurements");
 
-    tracing::info!("Fetching pools by AMM");
-    let (pools_fetched, pools_by_amm) = fetch_pools_across_amms(&params.amm_subgraph_clients)
-        .await
-        .map_err(UpdateTvlMeasurementsError::FetchPools)?;
-    tracing::info!("{pools_fetched} pools fetched from AMM subgraphs");
-
     tracing::info!("Fetching base token prices");
-    let base_token_usd_prices =
-        fetch_base_token_usd_prices(&params.base_tokens, &params.defillama_client)
-            .await
-            .map_err(UpdateTvlMeasurementsError::FetchBaseTokenUsdPrices)?;
+    let base_token_usd_prices = fetch_base_token_usd_prices(&base_tokens, &defillama_client)
+        .await
+        .map_err(UpdateTvlMeasurementsError::FetchBaseTokenUsdPrices)?;
     tracing::info!("Base token prices fetched");
 
     tracing::info!("Resolving token prices");
-    let pools = pools_by_amm.into_values().flatten().collect::<Vec<Pool>>();
     let prices = resolve_token_prices(&pools, base_token_usd_prices)
         .map_err(UpdateTvlMeasurementsError::ResolveTokenPrices)?;
     tracing::info!("{} Token prices resolved", prices.len());
@@ -98,7 +79,7 @@ pub async fn update_tvl_measurements(
             .with_scale(4);
         measurements.push(NewTvlMeasurement {
             pool_address: pool.address,
-            measured_at: execution_time,
+            measured_at: latest_valid_block.timestamp,
             tvl,
         });
     }
@@ -108,9 +89,7 @@ pub async fn update_tvl_measurements(
         tracing::info!("Inserting {measurements_len} new measurements into the database");
     }
 
-    params
-        .db
-        .advance_tvl_measurements(execution_time, measurements)
+    db.advance_tvl_measurements(latest_valid_block.timestamp, measurements)
         .await
         .map_err(UpdateTvlMeasurementsError::Db)?;
 

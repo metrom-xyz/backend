@@ -15,12 +15,6 @@ pub type MetromContract<C> = Metrom<Provider<C>>;
 pub type MulticallContract<C> = Multicall<Provider<C>>;
 
 #[derive(Clone, Debug)]
-pub struct LightBlock {
-    pub number: BigUint,
-    pub timestamp: NaiveDateTime,
-}
-
-#[derive(Clone, Debug)]
 pub struct IndexedSubgraphReward {
     pub token: Address,
     pub amount: BigUint,

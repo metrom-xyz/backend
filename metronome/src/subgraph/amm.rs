@@ -63,7 +63,7 @@ struct PoolTickAtBlockVariables {
     variables = "PoolTickAtBlockVariables"
 )]
 struct PoolTickAtBlockQuery {
-    #[arguments(id: $pool, block: {number: $block})]
+    #[arguments(id: $pool, block: { number: $block })]
     pool: Option<PoolTickAtBlock>,
 }
 
