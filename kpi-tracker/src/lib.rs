@@ -1,21 +1,18 @@
 mod commons;
-mod db;
+pub mod db;
 mod db_schema;
-mod subgraph;
+pub mod subgraph;
 mod tasks;
 
-use std::collections::HashMap;
+use std::sync::Arc;
 use std::{env, fs::File, path::PathBuf};
 
-use commons::BaseTokens;
 use db::Db;
-use futures::stream::FuturesUnordered;
-use futures::{stream::StreamExt, FutureExt};
+use futures::FutureExt;
 use metrom_commons::clients::defillama::DefiLlamaClient;
 use metrom_commons::cron_scheduler::CronScheduler;
-use metrom_commons::types::BigUint;
-use subgraph::AmmSubgraphClient;
-use tasks::UpdateTvlMeasurementsParams;
+use subgraph::{AmmSubgraphClient, BlocksSubgraphClient};
+use tasks::UpdateParams;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, FmtSubscriber};
 
@@ -73,50 +70,45 @@ pub async fn start() {
 
     let defillama_client = DefiLlamaClient::new().expect("Could not build DefiLlama client");
 
-    let base_tokens = config
-        .chains
-        .clone()
-        .into_iter()
-        .map(|chain| (chain.id, chain.base_tokens))
-        .collect::<HashMap<BigUint, BaseTokens>>();
+    let blocks_subgraph_client = BlocksSubgraphClient::new(config.blocks_subgraph)
+        .map(Arc::new)
+        .expect("Could not build blocks subgraph client");
 
     let mut amm_subgraph_clients = vec![];
-    for chain in config.chains.into_iter() {
-        for url in chain.amm_subgraphs.into_iter() {
-            amm_subgraph_clients.push(
-                AmmSubgraphClient::new(url.clone(), chain.id.clone()).unwrap_or_else(|_| {
-                    panic!("Could not build AMM subgraph client for with URL {url}")
-                }),
-            );
-        }
+    for (amm, url) in config.amm_subgraphs.into_iter() {
+        amm_subgraph_clients.push(
+            AmmSubgraphClient::new(amm.clone(), url.clone()).unwrap_or_else(|_| {
+                panic!("Could not build AMM subgraph client for AMM {amm} with URL {url}")
+            }),
+        );
     }
+    let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
 
-    let update_tvl_measurements_tasks = CronScheduler::start(
-        config.measurements_schedule,
-        UpdateTvlMeasurementsParams {
-            db: db.clone(),
-            base_tokens,
-            amm_subgraph_clients,
-            defillama_client,
+    let result = CronScheduler::start(
+        config.update_schedule,
+        UpdateParams {
+            db,
+            blocks_subgraph_client,
+            base_tokens: Arc::new(config.base_tokens),
+            reorg_offset: config.reorg_offset,
+            amm_subgraph_clients: amm_subgraph_clients.clone(),
+            defillama_client: defillama_client,
         },
-        move |execution_time, params| {
+        move |_, params| {
             async move {
-                if let Err(err) =
-                    tasks::update_tvl_measurements(execution_time.naive_utc(), params).await
-                {
-                    tracing::error!("An error occurred while updating TVL measurements: {err:?}")
+                if let Err(err) = tasks::update(params).await {
+                    tracing::error!("An error occurred while running the update task: {err:?}")
                 }
             }
             .boxed()
         },
     )
-    .expect("Could not start TVL measurements update task");
+    .expect("Could not start update task")
+    .await;
 
-    let mut tasks = FuturesUnordered::new();
-
-    tasks.push(update_tvl_measurements_tasks);
-
-    while tasks.next().await.is_some() {
-        tracing::error!("A task unexpectedly stopped, address immediately");
+    if let Err(err) = result {
+        tracing::error!("The update task errored out, address immediately: {err:?}");
+    } else {
+        tracing::error!("The update task unexpectedly stopped, address immediately");
     }
 }

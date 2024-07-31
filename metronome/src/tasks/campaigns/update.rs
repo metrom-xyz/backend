@@ -61,7 +61,6 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.db.clone(),
             params.s3.clone(),
             params.data_manager_client.clone(),
-            params.amm_subgraph_clients.clone(),
             latest_valid_block.number.clone(),
             params.metrom_subgraph_client.clone(),
         )

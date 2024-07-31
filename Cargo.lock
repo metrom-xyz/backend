@@ -2994,8 +2994,6 @@ dependencies = [
  "futures",
  "governor",
  "metrom-commons",
- "mockall",
- "mockall_double",
  "native-tls",
  "postgres-native-tls",
  "reqwest 0.12.4",

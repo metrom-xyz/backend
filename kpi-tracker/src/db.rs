@@ -11,7 +11,10 @@ use diesel_async::{
     AsyncConnection, AsyncPgConnection, RunQueryDsl,
 };
 use futures::FutureExt;
-use metrom_commons::types::{db_schema::tvl_measurements, InsertableTvlMeasurement};
+use metrom_commons::types::{
+    db_schema::{pools, tokens, tvl_measurements},
+    NewTvlMeasurement, Pool, Token,
+};
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
@@ -92,10 +95,45 @@ impl Db {
         })
     }
 
+    pub async fn update_tokens_and_pools(
+        &self,
+        tokens: Vec<Token>,
+        pools: Vec<Pool>,
+    ) -> Result<(), WriteDbError> {
+        self.connection_pool
+            .get()
+            .await
+            .map_err(WriteDbError::Connect)?
+            .transaction(|tx_connection| {
+                async move {
+                    for tokens in tokens.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(tokens::table)
+                            .values(tokens)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    for pools in pools.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(pools::table)
+                            .values(pools)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    diesel::result::QueryResult::Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
+            .map_err(WriteDbError::Write)
+    }
+
     pub async fn advance_tvl_measurements(
         &self,
         time: NaiveDateTime,
-        measurements: Vec<InsertableTvlMeasurement>,
+        measurements: Vec<NewTvlMeasurement>,
     ) -> Result<(), WriteDbError> {
         self.connection_pool
             .get()
@@ -104,7 +142,7 @@ impl Db {
             .transaction(|tx_connection| {
                 async move {
                     diesel::delete(tvl_measurements::table)
-                        .filter(tvl_measurements::created_at.lt(time - MAX_MEASUREMENTS_DURATION))
+                        .filter(tvl_measurements::measured_at.lt(time - MAX_MEASUREMENTS_DURATION))
                         .execute(tx_connection)
                         .await?;
 

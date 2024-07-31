@@ -1,8 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
-use metrom_commons::types::{Address, Blacklist, Campaign, Pool, Reward, Whitelist};
+use metrom_commons::types::{Address, Blacklist, Campaign, Reward, Whitelist};
 use thiserror::Error;
-use tokio::task::{JoinError, JoinSet};
 
 use crate::{
     s3::FetchSpecificationError,
@@ -13,13 +12,13 @@ use crate::{
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::{data_manager::DataManagerClient, s3::S3Client, subgraph::AmmSubgraphClient};
+use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
 #[tracing::instrument(skip_all)]
 pub async fn validate(
+    db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexedCampaign {
     tracing::info!(
@@ -28,13 +27,21 @@ pub async fn validate(
         indexed_campaign.id
     );
 
-    let amm = match resolve_amm(amm_subgraph_clients, &indexed_campaign).await {
-        Ok(amm) => amm,
+    match db.pool_exists(&indexed_campaign.pool_address).await {
+        Ok(exists) => {
+            if !exists {
+                tracing::error!(
+                    "The pool for campaign with id {} is invalid, marking the whole campaign as invalid",
+                    indexed_campaign.id,
+                );
+                return mark_indexed_campaign_invalid(indexed_campaign);
+            }
+        }
         Err(err) => {
             tracing::error!(
-                error = ?err,
-                "Could not resolve AMM for campaign with id {}, marking it as invalid",
-                indexed_campaign.id
+                "Could not determine whether the pool for campaign with id {} is valid or not, marking it as invalid: {:?}",
+                indexed_campaign.id,
+                err
             );
             return mark_indexed_campaign_invalid(indexed_campaign);
         }
@@ -83,16 +90,12 @@ pub async fn validate(
             id: indexed_campaign.id,
             from: indexed_campaign.from,
             to: indexed_campaign.to,
+            pool_address: indexed_campaign.pool_address,
+            tick: None,
             valid: true,
             created_at: indexed_campaign.created_at,
             updated_at: None,
             snapshotted_at: None,
-        },
-        pool: Pool {
-            campaign_id: indexed_campaign.id,
-            address: indexed_campaign.pool_address,
-            amm,
-            tick: None,
         },
         rewards: indexed_campaign
             .rewards
@@ -127,60 +130,18 @@ async fn resolve_specification(
         .map_err(ResolveSpecificationError::Validate)
 }
 
-#[derive(Error, Debug)]
-pub enum ResolveAmmError {
-    #[error("Error while checking AMM ownership of pool {0}")]
-    FetchOwnsPool(Address, #[source] JoinError),
-    #[error("No subgraph client available for pool 0x{0}")]
-    Resolve(Address),
-}
-
-async fn resolve_amm(
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
-    indexed_campaign: &IndexedSubgraphCampaign,
-) -> Result<String, ResolveAmmError> {
-    let mut join_set = JoinSet::new();
-    for (amm, amm_subgraph_client) in amm_subgraph_clients.iter() {
-        let amm = amm.clone();
-        let amm_subgraph_client = amm_subgraph_client.clone();
-        let pool_address = indexed_campaign.pool_address;
-        join_set.spawn(async move {
-            amm_subgraph_client
-                .fetch_owns_pool(&pool_address)
-                .await
-                .ok()
-                .map(|owned| if owned { Some(amm) } else { None })
-        });
-    }
-
-    while let Some(join_result) = join_set.join_next().await {
-        let res = join_result
-            .map_err(|err| ResolveAmmError::FetchOwnsPool(indexed_campaign.pool_address, err))?;
-
-        if let Some(Some(amm)) = res {
-            return Ok(amm.clone());
-        }
-    }
-
-    Err(ResolveAmmError::Resolve(indexed_campaign.pool_address))
-}
-
 fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexedCampaign {
     IndexedCampaign {
         campaign: Campaign {
             id: campaign.id,
             from: campaign.from,
             to: campaign.to,
+            pool_address: campaign.pool_address,
+            tick: None,
             valid: false,
             created_at: campaign.created_at,
             updated_at: None,
             snapshotted_at: None,
-        },
-        pool: Pool {
-            campaign_id: campaign.id,
-            address: campaign.pool_address,
-            amm: "n/a".into(),
-            tick: None,
         },
         rewards: campaign
             .rewards

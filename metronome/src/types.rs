@@ -14,7 +14,6 @@ pub use config::WhitelistedRewardsConfig;
 pub use misc::IndexedCampaign;
 pub use misc::IndexedSubgraphCampaign;
 pub use misc::IndexedSubgraphReward;
-pub use misc::LightBlock;
 pub use misc::MetromContract;
 pub use misc::MetromSigner;
 pub use misc::MulticallContract;

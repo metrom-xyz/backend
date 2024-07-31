@@ -44,7 +44,3 @@ warp = "0.3.7"
 
 [build-dependencies]
 cynic-codegen = "3.7.3"
-
-[dev-dependencies]
-mockall = "0.12.1"
-mockall_double = "0.3.1"

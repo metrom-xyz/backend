@@ -3,12 +3,11 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::{ToPrimitive, Zero},
-    types::{BigUint, NaiveDateTimeFromBigUintError},
+    types::{BigUint, LightBlock, NaiveDateTimeFromBigUintError},
 };
 use thiserror::Error;
 
 use super::{blocks_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
-use crate::types::LightBlock;
 
 // latest block with offset query structs
 

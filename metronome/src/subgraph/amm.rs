@@ -5,7 +5,7 @@ use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::ToPrimitive,
     types::{
-        Address, BigInt, BigUint, Blacklist, Bytes, Campaign, NaiveDateTimeFromBigUintError, Pool,
+        Address, BigInt, BigUint, Blacklist, Bytes, Campaign, NaiveDateTimeFromBigUintError,
         Position, Whitelist,
     },
 };
@@ -63,7 +63,7 @@ struct PoolTickAtBlockVariables {
     variables = "PoolTickAtBlockVariables"
 )]
 struct PoolTickAtBlockQuery {
-    #[arguments(id: $pool, block: {number: $block})]
+    #[arguments(id: $pool, block: { number: $block })]
     pool: Option<PoolTickAtBlock>,
 }
 
@@ -378,7 +378,6 @@ impl AmmSubgraphClient {
     pub async fn fetch_initial_campaign_positions<'a>(
         &self,
         campaign: &Campaign,
-        pool: &Pool,
         block_number: &BigUint,
         whitelist: Option<&'a Whitelist>,
         blacklist: Option<&'a Blacklist>,
@@ -389,7 +388,7 @@ impl AmmSubgraphClient {
                 .ok_or(FetchInitialCampaignPositionsError::ConvertBlockNumber(
                     block_number.clone(),
                 ))?;
-        let pool = pool.address;
+        let pool = campaign.pool_address;
         let mut last_id = Bytes::empty();
 
         let mut positions = vec![];

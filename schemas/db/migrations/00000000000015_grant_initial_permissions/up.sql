@@ -6,7 +6,6 @@ GRANT
 ON
     checkpoints,
     campaigns,
-    pools,
     positions,
     rewards,
     ongoing_reward_assignments,
@@ -18,3 +17,14 @@ ON
 TO metronome;
 
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO api;
+
+GRANT 
+    SELECT,
+    INSERT,
+    UPDATE,
+    DELETE
+ON
+    tokens,
+    pools,
+    tvl_measurements
+TO kpi_tracker; 

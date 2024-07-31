@@ -5,5 +5,5 @@ CREATE TABLE merkle_trees (
     PRIMARY KEY (campaign_id),
 
     CONSTRAINT fk_campaign FOREIGN KEY (campaign_id)
-        REFERENCES campaigns(id) ON DELETE CASCADE
+        REFERENCES campaigns(id)
 );

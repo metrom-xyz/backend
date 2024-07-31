@@ -5,7 +5,7 @@ use ethers::{
     contract::Multicall, middleware::SignerMiddleware, providers::Provider, signers::LocalWallet,
 };
 use metrom_commons::types::{
-    Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Pool, Reward, Whitelist,
+    Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Reward, Whitelist,
 };
 
 use crate::contract::metrom::Metrom;
@@ -13,12 +13,6 @@ use crate::contract::metrom::Metrom;
 pub type MetromSigner<C> = SignerMiddleware<Arc<Provider<C>>, LocalWallet>;
 pub type MetromContract<C> = Metrom<Provider<C>>;
 pub type MulticallContract<C> = Multicall<Provider<C>>;
-
-#[derive(Clone, Debug)]
-pub struct LightBlock {
-    pub number: BigUint,
-    pub timestamp: NaiveDateTime,
-}
 
 #[derive(Clone, Debug)]
 pub struct IndexedSubgraphReward {
@@ -40,7 +34,6 @@ pub struct IndexedSubgraphCampaign {
 #[derive(Clone, Debug)]
 pub struct IndexedCampaign {
     pub campaign: Campaign,
-    pub pool: Pool,
     pub rewards: Vec<Reward>,
     pub whitelist: Option<Whitelist>,
     pub blacklist: Option<Blacklist>,

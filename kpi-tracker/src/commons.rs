@@ -11,16 +11,12 @@ pub struct DbConfig {
 
 pub type BaseTokens = HashMap<String, Address>;
 
-#[derive(Debug, Deserialize, Clone)]
-pub struct ChainConfig {
-    pub id: BigUint,
-    pub amm_subgraphs: Vec<String>,
-    pub base_tokens: BaseTokens,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub db: DbConfig,
-    pub measurements_schedule: String,
-    pub chains: Vec<ChainConfig>,
+    pub blocks_subgraph: String,
+    pub reorg_offset: BigUint,
+    pub update_schedule: String,
+    pub amm_subgraphs: HashMap<String, String>,
+    pub base_tokens: BaseTokens,
 }

@@ -1,7 +1,11 @@
 use std::{fs, io};
 
 use chrono::NaiveDateTime;
-use diesel::{dsl::max, prelude::*, upsert::excluded};
+use diesel::{
+    dsl::{exists, max},
+    prelude::*,
+    upsert::excluded,
+};
 use diesel_async::{
     pooled_connection::{
         deadpool::{self, BuildError, PoolError},
@@ -16,8 +20,8 @@ use metrom_commons::types::{
         blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
         pools, positions, rewards, transactions, whitelists,
     },
-    BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment,
-    Pool, Position, Reward, Transaction, Tx, Whitelist, CHECKPOINT_ID,
+    Address, BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
+    OngoingRewardAssignment, Position, Reward, Transaction, Tx, Whitelist, CAMPAIGNS_CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -47,7 +51,6 @@ struct IndexingAccumulator {
     pub valid_campaigns: usize,
     pub invalid_campaigns: usize,
     pub campaigns: Vec<Campaign>,
-    pub pools: Vec<Pool>,
     pub rewards: Vec<Reward>,
     pub whitelists: Vec<Whitelist>,
     pub blacklists: Vec<Blacklist>,
@@ -130,11 +133,23 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?;
         checkpoints::table
-            .find(CHECKPOINT_ID)
+            .find(CAMPAIGNS_CHECKPOINT_ID)
             .select(Checkpoint::as_select())
             .first(&mut connection)
             .await
             .optional()
+            .map_err(ReadDbError::Fetch)
+    }
+
+    pub async fn pool_exists(&self, pool_address: &Address) -> Result<bool, ReadDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+        diesel::select(exists(pools::table.filter(pools::address.eq(pool_address))))
+            .get_result(&mut connection)
+            .await
             .map_err(ReadDbError::Fetch)
     }
 
@@ -148,7 +163,6 @@ impl Db {
                 valid_campaigns: 0,
                 invalid_campaigns: 0,
                 campaigns: vec![],
-                pools: vec![],
                 rewards: vec![],
                 whitelists: vec![],
                 blacklists: vec![],
@@ -161,7 +175,6 @@ impl Db {
                 }
 
                 accumulator.campaigns.push(indexed_campaign.campaign);
-                accumulator.pools.push(indexed_campaign.pool);
                 accumulator
                     .rewards
                     .extend(indexed_campaign.rewards.into_iter());
@@ -187,14 +200,6 @@ impl Db {
                     for campaigns in accumulator.campaigns.chunks(RECORDS_CHUNK_SIZE) {
                         diesel::insert_into(campaigns::table)
                             .values(campaigns)
-                            .on_conflict_do_nothing()
-                            .execute(tx_connection)
-                            .await?;
-                    }
-
-                    for pools in accumulator.pools.chunks(RECORDS_CHUNK_SIZE) {
-                        diesel::insert_into(pools::table)
-                            .values(pools)
                             .on_conflict_do_nothing()
                             .execute(tx_connection)
                             .await?;
@@ -226,7 +231,7 @@ impl Db {
 
                     diesel::insert_into(checkpoints::table)
                         .values((
-                            checkpoints::id.eq(CHECKPOINT_ID),
+                            checkpoints::id.eq(CAMPAIGNS_CHECKPOINT_ID),
                             checkpoints::block_number.eq(checkpoint_block),
                         ))
                         .on_conflict(checkpoints::id)
@@ -248,7 +253,7 @@ impl Db {
     pub async fn get_processable_campaigns(
         &self,
         update_time: &NaiveDateTime,
-    ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
+    ) -> Result<Vec<(Campaign, String, Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -256,7 +261,7 @@ impl Db {
             .map_err(ReadDbError::Connect)?;
 
         campaigns::table
-            .inner_join(pools::table.on(campaigns::id.eq(pools::campaign_id)))
+            .inner_join(pools::table.on(campaigns::pool_address.eq(pools::address)))
             .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
             .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
             .filter(
@@ -271,7 +276,7 @@ impl Db {
             )
             .select((
                 Campaign::as_select(),
-                Pool::as_select(),
+                pools::amm,
                 Option::<Whitelist>::as_select(),
                 Option::<Blacklist>::as_select(),
             ))
@@ -319,7 +324,6 @@ impl Db {
     pub async fn save_processed_campaign(
         &self,
         campaign: &Campaign,
-        pool: &Pool,
         updated_positions: &[Position],
         updated_ongoing_reward_assignments: &[OngoingRewardAssignment],
     ) -> Result<(), WriteDbError> {
@@ -359,19 +363,12 @@ impl Db {
                             .await?;
                     }
 
-                    diesel::update(pools::table)
-                        .filter(
-                            pools::campaign_id
-                                .eq(&pool.campaign_id)
-                                .and(pools::address.eq(&pool.address)),
-                        )
-                        .set((pools::tick.eq(&pool.tick), pools::amm.eq(&pool.amm)))
-                        .execute(tx_connection)
-                        .await?;
-
                     diesel::update(campaigns::table)
                         .filter(campaigns::id.eq(&campaign.id))
-                        .set(campaigns::updated_at.eq(&campaign.updated_at))
+                        .set((
+                            campaigns::updated_at.eq(&campaign.updated_at),
+                            campaigns::tick.eq(&campaign.tick),
+                        ))
                         .execute(tx_connection)
                         .await?;
 
@@ -586,6 +583,8 @@ mockall::mock! {
 
         pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError>;
 
+        pub async fn pool_exists(&self, pool_address: &Address) -> Result<bool, ReadDbError>;
+
         pub async fn advance_indexing(
             &self,
             checkpoint_block: &BigUint,
@@ -595,7 +594,7 @@ mockall::mock! {
         pub async fn get_processable_campaigns(
             &self,
             update_time: &NaiveDateTime,
-        ) -> Result<Vec<(Campaign, Pool, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
+        ) -> Result<Vec<(Campaign, String, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
 
         pub async fn get_campaign_rewards(
             &self,
@@ -610,7 +609,6 @@ mockall::mock! {
         pub async fn save_processed_campaign(
             &self,
             campaign: &Campaign,
-            pool: &Pool,
             updated_positions: &[Position],
             updated_ongoing_reward_assignments: &[OngoingRewardAssignment],
         ) -> Result<(), WriteDbError>;
