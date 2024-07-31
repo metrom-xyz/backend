@@ -183,6 +183,7 @@ pub async fn start() {
         metrom_contract.clone(),
         config.metronome.tx_manager.max_campaign_updates_per_tx,
         config.metronome.tx_manager.min_resubmission_time_seconds,
+        config.metronome.tx_manager.min_confirmations,
     ));
     tasks.push(
         tx_manager
