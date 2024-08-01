@@ -92,7 +92,7 @@ pub async fn start() {
             base_tokens: Arc::new(config.base_tokens),
             reorg_offset: config.reorg_offset,
             amm_subgraph_clients: amm_subgraph_clients.clone(),
-            defillama_client: defillama_client,
+            defillama_client,
         },
         move |_, params| {
             async move {
