@@ -6,7 +6,9 @@ use std::{
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
     traits::{Pow, ToPrimitive},
-    types::{Address, BigDecimal, BigUint, LightBlock, NewTvlMeasurement},
+    types::{
+        Address, BigDecimal, BigUint, LightBlock, NewTokenPriceMeasurement, NewTvlMeasurement,
+    },
 };
 use thiserror::Error;
 
@@ -20,7 +22,7 @@ const BD_SCALE: i64 = 5;
 static BD_10: LazyLock<BigDecimal> = LazyLock::new(|| "10".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
-pub enum UpdateTvlMeasurementsError {
+pub enum UpdateTokenPricesAndTvlMeasurementsError {
     #[error("Could not fetch base token USD prices")]
     FetchBaseTokenUsdPrices(#[source] FetchPricesError),
     #[error("Could not resolve token")]
@@ -29,7 +31,7 @@ pub enum UpdateTvlMeasurementsError {
     Db(#[source] WriteDbError),
 }
 
-pub async fn update_tvl_measurements(
+pub async fn update_token_prices_and_tvl_measurements(
     min_base_token_liquidity_usd: f64,
     max_measurements_duration_seconds: u64,
     latest_valid_block: LightBlock,
@@ -37,28 +39,30 @@ pub async fn update_tvl_measurements(
     db: Db,
     base_tokens: Arc<BaseTokens>,
     defillama_client: DefiLlamaClient,
-) -> Result<(), UpdateTvlMeasurementsError> {
+) -> Result<(), UpdateTokenPricesAndTvlMeasurementsError> {
     tracing::info!("Updating TVL measurements");
 
     tracing::info!("Fetching base token prices");
     let base_token_usd_prices = fetch_base_token_usd_prices(&base_tokens, &defillama_client)
         .await
-        .map_err(UpdateTvlMeasurementsError::FetchBaseTokenUsdPrices)?;
+        .map_err(UpdateTokenPricesAndTvlMeasurementsError::FetchBaseTokenUsdPrices)?;
     tracing::info!("Base token prices fetched");
 
     tracing::info!("Resolving token prices");
-    let prices = resolve_token_prices(min_base_token_liquidity_usd, &pools, base_token_usd_prices)
-        .map_err(UpdateTvlMeasurementsError::ResolveTokenPrices)?;
-    tracing::info!("{} Token prices resolved", prices.len());
+    let token_prices =
+        resolve_token_prices(min_base_token_liquidity_usd, &pools, base_token_usd_prices)
+            .map_err(UpdateTokenPricesAndTvlMeasurementsError::ResolveTokenPrices)?;
+    tracing::info!("{} Token prices resolved", token_prices.len());
 
     tracing::info!("Measuring TVLs");
-    let mut measurements = vec![];
+    let mut tvl_measurements = vec![];
     for pool in pools.into_iter() {
-        let token0_usd_price = prices.get(&pool.token0.address).cloned();
-        let token1_usd_price = prices.get(&pool.token0.address).cloned();
+        let token0_usd_price = token_prices.get(&pool.token0.address).cloned();
+        let token1_usd_price = token_prices.get(&pool.token0.address).cloned();
 
         if token0_usd_price.is_none() && token1_usd_price.is_none() {
             // a price could not be determined for both tokens in the pair, skip
+            tracing::warn!("Token 0 and token 1 prices are not present in the token prices map");
             continue;
         }
 
@@ -80,25 +84,35 @@ pub async fn update_tvl_measurements(
         let tvl = ((token0_usd_price.unwrap() * token0_tvl)
             + (token1_usd_price.unwrap() * token1_tvl))
             .with_scale(4);
-        measurements.push(NewTvlMeasurement {
+        tvl_measurements.push(NewTvlMeasurement {
             pool_address: pool.address,
             measured_at: latest_valid_block.timestamp,
             tvl,
         });
     }
+    tracing::info!("{} TVL measurements done", tvl_measurements.len());
 
-    let measurements_len = measurements.len();
-    if measurements_len > 0 {
-        tracing::info!("Inserting {measurements_len} new measurements into the database");
-    }
+    let token_price_measurements = token_prices
+        .into_iter()
+        .map(|(token_address, price)| NewTokenPriceMeasurement {
+            token_address,
+            price,
+            measured_at: latest_valid_block.timestamp,
+        })
+        .collect::<Vec<NewTokenPriceMeasurement>>();
+    tracing::info!(
+        "{} token price measurements done",
+        token_price_measurements.len()
+    );
 
-    db.advance_tvl_measurements(
+    db.advance_token_prices_and_tvl_measurements(
         max_measurements_duration_seconds,
         latest_valid_block.timestamp,
-        measurements,
+        token_price_measurements,
+        tvl_measurements,
     )
     .await
-    .map_err(UpdateTvlMeasurementsError::Db)?;
+    .map_err(UpdateTokenPricesAndTvlMeasurementsError::Db)?;
 
     Ok(())
 }

@@ -10,8 +10,10 @@ use crate::{
 };
 
 use super::{
+    update_token_prices_and_tvl_measurements::{
+        update_token_prices_and_tvl_measurements, UpdateTokenPricesAndTvlMeasurementsError,
+    },
     update_tokens_and_pools::{update_tokens_and_pools, UpdateTokensAndPoolsError},
-    update_tvl_measurements::{update_tvl_measurements, UpdateTvlMeasurementsError},
 };
 
 #[derive(Error, Debug)]
@@ -21,7 +23,7 @@ pub enum UpdateError {
     #[error("An error occurred in the update tokens and pools task")]
     UpdateTokensAndPools(#[source] UpdateTokensAndPoolsError),
     #[error("An error occurred in the update TVL measurements task")]
-    UpdateTvlMeasurements(#[source] UpdateTvlMeasurementsError),
+    UpdateTvlMeasurements(#[source] UpdateTokenPricesAndTvlMeasurementsError),
 }
 
 #[derive(Clone)]
@@ -54,7 +56,7 @@ pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
     .await
     .map_err(UpdateError::UpdateTokensAndPools)?;
 
-    update_tvl_measurements(
+    update_token_prices_and_tvl_measurements(
         params.min_base_token_liquidity_usd,
         params.max_measurements_duration_seconds,
         latest_valid_block,

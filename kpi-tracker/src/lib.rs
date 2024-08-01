@@ -1,6 +1,5 @@
 mod commons;
 pub mod db;
-mod db_schema;
 pub mod subgraph;
 mod tasks;
 
