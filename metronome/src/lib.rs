@@ -24,7 +24,10 @@ use ethers::{
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
 use metrom_commons::{
-    clients::defillama::DefiLlamaClient, cron_scheduler::CronScheduler, traits::ToPrimitive,
+    clients::defillama::DefiLlamaClient,
+    cron_scheduler::CronScheduler,
+    traits::ToPrimitive,
+    types::{BigUint, Token},
 };
 use tasks::{
     SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
@@ -174,6 +177,23 @@ pub async fn start() {
     let metrom_subgraph_client = MetromSubgraphClient::new(config.metronome.subgraphs.metrom)
         .map(Arc::new)
         .expect("Could not build Metrom subgraph client");
+
+    db.save_whitelisted_reward_tokens(
+        config
+            .metronome
+            .whitelisted_rewards
+            .tokens
+            .iter()
+            .map(|token| Token {
+                address: token.address,
+                symbol: token.symbol.clone(),
+                name: token.name.clone(),
+                decimals: BigUint::from(token.decimals as i64),
+            })
+            .collect(),
+    )
+    .await
+    .expect("Could not save whitelisted reward tokens to database");
 
     let mut tasks = FuturesUnordered::new();
 

@@ -18,10 +18,11 @@ use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
         blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, transactions, whitelists,
+        pools, positions, rewards, tokens, transactions, whitelists,
     },
     Address, BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
-    OngoingRewardAssignment, Position, Reward, Transaction, Tx, Whitelist, CAMPAIGNS_CHECKPOINT_ID,
+    OngoingRewardAssignment, Position, Reward, Token, Transaction, Tx, Whitelist,
+    CAMPAIGNS_CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -124,6 +125,32 @@ impl Db {
         Ok(Self {
             connection_pool: pool,
         })
+    }
+
+    pub async fn save_whitelisted_reward_tokens(
+        &self,
+        tokens: Vec<Token>,
+    ) -> Result<(), WriteDbError> {
+        self.connection_pool
+            .get()
+            .await
+            .map_err(WriteDbError::Connect)?
+            .transaction(|tx_connection| {
+                async move {
+                    for tokens in tokens.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(tokens::table)
+                            .values(tokens)
+                            .on_conflict_do_nothing()
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    diesel::result::QueryResult::Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
+            .map_err(WriteDbError::Write)
     }
 
     pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError> {
@@ -580,6 +607,11 @@ impl Db {
 mockall::mock! {
     pub Db {
         pub async fn connect(db_config: &DbConfig) -> Result<Self, ConnectError>;
+
+        pub async fn save_whitelisted_reward_tokens(
+            &self,
+            tokens: Vec<Token>
+        ) -> Result<(), WriteDbError>;
 
         pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError>;
 
