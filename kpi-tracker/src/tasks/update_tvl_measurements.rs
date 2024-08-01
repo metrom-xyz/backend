@@ -30,6 +30,8 @@ pub enum UpdateTvlMeasurementsError {
 }
 
 pub async fn update_tvl_measurements(
+    min_base_token_liquidity_usd: f64,
+    max_measurements_duration_seconds: u64,
     latest_valid_block: LightBlock,
     pools: Vec<Pool>,
     db: Db,
@@ -45,7 +47,7 @@ pub async fn update_tvl_measurements(
     tracing::info!("Base token prices fetched");
 
     tracing::info!("Resolving token prices");
-    let prices = resolve_token_prices(&pools, base_token_usd_prices)
+    let prices = resolve_token_prices(min_base_token_liquidity_usd, &pools, base_token_usd_prices)
         .map_err(UpdateTvlMeasurementsError::ResolveTokenPrices)?;
     tracing::info!("{} Token prices resolved", prices.len());
 
@@ -90,9 +92,13 @@ pub async fn update_tvl_measurements(
         tracing::info!("Inserting {measurements_len} new measurements into the database");
     }
 
-    db.advance_tvl_measurements(latest_valid_block.timestamp, measurements)
-        .await
-        .map_err(UpdateTvlMeasurementsError::Db)?;
+    db.advance_tvl_measurements(
+        max_measurements_duration_seconds,
+        latest_valid_block.timestamp,
+        measurements,
+    )
+    .await
+    .map_err(UpdateTvlMeasurementsError::Db)?;
 
     Ok(())
 }
@@ -124,6 +130,7 @@ struct TemporaryTokenPrice {
 }
 
 fn resolve_token_prices(
+    min_base_token_liquidity_usd: f64,
     pools: &[Pool],
     base_token_usd_prices: HashMap<Address, BigDecimal>,
 ) -> Result<HashMap<Address, BigDecimal>, UpdateTokenPriceError> {
@@ -144,6 +151,7 @@ fn resolve_token_prices(
             continue;
         } else if let Some(token0_usd_price) = token0_usd_price {
             update_token_price(
+                min_base_token_liquidity_usd,
                 &mut prices,
                 token0_usd_price.clone(),
                 &pool.token0,
@@ -151,6 +159,7 @@ fn resolve_token_prices(
             )?;
         } else if let Some(token1_usd_price) = token1_usd_price {
             update_token_price(
+                min_base_token_liquidity_usd,
                 &mut prices,
                 token1_usd_price.clone(),
                 &pool.token1,
@@ -180,6 +189,7 @@ fn resolve_token_prices(
         if let Some(token0_usd_price) = token0_usd_price {
             let base_token_usd_price = token0_usd_price.price.clone();
             update_token_price(
+                min_base_token_liquidity_usd,
                 &mut prices,
                 base_token_usd_price,
                 &pool.token0,
@@ -188,6 +198,7 @@ fn resolve_token_prices(
         } else if let Some(token1_usd_price) = token1_usd_price {
             let base_token_usd_price = token1_usd_price.price.clone();
             update_token_price(
+                min_base_token_liquidity_usd,
                 &mut prices,
                 base_token_usd_price,
                 &pool.token1,
@@ -202,9 +213,6 @@ fn resolve_token_prices(
         .collect())
 }
 
-// TODO: make this specifiable through config
-const MIN_BASE_TOKEN_LIQUIDITY_USD: f64 = 10f64;
-
 #[derive(Error, Debug)]
 pub enum UpdateTokenPriceError {
     #[error("Could not resolve TVL")]
@@ -214,6 +222,7 @@ pub enum UpdateTokenPriceError {
 }
 
 fn update_token_price(
+    min_base_token_liquidity_usd: f64,
     prices: &mut HashMap<Address, TemporaryTokenPrice>,
     base_token_usd_price: BigDecimal,
     base_token: &Token,
@@ -230,7 +239,7 @@ fn update_token_price(
                 base_token_liquidity,
             ))?;
 
-    if base_token_liquidity >= MIN_BASE_TOKEN_LIQUIDITY_USD {
+    if base_token_liquidity >= min_base_token_liquidity_usd {
         let quote_token_price = prices
             .entry(quote_token.address)
             .or_insert(TemporaryTokenPrice {

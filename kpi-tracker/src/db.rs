@@ -22,7 +22,6 @@ use thiserror::Error;
 use crate::commons::DbConfig;
 
 const RECORDS_CHUNK_SIZE: usize = 500;
-const MAX_MEASUREMENTS_DURATION: Duration = Duration::from_secs(60 * 60 * 4); // 4 hours
 
 #[derive(Error, Debug)]
 pub enum WriteDbError {
@@ -132,6 +131,7 @@ impl Db {
 
     pub async fn advance_tvl_measurements(
         &self,
+        max_measurements_duration_seconds: u64,
         time: NaiveDateTime,
         measurements: Vec<NewTvlMeasurement>,
     ) -> Result<(), WriteDbError> {
@@ -142,7 +142,10 @@ impl Db {
             .transaction(|tx_connection| {
                 async move {
                     diesel::delete(tvl_measurements::table)
-                        .filter(tvl_measurements::measured_at.lt(time - MAX_MEASUREMENTS_DURATION))
+                        .filter(
+                            tvl_measurements::measured_at
+                                .lt(time - Duration::from_secs(max_measurements_duration_seconds)),
+                        )
                         .execute(tx_connection)
                         .await?;
 

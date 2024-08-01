@@ -29,6 +29,8 @@ pub struct UpdateParams {
     pub db: Db,
     pub base_tokens: Arc<BaseTokens>,
     pub reorg_offset: BigUint,
+    pub min_base_token_liquidity_usd: f64,
+    pub max_measurements_duration_seconds: u64,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
     pub defillama_client: DefiLlamaClient,
@@ -53,6 +55,8 @@ pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
     .map_err(UpdateError::UpdateTokensAndPools)?;
 
     update_tvl_measurements(
+        params.min_base_token_liquidity_usd,
+        params.max_measurements_duration_seconds,
         latest_valid_block,
         pools,
         params.db.clone(),
