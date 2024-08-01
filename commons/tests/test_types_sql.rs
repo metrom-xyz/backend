@@ -21,6 +21,16 @@ async fn test_types_sql_serde() {
     ))
     .unwrap();
 
+    diesel::sql_query("CREATE ROLE metronome;")
+        .execute(&mut connection)
+        .unwrap();
+    diesel::sql_query("CREATE ROLE api;")
+        .execute(&mut connection)
+        .unwrap();
+    diesel::sql_query("CREATE ROLE kpi_tracker;")
+        .execute(&mut connection)
+        .unwrap();
+
     connection.run_pending_migrations(MIGRATIONS).unwrap();
 
     test_address(&mut connection);
