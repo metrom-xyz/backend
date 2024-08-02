@@ -69,7 +69,7 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
     // manually release the mutex
     drop(locked_multicall);
 
-    let mut updated_prices = params
+    let updated_prices = params
         .defillama_client
         .fetch_prices(
             params
@@ -87,7 +87,7 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
     for (i, token) in params.whitelisted_reward_tokens.iter().enumerate() {
         if let Some(updated_price) = updated_prices.get(&token.defillama_id) {
             let updated_rate: U256 = parse_units(
-                (token.desired_usd_hourly_rate.clone() / updated_price).to_string(),
+                (token.desired_usd_hourly_rate.clone() / updated_price.clone()).to_string(),
                 token.decimals,
             )
             .map_err(UpdateError::ParseUnits)?
