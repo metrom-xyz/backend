@@ -11,7 +11,8 @@ use super::{
     bytes32::Bytes32,
     db_schema::{
         blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, tokens, transactions, tvl_measurements, whitelists,
+        pools, positions, rewards, token_price_measurements, tokens, transactions,
+        tvl_measurements, whitelists,
     },
     raw_merkle_tree::RawMerkleTree,
     tx::Tx,
@@ -199,4 +200,23 @@ pub struct NewTvlMeasurement {
     pub pool_address: Address,
     pub measured_at: NaiveDateTime,
     pub tvl: BigDecimal,
+}
+
+#[derive(Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = token_price_measurements)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct TokenPriceMeasurement {
+    pub id: i32,
+    pub token_address: Address,
+    pub measured_at: NaiveDateTime,
+    pub price: BigDecimal,
+}
+
+#[derive(Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = token_price_measurements)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct NewTokenPriceMeasurement {
+    pub token_address: Address,
+    pub measured_at: NaiveDateTime,
+    pub price: BigDecimal,
 }

@@ -17,6 +17,8 @@ pub struct Config {
     pub blocks_subgraph: String,
     pub reorg_offset: BigUint,
     pub update_schedule: String,
+    pub min_base_token_liquidity_usd: f64,
+    pub max_measurements_duration_seconds: u64,
     pub amm_subgraphs: HashMap<String, String>,
     pub base_tokens: BaseTokens,
 }

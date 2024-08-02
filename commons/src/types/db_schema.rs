@@ -84,6 +84,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    token_price_measurements (id) {
+        id -> Int4,
+        token_address -> Bytea,
+        measured_at -> Timestamp,
+        price -> Numeric,
+    }
+}
+
+diesel::table! {
     tokens (address) {
         address -> Bytea,
         decimals -> Numeric,
@@ -141,6 +150,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     pools,
     positions,
     rewards,
+    token_price_measurements,
     tokens,
     transactions,
     tvl_measurements,

@@ -12,8 +12,8 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{pools, tokens, tvl_measurements},
-    NewTvlMeasurement, Pool, Token,
+    db_schema::{pools, token_price_measurements, tokens, tvl_measurements},
+    NewTokenPriceMeasurement, NewTvlMeasurement, Pool, Token,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -22,7 +22,6 @@ use thiserror::Error;
 use crate::commons::DbConfig;
 
 const RECORDS_CHUNK_SIZE: usize = 500;
-const MAX_MEASUREMENTS_DURATION: Duration = Duration::from_secs(60 * 60 * 4); // 4 hours
 
 #[derive(Error, Debug)]
 pub enum WriteDbError {
@@ -130,11 +129,14 @@ impl Db {
             .map_err(WriteDbError::Write)
     }
 
-    pub async fn advance_tvl_measurements(
+    pub async fn advance_token_prices_and_tvl_measurements(
         &self,
+        max_measurements_duration_seconds: u64,
         time: NaiveDateTime,
-        measurements: Vec<NewTvlMeasurement>,
+        token_price_measurements: Vec<NewTokenPriceMeasurement>,
+        tvl_measurements: Vec<NewTvlMeasurement>,
     ) -> Result<(), WriteDbError> {
+        let measurements_cutoff = time - Duration::from_secs(max_measurements_duration_seconds);
         self.connection_pool
             .get()
             .await
@@ -142,13 +144,27 @@ impl Db {
             .transaction(|tx_connection| {
                 async move {
                     diesel::delete(tvl_measurements::table)
-                        .filter(tvl_measurements::measured_at.lt(time - MAX_MEASUREMENTS_DURATION))
+                        .filter(tvl_measurements::measured_at.lt(measurements_cutoff))
                         .execute(tx_connection)
                         .await?;
 
-                    for measurements in measurements.chunks(RECORDS_CHUNK_SIZE) {
+                    diesel::delete(token_price_measurements::table)
+                        .filter(token_price_measurements::measured_at.lt(measurements_cutoff))
+                        .execute(tx_connection)
+                        .await?;
+
+                    for tvl_measurements in tvl_measurements.chunks(RECORDS_CHUNK_SIZE) {
                         diesel::insert_into(tvl_measurements::table)
-                            .values(measurements)
+                            .values(tvl_measurements)
+                            .execute(tx_connection)
+                            .await?;
+                    }
+
+                    for token_price_measurement in
+                        token_price_measurements.chunks(RECORDS_CHUNK_SIZE)
+                    {
+                        diesel::insert_into(token_price_measurements::table)
+                            .values(token_price_measurement)
                             .execute(tx_connection)
                             .await?;
                     }
