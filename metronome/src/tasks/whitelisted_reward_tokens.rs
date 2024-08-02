@@ -85,7 +85,7 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
     // and the set thresholds
     let mut updates = vec![];
     for (i, token) in params.whitelisted_reward_tokens.iter().enumerate() {
-        if let Some(updated_price) = updated_prices.remove(&token.defillama_id) {
+        if let Some(updated_price) = updated_prices.get(&token.defillama_id) {
             let updated_rate: U256 = parse_units(
                 (token.desired_usd_hourly_rate.clone() / updated_price).to_string(),
                 token.decimals,
@@ -107,8 +107,7 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
                     minimum_rate: updated_rate,
                 });
             } else {
-                let difference =
-                    absolute_percentage_difference(current_rate, updated_rate).with_scale(4);
+                let difference = absolute_percentage_difference(current_rate, updated_rate);
                 if difference >= token.minimum_update_percentage_change {
                     tracing::info!(
                         "Updating rate for token {} as the %age difference is {}",
