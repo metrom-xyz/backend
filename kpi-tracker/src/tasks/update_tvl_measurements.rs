@@ -16,6 +16,7 @@ use crate::{
     subgraph::{Pool, Token},
 };
 
+const BD_SCALE: i64 = 5;
 static BD_10: LazyLock<BigDecimal> = LazyLock::new(|| "10".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
@@ -107,7 +108,7 @@ async fn fetch_base_token_usd_prices(
     let mut prices = HashMap::new();
     for (id, address) in base_tokens.iter() {
         if let Some(price) = fetched.get(id) {
-            prices.insert(*address, price.clone());
+            prices.insert(*address, price.clone().with_scale(BD_SCALE));
         } else {
             tracing::error!("Could not fetch price for base token {}", address,);
         }
@@ -238,7 +239,8 @@ fn update_token_price(
             });
         if base_token_liquidity > quote_token_price.liquidity {
             quote_token_price.liquidity = base_token_liquidity;
-            quote_token_price.price = base_token_usd_price * quote_token.price.clone();
+            quote_token_price.price =
+                (base_token_usd_price * quote_token.price.clone()).with_scale(BD_SCALE);
         }
     }
     Ok(())
@@ -256,5 +258,5 @@ fn resolve_tvl(tvl: BigUint, decimals: BigUint) -> Result<BigDecimal, ResolveTvl
         .clone()
         .to_u32()
         .ok_or(ResolveTvlError::ConvertDecimals(decimals))?;
-    Ok(tvl / BD_10.clone().pow(decimals))
+    Ok(tvl / BD_10.clone().pow(decimals).with_scale(BD_SCALE))
 }
