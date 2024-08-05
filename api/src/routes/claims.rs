@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
-use metrom_commons::types::{Address, BigUint, Bytes32, GenericRejection};
+use metrom_commons::types::{Address, BigUint, Bytes32, GenericRejection, Token};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, Token};
+use crate::types::CallContext;
 
 #[derive(Deserialize)]
 pub struct GetClaimsQuery {

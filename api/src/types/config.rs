@@ -1,6 +1,5 @@
-use std::{collections::HashMap, net::IpAddr};
+use std::net::IpAddr;
 
-use metrom_commons::types::Address;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -12,16 +11,13 @@ pub struct DbConfig {
 #[derive(Debug, Deserialize)]
 pub struct SubgraphsConfig {
     pub metrom: String,
-    pub amms: HashMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ApiConfig {
     pub host: IpAddr,
     pub port: u16,
-    pub chain: String,
     pub subgraphs: SubgraphsConfig,
-    pub token_defillama_ids: HashMap<Address, String>,
 }
 
 #[derive(Debug, Deserialize)]

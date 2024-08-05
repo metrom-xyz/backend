@@ -84,7 +84,7 @@ async fn get_config() -> Config {
         File::open(path).unwrap_or_else(|_| panic!("Could not open config file at path {path}"));
 
     serde_yaml::from_reader(file)
-        .unwrap_or_else(|_| panic!("Could not deserialize config file at path {path}",))
+        .unwrap_or_else(|err| panic!("Could not deserialize config file at path {path}: {err:?}",))
 }
 
 fn get_amm_subgraph_clients(

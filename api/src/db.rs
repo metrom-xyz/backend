@@ -1,6 +1,13 @@
 use std::{collections::HashMap, fs, io};
 
-use diesel::{dsl::count, prelude::*};
+use chrono::NaiveDateTime;
+use diesel::{
+    dsl::count,
+    pg::Pg,
+    prelude::*,
+    sql_query,
+    sql_types::{Array, Bytea, Integer, Nullable, Numeric, Text, Timestamp},
+};
 use diesel_async::{
     pooled_connection::{
         deadpool::{BuildError, Pool as DeadpoolPool, PoolError},
@@ -10,14 +17,14 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{blacklists, campaigns, claims, merkle_trees, whitelists},
-    Address, BigUint, Blacklist, Bytes32, Claim, MerkleTree, Whitelist,
+    db_schema::{self, campaigns, claims, merkle_trees, pools, tokens},
+    Address, BigDecimal, BigUint, Bytes32, Claim, MerkleTree, Token,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::{subgraph::OrderDirection, types::DbConfig};
+use crate::types::{CampaignInfo, DbConfig, PoolInfo, TokenWithUsdPrice};
 
 #[derive(Error, Debug)]
 pub enum ReadDbError {
@@ -47,6 +54,58 @@ pub enum ConnectError {
     BuildConnectionPool(#[source] BuildError),
     #[error("Could not get connection from pool")]
     GetConnection(#[source] PoolError),
+}
+
+#[derive(Debug, QueryableByName)]
+#[diesel(check_for_backend(Pg))]
+pub struct RawCampaignInfo {
+    #[diesel(sql_type = Bytea)]
+    pub id: Bytes32,
+    #[diesel(sql_type = Timestamp)]
+    pub from: NaiveDateTime,
+    #[diesel(sql_type = Timestamp)]
+    pub to: NaiveDateTime,
+    #[diesel(sql_type = Timestamp)]
+    pub created_at: NaiveDateTime,
+    #[diesel(sql_type = Nullable<Timestamp>)]
+    pub snapshotted_at: Option<NaiveDateTime>,
+
+    #[diesel(sql_type = Bytea)]
+    pub pool_address: Address,
+
+    #[diesel(sql_type = Bytea)]
+    pub token0_address: Address,
+    #[diesel(sql_type = Text)]
+    pub token0_symbol: String,
+    #[diesel(sql_type = Text)]
+    pub token0_name: String,
+    #[diesel(sql_type = Numeric)]
+    pub token0_decimals: BigUint,
+
+    #[diesel(sql_type = Bytea)]
+    pub token1_address: Address,
+    #[diesel(sql_type = Text)]
+    pub token1_symbol: String,
+    #[diesel(sql_type = Text)]
+    pub token1_name: String,
+    #[diesel(sql_type = Numeric)]
+    pub token1_decimals: BigUint,
+
+    #[diesel(sql_type = Bytea)]
+    pub reward_address: Address,
+    #[diesel(sql_type = Text)]
+    pub reward_symbol: String,
+    #[diesel(sql_type = Text)]
+    pub reward_name: String,
+    #[diesel(sql_type = Numeric)]
+    pub reward_decimals: BigUint,
+    #[diesel(sql_type = Nullable<Numeric>)]
+    pub reward_usd_price: Option<BigDecimal>,
+
+    #[diesel(sql_type = Nullable<Array<Bytea>>)]
+    pub whitelist: Option<Vec<Address>>,
+    #[diesel(sql_type = Nullable<Array<Bytea>>)]
+    pub blacklist: Option<Vec<Address>>,
 }
 
 #[derive(Clone)]
@@ -98,18 +157,35 @@ impl Db {
         })
     }
 
+    pub async fn get_pool_infos(&self, amm: String) -> Result<Vec<PoolInfo>, ReadDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+
+        let (t0, t1) = diesel::alias!(db_schema::tokens as t0, db_schema::tokens as t1);
+
+        pools::table
+            .inner_join(t0.on(pools::token0_address.eq(t0.field(tokens::address))))
+            .inner_join(t1.on(pools::token1_address.eq(t1.field(tokens::address))))
+            .filter(pools::amm.eq(&amm))
+            .select((
+                pools::address,
+                t0.default_selection(),
+                t1.default_selection(),
+            ))
+            .load::<PoolInfo>(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)
+    }
+
     pub async fn get_paginated_sorted_campaigns_data(
         &self,
-        offset: i64,
-        limit: i64,
-        order_by: OrderDirection,
-    ) -> Result<
-        (
-            BigUint,
-            HashMap<Bytes32, (Option<Whitelist>, Option<Blacklist>)>,
-        ),
-        ReadDbError,
-    > {
+        offset: i32,
+        limit: i32,
+        asc: bool,
+    ) -> Result<(BigUint, Vec<CampaignInfo>), ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -124,39 +200,113 @@ impl Db {
             .map_err(ReadDbError::Fetch)?
             .into();
 
-        let mut query = campaigns::table
-            .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
-            .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
-            .filter(campaigns::valid.eq(true))
-            .offset(offset)
-            .limit(limit)
-            .into_boxed();
+        let order_direction = if asc { "ASC" } else { "DESC" };
 
-        query = if order_by == OrderDirection::Asc {
-            query.order_by(campaigns::created_at.asc())
-        } else {
-            query.order_by(campaigns::created_at.desc())
-        };
+        let campaign_infos = sql_query(format!(
+            "WITH paginated_campaigns AS (
+                SELECT
+                    id,
+                    \"from\",
+                    \"to\",
+                    pool_address,
+                    created_at,
+                    snapshotted_at
+                FROM campaigns
+                WHERE valid = true
+                ORDER BY created_at {order_direction}
+                OFFSET $1
+                LIMIT $2
+            ), price_measurements AS (
+                SELECT DISTINCT ON (token_address)
+                    token_address,
+                    price
+                FROM token_price_measurements
+                ORDER BY token_address, measured_at DESC
+            )
+            SELECT
+                c.id,
+                c.from,
+                c.to,
+                c.created_at,
+                c.snapshotted_at,
+                c.pool_address AS pool_address,
+                t0.address AS token0_address,
+                t0.symbol AS token0_symbol,
+                t0.name AS token0_name,
+                t0.decimals AS token0_decimals,
+                t1.address AS token1_address,
+                t1.symbol AS token1_symbol,
+                t1.name AS token1_name,
+                t1.decimals AS token1_decimals,
+                rt.address AS reward_address,
+                rt.symbol AS reward_symbol,
+                rt.name AS reward_name,
+                rt.decimals AS reward_decimals,
+                pm.price AS reward_usd_price,
+                wl.list as whitelist,
+                bl.list as blacklist
+            FROM
+                paginated_campaigns c
+                JOIN pools p ON c.pool_address = p.address
+                JOIN tokens t0 ON p.token0_address = t0.address
+                JOIN tokens t1 ON p.token1_address = t1.address
+                JOIN rewards r ON c.id = r.campaign_id
+                JOIN tokens rt ON r.token = rt.address
+                LEFT JOIN price_measurements pm ON r.token = pm.token_address
+                LEFT JOIN whitelists wl ON c.id = wl.campaign_id
+                LEFT JOIN blacklists bl ON c.id = bl.campaign_id;"
+        ))
+        .bind::<Integer, _>(offset)
+        .bind::<Integer, _>(limit)
+        .load::<RawCampaignInfo>(&mut connection)
+        .await
+        .map_err(ReadDbError::Fetch)?
+        .into_iter()
+        .fold(HashMap::new(), |mut accumulator, raw_campaign_info| {
+            let entry = accumulator
+                .entry(raw_campaign_info.id)
+                .or_insert_with(|| CampaignInfo {
+                    id: raw_campaign_info.id,
+                    from: raw_campaign_info.from.and_utc().timestamp(),
+                    to: raw_campaign_info.to.and_utc().timestamp(),
+                    created_at: raw_campaign_info.created_at.and_utc().timestamp(),
+                    snapshotted_at: raw_campaign_info
+                        .snapshotted_at
+                        .map(|ts| ts.and_utc().timestamp()),
+                    pool: PoolInfo {
+                        address: raw_campaign_info.pool_address,
+                        token0: Token {
+                            address: raw_campaign_info.token0_address,
+                            symbol: raw_campaign_info.token0_symbol,
+                            name: raw_campaign_info.token0_name,
+                            decimals: raw_campaign_info.token0_decimals,
+                        },
+                        token1: Token {
+                            address: raw_campaign_info.token1_address,
+                            symbol: raw_campaign_info.token1_symbol,
+                            name: raw_campaign_info.token1_name,
+                            decimals: raw_campaign_info.token1_decimals,
+                        },
+                    },
+                    whitelist: raw_campaign_info.whitelist,
+                    blacklist: raw_campaign_info.blacklist,
+                    rewards: vec![],
+                });
 
-        let data = query
-            .select((
-                campaigns::id,
-                Option::<Whitelist>::as_select(),
-                Option::<Blacklist>::as_select(),
-            ))
-            .load(&mut connection)
-            .await
-            .map_err(ReadDbError::Fetch)?
-            .into_iter()
-            .fold(
-                HashMap::new(),
-                |mut accumulator, (id, whitelist, blacklist)| {
-                    accumulator.insert(id, (whitelist, blacklist));
-                    accumulator
-                },
-            );
+            entry.rewards.push(TokenWithUsdPrice {
+                address: raw_campaign_info.reward_address,
+                symbol: raw_campaign_info.reward_symbol,
+                name: raw_campaign_info.reward_name,
+                decimals: raw_campaign_info.reward_decimals,
+                usd_price: raw_campaign_info.reward_usd_price,
+            });
 
-        Ok((count, data))
+            accumulator
+        })
+        .into_values()
+        .collect::<Vec<CampaignInfo>>();
+
+        Ok((count.into(), campaign_infos))
     }
 
     pub async fn get_claims_data(

@@ -1,19 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    types::{Address, BigUint, Bytes32, NaiveDateTimeFromBigUintError},
+    types::{Address, BigUint, Token},
 };
-use num_traits::ToPrimitive;
 use thiserror::Error;
-
-use crate::types::Token;
 
 use super::{metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
-// sorted paginated campaigns query structs
+// whitelisted reward tokens query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
@@ -23,65 +19,6 @@ pub struct SubgraphToken {
     pub name: String,
     pub decimals: BigUint,
 }
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Reward")]
-struct Reward {
-    amount: BigUint,
-    claimed: BigUint,
-    recovered: BigUint,
-    token: SubgraphToken,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Campaign")]
-struct Campaign {
-    id: Bytes32,
-    creation_timestamp: BigUint,
-    owner: Address,
-    pending_owner: Address,
-    from: BigUint,
-    to: BigUint,
-    pool: Address,
-    specification: Bytes32,
-    root: Bytes32,
-    data: Bytes32,
-    rewards: Vec<Reward>,
-}
-
-#[derive(cynic::Enum, Debug, PartialEq, Clone)]
-#[cynic(
-    schema = "metrom-subgraph",
-    graphql_type = "OrderDirection",
-    rename_all = "camelCase"
-)]
-pub enum OrderDirection {
-    Asc,
-    Desc,
-}
-
-#[derive(QueryVariables, Debug)]
-struct SortedCampaignsVariables {
-    ids: Option<Vec<Bytes32>>,
-    order_direction: OrderDirection,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "metrom-subgraph",
-    graphql_type = "Query",
-    variables = "SortedCampaignsVariables"
-)]
-struct SortedCampaignsQuery {
-    #[arguments(
-        orderBy: creationTimestamp,
-        orderDirection: $order_direction,
-        where: { id_in: $ids }
-    )]
-    campaigns: Vec<Campaign>,
-}
-
-// whitelisted reward tokens query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "WhitelistedRewardToken")]
@@ -114,60 +51,21 @@ struct Erc20TokensQuery {
     tokens: Vec<SubgraphToken>,
 }
 
-pub struct SubgraphReward {
-    pub amount: BigUint,
-    pub claimed: BigUint,
-    pub recovered: BigUint,
-    pub remaining: BigUint,
-    pub address: Address,
-    pub symbol: String,
-    pub name: String,
-    pub decimals: u32,
-}
-
-pub struct SubgraphCampaign {
-    pub id: Bytes32,
-    pub created_at: NaiveDateTime,
-    pub owner: Address,
-    pub pending_owner: Address,
-    pub from: NaiveDateTime,
-    pub to: NaiveDateTime,
-    pub pool: Address,
-    pub specification: Bytes32,
-    pub root: Bytes32,
-    pub data: Bytes32,
-    pub rewards: Vec<SubgraphReward>,
-}
-
 pub struct SubgraphWhitelistedRewardToken {
     pub token: Token,
     pub minimum_rate: BigUint,
 }
 
 #[derive(Error, Debug)]
-pub enum FetchSortedCampaignsError {
-    #[error("An error occurred when executing the subgraph query")]
-    Query(#[source] SubgraphQueryError),
-    #[error("Could not convert decimals number {0} to u32")]
-    ConvertDecimals(BigUint),
-    #[error("Error while converting timestamp to date")]
-    ConvertTimestamp(NaiveDateTimeFromBigUintError),
-}
-
-#[derive(Error, Debug)]
 pub enum FetchWhitelistedRewardTokensError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
-    #[error("Could not convert decimals number {0} to u32")]
-    ConvertDecimals(BigUint),
 }
 
 #[derive(Error, Debug)]
 pub enum FetchErc20TokensError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
-    #[error("Could not convert decimals number {0} to u32")]
-    ConvertDecimals(BigUint),
 }
 
 pub struct MetromSubgraphClient(SubgraphClient);
@@ -179,66 +77,6 @@ impl MetromSubgraphClient {
             SUBGRAPH_TIMEOUT,
             SUBGRAPH_MAX_RPS,
         )?))
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub async fn fetch_sorted_campaigns(
-        &self,
-        ids: Vec<Bytes32>,
-        order_direction: OrderDirection,
-    ) -> Result<Vec<SubgraphCampaign>, FetchSortedCampaignsError> {
-        let response = self
-            .0
-            .query(SortedCampaignsQuery::build(SortedCampaignsVariables {
-                ids: Some(ids.into_iter().collect()),
-                order_direction,
-            }))
-            .await
-            .map_err(FetchSortedCampaignsError::Query)?;
-
-        let mut campaigns = vec![];
-        for raw_campaign in response.campaigns.into_iter() {
-            let mut rewards = vec![];
-            for raw_reward in raw_campaign.rewards.into_iter() {
-                rewards.push(SubgraphReward {
-                    amount: raw_reward.amount.clone(),
-                    claimed: raw_reward.claimed.clone(),
-                    recovered: raw_reward.recovered.clone(),
-                    remaining: raw_reward.amount - raw_reward.claimed - raw_reward.recovered,
-                    address: raw_reward.token.id,
-                    symbol: raw_reward.token.symbol,
-                    name: raw_reward.token.name,
-                    decimals: raw_reward.token.decimals.clone().to_u32().ok_or(
-                        FetchSortedCampaignsError::ConvertDecimals(raw_reward.token.decimals),
-                    )?,
-                });
-            }
-
-            campaigns.push(SubgraphCampaign {
-                id: raw_campaign.id,
-                created_at: raw_campaign
-                    .creation_timestamp
-                    .try_into()
-                    .map_err(FetchSortedCampaignsError::ConvertTimestamp)?,
-                owner: raw_campaign.owner,
-                pending_owner: raw_campaign.pending_owner,
-                from: raw_campaign
-                    .from
-                    .try_into()
-                    .map_err(FetchSortedCampaignsError::ConvertTimestamp)?,
-                to: raw_campaign
-                    .to
-                    .try_into()
-                    .map_err(FetchSortedCampaignsError::ConvertTimestamp)?,
-                pool: raw_campaign.pool,
-                specification: raw_campaign.specification,
-                root: raw_campaign.root,
-                data: raw_campaign.data,
-                rewards,
-            })
-        }
-
-        Ok(campaigns)
     }
 
     #[tracing::instrument(skip_all)]
@@ -259,9 +97,7 @@ impl MetromSubgraphClient {
                     address: data.token.id,
                     symbol: data.token.symbol,
                     name: data.token.name,
-                    decimals: data.token.decimals.clone().to_u32().ok_or(
-                        FetchWhitelistedRewardTokensError::ConvertDecimals(data.token.decimals),
-                    )?,
+                    decimals: data.token.decimals,
                 },
                 minimum_rate: data.minimum_rate,
             });
@@ -293,11 +129,7 @@ impl MetromSubgraphClient {
                 token.id,
                 Token {
                     address: token.id,
-                    decimals: token
-                        .decimals
-                        .clone()
-                        .to_u32()
-                        .ok_or(FetchErc20TokensError::ConvertDecimals(token.decimals))?,
+                    decimals: token.decimals,
                     name: token.name,
                     symbol: token.symbol,
                 },
