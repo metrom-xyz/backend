@@ -306,7 +306,7 @@ impl Db {
         .into_values()
         .collect::<Vec<CampaignInfo>>();
 
-        Ok((count.into(), campaign_infos))
+        Ok((count, campaign_infos))
     }
 
     pub async fn get_claims_data(

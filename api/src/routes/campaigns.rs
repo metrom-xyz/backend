@@ -25,7 +25,7 @@ pub async fn get_campaigns(
     call_context: CallContext,
     query: GetCampaignsQuery,
 ) -> Result<impl Reply, Rejection> {
-    if query.page_size <= 0 || query.page_number <= 0 || query.page_size > 20 {
+    if query.page_size == 0 || query.page_number < 1 || query.page_size > 20 {
         return Err(warp::reject::custom(GenericRejection));
     }
 
