@@ -1,9 +1,7 @@
 mod cache;
 mod db;
-mod pool_info_provider;
 mod routes;
 mod subgraph;
-mod token_prices_provider;
 mod types;
 
 use std::{env, fs::File, path::PathBuf, sync::Arc};
@@ -15,10 +13,7 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    pool_info_provider::PoolInfoProvider,
-    routes::{campaigns::GetCampaignsQuery, claims::GetClaimsQuery},
-    subgraph::AmmSubgraphClient,
-    token_prices_provider::TokenPricesProvider,
+    routes::{campaigns::GetCampaignsQuery, claims::GetClaimsQuery, pools::GetPoolsQuery},
     types::CallContext,
 };
 
@@ -73,28 +68,13 @@ pub async fn start() {
         .await
         .expect("Could not get database connection pool");
 
-    let token_prices_provider =
-        TokenPricesProvider::new().expect("Could not get token prices provider");
-
     let metrom_subgraph_client = MetromSubgraphClient::new(config.api.subgraphs.metrom)
         .map(Arc::new)
         .expect("Could not instantiate Metrom subgraph client");
 
-    let mut amm_subgraph_clients = vec![];
-    for (amm, url) in config.api.subgraphs.amms.into_iter() {
-        let client = AmmSubgraphClient::new(amm.clone(), url.clone())
-            .map(Arc::new)
-            .unwrap_or_else(|_| panic!("Could not instantiate subgraph client for AMM {amm}"));
-        amm_subgraph_clients.push(client);
-    }
-
     let call_context = CallContext {
-        chain: config.api.chain,
         db,
         metrom_subgraph_client,
-        pool_info_provider: PoolInfoProvider::new(amm_subgraph_clients),
-        token_prices_provider: token_prices_provider.clone(),
-        token_defillama_ids: config.api.token_defillama_ids,
     };
 
     let cors = warp::cors()
@@ -110,6 +90,14 @@ pub async fn start() {
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetClaimsQuery>())
         .and_then(routes::claims::get_claims);
+
+    let cloned_call_context = call_context.clone();
+    let get_pools = warp::get()
+        .and(warp::path("pools"))
+        .and(warp::path::end())
+        .and(warp::any().map(move || cloned_call_context.clone()))
+        .and(warp::query::<GetPoolsQuery>())
+        .and_then(routes::pools::get_pools);
 
     let cloned_call_context = call_context.clone();
     let get_campaigns = warp::get()
@@ -129,6 +117,7 @@ pub async fn start() {
     warp::serve(
         get_claims
             .or(get_campaigns)
+            .or(get_pools)
             .or(get_whitelisted_reward_token)
             .with(cors),
     )

@@ -10,7 +10,7 @@ pub struct WhitelistedRewardToken {
     pub address: Address,
     pub symbol: String,
     pub name: String,
-    pub decimals: u32,
+    pub decimals: BigUint,
     pub minimum_rate: BigUint,
 }
 

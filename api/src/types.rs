@@ -1,43 +1,53 @@
 mod config;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use diesel::prelude::Queryable;
 use metrom_commons::types::Address;
 
 pub use config::Config;
 pub use config::DbConfig;
+use metrom_commons::types::{BigDecimal, BigUint, Bytes32, Token};
 use serde::Serialize;
 
 use crate::db::Db;
-use crate::pool_info_provider::PoolInfoProvider;
 use crate::subgraph::MetromSubgraphClient;
-use crate::token_prices_provider::TokenPricesProvider;
 
 #[derive(Clone)]
 pub struct CallContext {
-    pub chain: String,
     pub db: Db,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    pub pool_info_provider: PoolInfoProvider,
-    pub token_prices_provider: TokenPricesProvider,
-    pub token_defillama_ids: HashMap<Address, String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct Token {
-    pub address: Address,
-    pub symbol: String,
-    pub name: String,
-    pub decimals: u32,
-}
-
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, Queryable, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolInfo {
     pub address: Address,
-    pub amm: String,
     pub token0: Token,
     pub token1: Token,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RewardWithUsdPrice {
+    pub address: Address,
+    pub decimals: BigUint,
+    pub symbol: String,
+    pub name: String,
+    pub amount: BigUint,
+    pub usd_price: Option<BigDecimal>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignInfo {
+    pub id: Bytes32,
+    pub from: i64,
+    pub to: i64,
+    pub created_at: i64,
+    pub snapshotted_at: Option<i64>,
+    pub pool: PoolInfo,
+    pub whitelist: Option<Vec<Address>>,
+    pub blacklist: Option<Vec<Address>>,
+    pub rewards: Vec<RewardWithUsdPrice>,
 }

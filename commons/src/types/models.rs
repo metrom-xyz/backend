@@ -1,5 +1,6 @@
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
+use serde::Serialize;
 
 use super::{
     super::traits::Zero,
@@ -29,7 +30,7 @@ pub struct Checkpoint {
     pub block_number: BigUint,
 }
 
-#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq, Serialize)]
 #[diesel(table_name = tokens)]
 #[diesel(primary_key(address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
