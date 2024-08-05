@@ -19,22 +19,23 @@ pub struct CallContext {
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
 }
 
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct TokenWithUsdPrice {
-    pub address: Address,
-    pub decimals: BigUint,
-    pub symbol: String,
-    pub name: String,
-    pub usd_price: Option<BigDecimal>,
-}
-
 #[derive(Serialize, Clone, Debug, Queryable, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolInfo {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RewardWithUsdPrice {
+    pub address: Address,
+    pub decimals: BigUint,
+    pub symbol: String,
+    pub name: String,
+    pub amount: BigUint,
+    pub usd_price: Option<BigDecimal>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -48,5 +49,5 @@ pub struct CampaignInfo {
     pub pool: PoolInfo,
     pub whitelist: Option<Vec<Address>>,
     pub blacklist: Option<Vec<Address>>,
-    pub rewards: Vec<TokenWithUsdPrice>,
+    pub rewards: Vec<RewardWithUsdPrice>,
 }

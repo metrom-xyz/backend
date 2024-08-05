@@ -11,7 +11,7 @@ use crate::types::{CallContext, CampaignInfo};
 pub struct GetCampaignsQuery {
     pub page_size: usize,
     pub page_number: usize,
-    pub asc: bool,
+    pub asc: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -52,7 +52,11 @@ pub async fn get_campaigns(
 
     let (campaigns_amount, campaign_infos) = call_context
         .db
-        .get_paginated_sorted_campaigns_data((page_number - 1) * page_size, page_size, query.asc)
+        .get_paginated_sorted_campaigns_data(
+            (page_number - 1) * page_size,
+            page_size,
+            query.asc.unwrap_or(false),
+        )
         .await
         .map_err(|err| {
             tracing::error!("Could not fetch campaigns data from the database: {err:?}");

@@ -24,7 +24,7 @@ use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::types::{CampaignInfo, DbConfig, PoolInfo, TokenWithUsdPrice};
+use crate::types::{CampaignInfo, DbConfig, PoolInfo, RewardWithUsdPrice};
 
 #[derive(Error, Debug)]
 pub enum ReadDbError {
@@ -91,6 +91,8 @@ pub struct RawCampaignInfo {
     #[diesel(sql_type = Numeric)]
     pub token1_decimals: BigUint,
 
+    #[diesel(sql_type = Numeric)]
+    pub reward_amount: BigUint,
     #[diesel(sql_type = Bytea)]
     pub reward_address: Address,
     #[diesel(sql_type = Text)]
@@ -238,6 +240,7 @@ impl Db {
                 t1.symbol AS token1_symbol,
                 t1.name AS token1_name,
                 t1.decimals AS token1_decimals,
+                r.amount AS reward_amount,
                 rt.address AS reward_address,
                 rt.symbol AS reward_symbol,
                 rt.name AS reward_name,
@@ -293,11 +296,12 @@ impl Db {
                     rewards: vec![],
                 });
 
-            entry.rewards.push(TokenWithUsdPrice {
+            entry.rewards.push(RewardWithUsdPrice {
                 address: raw_campaign_info.reward_address,
                 symbol: raw_campaign_info.reward_symbol,
                 name: raw_campaign_info.reward_name,
                 decimals: raw_campaign_info.reward_decimals,
+                amount: raw_campaign_info.reward_amount,
                 usd_price: raw_campaign_info.reward_usd_price,
             });
 
