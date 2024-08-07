@@ -62,7 +62,7 @@ impl DefiLlamaClient {
         ids: HashSet<String>,
     ) -> Result<HashMap<String, BigDecimal>, FetchPricesError> {
         let url = format!(
-            "{}/prices/current/{}?searchWidth=10m",
+            "{}/prices/current/{}",
             COINS_API_URL,
             ids.into_iter().collect::<Vec<String>>().join(",")
         );
