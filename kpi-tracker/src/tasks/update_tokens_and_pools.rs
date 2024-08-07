@@ -76,6 +76,7 @@ pub async fn update_tokens_and_pools(
                 amm: amm.clone(),
                 token0_address: amm_pool.token0.address,
                 token1_address: amm_pool.token1.address,
+                fee: amm_pool.fee.clone(),
             });
 
             out.push(amm_pool);

@@ -58,6 +58,7 @@ diesel::table! {
         address -> Bytea,
         #[max_length = 32]
         amm -> Varchar,
+        fee -> Numeric,
         token0_address -> Bytea,
         token1_address -> Bytea,
     }

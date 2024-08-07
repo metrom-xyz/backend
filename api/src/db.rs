@@ -72,6 +72,8 @@ pub struct RawCampaignInfo {
 
     #[diesel(sql_type = Bytea)]
     pub pool_address: Address,
+    #[diesel(sql_type = Numeric)]
+    pub pool_fee: BigUint,
     #[diesel(sql_type = Text)]
     pub amm: String,
 
@@ -178,6 +180,7 @@ impl Db {
                 pools::address,
                 t0.default_selection(),
                 t1.default_selection(),
+                pools::fee,
             ))
             .load::<PoolInfo>(&mut connection)
             .await
@@ -234,6 +237,7 @@ impl Db {
                 c.created_at,
                 c.snapshotted_at,
                 p.address AS pool_address,
+                p.fee as pool_fee,
                 p.amm AS amm,
                 t0.address AS token0_address,
                 t0.symbol AS token0_symbol,
@@ -294,6 +298,7 @@ impl Db {
                             name: raw_campaign_info.token1_name,
                             decimals: raw_campaign_info.token1_decimals,
                         },
+                        fee: raw_campaign_info.pool_fee,
                     },
                     whitelist: raw_campaign_info.whitelist,
                     blacklist: raw_campaign_info.blacklist,
