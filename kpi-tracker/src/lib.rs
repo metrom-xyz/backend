@@ -88,7 +88,6 @@ pub async fn start() {
         UpdateParams {
             db,
             min_base_token_liquidity_usd: config.min_base_token_liquidity_usd,
-            max_measurements_duration_seconds: config.max_measurements_duration_seconds,
             blocks_subgraph_client,
             base_tokens: Arc::new(config.base_tokens),
             reorg_offset: config.reorg_offset,

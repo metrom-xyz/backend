@@ -85,8 +85,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    token_price_measurements (id) {
-        id -> Int4,
+    token_price_measurements (token_address) {
         token_address -> Bytea,
         measured_at -> Timestamp,
         price -> Numeric,
@@ -114,8 +113,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    tvl_measurements (id) {
-        id -> Int4,
+    tvl_measurements (pool_address) {
         pool_address -> Bytea,
         measured_at -> Timestamp,
         tvl -> Numeric,

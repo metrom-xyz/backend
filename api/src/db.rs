@@ -17,7 +17,7 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{self, campaigns, claims, merkle_trees, pools, tokens},
+    db_schema::{self, campaigns, claims, merkle_trees, pools, token_price_measurements, tokens},
     Address, BigDecimal, BigUint, Bytes32, Claim, MerkleTree, Token,
 };
 use native_tls::{Certificate, TlsConnector};
@@ -170,11 +170,18 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?;
 
-        let (t0, t1) = diesel::alias!(db_schema::tokens as t0, db_schema::tokens as t1);
+        let (t0, t1, tp0, tp1) = diesel::alias!(
+            db_schema::tokens as t0,
+            db_schema::tokens as t1,
+            db_schema::token_price_measurements as tp0,
+            db_schema::token_price_measurements as tp1
+        );
 
         pools::table
             .inner_join(t0.on(pools::token0_address.eq(t0.field(tokens::address))))
             .inner_join(t1.on(pools::token1_address.eq(t1.field(tokens::address))))
+            .inner_join(tp0.on(pools::token0_address.eq(tp0.field(token_price_measurements::token_address))))
+            .inner_join(tp1.on(pools::token0_address.eq(tp1.field(token_price_measurements::token_address))))
             .filter(pools::amm.eq(&amm))
             .select((
                 pools::address,

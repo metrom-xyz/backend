@@ -1,6 +1,5 @@
 CREATE TABLE tvl_measurements (
-    id SERIAL PRIMARY KEY,
-    pool_address BYTEA NOT NULL,
+    pool_address BYTEA PRIMARY KEY,
     measured_at TIMESTAMP(0) NOT NULL,
     tvl NUMERIC NOT NULL,
 

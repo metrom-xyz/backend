@@ -1,4 +1,4 @@
-name: Tracker Docker
+name: KPI tracker Docker
 on:
   workflow_dispatch:
   push:

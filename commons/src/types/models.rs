@@ -185,39 +185,21 @@ pub struct Transaction {
     pub broadcasted_at: NaiveDateTime,
 }
 
-#[derive(Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = tvl_measurements)]
+#[diesel(primary_key(pool_address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct TvlMeasurement {
-    pub id: i32,
     pub pool_address: Address,
     pub measured_at: NaiveDateTime,
     pub tvl: BigDecimal,
 }
 
-#[derive(Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = tvl_measurements)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct NewTvlMeasurement {
-    pub pool_address: Address,
-    pub measured_at: NaiveDateTime,
-    pub tvl: BigDecimal,
-}
-
-#[derive(Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = token_price_measurements)]
+#[diesel(primary_key(token_address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct TokenPriceMeasurement {
-    pub id: i32,
-    pub token_address: Address,
-    pub measured_at: NaiveDateTime,
-    pub price: BigDecimal,
-}
-
-#[derive(Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = token_price_measurements)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct NewTokenPriceMeasurement {
     pub token_address: Address,
     pub measured_at: NaiveDateTime,
     pub price: BigDecimal,
