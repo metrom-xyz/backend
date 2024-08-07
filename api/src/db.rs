@@ -24,7 +24,7 @@ use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::types::{CampaignInfo, DbConfig, PoolInfo, RewardWithUsdPrice};
+use crate::types::{CampaignInfo, DbConfig, PoolInfo, PoolInfoWithAmm, RewardWithUsdPrice};
 
 #[derive(Error, Debug)]
 pub enum ReadDbError {
@@ -72,6 +72,8 @@ pub struct RawCampaignInfo {
 
     #[diesel(sql_type = Bytea)]
     pub pool_address: Address,
+    #[diesel(sql_type = Text)]
+    pub amm: String,
 
     #[diesel(sql_type = Bytea)]
     pub token0_address: Address,
@@ -231,7 +233,8 @@ impl Db {
                 c.to,
                 c.created_at,
                 c.snapshotted_at,
-                c.pool_address AS pool_address,
+                p.address AS pool_address,
+                p.amm AS amm,
                 t0.address AS token0_address,
                 t0.symbol AS token0_symbol,
                 t0.name AS token0_name,
@@ -276,8 +279,9 @@ impl Db {
                     snapshotted_at: raw_campaign_info
                         .snapshotted_at
                         .map(|ts| ts.and_utc().timestamp()),
-                    pool: PoolInfo {
+                    pool: PoolInfoWithAmm {
                         address: raw_campaign_info.pool_address,
+                        amm: raw_campaign_info.amm,
                         token0: Token {
                             address: raw_campaign_info.token0_address,
                             symbol: raw_campaign_info.token0_symbol,

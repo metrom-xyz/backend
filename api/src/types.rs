@@ -27,6 +27,15 @@ pub struct PoolInfo {
     pub token1: Token,
 }
 
+#[derive(Serialize, Clone, Debug, Queryable, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolInfoWithAmm {
+    pub amm: String,
+    pub address: Address,
+    pub token0: Token,
+    pub token1: Token,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RewardWithUsdPrice {
@@ -46,7 +55,7 @@ pub struct CampaignInfo {
     pub to: i64,
     pub created_at: i64,
     pub snapshotted_at: Option<i64>,
-    pub pool: PoolInfo,
+    pub pool: PoolInfoWithAmm,
     pub whitelist: Option<Vec<Address>>,
     pub blacklist: Option<Vec<Address>>,
     pub rewards: Vec<RewardWithUsdPrice>,
