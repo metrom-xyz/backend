@@ -25,6 +25,7 @@ pub struct PoolInfo {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
+    pub fee: BigUint,
 }
 
 #[derive(Serialize, Clone, Debug, Queryable, PartialEq)]
@@ -34,6 +35,7 @@ pub struct PoolInfoWithAmm {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
+    pub fee: BigUint,
 }
 
 #[derive(Serialize, Clone, Debug)]

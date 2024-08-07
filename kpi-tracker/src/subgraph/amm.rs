@@ -31,6 +31,7 @@ pub struct SubgraphPool {
     pub token1_tvl: BigUint,
     pub token0_price: BigDecimal,
     pub token1_price: BigDecimal,
+    pub fee: BigUint,
 }
 
 // get pools at block query structs
@@ -70,6 +71,7 @@ pub struct Pool {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
+    pub fee: BigUint,
 }
 
 #[derive(Error, Debug)]
@@ -143,6 +145,7 @@ impl AmmSubgraphClient {
                     price: pool.token1_price,
                     tvl: pool.token1_tvl,
                 },
+                fee: pool.fee,
             }));
 
             if last_id.is_zero() {

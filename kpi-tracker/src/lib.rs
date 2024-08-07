@@ -76,8 +76,8 @@ pub async fn start() {
     let mut amm_subgraph_clients = vec![];
     for (amm, url) in config.amm_subgraphs.into_iter() {
         amm_subgraph_clients.push(
-            AmmSubgraphClient::new(amm.clone(), url.clone()).unwrap_or_else(|_| {
-                panic!("Could not build AMM subgraph client for AMM {amm} with URL {url}")
+            AmmSubgraphClient::new(amm.clone(), url.clone()).unwrap_or_else(|err| {
+                panic!("Could not build AMM subgraph client for AMM {amm} with URL {url}: {err:?}")
             }),
         );
     }

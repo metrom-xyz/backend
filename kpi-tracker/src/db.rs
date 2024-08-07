@@ -1,7 +1,7 @@
 use std::{fs, io, time::Duration};
 
 use chrono::NaiveDateTime;
-use diesel::prelude::*;
+use diesel::{prelude::*, upsert::excluded};
 use diesel_async::{
     pooled_connection::{
         deadpool::{self, BuildError, PoolError},
@@ -116,7 +116,9 @@ impl Db {
                     for pools in pools.chunks(RECORDS_CHUNK_SIZE) {
                         diesel::insert_into(pools::table)
                             .values(pools)
-                            .on_conflict_do_nothing()
+                            .on_conflict(pools::address)
+                            .do_update()
+                            .set(pools::fee.eq(excluded(pools::fee)))
                             .execute(tx_connection)
                             .await?;
                     }
