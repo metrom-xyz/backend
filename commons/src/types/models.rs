@@ -51,7 +51,7 @@ pub struct Pool {
     pub amm: String,
     pub token0_address: Address,
     pub token1_address: Address,
-    pub fee: BigUint,
+    pub fee: BigDecimal,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]

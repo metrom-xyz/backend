@@ -55,7 +55,7 @@ async fn get_config() -> Config {
         File::open(path).unwrap_or_else(|_| panic!("Could not open config file at path {path}"));
 
     serde_yaml::from_reader(file)
-        .unwrap_or_else(|_| panic!("Could not deserialize config file at path {path}"))
+        .unwrap_or_else(|err| panic!("Could not deserialize config file at path {path}: {err:?}"))
 }
 
 pub async fn start() {
@@ -74,11 +74,15 @@ pub async fn start() {
         .expect("Could not build blocks subgraph client");
 
     let mut amm_subgraph_clients = vec![];
-    for (amm, url) in config.amm_subgraphs.into_iter() {
+    for (slug, config) in config.amms.into_iter() {
         amm_subgraph_clients.push(
-            AmmSubgraphClient::new(amm.clone(), url.clone()).unwrap_or_else(|err| {
-                panic!("Could not build AMM subgraph client for AMM {amm} with URL {url}: {err:?}")
-            }),
+            AmmSubgraphClient::new(slug.clone(), config.subgraph_url.clone(), config.fee_unit)
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "Could not build AMM subgraph client for AMM {} with URL {}: {:?}",
+                        slug, config.subgraph_url, err
+                    )
+                }),
         );
     }
     let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
