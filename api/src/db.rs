@@ -181,7 +181,7 @@ impl Db {
             .inner_join(t0.on(pools::token0_address.eq(t0.field(tokens::address))))
             .inner_join(t1.on(pools::token1_address.eq(t1.field(tokens::address))))
             .inner_join(tp0.on(pools::token0_address.eq(tp0.field(token_price_measurements::token_address))))
-            .inner_join(tp1.on(pools::token0_address.eq(tp1.field(token_price_measurements::token_address))))
+            .inner_join(tp1.on(pools::token1_address.eq(tp1.field(token_price_measurements::token_address))))
             .filter(pools::amm.eq(&amm))
             .select((
                 pools::address,
