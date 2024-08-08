@@ -1,6 +1,6 @@
-use std::{fs, io};
+use std::{fs, io, time::Duration};
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, Utc};
 use diesel::{
     dsl::{exists, max},
     prelude::*,
@@ -17,8 +17,8 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
-        blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, tokens, transactions, whitelists,
+        self, blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
+        pools, positions, rewards, token_price_measurements, tokens, transactions, whitelists,
     },
     Address, BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
     OngoingRewardAssignment, Position, Reward, Token, Transaction, Tx, Whitelist,
@@ -168,16 +168,52 @@ impl Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    pub async fn pool_exists(&self, pool_address: &Address) -> Result<bool, ReadDbError> {
+    pub async fn valid_pool_exists(
+        &self,
+        pool_address: &Address,
+        max_token_pricing_duration: Duration,
+    ) -> Result<bool, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
-        diesel::select(exists(pools::table.filter(pools::address.eq(pool_address))))
-            .get_result(&mut connection)
-            .await
-            .map_err(ReadDbError::Fetch)
+
+        let measured_at_limit = Utc::now().naive_utc() - max_token_pricing_duration;
+
+        let (tp0, tp1) = diesel::alias!(
+            db_schema::token_price_measurements as tp0,
+            db_schema::token_price_measurements as tp1
+        );
+
+        diesel::select(exists(
+            pools::table
+                .inner_join(tp0.on(
+                    pools::token0_address.eq(tp0.field(token_price_measurements::token_address)),
+                ))
+                .inner_join(tp1.on(
+                    pools::token1_address.eq(tp1.field(token_price_measurements::token_address)),
+                ))
+                .filter(
+                    pools::address
+                        .eq(pool_address)
+                        .and(
+                            tp0.field(token_price_measurements::measured_at)
+                                .ge(measured_at_limit),
+                        )
+                        .and(
+                            tp1.field(token_price_measurements::measured_at)
+                                .ge(measured_at_limit),
+                        ),
+                )
+                .select((
+                    tp0.field(token_price_measurements::measured_at),
+                    tp1.field(token_price_measurements::measured_at),
+                )),
+        ))
+        .get_result(&mut connection)
+        .await
+        .map_err(ReadDbError::Fetch)
     }
 
     pub async fn advance_indexing(
@@ -615,7 +651,11 @@ mockall::mock! {
 
         pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError>;
 
-        pub async fn pool_exists(&self, pool_address: &Address) -> Result<bool, ReadDbError>;
+        pub async fn valid_pool_exists(
+            &self,
+            pool_address: &Address,
+            max_token_pricing_duration: Duration,
+        ) -> Result<bool, ReadDbError>;
 
         pub async fn advance_indexing(
             &self,

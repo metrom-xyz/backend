@@ -66,6 +66,7 @@ pub struct MetronomeConfig {
     pub reorg_offset: BigUint,
     pub rpc_url: String,
     pub metrom_contract_address: Address,
+    pub max_token_pricing_seconds: u64,
     pub tx_manager: TxManagerConfig,
     pub subgraphs: SubgraphsConfig,
     pub whitelisted_rewards: WhitelistedRewardsConfig,

@@ -12,7 +12,7 @@ pub mod contract {
     abigen!(Metrom, "./abis/Metrom.json");
 }
 
-use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 
 use ethers::{
     contract::{Multicall, MulticallVersion},
@@ -244,6 +244,7 @@ pub async fn start() {
                 s3: s3.clone(),
                 data_manager_client: data_manager_client.clone(),
                 reorg_offset: config.metronome.reorg_offset,
+                max_token_pricing_duration: Duration::from_secs(config.metronome.max_token_pricing_seconds),
                 blocks_subgraph_client: blocks_subgraph_client.clone(),
                 metrom_subgraph_client: metrom_subgraph_client.clone(),
                 amm_subgraph_clients: amm_subgraph_clients.clone(),
