@@ -1,6 +1,6 @@
-use std::{collections::HashMap, fs, io};
+use std::{collections::HashMap, fs, io, time::Duration};
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, Utc};
 use diesel::{
     dsl::count,
     pg::Pg,
@@ -17,7 +17,7 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{self, campaigns, claims, merkle_trees, pools, tokens},
+    db_schema::{self, campaigns, claims, merkle_trees, pools, tokens, tvl_measurements},
     Address, BigDecimal, BigUint, Bytes32, Claim, MerkleTree, Token,
 };
 use native_tls::{Certificate, TlsConnector};
@@ -163,24 +163,38 @@ impl Db {
         })
     }
 
-    pub async fn get_pool_infos(&self, amm: String) -> Result<Vec<PoolInfo>, ReadDbError> {
+    pub async fn get_pool_infos(
+        &self,
+        amm: String,
+        stale_measurements_limit: Duration,
+    ) -> Result<Vec<PoolInfo>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
 
-        let (t0, t1) = diesel::alias!(db_schema::tokens as t0, db_schema::tokens as t1);
+        let measured_at_limit = Utc::now().naive_utc() - stale_measurements_limit;
+
+        let (t0, t1) = diesel::alias!(db_schema::tokens as t0, db_schema::tokens as t1,);
 
         pools::table
             .inner_join(t0.on(pools::token0_address.eq(t0.field(tokens::address))))
             .inner_join(t1.on(pools::token1_address.eq(t1.field(tokens::address))))
-            .filter(pools::amm.eq(&amm))
+            .inner_join(
+                tvl_measurements::table.on(pools::address.eq(tvl_measurements::pool_address)),
+            )
+            .filter(
+                pools::amm
+                    .eq(&amm)
+                    .and(tvl_measurements::measured_at.ge(measured_at_limit)),
+            )
             .select((
                 pools::address,
                 t0.default_selection(),
                 t1.default_selection(),
                 pools::fee,
+                tvl_measurements::tvl,
             ))
             .load::<PoolInfo>(&mut connection)
             .await

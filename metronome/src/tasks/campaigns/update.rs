@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use futures::TryFutureExt;
 use metrom_commons::types::BigUint;
@@ -32,6 +32,7 @@ pub struct UpdateCampaignsParams {
     pub s3: Arc<S3Client>,
     pub data_manager_client: Arc<DataManagerClient>,
     pub reorg_offset: BigUint,
+    pub stale_measurements_limit: Duration,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
     pub amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
@@ -61,6 +62,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.db.clone(),
             params.s3.clone(),
             params.data_manager_client.clone(),
+            params.stale_measurements_limit,
             latest_valid_block.number.clone(),
             params.metrom_subgraph_client.clone(),
         )

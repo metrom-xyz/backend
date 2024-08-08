@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use metrom_commons::types::{Address, Blacklist, Campaign, Reward, Whitelist};
 use thiserror::Error;
@@ -19,6 +19,7 @@ pub async fn validate(
     db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
+    stale_measurements_limit: Duration,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexedCampaign {
     tracing::info!(
@@ -27,7 +28,10 @@ pub async fn validate(
         indexed_campaign.id
     );
 
-    match db.pool_exists(&indexed_campaign.pool_address).await {
+    match db
+        .valid_pool_exists(&indexed_campaign.pool_address, stale_measurements_limit)
+        .await
+    {
         Ok(exists) => {
             if !exists {
                 tracing::error!(

@@ -38,8 +38,6 @@ pub use models::Campaign;
 pub use models::Checkpoint;
 pub use models::Claim;
 pub use models::MerkleTree;
-pub use models::NewTokenPriceMeasurement;
-pub use models::NewTvlMeasurement;
 pub use models::OngoingRewardAssignment;
 pub use models::Pool;
 pub use models::Position;
