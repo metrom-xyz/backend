@@ -244,7 +244,7 @@ pub async fn start() {
                 s3: s3.clone(),
                 data_manager_client: data_manager_client.clone(),
                 reorg_offset: config.metronome.reorg_offset,
-                max_token_pricing_duration: Duration::from_secs(config.metronome.max_token_pricing_seconds),
+                stale_measurements_limit: Duration::from_secs(config.metronome.stale_measurements_limit_seconds),
                 blocks_subgraph_client: blocks_subgraph_client.clone(),
                 metrom_subgraph_client: metrom_subgraph_client.clone(),
                 amm_subgraph_clients: amm_subgraph_clients.clone(),

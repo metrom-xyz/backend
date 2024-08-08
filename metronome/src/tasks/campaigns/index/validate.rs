@@ -19,7 +19,7 @@ pub async fn validate(
     db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
-    max_token_pricing_duration: Duration,
+    stale_measurements_limit: Duration,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexedCampaign {
     tracing::info!(
@@ -29,7 +29,7 @@ pub async fn validate(
     );
 
     match db
-        .valid_pool_exists(&indexed_campaign.pool_address, max_token_pricing_duration)
+        .valid_pool_exists(&indexed_campaign.pool_address, stale_measurements_limit)
         .await
     {
         Ok(exists) => {

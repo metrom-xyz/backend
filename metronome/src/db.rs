@@ -171,7 +171,7 @@ impl Db {
     pub async fn valid_pool_exists(
         &self,
         pool_address: &Address,
-        max_token_pricing_duration: Duration,
+        stale_measurements_limit: Duration,
     ) -> Result<bool, ReadDbError> {
         let mut connection = self
             .connection_pool
@@ -179,7 +179,7 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?;
 
-        let measured_at_limit = Utc::now().naive_utc() - max_token_pricing_duration;
+        let measured_at_limit = Utc::now().naive_utc() - stale_measurements_limit;
 
         let (tp0, tp1) = diesel::alias!(
             db_schema::token_price_measurements as tp0,

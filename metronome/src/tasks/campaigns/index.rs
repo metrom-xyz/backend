@@ -31,7 +31,7 @@ pub async fn index_campaigns(
     db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
-    max_token_pricing_duration: Duration,
+    stale_measurements_limit: Duration,
     to_block: BigUint,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
 ) -> Result<(), IndexCampaignsError> {
@@ -58,7 +58,7 @@ pub async fn index_campaigns(
             db.clone(),
             s3.clone(),
             data_manager_client.clone(),
-            max_token_pricing_duration,
+            stale_measurements_limit,
             indexed_campaign,
         ));
     }
