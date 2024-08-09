@@ -10,7 +10,7 @@ use db::Db;
 use futures::FutureExt;
 use metrom_commons::clients::defillama::DefiLlamaClient;
 use metrom_commons::cron_scheduler::CronScheduler;
-use subgraph::{AmmSubgraphClient, BlocksSubgraphClient};
+use subgraph::AmmSubgraphClient;
 use tasks::UpdateParams;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, FmtSubscriber};
@@ -69,10 +69,6 @@ pub async fn start() {
 
     let defillama_client = DefiLlamaClient::new().expect("Could not build DefiLlama client");
 
-    let blocks_subgraph_client = BlocksSubgraphClient::new(config.blocks_subgraph)
-        .map(Arc::new)
-        .expect("Could not build blocks subgraph client");
-
     let mut amm_subgraph_clients = vec![];
     for (slug, config) in config.amms.into_iter() {
         amm_subgraph_clients.push(
@@ -92,9 +88,7 @@ pub async fn start() {
         UpdateParams {
             db,
             min_base_token_liquidity_usd: config.min_base_token_liquidity_usd,
-            blocks_subgraph_client,
             base_tokens: Arc::new(config.base_tokens),
-            reorg_offset: config.reorg_offset,
             amm_subgraph_clients: amm_subgraph_clients.clone(),
             defillama_client,
         },

@@ -5,15 +5,14 @@ use std::{
 
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
-    traits::{Pow, ToPrimitive},
+    traits::{Pow, ToPrimitive, Zero},
     types::{Address, BigDecimal, BigUint, LightBlock, TokenPriceMeasurement, TvlMeasurement},
 };
 use thiserror::Error;
 
 use crate::{
-    commons::BaseTokens,
+    commons::{BaseTokens, SubgraphFetchedPool, SubgraphFetchedToken},
     db::{Db, WriteDbError},
-    subgraph::{Pool, Token},
 };
 
 const BD_SCALE: i64 = 5;
@@ -32,7 +31,7 @@ pub enum UpdateTokenPricesAndTvlMeasurementsError {
 pub async fn update_token_prices_and_tvl_measurements(
     min_base_token_liquidity_usd: f64,
     latest_valid_block: LightBlock,
-    pools: Vec<Pool>,
+    pools: Vec<SubgraphFetchedPool>,
     db: Db,
     base_tokens: Arc<BaseTokens>,
     defillama_client: DefiLlamaClient,
@@ -49,7 +48,7 @@ pub async fn update_token_prices_and_tvl_measurements(
     let token_prices =
         resolve_token_prices(min_base_token_liquidity_usd, &pools, base_token_usd_prices)
             .map_err(UpdateTokenPricesAndTvlMeasurementsError::ResolveTokenPrices)?;
-    tracing::info!("{} Token prices resolved", token_prices.len());
+    tracing::info!("{} token prices resolved", token_prices.len());
 
     tracing::info!("Measuring TVLs");
     let mut tvl_measurements = vec![];
@@ -80,11 +79,13 @@ pub async fn update_token_prices_and_tvl_measurements(
         let tvl = ((token0_usd_price.unwrap() * token0_tvl)
             + (token1_usd_price.unwrap() * token1_tvl))
             .with_scale(4);
-        tvl_measurements.push(TvlMeasurement {
-            pool_address: pool.address,
-            measured_at: latest_valid_block.timestamp,
-            tvl,
-        });
+        if !tvl.is_zero() {
+            tvl_measurements.push(TvlMeasurement {
+                pool_address: pool.address,
+                measured_at: latest_valid_block.timestamp,
+                tvl,
+            });
+        }
     }
     tracing::info!("{} TVL measurements done", tvl_measurements.len());
 
@@ -136,7 +137,7 @@ struct TemporaryTokenPrice {
 
 fn resolve_token_prices(
     min_base_token_liquidity_usd: f64,
-    pools: &[Pool],
+    pools: &[SubgraphFetchedPool],
     base_token_usd_prices: HashMap<Address, BigDecimal>,
 ) -> Result<HashMap<Address, BigDecimal>, UpdateTokenPriceError> {
     let mut prices: HashMap<Address, TemporaryTokenPrice> = HashMap::new();
@@ -230,8 +231,8 @@ fn update_token_price(
     min_base_token_liquidity_usd: f64,
     prices: &mut HashMap<Address, TemporaryTokenPrice>,
     base_token_usd_price: BigDecimal,
-    base_token: &Token,
-    quote_token: &Token,
+    base_token: &SubgraphFetchedToken,
+    quote_token: &SubgraphFetchedToken,
 ) -> Result<(), UpdateTokenPriceError> {
     let base_token_tvl = resolve_tvl(base_token.tvl.clone(), base_token.decimals.clone())
         .map_err(UpdateTokenPriceError::ResolveTvl)?;

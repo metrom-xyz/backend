@@ -17,7 +17,7 @@ pub struct SubgraphsConfig {
 pub struct ApiConfig {
     pub host: IpAddr,
     pub port: u16,
-    pub stale_measurements_limit_seconds: u64,
+    pub stale_measurements_seconds: u64,
     pub subgraphs: SubgraphsConfig,
 }
 

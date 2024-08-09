@@ -4,9 +4,11 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::ToPrimitive,
-    types::{Address, BigDecimal, BigUint},
+    types::{Address, BigDecimal, BigUint, LightBlock, NaiveDateTimeFromBigUintError},
 };
 use thiserror::Error;
+
+use crate::commons::{SubgraphFetchedPool, SubgraphFetchedToken};
 
 use super::{
     amm_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
@@ -14,9 +16,32 @@ use super::{
 
 static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDecimal>().unwrap());
 
+// get currently indexed block query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "amm-subgraph", graphql_type = "_Block_")]
+pub struct Block {
+    pub number: i32,
+    pub timestamp: Option<i32>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "amm-subgraph", graphql_type = "_Meta_")]
+pub struct Meta {
+    pub block: Block,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "amm-subgraph", graphql_type = "Query")]
+struct IndexingBlockQuery {
+    _meta: Option<Meta>,
+}
+
+// get pools at block query structs
+
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Token")]
-pub struct SubgraphToken {
+pub struct Token {
     #[cynic(rename = "id")]
     pub address: Address,
     pub symbol: String,
@@ -26,19 +51,17 @@ pub struct SubgraphToken {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Pool")]
-pub struct SubgraphPool {
+pub struct Pool {
     #[cynic(rename = "id")]
     pub address: Address,
-    pub token0: SubgraphToken,
-    pub token1: SubgraphToken,
+    pub token0: Token,
+    pub token1: Token,
     pub token0_tvl: BigUint,
     pub token1_tvl: BigUint,
     pub token0_price: BigDecimal,
     pub token1_price: BigDecimal,
     pub fee: BigUint,
 }
-
-// get pools at block query structs
 
 #[derive(QueryVariables, Debug)]
 pub struct PoolsAtBlockVariables {
@@ -59,23 +82,19 @@ struct PoolsAtBlockQuery {
         block: { number: $block },
         where: { id_gt: $last_id }
     )]
-    pools: Vec<SubgraphPool>,
+    pools: Vec<Pool>,
 }
 
-pub struct Token {
-    pub address: Address,
-    pub symbol: String,
-    pub name: String,
-    pub decimals: BigUint,
-    pub tvl: BigUint,
-    pub price: BigDecimal,
-}
-
-pub struct Pool {
-    pub address: Address,
-    pub token0: Token,
-    pub token1: Token,
-    pub fee: BigDecimal,
+#[derive(Error, Debug)]
+pub enum FetchLatestIndexedBlockError {
+    #[error("Cannot fetch subgraph indexing block")]
+    Query(#[source] SubgraphQueryError),
+    #[error("No meta object found")]
+    NoMeta,
+    #[error("No block timestamp is present in meta response")]
+    NoBlockTimestamp,
+    #[error("Could not convert timestamp {0} to NaiveDateTime")]
+    ConvertTimestamp(BigUint, #[source] NaiveDateTimeFromBigUintError),
 }
 
 #[derive(Error, Debug)]
@@ -105,18 +124,43 @@ impl AmmSubgraphClient {
         })
     }
 
+    pub async fn fetch_latest_indexed_block(
+        &self,
+    ) -> Result<LightBlock, FetchLatestIndexedBlockError> {
+        let block = self
+            .inner
+            .query(IndexingBlockQuery::build(()))
+            .await
+            .map_err(FetchLatestIndexedBlockError::Query)?
+            ._meta
+            .ok_or(FetchLatestIndexedBlockError::NoMeta)?
+            .block;
+
+        let timestamp = block
+            .timestamp
+            .ok_or(FetchLatestIndexedBlockError::NoBlockTimestamp)?;
+        let timestamp: BigUint = (timestamp as i64).into();
+        Ok(LightBlock {
+            number: (block.number as i64).into(),
+            timestamp: timestamp
+                .clone()
+                .try_into()
+                .map_err(|err| FetchLatestIndexedBlockError::ConvertTimestamp(timestamp, err))?,
+        })
+    }
+
     pub async fn fetch_pools(
         &self,
-        block: &BigUint,
-    ) -> Result<(String, Vec<Pool>), FetchPoolsError> {
+        block_number: &BigUint,
+    ) -> Result<(String, Vec<SubgraphFetchedPool>), FetchPoolsError> {
         let mut last_id = Address::zero();
 
         let mut pools = vec![];
         loop {
-            let block = block
+            let block = block_number
                 .clone()
                 .to_i32()
-                .ok_or(FetchPoolsError::ConvertBlock(block.clone()))?;
+                .ok_or(FetchPoolsError::ConvertBlock(block_number.clone()))?;
             let paged_pools = self
                 .inner
                 .query(PoolsAtBlockQuery::build(PoolsAtBlockVariables {
@@ -138,9 +182,9 @@ impl AmmSubgraphClient {
                 let pool_fee: BigDecimal = pool.fee.into();
                 let pool_fee = pool_fee / self.fee_unit.clone() * BD_100.clone();
 
-                Pool {
+                SubgraphFetchedPool {
                     address: pool.address,
-                    token0: Token {
+                    token0: SubgraphFetchedToken {
                         address: pool.token0.address,
                         symbol: pool.token0.symbol,
                         name: pool.token0.name,
@@ -148,7 +192,7 @@ impl AmmSubgraphClient {
                         price: pool.token0_price,
                         tvl: pool.token0_tvl,
                     },
-                    token1: Token {
+                    token1: SubgraphFetchedToken {
                         address: pool.token1.address,
                         symbol: pool.token1.symbol,
                         name: pool.token1.name,

@@ -4,36 +4,37 @@ use std::{
 };
 
 use futures::stream::{FuturesUnordered, StreamExt};
-use metrom_commons::types::{BigUint, Pool as DbPool, Token as DbToken};
+use metrom_commons::types::{LightBlock, Pool, Token};
 use thiserror::Error;
 
 use crate::{
+    commons::SubgraphFetchedPool,
     db::{Db, WriteDbError},
-    subgraph::{AmmSubgraphClient, FetchPoolsError, Pool},
+    subgraph::{AmmSubgraphClient, FetchLatestIndexedBlockError, FetchPoolsError},
 };
 
 #[derive(Error, Debug)]
 pub enum UpdateTokensAndPoolsError {
     #[error("Could not fetch pools by chain")]
-    FetchPools(#[source] FetchPoolsError),
+    FetchPoolsAcrossAmms(#[source] FetchPoolsAcrossAmmsError),
     #[error("Could not update TVL measurements in the database")]
     Db(#[source] WriteDbError),
 }
 
 pub async fn update_tokens_and_pools(
-    latest_valid_block_number: &BigUint,
     db: Db,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
-) -> Result<Vec<Pool>, UpdateTokensAndPoolsError> {
+) -> Result<(LightBlock, Vec<SubgraphFetchedPool>), UpdateTokensAndPoolsError> {
     tracing::info!("Updating tokens and pools");
 
-    tracing::info!("Fetching pools by AMM at block {latest_valid_block_number}");
-    let (pools_fetched, pools_by_amm) =
-        fetch_pools_across_amms(&amm_subgraph_clients, latest_valid_block_number)
-            .await
-            .map_err(UpdateTokensAndPoolsError::FetchPools)?;
+    tracing::info!("Fetching pools by AMM");
+    let (block, pools_fetched, pools_by_amm) = fetch_pools_across_amms(&amm_subgraph_clients)
+        .await
+        .map_err(UpdateTokensAndPoolsError::FetchPoolsAcrossAmms)?;
     tracing::info!(
-        "{pools_fetched} pools fetched from AMM subgraphs at block {latest_valid_block_number}"
+        "{} pools fetched from AMM subgraphs at block {}",
+        pools_fetched,
+        block.number
     );
 
     let mut tokens = HashMap::new();
@@ -48,7 +49,7 @@ pub async fn update_tokens_and_pools(
                 let mut name = amm_pool.token0.name.clone();
                 name.truncate(64);
 
-                entry.insert(DbToken {
+                entry.insert(Token {
                     address: amm_pool.token0.address,
                     symbol,
                     name,
@@ -63,7 +64,7 @@ pub async fn update_tokens_and_pools(
                 let mut name = amm_pool.token1.name.clone();
                 name.truncate(64);
 
-                entry.insert(DbToken {
+                entry.insert(Token {
                     address: amm_pool.token1.address,
                     symbol,
                     name,
@@ -71,7 +72,7 @@ pub async fn update_tokens_and_pools(
                 });
             }
 
-            pools.push(DbPool {
+            pools.push(Pool {
                 address: amm_pool.address,
                 amm: amm.clone(),
                 token0_address: amm_pool.token0.address,
@@ -87,25 +88,74 @@ pub async fn update_tokens_and_pools(
         .await
         .map_err(UpdateTokensAndPoolsError::Db)?;
 
-    Ok(out)
+    Ok((block, out))
+}
+
+#[derive(Error, Debug)]
+pub enum FetchPoolsAcrossAmmsError {
+    #[error("Cannot fetch latest common indexed block from subgraphs")]
+    FetchLatestCommonIndexedBlock(#[source] FetchLatestCommonIndexedBlockAcrossAmmsError),
+    #[error("Could not fetch pools")]
+    FetchPools(#[source] FetchPoolsError),
 }
 
 async fn fetch_pools_across_amms(
     amm_subgraph_clients: &[AmmSubgraphClient],
-    block: &BigUint,
-) -> Result<(usize, HashMap<String, Vec<Pool>>), FetchPoolsError> {
+) -> Result<(LightBlock, usize, HashMap<String, Vec<SubgraphFetchedPool>>), FetchPoolsAcrossAmmsError>
+{
+    let block = fetch_latest_common_indexed_block_across_amms(amm_subgraph_clients)
+        .await
+        .map_err(FetchPoolsAcrossAmmsError::FetchLatestCommonIndexedBlock)?;
+
+    let block_number = block.number.clone();
     let mut futures = amm_subgraph_clients
         .iter()
-        .map(|client| client.fetch_pools(block))
+        .map(|client| client.fetch_pools(&block_number))
         .collect::<FuturesUnordered<_>>();
 
     let mut pools_fetched = 0;
     let mut pools_by_chain = HashMap::new();
     while let Some(res) = futures.next().await {
-        let (amm, pools) = res?;
+        let (amm, pools) = res.map_err(FetchPoolsAcrossAmmsError::FetchPools)?;
         pools_fetched += pools.len();
         pools_by_chain.insert(amm, pools);
     }
 
-    Ok((pools_fetched, pools_by_chain))
+    Ok((block, pools_fetched, pools_by_chain))
+}
+
+#[derive(Error, Debug)]
+pub enum FetchLatestCommonIndexedBlockAcrossAmmsError {
+    #[error("Cannot fetch latest indexed block from subgraph")]
+    Fetch(#[source] FetchLatestIndexedBlockError),
+    #[error("Could not fetch a common latest indexed block across subgraphs")]
+    Nothing,
+}
+
+async fn fetch_latest_common_indexed_block_across_amms(
+    amm_subgraph_clients: &[AmmSubgraphClient],
+) -> Result<LightBlock, FetchLatestCommonIndexedBlockAcrossAmmsError> {
+    let mut futures = amm_subgraph_clients
+        .iter()
+        .map(|client| client.fetch_latest_indexed_block())
+        .collect::<FuturesUnordered<_>>();
+
+    let mut latest_common_indexed_block = None;
+    let latest_common_indexed_block_ref = &mut latest_common_indexed_block;
+    while let Some(res) = futures.next().await {
+        let block = res.map_err(FetchLatestCommonIndexedBlockAcrossAmmsError::Fetch)?;
+
+        match latest_common_indexed_block_ref {
+            None => {
+                *latest_common_indexed_block_ref = Some(block);
+            }
+            Some(current_block) => {
+                if block.number < current_block.number {
+                    *latest_common_indexed_block_ref = Some(block);
+                }
+            }
+        }
+    }
+
+    latest_common_indexed_block.ok_or(FetchLatestCommonIndexedBlockAcrossAmmsError::Nothing)
 }

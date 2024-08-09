@@ -1,4 +1,3 @@
-mod cache;
 mod db;
 mod routes;
 mod subgraph;
@@ -95,10 +94,7 @@ pub async fn start() {
     let get_pools = warp::get()
         .and(warp::path("pools"))
         .and(warp::path::end())
-        .and(
-            warp::any()
-                .map(move || Duration::from_secs(config.api.stale_measurements_limit_seconds)),
-        )
+        .and(warp::any().map(move || Duration::from_secs(config.api.stale_measurements_seconds)))
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetPoolsQuery>())
         .and_then(routes::pools::get_pools);
