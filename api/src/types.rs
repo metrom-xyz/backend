@@ -37,6 +37,7 @@ pub struct PoolInfoWithAmm {
     pub token0: Token,
     pub token1: Token,
     pub fee: BigUint,
+    pub tvl: BigDecimal,
 }
 
 #[derive(Serialize, Clone, Debug)]

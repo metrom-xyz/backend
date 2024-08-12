@@ -76,6 +76,8 @@ pub struct RawCampaignInfo {
     pub pool_fee: BigUint,
     #[diesel(sql_type = Text)]
     pub amm: String,
+    #[diesel(sql_type = Numeric)]
+    pub pool_tvl: BigDecimal,
 
     #[diesel(sql_type = Bytea)]
     pub token0_address: Address,
@@ -253,6 +255,7 @@ impl Db {
                 p.address AS pool_address,
                 p.fee as pool_fee,
                 p.amm AS amm,
+                p.tvl AS pool_tvl,
                 t0.address AS token0_address,
                 t0.symbol AS token0_symbol,
                 t0.name AS token0_name,
@@ -313,6 +316,7 @@ impl Db {
                             decimals: raw_campaign_info.token1_decimals,
                         },
                         fee: raw_campaign_info.pool_fee,
+                        tvl: raw_campaign_info.pool_tvl,
                     },
                     whitelist: raw_campaign_info.whitelist,
                     blacklist: raw_campaign_info.blacklist,
