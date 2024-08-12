@@ -30,6 +30,7 @@ pub enum UpdateTokenPricesAndTvlMeasurementsError {
 
 pub async fn update_token_prices_and_tvl_measurements(
     min_base_token_liquidity_usd: f64,
+    max_measurements_range_seconds: i32,
     latest_valid_block: LightBlock,
     pools: Vec<SubgraphFetchedPool>,
     db: Db,
@@ -82,7 +83,8 @@ pub async fn update_token_prices_and_tvl_measurements(
         if !tvl.is_zero() {
             tvl_measurements.push(TvlMeasurement {
                 pool_address: pool.address,
-                measured_at: latest_valid_block.timestamp,
+                block_number: latest_valid_block.number.clone(),
+                block_timestamp: latest_valid_block.timestamp,
                 tvl,
             });
         }
@@ -93,8 +95,9 @@ pub async fn update_token_prices_and_tvl_measurements(
         .into_iter()
         .map(|(token_address, price)| TokenPriceMeasurement {
             token_address,
+            block_number: latest_valid_block.number.clone(),
+            block_timestamp: latest_valid_block.timestamp,
             price,
-            measured_at: latest_valid_block.timestamp,
         })
         .collect::<Vec<TokenPriceMeasurement>>();
     tracing::info!(
@@ -102,9 +105,13 @@ pub async fn update_token_prices_and_tvl_measurements(
         token_price_measurements.len()
     );
 
-    db.advance_token_prices_and_tvl_measurements(token_price_measurements, tvl_measurements)
-        .await
-        .map_err(UpdateTokenPricesAndTvlMeasurementsError::Db)?;
+    db.advance_token_prices_and_tvl_measurements(
+        max_measurements_range_seconds,
+        token_price_measurements,
+        tvl_measurements,
+    )
+    .await
+    .map_err(UpdateTokenPricesAndTvlMeasurementsError::Db)?;
 
     Ok(())
 }

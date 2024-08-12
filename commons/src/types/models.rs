@@ -187,20 +187,22 @@ pub struct Transaction {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = tvl_measurements)]
-#[diesel(primary_key(pool_address))]
+#[diesel(primary_key(pool_address, block_number, block_timestamp))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct TvlMeasurement {
     pub pool_address: Address,
-    pub measured_at: NaiveDateTime,
+    pub block_number: BigUint,
+    pub block_timestamp: NaiveDateTime,
     pub tvl: BigDecimal,
 }
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = token_price_measurements)]
-#[diesel(primary_key(token_address))]
+#[diesel(primary_key(token_address, block_number, block_timestamp))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct TokenPriceMeasurement {
     pub token_address: Address,
-    pub measured_at: NaiveDateTime,
+    pub block_number: BigUint,
+    pub block_timestamp: NaiveDateTime,
     pub price: BigDecimal,
 }

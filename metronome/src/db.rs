@@ -198,18 +198,14 @@ impl Db {
                     pools::address
                         .eq(pool_address)
                         .and(
-                            tp0.field(token_price_measurements::measured_at)
+                            tp0.field(token_price_measurements::block_timestamp)
                                 .ge(measured_at_limit),
                         )
                         .and(
-                            tp1.field(token_price_measurements::measured_at)
+                            tp1.field(token_price_measurements::block_timestamp)
                                 .ge(measured_at_limit),
                         ),
-                )
-                .select((
-                    tp0.field(token_price_measurements::measured_at),
-                    tp1.field(token_price_measurements::measured_at),
-                )),
+                ),
         ))
         .get_result(&mut connection)
         .await

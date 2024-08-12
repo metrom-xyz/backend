@@ -1,6 +1,10 @@
 use std::{fs, io};
 
-use diesel::{prelude::*, upsert::excluded};
+use diesel::{
+    dsl::{now, IntervalDsl},
+    prelude::*,
+    upsert::excluded,
+};
 use diesel_async::{
     pooled_connection::{
         deadpool::{self, BuildError, PoolError},
@@ -132,6 +136,7 @@ impl Db {
 
     pub async fn advance_token_prices_and_tvl_measurements(
         &self,
+        max_measurements_range_seconds: i32,
         token_price_measurements: Vec<TokenPriceMeasurement>,
         tvl_measurements: Vec<TvlMeasurement>,
     ) -> Result<(), WriteDbError> {
@@ -142,10 +147,18 @@ impl Db {
             .transaction(|tx_connection| {
                 async move {
                     diesel::delete(tvl_measurements::table)
+                        .filter(
+                            tvl_measurements::block_timestamp
+                                .lt(now - max_measurements_range_seconds.seconds()),
+                        )
                         .execute(tx_connection)
                         .await?;
 
                     diesel::delete(token_price_measurements::table)
+                        .filter(
+                            token_price_measurements::block_timestamp
+                                .lt(now - max_measurements_range_seconds.seconds()),
+                        )
                         .execute(tx_connection)
                         .await?;
 

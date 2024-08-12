@@ -22,6 +22,7 @@ pub struct Config {
     pub db: DbConfig,
     pub update_schedule: String,
     pub min_base_token_liquidity_usd: f64,
+    pub max_measurements_range_seconds: u32,
     pub amms: HashMap<String, AmmConfig>,
     pub base_tokens: BaseTokens,
 }

@@ -85,9 +85,10 @@ diesel::table! {
 }
 
 diesel::table! {
-    token_price_measurements (token_address) {
+    token_price_measurements (token_address, block_number, block_timestamp) {
         token_address -> Bytea,
-        measured_at -> Timestamp,
+        block_number -> Numeric,
+        block_timestamp -> Timestamp,
         price -> Numeric,
     }
 }
@@ -113,9 +114,10 @@ diesel::table! {
 }
 
 diesel::table! {
-    tvl_measurements (pool_address) {
+    tvl_measurements (pool_address, block_number, block_timestamp) {
         pool_address -> Bytea,
-        measured_at -> Timestamp,
+        block_number -> Numeric,
+        block_timestamp -> Timestamp,
         tvl -> Numeric,
     }
 }
@@ -136,6 +138,7 @@ diesel::joinable!(ongoing_reward_assignments -> campaigns (campaign_id));
 diesel::joinable!(positions -> campaigns (campaign_id));
 diesel::joinable!(rewards -> campaigns (campaign_id));
 diesel::joinable!(rewards -> tokens (token));
+diesel::joinable!(token_price_measurements -> tokens (token_address));
 diesel::joinable!(tvl_measurements -> pools (pool_address));
 diesel::joinable!(whitelists -> campaigns (campaign_id));
 
