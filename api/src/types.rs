@@ -25,7 +25,7 @@ pub struct PoolInfo {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
-    pub fee: BigUint,
+    pub fee: BigDecimal,
     pub tvl: BigDecimal,
 }
 
