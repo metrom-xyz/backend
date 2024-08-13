@@ -17,7 +17,7 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{self, campaigns, claims, merkle_trees, pools, tokens, tvl_measurements},
+    db_schema::{campaigns, claims, merkle_trees},
     Address, BigDecimal, BigUint, Bytes32, Claim, MerkleTree, Token,
 };
 use native_tls::{Certificate, TlsConnector};
@@ -116,6 +116,35 @@ pub struct RawCampaignInfo {
     pub blacklist: Option<Vec<Address>>,
 }
 
+#[derive(Debug, QueryableByName)]
+#[diesel(check_for_backend(Pg))]
+pub struct RawPoolInfo {
+    #[diesel(sql_type = Bytea)]
+    pub address: Address,
+    #[diesel(sql_type = Numeric)]
+    pub fee: BigDecimal,
+    #[diesel(sql_type = Numeric)]
+    pub tvl: BigDecimal,
+
+    #[diesel(sql_type = Bytea)]
+    pub token0_address: Address,
+    #[diesel(sql_type = Text)]
+    pub token0_symbol: String,
+    #[diesel(sql_type = Text)]
+    pub token0_name: String,
+    #[diesel(sql_type = Numeric)]
+    pub token0_decimals: BigUint,
+
+    #[diesel(sql_type = Bytea)]
+    pub token1_address: Address,
+    #[diesel(sql_type = Text)]
+    pub token1_symbol: String,
+    #[diesel(sql_type = Text)]
+    pub token1_name: String,
+    #[diesel(sql_type = Numeric)]
+    pub token1_decimals: BigUint,
+}
+
 #[derive(Clone)]
 pub struct Db {
     connection_pool: DeadpoolPool<AsyncPgConnection>,
@@ -178,29 +207,56 @@ impl Db {
 
         let measured_at_limit = Utc::now().naive_utc() - stale_measurements_limit;
 
-        let (t0, t1) = diesel::alias!(db_schema::tokens as t0, db_schema::tokens as t1,);
-
-        pools::table
-            .inner_join(t0.on(pools::token0_address.eq(t0.field(tokens::address))))
-            .inner_join(t1.on(pools::token1_address.eq(t1.field(tokens::address))))
-            .inner_join(
-                tvl_measurements::table.on(pools::address.eq(tvl_measurements::pool_address)),
-            )
-            .filter(
-                pools::amm
-                    .eq(&amm)
-                    .and(tvl_measurements::measured_at.ge(measured_at_limit)),
-            )
-            .select((
-                pools::address,
-                t0.default_selection(),
-                t1.default_selection(),
-                pools::fee,
-                tvl_measurements::tvl,
-            ))
-            .load::<PoolInfo>(&mut connection)
-            .await
-            .map_err(ReadDbError::Fetch)
+        Ok(sql_query(
+            "SELECT p.address AS address,
+                p.fee AS fee,
+                ltvl.tvl AS tvl,
+                t0.address AS token0_address,
+                t0.symbol AS token0_symbol,
+                t0.name AS token0_name,
+                t0.decimals AS token0_decimals,
+                t1.address AS token1_address,
+                t1.symbol AS token1_symbol,
+                t1.name AS token1_name,
+                t1.decimals AS token1_decimals
+            FROM pools p
+                JOIN tokens t0 ON p.token0_address = t0.address
+                JOIN tokens t1 ON p.token1_address = t1.address
+                JOIN (
+                    SELECT pool_address AS pool_address,
+                        MAX(block_timestamp) AS block_timestamp,
+                        tvl AS tvl
+                    FROM tvl_measurements
+                    GROUP BY pool_address,
+                        tvl
+                ) ltvl ON p.address = ltvl.pool_address
+            WHERE p.amm = $1
+                and ltvl.block_timestamp >= $2;",
+        )
+        .bind::<Text, _>(amm)
+        .bind::<Timestamp, _>(measured_at_limit)
+        .load::<RawPoolInfo>(&mut connection)
+        .await
+        .map_err(ReadDbError::Fetch)?
+        .into_iter()
+        .map(|raw_pool_info| PoolInfo {
+            address: raw_pool_info.address,
+            fee: raw_pool_info.fee,
+            tvl: raw_pool_info.tvl,
+            token0: Token {
+                address: raw_pool_info.token0_address,
+                symbol: raw_pool_info.token0_symbol,
+                name: raw_pool_info.token0_name,
+                decimals: raw_pool_info.token0_decimals,
+            },
+            token1: Token {
+                address: raw_pool_info.token1_address,
+                symbol: raw_pool_info.token1_symbol,
+                name: raw_pool_info.token1_name,
+                decimals: raw_pool_info.token1_decimals,
+            },
+        })
+        .collect())
     }
 
     pub async fn get_paginated_sorted_campaigns_data(
