@@ -666,7 +666,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query UnrestrictedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    direct\n  }\n}\n\n"
+            "query UnrestrictedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n    direct\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -691,7 +691,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query WhitelistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $whitelist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_in: $whitelist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    direct\n  }\n}\n\n"
+            "query WhitelistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $whitelist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_in: $whitelist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n    direct\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -716,7 +716,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query BlacklistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $blacklist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_not_in: $blacklist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    direct\n  }\n}\n\n"
+            "query BlacklistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $blacklist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_not_in: $blacklist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n    direct\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
