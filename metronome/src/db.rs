@@ -20,7 +20,7 @@ use metrom_commons::types::{
         self, blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
         pools, positions, rewards, token_price_measurements, tokens, transactions, whitelists,
     },
-    Address, BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
+    Address, BigDecimal, BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
     OngoingRewardAssignment, Position, Reward, Token, Transaction, Tx, Whitelist,
     CAMPAIGNS_CHECKPOINT_ID,
 };
@@ -46,6 +46,16 @@ pub enum WriteDbError {
     Connect(#[source] PoolError),
     #[error("Could not write to the database")]
     Write(#[source] diesel::result::Error),
+}
+
+#[derive(Error, Debug)]
+pub enum GetPoolTokenPricesClosestToTimestampError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Error while fetching pool token prices from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("No up to date pool token prices in the database")]
+    NoData,
 }
 
 struct IndexingAccumulator {
@@ -307,6 +317,52 @@ impl Db {
             .map_err(WriteDbError::Write)?;
 
         Ok((accumulator.valid_campaigns, accumulator.invalid_campaigns))
+    }
+
+    pub async fn get_pool_token_prices_closest_to_timestamp(
+        &self,
+        timestamp: NaiveDateTime,
+        stale_measurements_limit: Duration,
+    ) -> Result<(BigDecimal, BigDecimal), GetPoolTokenPricesClosestToTimestampError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(GetPoolTokenPricesClosestToTimestampError::Connect)?;
+
+        let (tp0, tp1) = diesel::alias!(
+            db_schema::token_price_measurements as tp0,
+            db_schema::token_price_measurements as tp1
+        );
+
+        let lower_timestamp_bound = timestamp - stale_measurements_limit;
+        let upper_timestamp_bound = timestamp;
+
+        pools::table
+            .inner_join(
+                tp0.on(pools::token0_address.eq(tp0.field(token_price_measurements::token_address))),
+            )
+            .inner_join(
+                tp1.on(pools::token1_address.eq(tp1.field(token_price_measurements::token_address))),
+            )
+            .filter(
+                tp0.field(token_price_measurements::block_timestamp).between(lower_timestamp_bound, upper_timestamp_bound).and(
+                    tp1.field(token_price_measurements::block_timestamp).between(lower_timestamp_bound, upper_timestamp_bound)
+                )
+            )
+            .select((
+                tp0.field(token_price_measurements::price),
+                tp1.field(token_price_measurements::price)
+            ))
+            .order_by((
+                tp0.field(token_price_measurements::block_timestamp).desc(),
+                tp1.field(token_price_measurements::block_timestamp).desc())
+            )
+            .nullable()
+            .first(&mut connection)
+            .await
+            .map_err(GetPoolTokenPricesClosestToTimestampError::Fetch)?
+            .ok_or(GetPoolTokenPricesClosestToTimestampError::NoData)
     }
 
     pub async fn get_processable_campaigns(
@@ -658,6 +714,12 @@ mockall::mock! {
             checkpoint_block: &BigUint,
             indexed_campaigns: Vec<IndexedCampaign>,
         ) -> Result<(usize, usize), WriteDbError>;
+
+        pub async fn get_pool_token_prices_closest_to_timestamp(
+            &self,
+            timestamp: NaiveDateTime,
+            stale_measurements_limit: Duration,
+        ) -> Result<(BigDecimal, BigDecimal), GetPoolTokenPricesClosestToTimestampError>;
 
         pub async fn get_processable_campaigns(
             &self,

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use ethers::utils::hex::ToHexExt;
@@ -5,13 +7,19 @@ use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::ToPrimitive,
     types::{
-        Address, BigInt, BigUint, Blacklist, Bytes, Campaign, NaiveDateTimeFromBigUintError,
-        Position, Whitelist,
+        Address, BigDecimal, BigInt, BigUint, Blacklist, Bytes, Campaign, LightBlock,
+        NaiveDateTimeFromBigUintError, Position, Whitelist,
     },
 };
 use thiserror::Error;
 
-use crate::types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate};
+use crate::{
+    db::GetPoolTokenPricesClosestToTimestampError,
+    types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 
 use super::{
     amm_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
@@ -77,6 +85,8 @@ struct InitialCampaignPosition {
     lower_tick: BigInt,
     upper_tick: BigInt,
     liquidity: BigUint,
+    token0_tvl: BigDecimal,
+    token1_tvl: BigDecimal,
     direct: bool,
 }
 
@@ -309,6 +319,8 @@ pub enum FetchPoolTickAtBlockError {
 pub enum FetchInitialCampaignPositionsError {
     #[error("Could not convert block number {0} to i32")]
     ConvertBlockNumber(BigUint),
+    #[error("Could not get poo token prices closest to block number {0} from the database")]
+    GetPoolTokenPricesClosestToBlock(BigUint, #[source] GetPoolTokenPricesClosestToTimestampError),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
 }
@@ -377,19 +389,33 @@ impl AmmSubgraphClient {
 
     pub async fn fetch_initial_campaign_positions<'a>(
         &self,
+        db: Db,
+        stale_measurements_limit: Duration,
+        min_position_value_usd: BigDecimal,
         campaign: &Campaign,
-        block_number: &BigUint,
+        block: &LightBlock,
         whitelist: Option<&'a Whitelist>,
         blacklist: Option<&'a Blacklist>,
     ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
-        let block =
-            block_number
+        let block_number =
+            block
+                .number
                 .to_i32()
                 .ok_or(FetchInitialCampaignPositionsError::ConvertBlockNumber(
-                    block_number.clone(),
+                    block.number.clone(),
                 ))?;
         let pool = campaign.pool_address;
         let mut last_id = Bytes::empty();
+
+        let (token0_price_usd, token1_price_usd) = db
+            .get_pool_token_prices_closest_to_timestamp(block.timestamp, stale_measurements_limit)
+            .await
+            .map_err(|err| {
+                FetchInitialCampaignPositionsError::GetPoolTokenPricesClosestToBlock(
+                    block.number.clone(),
+                    err,
+                )
+            })?;
 
         let mut positions = vec![];
         loop {
@@ -397,7 +423,7 @@ impl AmmSubgraphClient {
                 self.0
                     .query(WhitelistedInitialCampaignPositionsQuery::build(
                         WhitelistedInitialCampaignPositionsVariables {
-                            block,
+                            block: block_number,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
@@ -412,7 +438,7 @@ impl AmmSubgraphClient {
                 self.0
                     .query(BlacklistedInitialCampaignPositionsQuery::build(
                         BlacklistedInitialCampaignPositionsVariables {
-                            block,
+                            block: block_number,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
@@ -427,7 +453,7 @@ impl AmmSubgraphClient {
                 self.0
                     .query(UnrestrictedInitialCampaignPositionsQuery::build(
                         UnrestrictedInitialCampaignPositionsVariables {
-                            block,
+                            block: block_number,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
@@ -446,15 +472,20 @@ impl AmmSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.push(Position {
-                    campaign_id: campaign.id,
-                    id: initial_position.id,
-                    owner: initial_position.owner,
-                    direct: initial_position.direct,
-                    lower_tick: initial_position.lower_tick,
-                    upper_tick: initial_position.upper_tick,
-                    liquidity: initial_position.liquidity,
-                });
+                let position_value_usd = (initial_position.token0_tvl * token0_price_usd.clone())
+                    + (initial_position.token1_tvl * token1_price_usd.clone());
+
+                if position_value_usd >= min_position_value_usd {
+                    positions.push(Position {
+                        campaign_id: campaign.id,
+                        id: initial_position.id,
+                        owner: initial_position.owner,
+                        direct: initial_position.direct,
+                        lower_tick: initial_position.lower_tick,
+                        upper_tick: initial_position.upper_tick,
+                        liquidity: initial_position.liquidity,
+                    });
+                }
             }
 
             if last_id.is_empty() {

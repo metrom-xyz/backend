@@ -1,4 +1,7 @@
-use std::fmt::{Debug, Display, Formatter};
+use std::{
+    fmt::{Debug, Display, Formatter},
+    sync::LazyLock,
+};
 
 use bigdecimal::{BigDecimal as InnerBigDecimal, FromPrimitive, One, Zero};
 use derive_more::{Add, AddAssign, Deref, DerefMut, Div, FromStr, Mul, MulAssign, Sub, SubAssign};
@@ -14,6 +17,9 @@ use num::{bigint::ToBigInt, pow::Pow};
 use serde::{Deserialize, Serialize};
 
 use super::{BigInt, BigUint};
+
+pub static BD_0: LazyLock<BigDecimal> = LazyLock::new(|| "0".parse::<BigDecimal>().unwrap());
+pub static BD_1: LazyLock<BigDecimal> = LazyLock::new(|| "1".parse::<BigDecimal>().unwrap());
 
 #[derive(
     AsExpression,
@@ -43,10 +49,6 @@ use super::{BigInt, BigUint};
 pub struct BigDecimal(pub InnerBigDecimal);
 
 impl BigDecimal {
-    pub fn zero() -> Self {
-        Self(InnerBigDecimal::zero())
-    }
-
     pub fn with_scale(&self, new_scale: i64) -> Self {
         Self(self.0.with_scale(new_scale))
     }
@@ -410,11 +412,11 @@ mod test {
 
     #[test]
     fn test_zero() {
-        assert_eq!(BigDecimal::zero(), "0".parse::<BigDecimal>().unwrap());
+        assert_eq!(*BD_0, "0".parse::<BigDecimal>().unwrap());
     }
 
     #[test]
-    fn test_pow() {
+    fn test_pow_u32() {
         let value = "2".parse::<BigDecimal>().unwrap();
         let value = value.pow(0);
         assert!(value.is_one());

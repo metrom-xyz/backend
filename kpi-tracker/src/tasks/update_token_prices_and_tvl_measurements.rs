@@ -1,12 +1,12 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
-    traits::{Pow, ToPrimitive, Zero},
-    types::{Address, BigDecimal, BigUint, LightBlock, TokenPriceMeasurement, TvlMeasurement},
+    traits::{ToPrimitive, Zero},
+    types::{Address, BigDecimal, LightBlock, TokenPriceMeasurement, TvlMeasurement, BD_0},
 };
 use thiserror::Error;
 
@@ -16,7 +16,6 @@ use crate::{
 };
 
 const BD_SCALE: i64 = 5;
-static BD_10: LazyLock<BigDecimal> = LazyLock::new(|| "10".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
 pub enum UpdateTokenPricesAndTvlMeasurementsError {
@@ -62,23 +61,8 @@ pub async fn update_token_prices_and_tvl_measurements(
             continue;
         }
 
-        let token0_tvl = match resolve_tvl(pool.token0.tvl, pool.token0.decimals) {
-            Ok(tvl) => tvl,
-            Err(err) => {
-                tracing::error!("Could not resolve token 0 TVL: {err:?}");
-                continue;
-            }
-        };
-        let token1_tvl = match resolve_tvl(pool.token1.tvl, pool.token1.decimals) {
-            Ok(tvl) => tvl,
-            Err(err) => {
-                tracing::error!("Could not resolve token 1 TVL: {err:?}");
-                continue;
-            }
-        };
-
-        let tvl = ((token0_usd_price.unwrap() * token0_tvl)
-            + (token1_usd_price.unwrap() * token1_tvl))
+        let tvl = ((token0_usd_price.unwrap() * pool.token0.tvl)
+            + (token1_usd_price.unwrap() * pool.token1.tvl))
             .with_scale(4);
         if !tvl.is_zero() {
             tvl_measurements.push(TvlMeasurement {
@@ -228,8 +212,6 @@ fn resolve_token_prices(
 
 #[derive(Error, Debug)]
 pub enum UpdateTokenPriceError {
-    #[error("Could not resolve TVL")]
-    ResolveTvl(#[source] ResolveTvlError),
     #[error("Could not convert USD liquidity {0} to f64")]
     ConvertLiquidity(BigDecimal),
 }
@@ -241,9 +223,7 @@ fn update_token_price(
     base_token: &SubgraphFetchedToken,
     quote_token: &SubgraphFetchedToken,
 ) -> Result<(), UpdateTokenPriceError> {
-    let base_token_tvl = resolve_tvl(base_token.tvl.clone(), base_token.decimals.clone())
-        .map_err(UpdateTokenPriceError::ResolveTvl)?;
-    let base_token_liquidity = base_token_tvl.clone() * base_token_usd_price.clone();
+    let base_token_liquidity = base_token.tvl.clone() * base_token_usd_price.clone();
     let base_token_liquidity =
         base_token_liquidity
             .clone()
@@ -256,7 +236,7 @@ fn update_token_price(
         let quote_token_price = prices
             .entry(quote_token.address)
             .or_insert(TemporaryTokenPrice {
-                price: BigDecimal::zero(),
+                price: BD_0.clone(),
                 liquidity: 0f64,
             });
         if base_token_liquidity > quote_token_price.liquidity {
@@ -266,19 +246,4 @@ fn update_token_price(
         }
     }
     Ok(())
-}
-
-#[derive(Error, Debug)]
-pub enum ResolveTvlError {
-    #[error("Could not convert decimals {0} to u32")]
-    ConvertDecimals(BigUint),
-}
-
-fn resolve_tvl(tvl: BigUint, decimals: BigUint) -> Result<BigDecimal, ResolveTvlError> {
-    let tvl: BigDecimal = tvl.into();
-    let decimals = decimals
-        .clone()
-        .to_u32()
-        .ok_or(ResolveTvlError::ConvertDecimals(decimals))?;
-    Ok(tvl / BD_10.clone().pow(decimals).with_scale(BD_SCALE))
 }

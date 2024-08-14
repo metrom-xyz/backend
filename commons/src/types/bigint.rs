@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, sync::LazyLock};
 
 use bigdecimal::{num_bigint::ToBigInt, BigDecimal};
 use derive_more::{
@@ -15,12 +15,15 @@ use diesel::{
 use ethers::types::U256;
 use num::{
     bigint::BigInt as NumBigInt,
-    traits::{FromBytes, FromPrimitive /* Num, One, Signed, Zero */},
+    traits::{FromBytes, FromPrimitive},
 };
 use serde::de;
 use thiserror::Error;
 
 use super::biguint::BigUint;
+
+pub static BI_0: LazyLock<BigInt> = LazyLock::new(|| "0".parse::<BigInt>().unwrap());
+pub static BI_1: LazyLock<BigInt> = LazyLock::new(|| "1".parse::<BigInt>().unwrap());
 
 #[derive(
     FromSqlRow,

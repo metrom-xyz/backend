@@ -203,7 +203,6 @@ enum Event_orderBy {
   logIndex
   pool
   pool__id
-  pool__creationBlockNumber
   pool__token0Tvl
   pool__token1Tvl
   pool__token0Price
@@ -217,6 +216,8 @@ enum Event_orderBy {
   position__lowerTick
   position__upperTick
   position__liquidity
+  position__token0Tvl
+  position__token1Tvl
   position__direct
   newTick
 }
@@ -237,11 +238,10 @@ enum OrderDirection {
 
 type Pool {
   id: Bytes!
-  creationBlockNumber: BigInt!
   token0: Token!
   token1: Token!
-  token0Tvl: BigInt!
-  token1Tvl: BigInt!
+  token0Tvl: BigDecimal!
+  token1Tvl: BigDecimal!
   token0Price: BigDecimal!
   token1Price: BigDecimal!
   tick: BigInt!
@@ -273,14 +273,6 @@ input Pool_filter {
   id_not_in: [Bytes!]
   id_contains: Bytes
   id_not_contains: Bytes
-  creationBlockNumber: BigInt
-  creationBlockNumber_not: BigInt
-  creationBlockNumber_gt: BigInt
-  creationBlockNumber_lt: BigInt
-  creationBlockNumber_gte: BigInt
-  creationBlockNumber_lte: BigInt
-  creationBlockNumber_in: [BigInt!]
-  creationBlockNumber_not_in: [BigInt!]
   token0: String
   token0_not: String
   token0_gt: String
@@ -323,22 +315,22 @@ input Pool_filter {
   token1_not_ends_with: String
   token1_not_ends_with_nocase: String
   token1_: Token_filter
-  token0Tvl: BigInt
-  token0Tvl_not: BigInt
-  token0Tvl_gt: BigInt
-  token0Tvl_lt: BigInt
-  token0Tvl_gte: BigInt
-  token0Tvl_lte: BigInt
-  token0Tvl_in: [BigInt!]
-  token0Tvl_not_in: [BigInt!]
-  token1Tvl: BigInt
-  token1Tvl_not: BigInt
-  token1Tvl_gt: BigInt
-  token1Tvl_lt: BigInt
-  token1Tvl_gte: BigInt
-  token1Tvl_lte: BigInt
-  token1Tvl_in: [BigInt!]
-  token1Tvl_not_in: [BigInt!]
+  token0Tvl: BigDecimal
+  token0Tvl_not: BigDecimal
+  token0Tvl_gt: BigDecimal
+  token0Tvl_lt: BigDecimal
+  token0Tvl_gte: BigDecimal
+  token0Tvl_lte: BigDecimal
+  token0Tvl_in: [BigDecimal!]
+  token0Tvl_not_in: [BigDecimal!]
+  token1Tvl: BigDecimal
+  token1Tvl_not: BigDecimal
+  token1Tvl_gt: BigDecimal
+  token1Tvl_lt: BigDecimal
+  token1Tvl_gte: BigDecimal
+  token1Tvl_lte: BigDecimal
+  token1Tvl_in: [BigDecimal!]
+  token1Tvl_not_in: [BigDecimal!]
   token0Price: BigDecimal
   token0Price_not: BigDecimal
   token0Price_gt: BigDecimal
@@ -383,7 +375,6 @@ input Pool_filter {
 
 enum Pool_orderBy {
   id
-  creationBlockNumber
   token0
   token0__id
   token0__name
@@ -410,6 +401,8 @@ type Position {
   lowerTick: BigInt!
   upperTick: BigInt!
   liquidity: BigInt!
+  token0Tvl: BigDecimal!
+  token1Tvl: BigDecimal!
   direct: Boolean!
   pool: Pool!
   events(
@@ -466,6 +459,22 @@ input Position_filter {
   liquidity_lte: BigInt
   liquidity_in: [BigInt!]
   liquidity_not_in: [BigInt!]
+  token0Tvl: BigDecimal
+  token0Tvl_not: BigDecimal
+  token0Tvl_gt: BigDecimal
+  token0Tvl_lt: BigDecimal
+  token0Tvl_gte: BigDecimal
+  token0Tvl_lte: BigDecimal
+  token0Tvl_in: [BigDecimal!]
+  token0Tvl_not_in: [BigDecimal!]
+  token1Tvl: BigDecimal
+  token1Tvl_not: BigDecimal
+  token1Tvl_gt: BigDecimal
+  token1Tvl_lt: BigDecimal
+  token1Tvl_gte: BigDecimal
+  token1Tvl_lte: BigDecimal
+  token1Tvl_in: [BigDecimal!]
+  token1Tvl_not_in: [BigDecimal!]
   direct: Boolean
   direct_not: Boolean
   direct_in: [Boolean!]
@@ -506,10 +515,11 @@ enum Position_orderBy {
   lowerTick
   upperTick
   liquidity
+  token0Tvl
+  token1Tvl
   direct
   pool
   pool__id
-  pool__creationBlockNumber
   pool__token0Tvl
   pool__token1Tvl
   pool__token0Price

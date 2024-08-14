@@ -1,10 +1,10 @@
 mod updates_processor;
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use chrono::NaiveDateTime;
 use futures::TryFutureExt;
-use metrom_commons::types::{Blacklist, Bytes32, Campaign, Position, Whitelist};
+use metrom_commons::types::{BigDecimal, Blacklist, Bytes32, Campaign, Position, Whitelist};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use updates_processor::CampaignUpdatesProcessor;
@@ -40,6 +40,8 @@ pub enum ProcessCampaignsError {
 )]
 pub async fn process_campaigns(
     db: Db,
+    stale_measurements_limit: Duration,
+    min_position_value_usd: BigDecimal,
     to_timestamp: NaiveDateTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
@@ -65,6 +67,8 @@ pub async fn process_campaigns(
         join_set.spawn(
             process_campaign(
                 db.clone(),
+                stale_measurements_limit,
+                min_position_value_usd.clone(),
                 to_timestamp,
                 campaign,
                 amm,
@@ -127,6 +131,8 @@ pub enum ProcessCampaignError {
 #[allow(clippy::too_many_arguments)]
 async fn process_campaign(
     db: Db,
+    stale_measurements_limit: Duration,
+    min_position_value_usd: BigDecimal,
     to_timestamp: NaiveDateTime,
     mut campaign: Campaign,
     amm: String,
@@ -141,6 +147,9 @@ async fn process_campaign(
 
     let (pool_updates_from_timestamp, positions) = if campaign.updated_at.is_none() {
         activate_campaign(
+            db.clone(),
+            stale_measurements_limit,
+            min_position_value_usd,
             &mut campaign,
             whitelist.as_ref(),
             blacklist.as_ref(),
@@ -211,6 +220,9 @@ pub enum ActivateCampaignError {
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
 async fn activate_campaign(
+    db: Db,
+    stale_measurements_limit: Duration,
+    min_position_value_usd: BigDecimal,
     campaign: &mut Campaign,
     whitelist: Option<&Whitelist>,
     blacklist: Option<&Blacklist>,
@@ -231,8 +243,11 @@ async fn activate_campaign(
 
     let positions = amm_subgraph_client
         .fetch_initial_campaign_positions(
+            db,
+            stale_measurements_limit,
+            min_position_value_usd,
             campaign,
-            &campaign_activation_block.number,
+            &campaign_activation_block,
             whitelist,
             blacklist,
         )
