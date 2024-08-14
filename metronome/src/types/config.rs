@@ -65,6 +65,7 @@ pub struct MetronomeConfig {
     pub snapshot_schedule: String,
     pub reorg_offset: BigUint,
     pub min_position_value_usd: BigDecimal,
+    pub min_update_value_usd: BigDecimal,
     pub rpc_url: String,
     pub metrom_contract_address: Address,
     pub stale_measurements_seconds: u64,

@@ -73,6 +73,8 @@ type Event {
   logIndex: BigInt!
   pool: Pool!
   liquidityDelta: BigInt
+  token0TvlDelta: BigDecimal
+  token1TvlDelta: BigDecimal
   position: Position
   newTick: BigInt
 }
@@ -156,6 +158,22 @@ input Event_filter {
   liquidityDelta_lte: BigInt
   liquidityDelta_in: [BigInt!]
   liquidityDelta_not_in: [BigInt!]
+  token0TvlDelta: BigDecimal
+  token0TvlDelta_not: BigDecimal
+  token0TvlDelta_gt: BigDecimal
+  token0TvlDelta_lt: BigDecimal
+  token0TvlDelta_gte: BigDecimal
+  token0TvlDelta_lte: BigDecimal
+  token0TvlDelta_in: [BigDecimal!]
+  token0TvlDelta_not_in: [BigDecimal!]
+  token1TvlDelta: BigDecimal
+  token1TvlDelta_not: BigDecimal
+  token1TvlDelta_gt: BigDecimal
+  token1TvlDelta_lt: BigDecimal
+  token1TvlDelta_gte: BigDecimal
+  token1TvlDelta_lte: BigDecimal
+  token1TvlDelta_in: [BigDecimal!]
+  token1TvlDelta_not_in: [BigDecimal!]
   position: String
   position_not: String
   position_gt: String
@@ -210,6 +228,8 @@ enum Event_orderBy {
   pool__tick
   pool__fee
   liquidityDelta
+  token0TvlDelta
+  token1TvlDelta
   position
   position__id
   position__owner

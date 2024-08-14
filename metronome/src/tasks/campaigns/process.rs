@@ -42,6 +42,7 @@ pub async fn process_campaigns(
     db: Db,
     stale_measurements_limit: Duration,
     min_position_value_usd: BigDecimal,
+    min_update_value_usd: BigDecimal,
     to_timestamp: NaiveDateTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
@@ -69,6 +70,7 @@ pub async fn process_campaigns(
                 db.clone(),
                 stale_measurements_limit,
                 min_position_value_usd.clone(),
+                min_update_value_usd.clone(),
                 to_timestamp,
                 campaign,
                 amm,
@@ -133,6 +135,7 @@ async fn process_campaign(
     db: Db,
     stale_measurements_limit: Duration,
     min_position_value_usd: BigDecimal,
+    min_update_value_usd: BigDecimal,
     to_timestamp: NaiveDateTime,
     mut campaign: Campaign,
     amm: String,
@@ -180,6 +183,9 @@ async fn process_campaign(
 
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(
+            db.clone(),
+            stale_measurements_limit,
+            min_update_value_usd,
             campaign.pool_address,
             pool_updates_from_timestamp,
             update_to,

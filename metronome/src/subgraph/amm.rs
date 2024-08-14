@@ -14,7 +14,7 @@ use metrom_commons::{
 use thiserror::Error;
 
 use crate::{
-    db::GetPoolTokenPricesClosestToTimestampError,
+    db::GetPoolTokenPricesInRange,
     types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
 };
 
@@ -87,7 +87,6 @@ struct InitialCampaignPosition {
     liquidity: BigUint,
     token0_tvl: BigDecimal,
     token1_tvl: BigDecimal,
-    direct: bool,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -109,7 +108,14 @@ struct UnrestrictedInitialCampaignPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { pool: $pool, id_gt: $last_id, liquidity_gt: $liquidity_gt, direct: false }
+        where: {
+            pool: $pool,
+            id_gt: $last_id,
+            liquidity_gt: $liquidity_gt,
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
+            direct: false
+        }
     )]
     positions: Vec<InitialCampaignPosition>,
 }
@@ -140,6 +146,8 @@ struct WhitelistedInitialCampaignPositionsQuery {
             pool: $pool,
             id_gt: $last_id,
             liquidity_gt: $liquidity_gt,
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
             direct: false,
             owner_in: $whitelist
         }
@@ -173,6 +181,8 @@ struct BlacklistedInitialCampaignPositionsQuery {
             pool: $pool,
             id_gt: $last_id,
             liquidity_gt: $liquidity_gt,
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
             direct: false,
             owner_not_in: $blacklist
         }
@@ -195,7 +205,6 @@ struct PoolEventPosition {
     owner: Address,
     lower_tick: BigInt,
     upper_tick: BigInt,
-    direct: bool,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -204,6 +213,8 @@ struct PoolEventInRange {
     id: Bytes,
     block: PoolEventBlock,
     liquidity_delta: Option<BigInt>,
+    token0_tvl_delta: Option<BigDecimal>,
+    token1_tvl_delta: Option<BigDecimal>,
     position: Option<PoolEventPosition>,
     new_tick: Option<BigInt>,
 }
@@ -231,7 +242,10 @@ struct UnrestrictedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_id,
             pool: $pool,
-            block_: { timestamp_gt: $from, timestamp_lte: $to }
+            block_: { timestamp_gt: $from, timestamp_lte: $to },
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
+            position_: { direct: false },
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -264,7 +278,12 @@ struct WhitelistedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            position_: { owner_in: $whitelist }
+            position_: { 
+                owner_in: $whitelist,
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions are supported
+                direct: false
+            }
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -297,7 +316,12 @@ struct BlacklistedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            position_: { owner_not_in: $blacklist }
+            position_: {
+                owner_not_in: $blacklist,
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions are supported
+                direct: false
+            }
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -319,22 +343,26 @@ pub enum FetchPoolTickAtBlockError {
 pub enum FetchInitialCampaignPositionsError {
     #[error("Could not convert block number {0} to i32")]
     ConvertBlockNumber(BigUint),
-    #[error("Could not get poo token prices closest to block number {0} from the database")]
-    GetPoolTokenPricesClosestToBlock(BigUint, #[source] GetPoolTokenPricesClosestToTimestampError),
+    #[error("Could not get pool token prices from {0} to {1} from the database")]
+    GetPoolTokenPricesInRange(NaiveDateTime, NaiveDateTime, #[source] GetPoolTokenPricesInRange),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
+    #[error("Missing token price")]
+    NoTokenPrice,
 }
 
 #[derive(Error, Debug)]
 pub enum FetchPoolUpdatesInRangeError {
     #[error("Invalid time range given: to comes before from")]
     InvalidRange,
+    #[error("Could not get pool token prices from {0} to {1} from the database")]
+    GetPoolTokenPricesInRange(NaiveDateTime, NaiveDateTime, #[source] GetPoolTokenPricesInRange),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Error while converting update timestamp to date")]
     ConvertTimestamp(#[source] NaiveDateTimeFromBigUintError),
-    #[error("Timestamp {0} resulted in no date time upon conversion")]
-    InvalidTimestamp(BigInt),
+    #[error("Missing token price")]
+    NoTokenPrice,
     #[error("Uknown pool update encountered")]
     UnknownUpdate,
 }
@@ -408,15 +436,19 @@ impl AmmSubgraphClient {
         let pool = campaign.pool_address;
         let mut last_id = Bytes::empty();
 
-        let (token0_price_usd, token1_price_usd) = db
-            .get_pool_token_prices_closest_to_timestamp(block.timestamp, stale_measurements_limit)
+        let stale_measurements_lower_bound = block.timestamp - stale_measurements_limit;
+        let (token0_prices_usd, token1_prices_usd) = db
+            .get_pool_token_prices_in_range(&pool, stale_measurements_lower_bound, block.timestamp)
             .await
             .map_err(|err| {
-                FetchInitialCampaignPositionsError::GetPoolTokenPricesClosestToBlock(
-                    block.number.clone(),
+                FetchInitialCampaignPositionsError::GetPoolTokenPricesInRange(
+                    stale_measurements_lower_bound,
+                    block.timestamp,
                     err,
                 )
             })?;
+        let token0_price_usd = token0_prices_usd.latest_in_range(stale_measurements_lower_bound, block.timestamp).ok_or(FetchInitialCampaignPositionsError::NoTokenPrice)?;
+        let token1_price_usd = token1_prices_usd.latest_in_range(stale_measurements_lower_bound, block.timestamp).ok_or(FetchInitialCampaignPositionsError::NoTokenPrice)?;
 
         let mut positions = vec![];
         loop {
@@ -481,7 +513,7 @@ impl AmmSubgraphClient {
                         campaign_id: campaign.id,
                         id: initial_position.id,
                         owner: initial_position.owner,
-                        direct: initial_position.direct,
+                        direct: false,
                         lower_tick: initial_position.lower_tick,
                         upper_tick: initial_position.upper_tick,
                         liquidity: initial_position.liquidity,
@@ -499,6 +531,9 @@ impl AmmSubgraphClient {
 
     pub async fn fetch_pool_updates_in_range<'a>(
         &self,
+        db: Db,
+        stale_measurements_limit: Duration,
+        min_update_value_usd: BigDecimal,
         pool: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
@@ -508,6 +543,17 @@ impl AmmSubgraphClient {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange);
         }
+
+        let (token0_prices_usd, token1_prices_usd) = db
+            .get_pool_token_prices_in_range(&pool, from, to)
+            .await
+            .map_err(|err| {
+                FetchPoolUpdatesInRangeError::GetPoolTokenPricesInRange(
+                    from,
+                    to,
+                    err,
+                )
+            })?;
 
         let pool = pool.encode_hex_with_prefix();
         let from = Some(from.and_utc().timestamp().into());
@@ -580,26 +626,35 @@ impl AmmSubgraphClient {
                         timestamp,
                         payload: PoolUpdatePayload::Tick(TickUpdate { new_tick }),
                     });
-                } else if let (Some(liquidity_delta), Some(updated_position)) =
-                    (update_in_range.liquidity_delta, update_in_range.position)
-                {
-                    // FIXME: for now direct positions are ignored, address this once direct
-                    // positions are supported
-                    if updated_position.direct {
-                        continue;
-                    }
+                } else if let (
+                    Some(liquidity_delta),
+                    Some(token0_tvl_delta),
+                    Some(token1_tvl_delta),
+                    Some(updated_position),
+                ) = (
+                    update_in_range.liquidity_delta,
+                    update_in_range.token0_tvl_delta,
+                    update_in_range.token1_tvl_delta,
+                    update_in_range.position,
+                ) {
+                    let stale_measurements_lower_bound = timestamp - stale_measurements_limit;
 
-                    updates.push(PoolUpdate {
-                        timestamp,
-                        payload: PoolUpdatePayload::Position(PositionUpdate {
-                            id: updated_position.id,
-                            owner: updated_position.owner,
-                            lower_tick: updated_position.lower_tick,
-                            upper_tick: updated_position.upper_tick,
-                            direct: updated_position.direct,
-                            delta: liquidity_delta,
-                        }),
-                    });
+                    let token0_price_usd = token0_prices_usd.latest_in_range(stale_measurements_lower_bound, timestamp).ok_or(FetchPoolUpdatesInRangeError::NoTokenPrice)?;
+                    let token1_price_usd = token1_prices_usd.latest_in_range(stale_measurements_lower_bound, timestamp).ok_or(FetchPoolUpdatesInRangeError::NoTokenPrice)?;
+                    
+                    if ((token0_tvl_delta * token0_price_usd) + (token1_tvl_delta * token1_price_usd)) >= min_update_value_usd {
+                        updates.push(PoolUpdate {
+                            timestamp,
+                            payload: PoolUpdatePayload::Position(PositionUpdate {
+                                id: updated_position.id,
+                                owner: updated_position.owner,
+                                lower_tick: updated_position.lower_tick,
+                                upper_tick: updated_position.upper_tick,
+                                direct: false,
+                                delta: liquidity_delta,
+                            }),
+                        });
+                    }
                 } else {
                     Err(FetchPoolUpdatesInRangeError::UnknownUpdate)?;
                 }
