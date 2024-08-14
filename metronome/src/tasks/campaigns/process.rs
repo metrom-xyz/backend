@@ -219,6 +219,7 @@ pub enum ActivateCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
+#[allow(clippy::too_many_arguments)]
 async fn activate_campaign(
     db: Db,
     stale_measurements_limit: Duration,

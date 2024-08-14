@@ -387,6 +387,7 @@ impl AmmSubgraphClient {
             .tick)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn fetch_initial_campaign_positions<'a>(
         &self,
         db: Db,
