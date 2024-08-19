@@ -34,10 +34,13 @@ pub struct UpdateParams {
 pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
     tracing::info!("Updating");
 
-    let (block, pools) =
-        update_tokens_and_pools(params.db.clone(), params.amm_subgraph_clients.clone())
-            .await
-            .map_err(UpdateError::UpdateTokensAndPools)?;
+    let (block, pools) = update_tokens_and_pools(
+        params.db.clone(),
+        params.amm_subgraph_clients.clone(),
+        params.base_tokens.clone(),
+    )
+    .await
+    .map_err(UpdateError::UpdateTokensAndPools)?;
 
     update_token_prices_and_tvl_measurements(
         params.min_base_token_liquidity_usd,

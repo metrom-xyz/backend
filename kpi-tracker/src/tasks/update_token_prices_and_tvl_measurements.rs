@@ -136,15 +136,13 @@ fn resolve_token_prices(
     // we start by finding the prices of those tokens that are directly paired
     // with base tokens, and then we use these prices to potentially resolve prices
     // for pairs with no base tokens in them
-    let mut unpriced_pools = vec![];
     for pool in pools.iter() {
         let token0_usd_price = base_token_usd_prices.get(&pool.token0.address);
         let token1_usd_price = base_token_usd_prices.get(&pool.token1.address);
 
         if token0_usd_price.is_some() && token1_usd_price.is_some() {
-            // this loop has to find the price for those tokens that are paired with
-            // base tokens, but if both tokens in a pair are base tokens, we just do
-            // nothing as they are both already priced
+            // should never happen unless an error happ                             ens fetching a base token price,
+            // as only pairs with at least a base token in the pool are considered
             continue;
         } else if let Some(token0_usd_price) = token0_usd_price {
             update_token_price(
@@ -162,8 +160,6 @@ fn resolve_token_prices(
                 &pool.token1,
                 &pool.token0,
             )?;
-        } else {
-            unpriced_pools.push(pool);
         }
     }
 
@@ -178,35 +174,9 @@ fn resolve_token_prices(
         );
     }
 
-    // resolve any potentially unresolved token price
-    for pool in unpriced_pools.into_iter() {
-        let token0_usd_price = prices.get(&pool.token0.address);
-        let token1_usd_price = prices.get(&pool.token1.address);
-
-        if let Some(token0_usd_price) = token0_usd_price {
-            let base_token_usd_price = token0_usd_price.price.clone();
-            update_token_price(
-                min_base_token_liquidity_usd,
-                &mut prices,
-                base_token_usd_price,
-                &pool.token0,
-                &pool.token1,
-            )?;
-        } else if let Some(token1_usd_price) = token1_usd_price {
-            let base_token_usd_price = token1_usd_price.price.clone();
-            update_token_price(
-                min_base_token_liquidity_usd,
-                &mut prices,
-                base_token_usd_price,
-                &pool.token1,
-                &pool.token0,
-            )?;
-        }
-    }
-
     Ok(prices
         .into_iter()
-        .map(|(address, tmp_price)| (address, tmp_price.price))
+        .map(|(address, wrapped_price)| (address, wrapped_price.price))
         .collect())
 }
 
@@ -233,16 +203,19 @@ fn update_token_price(
             ))?;
 
     if base_token_liquidity >= min_base_token_liquidity_usd {
-        let quote_token_price = prices
-            .entry(quote_token.address)
-            .or_insert(TemporaryTokenPrice {
-                price: BD_0.clone(),
-                liquidity: 0f64,
-            });
-        if base_token_liquidity > quote_token_price.liquidity {
-            quote_token_price.liquidity = base_token_liquidity;
-            quote_token_price.price =
-                (base_token_usd_price * quote_token.price.clone()).with_scale(BD_SCALE);
+        let price = (base_token_usd_price * quote_token.price.clone()).with_scale(BD_SCALE);
+        if !price.is_zero() {
+            let quote_token_price =
+                prices  
+                    .entry(quote_token.address)
+                    .or_insert(TemporaryTokenPrice {
+                        price: BD_0.clone(),
+                        liquidity: 0f64,
+                    });
+            if base_token_liquidity > quote_token_price.liquidity {
+                quote_token_price.liquidity = base_token_liquidity;
+                quote_token_price.price = price;
+            }
         }
     }
     Ok(())
