@@ -4,10 +4,7 @@ db:
 api:
   host: 0.0.0.0
   port: 10000
-  chain: holesky
+  stale_measurements_seconds: 120
+  min_tvl_usd: 10
   subgraphs:
-    metrom: https://api.studio.thegraph.com/query/68570/metrom-holesky/version/latest
-    amms:
-      test-integral: https://api.studio.thegraph.com/query/68570/metrom-test-integral-holesky/version/latest
-  token_defillama_ids:
-    0x94373a4919B3240D86eA41593D5eBa789FEF3848: coingecko:ethereum
+    metrom: https://api.studio.thegraph.com/query/68570/metrom-holesky-dev/version/latest

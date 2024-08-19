@@ -5,6 +5,7 @@ mod types;
 
 use std::{env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 
+use metrom_commons::types::BigDecimal;
 use subgraph::MetromSubgraphClient;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 use types::Config;
@@ -95,6 +96,10 @@ pub async fn start() {
         .and(warp::path("pools"))
         .and(warp::path::end())
         .and(warp::any().map(move || Duration::from_secs(config.api.stale_measurements_seconds)))
+        .and(warp::any().map(move || {
+            let min_tvl_usd: BigDecimal = config.api.min_tvl_usd.into();
+            min_tvl_usd
+        }))
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetPoolsQuery>())
         .and_then(routes::pools::get_pools);

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use metrom_commons::types::GenericRejection;
+use metrom_commons::types::{BigDecimal, GenericRejection};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -20,12 +20,13 @@ struct Response {
 
 pub async fn get_pools(
     stale_measurements_limit: Duration,
+    min_tvl_usd: BigDecimal,
     call_context: CallContext,
     query: GetPoolsQuery,
 ) -> Result<impl Reply, Rejection> {
     let pools = call_context
         .db
-        .get_pool_infos(query.amm, stale_measurements_limit)
+        .get_pool_infos(query.amm, stale_measurements_limit, min_tvl_usd)
         .await
         .map_err(|err| {
             tracing::error!("Could not fetch pool infos from the database: {err:?}");
