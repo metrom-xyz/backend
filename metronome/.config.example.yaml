@@ -18,9 +18,6 @@ metronome:
   reorg_offset: "10"
   rpc_url: https://alfajores-forno.celo-testnet.org
   metrom_contract_address: 0x0000000000000000000000000000000000000000
-  min_position_value_usd: "10"
-  min_update_value_usd: "10"
-  stale_measurements_seconds: 30
   tx_manager:
     refresh_schedule: "0 */2 * * * *"
     min_resubmission_time_seconds: 60
