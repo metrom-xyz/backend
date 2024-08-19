@@ -181,6 +181,9 @@ async fn process_campaign(
 
     let update_to = to_timestamp.min(campaign.to);
 
+    // FIXME: what happens if for example no token prices are present
+    // at update time on the database? The processing would fail and we need
+    // to handle this in some way
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(
             db.clone(),
