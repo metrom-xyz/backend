@@ -27,6 +27,7 @@ pub enum UpdateTokenPricesAndTvlMeasurementsError {
     Db(#[source] WriteDbError),
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn update_token_prices_and_tvl_measurements(
     min_base_token_liquidity_usd: f64,
     min_tvl_usd: BigDecimal,
