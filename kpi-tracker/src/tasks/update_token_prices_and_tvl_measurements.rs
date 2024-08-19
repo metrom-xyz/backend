@@ -30,7 +30,6 @@ pub enum UpdateTokenPricesAndTvlMeasurementsError {
 #[allow(clippy::too_many_arguments)]
 pub async fn update_token_prices_and_tvl_measurements(
     min_base_token_liquidity_usd: f64,
-    min_tvl_usd: BigDecimal,
     max_measurements_range_seconds: i32,
     latest_valid_block: LightBlock,
     pools: Vec<SubgraphFetchedPool>,
@@ -66,7 +65,7 @@ pub async fn update_token_prices_and_tvl_measurements(
         let tvl = ((token0_usd_price.unwrap() * pool.token0.tvl)
             + (token1_usd_price.unwrap() * pool.token1.tvl))
             .with_scale(4);
-        if tvl >= min_tvl_usd {
+        if !tvl.is_zero() {
             tvl_measurements.push(TvlMeasurement {
                 pool_address: pool.address,
                 block_number: latest_valid_block.number.clone(),

@@ -18,6 +18,7 @@ pub struct ApiConfig {
     pub host: IpAddr,
     pub port: u16,
     pub stale_measurements_seconds: u64,
+    pub min_tvl_usd: f64,
     pub subgraphs: SubgraphsConfig,
 }
 

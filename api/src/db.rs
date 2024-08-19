@@ -198,6 +198,7 @@ impl Db {
         &self,
         amm: String,
         stale_measurements_limit: Duration,
+        min_tvl_usd: BigDecimal,
     ) -> Result<Vec<PoolInfo>, ReadDbError> {
         let mut connection = self
             .connection_pool
@@ -231,10 +232,12 @@ impl Db {
                         tvl
                 ) ltvl ON p.address = ltvl.pool_address
             WHERE p.amm = $1
-                and ltvl.block_timestamp >= $2;",
+                AND ltvl.block_timestamp >= $2;
+                AND ltvl.tvl >= $3;",
         )
         .bind::<Text, _>(amm)
         .bind::<Timestamp, _>(measured_at_limit)
+        .bind::<Numeric, _>(min_tvl_usd)
         .load::<RawPoolInfo>(&mut connection)
         .await
         .map_err(ReadDbError::Fetch)?
