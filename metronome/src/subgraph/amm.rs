@@ -721,7 +721,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query UnrestrictedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n    direct\n  }\n}\n\n"
+            "query UnrestrictedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -746,7 +746,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query WhitelistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $whitelist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_in: $whitelist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n    direct\n  }\n}\n\n"
+            "query WhitelistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $whitelist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_in: $whitelist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -771,7 +771,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query BlacklistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $blacklist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_not_in: $blacklist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n    direct\n  }\n}\n\n"
+            "query BlacklistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $blacklist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_not_in: $blacklist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -795,7 +795,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n      direct\n    }\n    newTick\n  }\n}\n\n"
+            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {direct: false, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    token0TvlDelta\n    token1TvlDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -819,7 +819,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_in: $whitelist, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n      direct\n    }\n    newTick\n  }\n}\n\n"
+            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_in: $whitelist, direct: false, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    token0TvlDelta\n    token1TvlDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -843,7 +843,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_not_in: $blacklist, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n      direct\n    }\n    newTick\n  }\n}\n\n"
+            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_not_in: $blacklist, direct: false, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    token0TvlDelta\n    token1TvlDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
