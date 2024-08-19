@@ -7,7 +7,7 @@ use futures::TryFutureExt;
 use metrom_commons::types::{BigDecimal, Blacklist, Bytes32, Campaign, Position, Whitelist};
 use thiserror::Error;
 use tokio::task::JoinSet;
-use updates_processor::CampaignUpdatesProcessor;
+use updates_processor::{CampaignUpdatesProcessor, PeriodRewardPercentageError};
 
 use self::updates_processor::{
     FinalizeError, NewCampaignUpdatesProcessorError, ProcessUpdateError,
@@ -125,6 +125,8 @@ pub enum ProcessCampaignError {
     ProcessUpdate(#[source] ProcessUpdateError),
     #[error("Could not get the updated campaign entities at the update range upper block")]
     FinalizeError(#[source] FinalizeError),
+    #[error("Could not mark the update period as recoverable")]
+    MarkPeriodAsRecoverableError(#[source] PeriodRewardPercentageError),
     #[error("Could not update the campaign in the database")]
     UpdateDatabase(#[source] WriteDbError),
 }
@@ -181,35 +183,41 @@ async fn process_campaign(
 
     let update_to = to_timestamp.min(campaign.to);
 
-    // FIXME: what happens if for example no token prices are present
-    // at update time on the database? The processing would fail and we need
-    // to handle this in some way
-    let updates = amm_subgraph_client
+    let campaign_pool_address = campaign.pool_address;
+    let mut updates_processor = CampaignUpdatesProcessor::new(campaign, rewards, positions)
+        .map_err(ProcessCampaignError::NewCampaignUpdatesProcessor)?;
+
+    let (updated_campaign, updated_positions, reward_assignments) = match amm_subgraph_client
         .fetch_pool_updates_in_range(
             db.clone(),
             stale_measurements_limit,
             min_update_value_usd,
-            campaign.pool_address,
+            campaign_pool_address,
             pool_updates_from_timestamp,
             update_to,
             whitelist.as_ref(),
             blacklist.as_ref(),
         )
         .await
-        .map_err(ProcessCampaignError::FetchUpdates)?;
+    {
+        Ok(updates) => {
+            for update in updates.into_iter() {
+                updates_processor
+                    .process_update(update)
+                    .map_err(ProcessCampaignError::ProcessUpdate)?;
+            }
 
-    let mut updates_processor = CampaignUpdatesProcessor::new(campaign, rewards, positions)
-        .map_err(ProcessCampaignError::NewCampaignUpdatesProcessor)?;
-
-    for update in updates.into_iter() {
-        updates_processor
-            .process_update(update)
-            .map_err(ProcessCampaignError::ProcessUpdate)?;
-    }
-
-    let (updated_campaign, updated_positions, reward_assignments) = updates_processor
-        .finalize(update_to)
-        .map_err(ProcessCampaignError::FinalizeError)?;
+            updates_processor
+                .finalize(update_to)
+                .map_err(ProcessCampaignError::FinalizeError)?
+        }
+        Err(err) => match err {
+            FetchPoolUpdatesInRangeError::NoTokenPrice => updates_processor
+                .mark_period_as_recoverable(update_to)
+                .map_err(ProcessCampaignError::MarkPeriodAsRecoverableError)?,
+            _ => Err(ProcessCampaignError::FetchUpdates(err))?,
+        },
+    };
 
     db.save_processed_campaign(&updated_campaign, &updated_positions, &reward_assignments)
         .await
