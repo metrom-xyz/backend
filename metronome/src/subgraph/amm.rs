@@ -529,6 +529,7 @@ impl AmmSubgraphClient {
         Ok(positions)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn fetch_pool_updates_in_range<'a>(
         &self,
         db: Db,
