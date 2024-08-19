@@ -5,6 +5,7 @@ pub mod subgraph;
 pub mod tasks;
 pub mod tx_manager;
 pub mod types;
+pub mod utils;
 
 pub mod contract {
     use ethers::contract::abigen;
@@ -244,6 +245,8 @@ pub async fn start() {
                 s3: s3.clone(),
                 data_manager_client: data_manager_client.clone(),
                 reorg_offset: config.metronome.reorg_offset,
+                min_position_value_usd: config.metronome.min_position_value_usd,
+                min_update_value_usd: config.metronome.min_update_value_usd,
                 stale_measurements_limit: Duration::from_secs(config.metronome.stale_measurements_seconds),
                 blocks_subgraph_client: blocks_subgraph_client.clone(),
                 metrom_subgraph_client: metrom_subgraph_client.clone(),

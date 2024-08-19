@@ -100,7 +100,7 @@ pub enum NewCampaignUpdatesProcessorError {
 }
 
 #[derive(Error, Debug)]
-pub enum ConsolidateRewardsError {
+pub enum PeriodRewardPercentageError {
     #[error("Could not get campaign's update block timestamp")]
     UndefinedUpdateBlockTimestamp,
     #[error("Could not get last update interval duration in seconds")]
@@ -110,7 +110,7 @@ pub enum ConsolidateRewardsError {
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not consolidate rewards")]
-    ConsolidateRewards(#[source] ConsolidateRewardsError),
+    ConsolidateRewards(#[source] PeriodRewardPercentageError),
     #[error("Could not process position update")]
     PositionUpdate(#[source] ProcessPositionUpdateError),
 }
@@ -128,7 +128,7 @@ pub enum ProcessPositionUpdateError {
 #[derive(Error, Debug)]
 pub enum FinalizeError {
     #[error("Could not consolidate rewards")]
-    ConsolidateRewards(#[source] ConsolidateRewardsError),
+    ConsolidateRewards(#[source] PeriodRewardPercentageError),
 }
 
 pub struct CampaignUpdatesProcessor {
@@ -179,22 +179,69 @@ impl CampaignUpdatesProcessor {
         })
     }
 
-    fn consolidate_rewards(
+    fn resolve_period_to(&mut self, timestamp: NaiveDateTime) -> NaiveDateTime {
+        timestamp.min(self.campaign.to)
+    }
+
+    fn period_reward_percentage(
         &mut self,
-        timestamp: NaiveDateTime,
-    ) -> Result<(), ConsolidateRewardsError> {
+        resolved_to: NaiveDateTime,
+    ) -> Result<BigUint, PeriodRewardPercentageError> {
         let last_updated_at = self
             .campaign
             .updated_at
-            .ok_or(ConsolidateRewardsError::UndefinedUpdateBlockTimestamp)?;
-
-        let resolved_to = timestamp.min(self.campaign.to);
+            .ok_or(PeriodRewardPercentageError::UndefinedUpdateBlockTimestamp)?;
 
         let update_period_duration = get_elapsed_seconds(last_updated_at, resolved_to)
-            .map_err(ConsolidateRewardsError::GetLastUpdateIntervalDuration)?;
+            .map_err(PeriodRewardPercentageError::GetLastUpdateIntervalDuration)?;
 
-        let period_rewards_percentage =
-            update_period_duration * MILLION_BU.clone() / self.campaign_duration.clone();
+        Ok(update_period_duration * MILLION_BU.clone() / self.campaign_duration.clone())
+    }
+
+    pub fn mark_period_as_recoverable(
+        mut self,
+        timestamp: NaiveDateTime,
+    ) -> Result<(Campaign, Vec<Position>, Vec<OngoingRewardAssignment>), PeriodRewardPercentageError>
+    {
+        let resolved_period_to = self.resolve_period_to(timestamp);
+        let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
+
+        let mut ongoing_reward_assignments = vec![];
+        for recoverable_reward in self.recoverable_rewards.into_iter() {
+            let recoverable_amount = recoverable_reward.amount.clone()
+                * period_rewards_percentage.clone()
+                / MILLION_BU.clone();
+
+            let (reward, recoverable) = recoverable_reward.final_state();
+
+            if !recoverable.is_zero() {
+                ongoing_reward_assignments.push(OngoingRewardAssignment {
+                    campaign_id: self.campaign.id,
+                    account: Address::zero(),
+                    token: reward.token,
+                    amount: recoverable_amount,
+                });
+            }
+        }
+
+        self.campaign.updated_at = Some(resolved_period_to);
+
+        Ok((
+            self.campaign,
+            self.earning_positions_by_id
+                .into_values()
+                .map(|position| position.inner)
+                .collect(),
+            ongoing_reward_assignments,
+        ))
+    }
+
+    fn consolidate_rewards(
+        &mut self,
+        timestamp: NaiveDateTime,
+    ) -> Result<(), PeriodRewardPercentageError> {
+        let resolved_period_to = self.resolve_period_to(timestamp);
+        let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
 
         for recoverable_reward in self.recoverable_rewards.iter_mut() {
             let assignable_reward_amount = recoverable_reward.amount.clone()
@@ -218,7 +265,7 @@ impl CampaignUpdatesProcessor {
             }
         }
 
-        self.campaign.updated_at = Some(resolved_to);
+        self.campaign.updated_at = Some(resolved_period_to);
 
         Ok(())
     }

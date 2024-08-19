@@ -18,6 +18,9 @@ metronome:
   reorg_offset: "10"
   rpc_url: https://alfajores-forno.celo-testnet.org
   metrom_contract_address: 0x0000000000000000000000000000000000000000
+  min_position_value_usd: "10"
+  min_update_value_usd: "10"
+  stale_measurements_seconds: 30
   tx_manager:
     refresh_schedule: "0 */2 * * * *"
     min_resubmission_time_seconds: 60
@@ -34,6 +37,8 @@ metronome:
     multicall_address: 0x0000000000000000000000000000000000000000
     tokens:
       - address: 0x94373a4919B3240D86eA41593D5eBa789FEF3848
+        symbol: "WETH"
+        name: "Wrapped Ether"
         decimals: "18"
         defillama_id: coingecko:ethereum
         minimum_update_percentage_change: 0.05

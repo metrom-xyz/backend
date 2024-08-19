@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use ethers::utils::hex::ToHexExt;
@@ -5,13 +7,19 @@ use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::ToPrimitive,
     types::{
-        Address, BigInt, BigUint, Blacklist, Bytes, Campaign, NaiveDateTimeFromBigUintError,
-        Position, Whitelist,
+        Address, BigDecimal, BigInt, BigUint, Blacklist, Bytes, Campaign, LightBlock,
+        NaiveDateTimeFromBigUintError, Position, Whitelist,
     },
 };
 use thiserror::Error;
 
-use crate::types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate};
+use crate::{
+    db::GetPoolTokenPricesInRange,
+    types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 
 use super::{
     amm_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
@@ -77,7 +85,8 @@ struct InitialCampaignPosition {
     lower_tick: BigInt,
     upper_tick: BigInt,
     liquidity: BigUint,
-    direct: bool,
+    token0_tvl: BigDecimal,
+    token1_tvl: BigDecimal,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -99,7 +108,14 @@ struct UnrestrictedInitialCampaignPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { pool: $pool, id_gt: $last_id, liquidity_gt: $liquidity_gt, direct: false }
+        where: {
+            pool: $pool,
+            id_gt: $last_id,
+            liquidity_gt: $liquidity_gt,
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
+            direct: false
+        }
     )]
     positions: Vec<InitialCampaignPosition>,
 }
@@ -130,6 +146,8 @@ struct WhitelistedInitialCampaignPositionsQuery {
             pool: $pool,
             id_gt: $last_id,
             liquidity_gt: $liquidity_gt,
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
             direct: false,
             owner_in: $whitelist
         }
@@ -163,6 +181,8 @@ struct BlacklistedInitialCampaignPositionsQuery {
             pool: $pool,
             id_gt: $last_id,
             liquidity_gt: $liquidity_gt,
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
             direct: false,
             owner_not_in: $blacklist
         }
@@ -185,7 +205,6 @@ struct PoolEventPosition {
     owner: Address,
     lower_tick: BigInt,
     upper_tick: BigInt,
-    direct: bool,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -194,6 +213,8 @@ struct PoolEventInRange {
     id: Bytes,
     block: PoolEventBlock,
     liquidity_delta: Option<BigInt>,
+    token0_tvl_delta: Option<BigDecimal>,
+    token1_tvl_delta: Option<BigDecimal>,
     position: Option<PoolEventPosition>,
     new_tick: Option<BigInt>,
 }
@@ -221,7 +242,10 @@ struct UnrestrictedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_id,
             pool: $pool,
-            block_: { timestamp_gt: $from, timestamp_lte: $to }
+            block_: { timestamp_gt: $from, timestamp_lte: $to },
+            // FIXME: for now direct positions are ignored, address this once direct
+            // positions are supported
+            position_: { direct: false },
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -254,7 +278,12 @@ struct WhitelistedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            position_: { owner_in: $whitelist }
+            position_: { 
+                owner_in: $whitelist,
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions are supported
+                direct: false
+            }
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -287,7 +316,12 @@ struct BlacklistedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            position_: { owner_not_in: $blacklist }
+            position_: {
+                owner_not_in: $blacklist,
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions are supported
+                direct: false
+            }
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -309,20 +343,26 @@ pub enum FetchPoolTickAtBlockError {
 pub enum FetchInitialCampaignPositionsError {
     #[error("Could not convert block number {0} to i32")]
     ConvertBlockNumber(BigUint),
+    #[error("Could not get pool token prices from {0} to {1} from the database")]
+    GetPoolTokenPricesInRange(NaiveDateTime, NaiveDateTime, #[source] GetPoolTokenPricesInRange),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
+    #[error("Missing token price")]
+    NoTokenPrice,
 }
 
 #[derive(Error, Debug)]
 pub enum FetchPoolUpdatesInRangeError {
     #[error("Invalid time range given: to comes before from")]
     InvalidRange,
+    #[error("Could not get pool token prices from {0} to {1} from the database")]
+    GetPoolTokenPricesInRange(NaiveDateTime, NaiveDateTime, #[source] GetPoolTokenPricesInRange),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Error while converting update timestamp to date")]
     ConvertTimestamp(#[source] NaiveDateTimeFromBigUintError),
-    #[error("Timestamp {0} resulted in no date time upon conversion")]
-    InvalidTimestamp(BigInt),
+    #[error("Missing token price")]
+    NoTokenPrice,
     #[error("Uknown pool update encountered")]
     UnknownUpdate,
 }
@@ -375,21 +415,40 @@ impl AmmSubgraphClient {
             .tick)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn fetch_initial_campaign_positions<'a>(
         &self,
+        db: Db,
+        stale_measurements_limit: Duration,
+        min_position_value_usd: BigDecimal,
         campaign: &Campaign,
-        block_number: &BigUint,
+        block: &LightBlock,
         whitelist: Option<&'a Whitelist>,
         blacklist: Option<&'a Blacklist>,
     ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
-        let block =
-            block_number
+        let block_number =
+            block
+                .number
                 .to_i32()
                 .ok_or(FetchInitialCampaignPositionsError::ConvertBlockNumber(
-                    block_number.clone(),
+                    block.number.clone(),
                 ))?;
         let pool = campaign.pool_address;
         let mut last_id = Bytes::empty();
+
+        let stale_measurements_lower_bound = block.timestamp - stale_measurements_limit;
+        let (token0_prices_usd, token1_prices_usd) = db
+            .get_pool_token_prices_in_range(&pool, stale_measurements_lower_bound, block.timestamp)
+            .await
+            .map_err(|err| {
+                FetchInitialCampaignPositionsError::GetPoolTokenPricesInRange(
+                    stale_measurements_lower_bound,
+                    block.timestamp,
+                    err,
+                )
+            })?;
+        let token0_price_usd = token0_prices_usd.latest_in_range(stale_measurements_lower_bound, block.timestamp).ok_or(FetchInitialCampaignPositionsError::NoTokenPrice)?;
+        let token1_price_usd = token1_prices_usd.latest_in_range(stale_measurements_lower_bound, block.timestamp).ok_or(FetchInitialCampaignPositionsError::NoTokenPrice)?;
 
         let mut positions = vec![];
         loop {
@@ -397,7 +456,7 @@ impl AmmSubgraphClient {
                 self.0
                     .query(WhitelistedInitialCampaignPositionsQuery::build(
                         WhitelistedInitialCampaignPositionsVariables {
-                            block,
+                            block: block_number,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
@@ -412,7 +471,7 @@ impl AmmSubgraphClient {
                 self.0
                     .query(BlacklistedInitialCampaignPositionsQuery::build(
                         BlacklistedInitialCampaignPositionsVariables {
-                            block,
+                            block: block_number,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
@@ -427,7 +486,7 @@ impl AmmSubgraphClient {
                 self.0
                     .query(UnrestrictedInitialCampaignPositionsQuery::build(
                         UnrestrictedInitialCampaignPositionsVariables {
-                            block,
+                            block: block_number,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
@@ -446,15 +505,20 @@ impl AmmSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.push(Position {
-                    campaign_id: campaign.id,
-                    id: initial_position.id,
-                    owner: initial_position.owner,
-                    direct: initial_position.direct,
-                    lower_tick: initial_position.lower_tick,
-                    upper_tick: initial_position.upper_tick,
-                    liquidity: initial_position.liquidity,
-                });
+                let position_value_usd = (initial_position.token0_tvl * token0_price_usd.clone())
+                    + (initial_position.token1_tvl * token1_price_usd.clone());
+
+                if position_value_usd >= min_position_value_usd {
+                    positions.push(Position {
+                        campaign_id: campaign.id,
+                        id: initial_position.id,
+                        owner: initial_position.owner,
+                        direct: false,
+                        lower_tick: initial_position.lower_tick,
+                        upper_tick: initial_position.upper_tick,
+                        liquidity: initial_position.liquidity,
+                    });
+                }
             }
 
             if last_id.is_empty() {
@@ -465,8 +529,12 @@ impl AmmSubgraphClient {
         Ok(positions)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn fetch_pool_updates_in_range<'a>(
         &self,
+        db: Db,
+        stale_measurements_limit: Duration,
+        min_update_value_usd: BigDecimal,
         pool: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
@@ -476,6 +544,17 @@ impl AmmSubgraphClient {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange);
         }
+
+        let (token0_prices_usd, token1_prices_usd) = db
+            .get_pool_token_prices_in_range(&pool, from, to)
+            .await
+            .map_err(|err| {
+                FetchPoolUpdatesInRangeError::GetPoolTokenPricesInRange(
+                    from,
+                    to,
+                    err,
+                )
+            })?;
 
         let pool = pool.encode_hex_with_prefix();
         let from = Some(from.and_utc().timestamp().into());
@@ -548,26 +627,35 @@ impl AmmSubgraphClient {
                         timestamp,
                         payload: PoolUpdatePayload::Tick(TickUpdate { new_tick }),
                     });
-                } else if let (Some(liquidity_delta), Some(updated_position)) =
-                    (update_in_range.liquidity_delta, update_in_range.position)
-                {
-                    // FIXME: for now direct positions are ignored, address this once direct
-                    // positions are supported
-                    if updated_position.direct {
-                        continue;
-                    }
+                } else if let (
+                    Some(liquidity_delta),
+                    Some(token0_tvl_delta),
+                    Some(token1_tvl_delta),
+                    Some(updated_position),
+                ) = (
+                    update_in_range.liquidity_delta,
+                    update_in_range.token0_tvl_delta,
+                    update_in_range.token1_tvl_delta,
+                    update_in_range.position,
+                ) {
+                    let stale_measurements_lower_bound = timestamp - stale_measurements_limit;
 
-                    updates.push(PoolUpdate {
-                        timestamp,
-                        payload: PoolUpdatePayload::Position(PositionUpdate {
-                            id: updated_position.id,
-                            owner: updated_position.owner,
-                            lower_tick: updated_position.lower_tick,
-                            upper_tick: updated_position.upper_tick,
-                            direct: updated_position.direct,
-                            delta: liquidity_delta,
-                        }),
-                    });
+                    let token0_price_usd = token0_prices_usd.latest_in_range(stale_measurements_lower_bound, timestamp).ok_or(FetchPoolUpdatesInRangeError::NoTokenPrice)?;
+                    let token1_price_usd = token1_prices_usd.latest_in_range(stale_measurements_lower_bound, timestamp).ok_or(FetchPoolUpdatesInRangeError::NoTokenPrice)?;
+                    
+                    if ((token0_tvl_delta * token0_price_usd) + (token1_tvl_delta * token1_price_usd)) >= min_update_value_usd {
+                        updates.push(PoolUpdate {
+                            timestamp,
+                            payload: PoolUpdatePayload::Position(PositionUpdate {
+                                id: updated_position.id,
+                                owner: updated_position.owner,
+                                lower_tick: updated_position.lower_tick,
+                                upper_tick: updated_position.upper_tick,
+                                direct: false,
+                                delta: liquidity_delta,
+                            }),
+                        });
+                    }
                 } else {
                     Err(FetchPoolUpdatesInRangeError::UnknownUpdate)?;
                 }
@@ -634,7 +722,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query UnrestrictedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    direct\n  }\n}\n\n"
+            "query UnrestrictedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -659,7 +747,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query WhitelistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $whitelist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_in: $whitelist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    direct\n  }\n}\n\n"
+            "query WhitelistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $whitelist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_in: $whitelist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -684,7 +772,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query BlacklistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $blacklist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_not_in: $blacklist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    direct\n  }\n}\n\n"
+            "query BlacklistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $blacklist: [Bytes!]) {\n  positions(block: {number: $block, }, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_not_in: $blacklist, }) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n    token0Tvl\n    token1Tvl\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -708,7 +796,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n      direct\n    }\n    newTick\n  }\n}\n\n"
+            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {direct: false, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    token0TvlDelta\n    token1TvlDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -732,7 +820,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_in: $whitelist, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n      direct\n    }\n    newTick\n  }\n}\n\n"
+            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_in: $whitelist, direct: false, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    token0TvlDelta\n    token1TvlDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -756,7 +844,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_not_in: $blacklist, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n      direct\n    }\n    newTick\n  }\n}\n\n"
+            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to, }, position_: {owner_not_in: $blacklist, direct: false, }, }) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    token0TvlDelta\n    token1TvlDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),

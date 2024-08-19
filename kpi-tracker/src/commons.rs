@@ -32,7 +32,7 @@ pub struct SubgraphFetchedToken {
     pub symbol: String,
     pub name: String,
     pub decimals: BigUint,
-    pub tvl: BigUint,
+    pub tvl: BigDecimal,
     pub price: BigDecimal,
 }
 

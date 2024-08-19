@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use futures::TryFutureExt;
-use metrom_commons::types::BigUint;
+use metrom_commons::types::{BigDecimal, BigUint};
 use thiserror::Error;
 use tokio::try_join;
 
@@ -32,6 +32,8 @@ pub struct UpdateCampaignsParams {
     pub s3: Arc<S3Client>,
     pub data_manager_client: Arc<DataManagerClient>,
     pub reorg_offset: BigUint,
+    pub min_position_value_usd: BigDecimal,
+    pub min_update_value_usd: BigDecimal,
     pub stale_measurements_limit: Duration,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
@@ -69,6 +71,9 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
         .map_err(InnerTaskError::Index),
         process::process_campaigns(
             params.db.clone(),
+            params.stale_measurements_limit,
+            params.min_position_value_usd.clone(),
+            params.min_update_value_usd.clone(),
             latest_valid_block.timestamp,
             params.blocks_subgraph_client.clone(),
             params.amm_subgraph_clients.clone(),

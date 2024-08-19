@@ -14,14 +14,14 @@ use warp::reject::Reject;
 
 pub use address::Address;
 
-pub use bigint::{BigInt, BigIntFromSqlError};
+pub use bigint::{BigInt, BigIntFromSqlError, BI_0, BI_1};
 
 pub use biguint::{
     BigUint, BigUintFromBigIntError, BigUintFromSqlError, BigUintToSqlError,
     NaiveDateTimeFromBigUintError,
 };
 
-pub use bigdecimal::BigDecimal;
+pub use bigdecimal::{BigDecimal, BD_0, BD_1};
 
 pub use bytes::Bytes;
 pub use bytes32::{Bytes32, Bytes32FromSqlError, Bytes32FromStringError};
