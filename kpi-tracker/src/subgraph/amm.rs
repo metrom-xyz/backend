@@ -152,6 +152,7 @@ impl AmmSubgraphClient {
     pub async fn fetch_pools(
         &self,
         block_number: &BigUint,
+        base_token_addresses: Vec<&Address>,
     ) -> Result<(String, Vec<SubgraphFetchedPool>), FetchPoolsError> {
         let mut last_id = Address::zero();
 
@@ -178,31 +179,39 @@ impl AmmSubgraphClient {
                 paged_pools.last().unwrap().address
             };
 
-            pools.extend(paged_pools.into_iter().map(|pool| {
-                let pool_fee: BigDecimal = pool.fee.into();
-                let pool_fee = pool_fee / self.fee_unit.clone() * BD_100.clone();
+            pools.extend(
+                paged_pools
+                    .into_iter()
+                    .filter(|pool| {
+                        base_token_addresses.contains(&&pool.token0.address)
+                            || base_token_addresses.contains(&&pool.token1.address)
+                    })
+                    .map(|pool| {
+                        let pool_fee: BigDecimal = pool.fee.into();
+                        let pool_fee = pool_fee / self.fee_unit.clone() * BD_100.clone();
 
-                SubgraphFetchedPool {
-                    address: pool.address,
-                    token0: SubgraphFetchedToken {
-                        address: pool.token0.address,
-                        symbol: pool.token0.symbol,
-                        name: pool.token0.name,
-                        decimals: pool.token0.decimals,
-                        price: pool.token0_price,
-                        tvl: pool.token0_tvl,
-                    },
-                    token1: SubgraphFetchedToken {
-                        address: pool.token1.address,
-                        symbol: pool.token1.symbol,
-                        name: pool.token1.name,
-                        decimals: pool.token1.decimals,
-                        price: pool.token1_price,
-                        tvl: pool.token1_tvl,
-                    },
-                    fee: pool_fee,
-                }
-            }));
+                        SubgraphFetchedPool {
+                            address: pool.address,
+                            token0: SubgraphFetchedToken {
+                                address: pool.token0.address,
+                                symbol: pool.token0.symbol,
+                                name: pool.token0.name,
+                                decimals: pool.token0.decimals,
+                                price: pool.token0_price,
+                                tvl: pool.token0_tvl,
+                            },
+                            token1: SubgraphFetchedToken {
+                                address: pool.token1.address,
+                                symbol: pool.token1.symbol,
+                                name: pool.token1.name,
+                                decimals: pool.token1.decimals,
+                                price: pool.token1_price,
+                                tvl: pool.token1_tvl,
+                            },
+                            fee: pool_fee,
+                        }
+                    }),
+            );
 
             if last_id.is_zero() {
                 break;

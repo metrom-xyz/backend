@@ -8,7 +8,7 @@ use metrom_commons::types::{LightBlock, Pool, Token};
 use thiserror::Error;
 
 use crate::{
-    commons::SubgraphFetchedPool,
+    commons::{BaseTokens, SubgraphFetchedPool},
     db::{Db, WriteDbError},
     subgraph::{AmmSubgraphClient, FetchLatestIndexedBlockError, FetchPoolsError},
 };
@@ -24,13 +24,15 @@ pub enum UpdateTokensAndPoolsError {
 pub async fn update_tokens_and_pools(
     db: Db,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    base_tokens: Arc<BaseTokens>,
 ) -> Result<(LightBlock, Vec<SubgraphFetchedPool>), UpdateTokensAndPoolsError> {
     tracing::info!("Updating tokens and pools");
 
     tracing::info!("Fetching pools by AMM");
-    let (block, pools_fetched, pools_by_amm) = fetch_pools_across_amms(&amm_subgraph_clients)
-        .await
-        .map_err(UpdateTokensAndPoolsError::FetchPoolsAcrossAmms)?;
+    let (block, pools_fetched, pools_by_amm) =
+        fetch_pools_across_amms(&amm_subgraph_clients, base_tokens)
+            .await
+            .map_err(UpdateTokensAndPoolsError::FetchPoolsAcrossAmms)?;
     tracing::info!(
         "{} pools fetched from AMM subgraphs at block {}",
         pools_fetched,
@@ -101,6 +103,7 @@ pub enum FetchPoolsAcrossAmmsError {
 
 async fn fetch_pools_across_amms(
     amm_subgraph_clients: &[AmmSubgraphClient],
+    base_tokens: Arc<BaseTokens>,
 ) -> Result<(LightBlock, usize, HashMap<String, Vec<SubgraphFetchedPool>>), FetchPoolsAcrossAmmsError>
 {
     let block = fetch_latest_common_indexed_block_across_amms(amm_subgraph_clients)
@@ -110,7 +113,7 @@ async fn fetch_pools_across_amms(
     let block_number = block.number.clone();
     let mut futures = amm_subgraph_clients
         .iter()
-        .map(|client| client.fetch_pools(&block_number))
+        .map(|client| client.fetch_pools(&block_number, base_tokens.values().collect()))
         .collect::<FuturesUnordered<_>>();
 
     let mut pools_fetched = 0;

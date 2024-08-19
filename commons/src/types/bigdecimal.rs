@@ -90,6 +90,12 @@ impl From<i64> for BigDecimal {
     }
 }
 
+impl From<f64> for BigDecimal {
+    fn from(value: f64) -> Self {
+        Self(InnerBigDecimal::from_f64(value).unwrap())
+    }
+}
+
 impl From<BigUint> for BigDecimal {
     fn from(value: BigUint) -> Self {
         Self(InnerBigDecimal::from(value.0.to_bigint().unwrap()))
