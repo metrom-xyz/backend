@@ -29,6 +29,7 @@ pub enum UpdateTokenPricesAndTvlMeasurementsError {
 
 pub async fn update_token_prices_and_tvl_measurements(
     min_base_token_liquidity_usd: f64,
+    min_tvl_usd: BigDecimal,
     max_measurements_range_seconds: i32,
     latest_valid_block: LightBlock,
     pools: Vec<SubgraphFetchedPool>,
@@ -64,7 +65,7 @@ pub async fn update_token_prices_and_tvl_measurements(
         let tvl = ((token0_usd_price.unwrap() * pool.token0.tvl)
             + (token1_usd_price.unwrap() * pool.token1.tvl))
             .with_scale(4);
-        if !tvl.is_zero() {
+        if tvl >= min_tvl_usd {
             tvl_measurements.push(TvlMeasurement {
                 pool_address: pool.address,
                 block_number: latest_valid_block.number.clone(),
@@ -206,7 +207,7 @@ fn update_token_price(
         let price = (base_token_usd_price * quote_token.price.clone()).with_scale(BD_SCALE);
         if !price.is_zero() {
             let quote_token_price =
-                prices  
+                prices
                     .entry(quote_token.address)
                     .or_insert(TemporaryTokenPrice {
                         price: BD_0.clone(),

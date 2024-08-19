@@ -88,6 +88,7 @@ pub async fn start() {
         UpdateParams {
             db,
             min_base_token_liquidity_usd: config.min_base_token_liquidity_usd,
+            min_tvl_usd: config.min_tvl_usd.into(),
             max_measurements_range_seconds: config.max_measurements_range_seconds as i32,
             base_tokens: Arc::new(config.base_tokens),
             amm_subgraph_clients: amm_subgraph_clients.clone(),

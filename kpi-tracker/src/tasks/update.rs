@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use metrom_commons::clients::defillama::DefiLlamaClient;
+use metrom_commons::{clients::defillama::DefiLlamaClient, types::BigDecimal};
 use thiserror::Error;
 
 use crate::{commons::BaseTokens, db::Db, subgraph::AmmSubgraphClient};
@@ -25,6 +25,7 @@ pub struct UpdateParams {
     pub db: Db,
     pub base_tokens: Arc<BaseTokens>,
     pub min_base_token_liquidity_usd: f64,
+    pub min_tvl_usd: BigDecimal,
     pub max_measurements_range_seconds: i32,
     pub amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
     pub defillama_client: DefiLlamaClient,
@@ -44,6 +45,7 @@ pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
 
     update_token_prices_and_tvl_measurements(
         params.min_base_token_liquidity_usd,
+        params.min_tvl_usd.clone(),
         params.max_measurements_range_seconds,
         block,
         pools,
