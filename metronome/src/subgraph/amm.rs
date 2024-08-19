@@ -546,7 +546,7 @@ impl AmmSubgraphClient {
         }
 
         let (token0_prices_usd, token1_prices_usd) = db
-            .get_pool_token_prices_in_range(&pool, from, to)
+            .get_pool_token_prices_in_range(&pool, from - stale_measurements_limit, to)
             .await
             .map_err(|err| {
                 FetchPoolUpdatesInRangeError::GetPoolTokenPricesInRange(
