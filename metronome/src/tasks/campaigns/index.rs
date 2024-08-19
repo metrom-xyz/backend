@@ -1,6 +1,6 @@
 mod validate;
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use metrom_commons::types::BigUint;
 use thiserror::Error;
@@ -31,7 +31,6 @@ pub async fn index_campaigns(
     db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
-    stale_measurements_limit: Duration,
     to_block: BigUint,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
 ) -> Result<(), IndexCampaignsError> {
@@ -58,7 +57,6 @@ pub async fn index_campaigns(
             db.clone(),
             s3.clone(),
             data_manager_client.clone(),
-            stale_measurements_limit,
             indexed_campaign,
         ));
     }
@@ -163,7 +161,6 @@ mod test {
             mocked_db,
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
-            Duration::from_secs(5),
             "1001".parse::<BigUint>().unwrap(),
             Arc::new(mocked_metrom_sugbraph_client),
         )
@@ -215,7 +212,6 @@ mod test {
             mocked_db,
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
-            Duration::from_secs(5),
             to_block.clone(),
             Arc::new(mocked_metrom_sugbraph_client),
         )

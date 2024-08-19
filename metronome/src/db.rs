@@ -1,6 +1,6 @@
-use std::{fs, io, time::Duration};
+use std::{fs, io};
 
-use chrono::{NaiveDateTime, Utc};
+use chrono::NaiveDateTime;
 use diesel::{
     dsl::{exists, max},
     prelude::*,
@@ -17,21 +17,18 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
-        self, blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, token_price_measurements, tokens, transactions, whitelists,
+        blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
+        pools, positions, rewards, tokens, transactions, whitelists,
     },
     Address, BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
-    OngoingRewardAssignment, Position, Reward, Token, TokenPriceMeasurement, Transaction, Tx,
-    Whitelist, CAMPAIGNS_CHECKPOINT_ID,
+    OngoingRewardAssignment, Position, Reward, Token, Transaction, Tx, Whitelist,
+    CAMPAIGNS_CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::{
-    types::{DbConfig, IndexedCampaign},
-    utils::{Measurement, Measurements},
-};
+use crate::types::{DbConfig, IndexedCampaign};
 
 const RECORDS_CHUNK_SIZE: usize = 200;
 
@@ -181,48 +178,17 @@ impl Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    pub async fn valid_pool_exists(
-        &self,
-        pool_address: &Address,
-        stale_measurements_limit: Duration,
-    ) -> Result<bool, ReadDbError> {
+    pub async fn valid_pool_exists(&self, pool_address: &Address) -> Result<bool, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
 
-        let measured_at_limit = Utc::now().naive_utc() - stale_measurements_limit;
-
-        let (tp0, tp1) = diesel::alias!(
-            db_schema::token_price_measurements as tp0,
-            db_schema::token_price_measurements as tp1
-        );
-
-        diesel::select(exists(
-            pools::table
-                .inner_join(tp0.on(
-                    pools::token0_address.eq(tp0.field(token_price_measurements::token_address)),
-                ))
-                .inner_join(tp1.on(
-                    pools::token1_address.eq(tp1.field(token_price_measurements::token_address)),
-                ))
-                .filter(
-                    pools::address
-                        .eq(pool_address)
-                        .and(
-                            tp0.field(token_price_measurements::block_timestamp)
-                                .ge(measured_at_limit),
-                        )
-                        .and(
-                            tp1.field(token_price_measurements::block_timestamp)
-                                .ge(measured_at_limit),
-                        ),
-                ),
-        ))
-        .get_result(&mut connection)
-        .await
-        .map_err(ReadDbError::Fetch)
+        diesel::select(exists(pools::table.filter(pools::address.eq(pool_address))))
+            .get_result(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)
     }
 
     pub async fn advance_indexing(
@@ -320,67 +286,6 @@ impl Db {
             .map_err(WriteDbError::Write)?;
 
         Ok((accumulator.valid_campaigns, accumulator.invalid_campaigns))
-    }
-
-    pub async fn get_pool_token_prices_in_range(
-        &self,
-        pool: &Address,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-    ) -> Result<(Measurements, Measurements), GetPoolTokenPricesInRange> {
-        let mut connection = self
-            .connection_pool
-            .get()
-            .await
-            .map_err(GetPoolTokenPricesInRange::Connect)?;
-
-        let (tp0, tp1) = diesel::alias!(
-            db_schema::token_price_measurements as tp0,
-            db_schema::token_price_measurements as tp1
-        );
-
-        let measurements =
-            pools::table
-                .inner_join(tp0.on(
-                    pools::token0_address.eq(tp0.field(token_price_measurements::token_address)),
-                ))
-                .inner_join(tp1.on(
-                    pools::token1_address.eq(tp1.field(token_price_measurements::token_address)),
-                ))
-                .filter(
-                    pools::address
-                        .eq(pool)
-                        .and(
-                            tp0.field(token_price_measurements::block_timestamp)
-                                .between(from, to),
-                        )
-                        .and(
-                            tp1.field(token_price_measurements::block_timestamp)
-                                .between(from, to),
-                        ),
-                )
-                .select((tp0.default_selection(), tp1.default_selection()))
-                .load::<(TokenPriceMeasurement, TokenPriceMeasurement)>(&mut connection)
-                .await
-                .map_err(GetPoolTokenPricesInRange::Fetch)?;
-
-        let mut measurements0 = vec![];
-        let mut measurements1 = vec![];
-        for (measurement0, measurement1) in measurements.into_iter() {
-            measurements0.push(Measurement {
-                timestamp: measurement0.block_timestamp,
-                value: measurement0.price,
-            });
-            measurements1.push(Measurement {
-                timestamp: measurement1.block_timestamp,
-                value: measurement1.price,
-            });
-        }
-
-        Ok((
-            Measurements::new(measurements0),
-            Measurements::new(measurements1),
-        ))
     }
 
     pub async fn get_processable_campaigns(
@@ -724,7 +629,6 @@ mockall::mock! {
         pub async fn valid_pool_exists(
             &self,
             pool_address: &Address,
-            max_token_pricing_duration: Duration,
         ) -> Result<bool, ReadDbError>;
 
         pub async fn advance_indexing(
@@ -732,13 +636,6 @@ mockall::mock! {
             checkpoint_block: &BigUint,
             indexed_campaigns: Vec<IndexedCampaign>,
         ) -> Result<(usize, usize), WriteDbError>;
-
-        pub async fn get_pool_token_prices_in_range(
-            &self,
-            pool: &Address,
-            from: NaiveDateTime,
-            to: NaiveDateTime,
-        ) -> Result<(Measurements, Measurements), GetPoolTokenPricesInRange>;
 
         pub async fn get_processable_campaigns(
             &self,
