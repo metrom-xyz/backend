@@ -76,8 +76,6 @@ pub struct RawCampaignInfo {
     pub pool_fee: BigUint,
     #[diesel(sql_type = Text)]
     pub amm: String,
-    #[diesel(sql_type = Numeric)]
-    pub pool_tvl: BigDecimal,
 
     #[diesel(sql_type = Bytea)]
     pub token0_address: Address,
@@ -109,6 +107,8 @@ pub struct RawCampaignInfo {
     pub reward_decimals: BigUint,
     #[diesel(sql_type = Nullable<Numeric>)]
     pub reward_usd_price: Option<BigDecimal>,
+    #[diesel(sql_type = Nullable<Numeric>)]
+    pub pool_usd_tvl: Option<BigDecimal>,
 
     #[diesel(sql_type = Nullable<Array<Bytea>>)]
     pub whitelist: Option<Vec<Address>>,
@@ -206,7 +206,8 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?;
 
-        let measured_at_limit = Utc::now().naive_utc() - stale_measurements_limit;
+        let upper_timestamp_limit = Utc::now();
+        let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
         Ok(sql_query(
             "SELECT p.address AS address,
@@ -224,20 +225,20 @@ impl Db {
                 JOIN tokens t0 ON p.token0_address = t0.address
                 JOIN tokens t1 ON p.token1_address = t1.address
                 JOIN (
-                    SELECT pool_address AS pool_address,
-                        MAX(block_timestamp) AS block_timestamp,
-                        tvl AS tvl
+                    SELECT DISTINCT ON (pool_address) pool_address,
+                        tvl 
                     FROM tvl_measurements
-                    GROUP BY pool_address,
-                        tvl
+                    WHERE block_timestamp > $1
+                        AND block_timestamp <= $2
+                        AND tvl >= $3
+                    ORDER BY pool_address, block_timestamp DESC
                 ) ltvl ON p.address = ltvl.pool_address
-            WHERE p.amm = $1
-                AND ltvl.block_timestamp >= $2;
-                AND ltvl.tvl >= $3;",
+            WHERE p.amm = $4",
         )
-        .bind::<Text, _>(amm)
-        .bind::<Timestamp, _>(measured_at_limit)
+        .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
+        .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .bind::<Numeric, _>(min_tvl_usd)
+        .bind::<Text, _>(amm)
         .load::<RawPoolInfo>(&mut connection)
         .await
         .map_err(ReadDbError::Fetch)?
@@ -264,6 +265,7 @@ impl Db {
 
     pub async fn get_paginated_sorted_campaigns_data(
         &self,
+        stale_measurements_limit: Duration,
         offset: i32,
         limit: i32,
         asc: bool,
@@ -284,6 +286,9 @@ impl Db {
 
         let order_direction = if asc { "ASC" } else { "DESC" };
 
+        let upper_timestamp_limit = Utc::now();
+        let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
+
         let campaign_infos = sql_query(format!(
             "WITH paginated_campaigns AS (
                 SELECT
@@ -298,12 +303,20 @@ impl Db {
                 ORDER BY created_at {order_direction}
                 OFFSET $1
                 LIMIT $2
-            ), price_measurements AS (
-                SELECT DISTINCT ON (token_address)
-                    token_address,
+            ), timed_price_measurements AS (
+                SELECT DISTINCT ON (token_address) token_address,
                     price
                 FROM token_price_measurements
-                ORDER BY token_address, measured_at DESC
+                WHERE block_timestamp > $3
+                    AND block_timestamp <= $4
+                ORDER BY token_address, block_timestamp DESC
+            ), timed_tvl_measurements AS (
+                SELECT DISTINCT ON (pool_address) pool_address,
+                    tvl
+                FROM tvl_measurements
+                WHERE block_timestamp > $3
+                    AND block_timestamp <= $4
+                ORDER BY pool_address, block_timestamp DESC
             )
             SELECT
                 c.id,
@@ -314,7 +327,6 @@ impl Db {
                 p.address AS pool_address,
                 p.fee as pool_fee,
                 p.amm AS amm,
-                p.tvl AS pool_tvl,
                 t0.address AS token0_address,
                 t0.symbol AS token0_symbol,
                 t0.name AS token0_name,
@@ -328,7 +340,8 @@ impl Db {
                 rt.symbol AS reward_symbol,
                 rt.name AS reward_name,
                 rt.decimals AS reward_decimals,
-                pm.price AS reward_usd_price,
+                tpm.price AS reward_usd_price,
+                ttm.tvl AS pool_usd_tvl,
                 wl.list as whitelist,
                 bl.list as blacklist
             FROM
@@ -338,12 +351,15 @@ impl Db {
                 JOIN tokens t1 ON p.token1_address = t1.address
                 JOIN rewards r ON c.id = r.campaign_id
                 JOIN tokens rt ON r.token = rt.address
-                LEFT JOIN price_measurements pm ON r.token = pm.token_address
+                LEFT JOIN timed_price_measurements tpm ON r.token = tpm.token_address
+                LEFT JOIN timed_tvl_measurements ttm ON p.address = ttm.pool_address
                 LEFT JOIN whitelists wl ON c.id = wl.campaign_id
                 LEFT JOIN blacklists bl ON c.id = bl.campaign_id;"
         ))
         .bind::<Integer, _>(offset)
         .bind::<Integer, _>(limit)
+        .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
+        .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .load::<RawCampaignInfo>(&mut connection)
         .await
         .map_err(ReadDbError::Fetch)?
@@ -375,7 +391,7 @@ impl Db {
                             decimals: raw_campaign_info.token1_decimals,
                         },
                         fee: raw_campaign_info.pool_fee,
-                        tvl: raw_campaign_info.pool_tvl,
+                        tvl: raw_campaign_info.pool_usd_tvl,
                     },
                     whitelist: raw_campaign_info.whitelist,
                     blacklist: raw_campaign_info.blacklist,

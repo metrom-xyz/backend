@@ -75,6 +75,7 @@ pub async fn start() {
     let call_context = CallContext {
         db,
         metrom_subgraph_client,
+        stale_measurements_limit: Duration::from_secs(config.api.stale_measurements_seconds),
     };
 
     let cors = warp::cors()
@@ -95,7 +96,6 @@ pub async fn start() {
     let get_pools = warp::get()
         .and(warp::path("pools"))
         .and(warp::path::end())
-        .and(warp::any().map(move || Duration::from_secs(config.api.stale_measurements_seconds)))
         .and(warp::any().map(move || {
             let min_tvl_usd: BigDecimal = config.api.min_tvl_usd.into();
             min_tvl_usd

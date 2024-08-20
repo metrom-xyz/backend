@@ -129,6 +129,12 @@ impl From<U256> for BigUint {
     }
 }
 
+impl From<BigUint> for U256 {
+    fn from(val: BigUint) -> Self {
+        U256::from_big_endian(&val.to_big_endian_bytes())
+    }
+}
+
 impl<'de> serde::Deserialize<'de> for BigUint {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
