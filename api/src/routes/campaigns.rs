@@ -33,7 +33,7 @@ pub struct CampaignInfoWithApr {
     pub whitelist: Option<Vec<Address>>,
     pub blacklist: Option<Vec<Address>>,
     pub rewards: Vec<RewardWithUsdPrice>,
-    pub apr: Option<BigDecimal>,
+    pub apr: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -133,7 +133,9 @@ pub async fn get_campaigns(
         let apr = if let Some(rewards_tvl_ratio) = rewards_tvl_ratio {
             let campaign_period = (campaign_info.to - campaign_info.from) as f64;
             let year_multiplier: BigDecimal = (SECONDS_IN_YEAR / campaign_period).into();
-            Some((rewards_tvl_ratio * year_multiplier * BD_100.clone()).with_scale(2))
+            (rewards_tvl_ratio * year_multiplier * BD_100.clone())
+                .with_scale(2)
+                .to_f64()
         } else {
             None
         };
