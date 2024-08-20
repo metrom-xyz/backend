@@ -1,6 +1,7 @@
 mod config;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use diesel::prelude::Queryable;
 use metrom_commons::types::Address;
@@ -17,6 +18,7 @@ use crate::subgraph::MetromSubgraphClient;
 pub struct CallContext {
     pub db: Db,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
+    pub stale_measurements_limit: Duration,
 }
 
 #[derive(Serialize, Clone, Debug, Queryable, PartialEq)]
@@ -37,7 +39,7 @@ pub struct PoolInfoWithAmm {
     pub token0: Token,
     pub token1: Token,
     pub fee: BigUint,
-    pub tvl: BigDecimal,
+    pub tvl: Option<BigDecimal>,
 }
 
 #[derive(Serialize, Clone, Debug)]
