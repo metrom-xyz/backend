@@ -129,9 +129,9 @@ impl From<U256> for BigUint {
     }
 }
 
-impl Into<U256> for BigUint {
-    fn into(self) -> U256 {
-        U256::from_big_endian(&self.to_big_endian_bytes())
+impl From<BigUint> for U256 {
+    fn from(val: BigUint) -> Self {
+        U256::from_big_endian(&val.to_big_endian_bytes())
     }
 }
 
