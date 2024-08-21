@@ -2,6 +2,7 @@ mod db;
 mod routes;
 mod subgraph;
 mod types;
+mod utils;
 
 use std::{env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 

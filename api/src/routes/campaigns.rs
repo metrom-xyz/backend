@@ -1,17 +1,16 @@
-use std::{num::TryFromIntError, sync::LazyLock};
+use std::num::TryFromIntError;
 
-use ethers::{types::U256, utils::format_units};
+use chrono::Utc;
 use metrom_commons::{
-    traits::{ToPrimitive, Zero},
-    types::{Address, BigDecimal, BigUint, Bytes32, GenericRejection, Token, BD_0},
+    traits::ToPrimitive,
+    types::{Address, Bytes32, GenericRejection},
 };
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, PoolInfoWithAmm, RewardWithUsdPrice};
+use crate::types::{CallContext, Token};
 
 const SECONDS_IN_YEAR: f64 = (60 * 60 * 24 * 365) as f64;
-pub static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDecimal>().unwrap());
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +18,29 @@ pub struct GetCampaignsQuery {
     pub page_size: usize,
     pub page_number: usize,
     pub asc: Option<bool>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RewardWithUsdPriceAndRemaining {
+    pub address: Address,
+    pub decimals: u32,
+    pub symbol: String,
+    pub name: String,
+    pub amount: f64,
+    pub remaining: f64,
+    pub usd_price: Option<f64>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolInfoWithAmm {
+    pub amm: String,
+    pub address: Address,
+    pub token0: Token,
+    pub token1: Token,
+    pub fee: f64,
+    pub tvl: Option<f64>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -32,7 +54,7 @@ pub struct CampaignInfoWithApr {
     pub pool: PoolInfoWithAmm,
     pub whitelist: Option<Vec<Address>>,
     pub blacklist: Option<Vec<Address>>,
-    pub rewards: Vec<RewardWithUsdPrice>,
+    pub rewards: Vec<RewardWithUsdPriceAndRemaining>,
     pub apr: Option<f64>,
 }
 
@@ -40,7 +62,7 @@ pub struct CampaignInfoWithApr {
 #[serde(rename_all = "camelCase")]
 struct Response {
     pub campaigns: Vec<CampaignInfoWithApr>,
-    pub amount: BigUint,
+    pub amount: u32,
 }
 
 pub async fn get_campaigns(
@@ -88,54 +110,74 @@ pub async fn get_campaigns(
 
     let mut campaign_infos_with_apr = vec![];
     for campaign_info in campaign_infos.into_iter() {
-        let rewards_tvl_ratio = if let Some(pool_tvl) = campaign_info.pool.tvl.clone() {
-            let mut rewards_usd_value = BD_0.clone();
-            for reward in campaign_info.rewards.iter() {
-                if let Some(usd_price) = &reward.usd_price {
-                    let decimals = reward.decimals.clone().to_u32().ok_or_else(|| {
-                        tracing::error!(
-                            "Could not convert token decimals {} to u32",
-                            reward.decimals,
-                        );
-                        warp::reject::custom(GenericRejection)
-                    })?;
-                    let amount: U256 = reward.amount.clone().into();
-                    let amount = format_units(amount, decimals).map_err(|err| {
-                        tracing::error!(
-                            "Could not format token amount to human readable format: {:?}",
-                            err
-                        );
-                        warp::reject::custom(GenericRejection)
-                    })?;
-                    let amount = amount.clone().parse::<BigDecimal>().map_err(|err| {
-                        tracing::error!(
-                            "Could not convert string {} to BigDecimal: {:?}",
-                            amount,
-                            err
-                        );
-                        warp::reject::custom(GenericRejection)
-                    })?;
-                    rewards_usd_value += amount * usd_price.clone();
+        let now = Utc::now().naive_utc().and_utc().timestamp();
+        let full_duration = (campaign_info.to - campaign_info.from) as f64;
+        let remaining_duration = if now < campaign_info.from {
+            campaign_info.to - campaign_info.from
+        } else if campaign_info.from <= now && now < campaign_info.to {
+            campaign_info.to - now
+        } else {
+            0
+        } as f64;
+
+        let mut all_rewards_usd_value = Some(0f64);
+        let mut remaining_rewards_usd_value = Some(0f64);
+        let mut rewards_with_remaning = vec![];
+        for reward in campaign_info.rewards.into_iter() {
+            let remaining_amount = reward.amount * remaining_duration / full_duration;
+
+            if let Some(usd_price) = reward.usd_price {
+                if let Some(previous_all_rewards_usd_value) = all_rewards_usd_value {
+                    all_rewards_usd_value =
+                        Some(previous_all_rewards_usd_value + (reward.amount * usd_price));
                 } else {
-                    rewards_usd_value = BD_0.clone();
-                    break;
+                    all_rewards_usd_value = None;
+                }
+
+                if let Some(previous_remaining_rewards_usd_value) = remaining_rewards_usd_value {
+                    remaining_rewards_usd_value =
+                        Some(previous_remaining_rewards_usd_value + (remaining_amount * usd_price));
+                } else {
+                    remaining_rewards_usd_value = None;
                 }
             }
-            if rewards_usd_value.is_zero() {
-                None
+
+            rewards_with_remaning.push(RewardWithUsdPriceAndRemaining {
+                address: reward.address,
+                decimals: reward.decimals,
+                symbol: reward.symbol,
+                name: reward.name,
+                amount: reward.amount,
+                remaining: remaining_amount,
+                usd_price: reward.usd_price,
+            });
+        }
+
+        let (pool_tvl, remaining_rewards_tvl_ratio) = if let Some(pool_tvl) = campaign_info.pool.tvl
+        {
+            let pool_tvl = pool_tvl.clone().to_f64().ok_or_else(|| {
+                tracing::error!("Could not convert USD pool TVL {pool_tvl} to f64");
+                warp::reject::custom(GenericRejection)
+            })?;
+
+            if let Some(remaining_rewards_usd_value) = remaining_rewards_usd_value {
+                (Some(pool_tvl), Some(remaining_rewards_usd_value / pool_tvl))
             } else {
-                Some(rewards_usd_value / pool_tvl)
+                (Some(pool_tvl), None)
             }
         } else {
-            None
+            (None, None)
         };
 
-        let apr = if let Some(rewards_tvl_ratio) = rewards_tvl_ratio {
+        let apr = if let Some(remaining_rewards_tvl_ratio) = remaining_rewards_tvl_ratio {
             let campaign_period = (campaign_info.to - campaign_info.from) as f64;
-            let year_multiplier: BigDecimal = (SECONDS_IN_YEAR / campaign_period).into();
-            (rewards_tvl_ratio * year_multiplier * BD_100.clone())
-                .with_scale(2)
-                .to_f64()
+            let year_multiplier = SECONDS_IN_YEAR / campaign_period;
+            let apr = remaining_rewards_tvl_ratio * year_multiplier * 100f64;
+            if apr > 0f64 {
+                Some(apr)
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -162,11 +204,11 @@ pub async fn get_campaigns(
                     decimals: campaign_info.pool.token1.decimals,
                 },
                 fee: campaign_info.pool.fee,
-                tvl: campaign_info.pool.tvl,
+                tvl: pool_tvl,
             },
             whitelist: campaign_info.whitelist,
             blacklist: campaign_info.blacklist,
-            rewards: campaign_info.rewards,
+            rewards: rewards_with_remaning,
             apr,
         });
     }
