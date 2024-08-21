@@ -16,15 +16,21 @@ use diesel_async::{
     AsyncPgConnection, RunQueryDsl,
 };
 use futures::FutureExt;
-use metrom_commons::types::{
-    db_schema::{campaigns, claims, merkle_trees},
-    Address, BigDecimal, BigUint, Bytes32, Claim, MerkleTree, Token,
+use metrom_commons::{
+    traits::ToPrimitive,
+    types::{
+        db_schema::{campaigns, claims, merkle_trees},
+        Address, BigDecimal, BigUint, Bytes32, Claim, MerkleTree,
+    },
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::types::{CampaignInfo, DbConfig, PoolInfo, PoolInfoWithAmm, RewardWithUsdPrice};
+use crate::{
+    types::{CampaignInfo, DbConfig, PoolInfo, PoolInfoWithAmm, RewardWithUsdPrice, Token},
+    utils::{humanize_token_amount, HumanizeTokenAmountError},
+};
 
 #[derive(Error, Debug)]
 pub enum ReadDbError {
@@ -32,6 +38,38 @@ pub enum ReadDbError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
+}
+
+#[derive(Error, Debug)]
+pub enum GetPoolInfosError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("Could not convert pool fee {0} to f64")]
+    ConvertPoolFee(BigDecimal),
+    #[error("Could not convert pool TVL {0} to f64")]
+    ConvertPoolTvl(BigDecimal),
+    #[error("Could not convert token decimals {0} to u32")]
+    ConvertTokenDecimals(BigUint),
+}
+
+#[derive(Error, Debug)]
+pub enum GetPaginatedSortedCampaignsDataError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("Could not convert pool fee {0} to f64")]
+    ConvertPoolFee(BigDecimal),
+    #[error("Could not convert pool TVL {0} to f64")]
+    ConvertPoolTvl(BigDecimal),
+    #[error("Could not convert token decimals {0} to u32")]
+    ConvertTokenDecimals(BigUint),
+    #[error("Could not convert USD price {0} to f64")]
+    ConvertUsdPrice(BigDecimal),
+    #[error("Could not humanize reward amount")]
+    HumanizeRewardAmount(#[source] HumanizeTokenAmountError),
 }
 
 #[derive(Error, Debug)]
@@ -73,7 +111,7 @@ pub struct RawCampaignInfo {
     #[diesel(sql_type = Bytea)]
     pub pool_address: Address,
     #[diesel(sql_type = Numeric)]
-    pub pool_fee: BigUint,
+    pub pool_fee: BigDecimal,
     #[diesel(sql_type = Text)]
     pub amm: String,
 
@@ -199,17 +237,17 @@ impl Db {
         amm: String,
         stale_measurements_limit: Duration,
         min_tvl_usd: BigDecimal,
-    ) -> Result<Vec<PoolInfo>, ReadDbError> {
+    ) -> Result<Vec<PoolInfo>, GetPoolInfosError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
-            .map_err(ReadDbError::Connect)?;
+            .map_err(GetPoolInfosError::Connect)?;
 
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
-        Ok(sql_query(
+        let raw_pool_infos = sql_query(
             "SELECT p.address AS address,
                 p.fee AS fee,
                 ltvl.tvl AS tvl,
@@ -241,26 +279,50 @@ impl Db {
         .bind::<Text, _>(amm)
         .load::<RawPoolInfo>(&mut connection)
         .await
-        .map_err(ReadDbError::Fetch)?
-        .into_iter()
-        .map(|raw_pool_info| PoolInfo {
-            address: raw_pool_info.address,
-            fee: raw_pool_info.fee,
-            tvl: raw_pool_info.tvl,
-            token0: Token {
-                address: raw_pool_info.token0_address,
-                symbol: raw_pool_info.token0_symbol,
-                name: raw_pool_info.token0_name,
-                decimals: raw_pool_info.token0_decimals,
-            },
-            token1: Token {
-                address: raw_pool_info.token1_address,
-                symbol: raw_pool_info.token1_symbol,
-                name: raw_pool_info.token1_name,
-                decimals: raw_pool_info.token1_decimals,
-            },
-        })
-        .collect())
+        .map_err(GetPoolInfosError::Fetch)?;
+
+        let mut pool_infos = vec![];
+        for raw_pool_info in raw_pool_infos.into_iter() {
+            let fee = raw_pool_info
+                .fee
+                .clone()
+                .to_f64()
+                .ok_or(GetPoolInfosError::ConvertPoolFee(raw_pool_info.fee))?;
+
+            let tvl = raw_pool_info
+                .tvl
+                .clone()
+                .to_f64()
+                .ok_or(GetPoolInfosError::ConvertPoolTvl(raw_pool_info.tvl))?;
+
+            let token0_decimals = raw_pool_info.token0_decimals.clone().to_u32().ok_or(
+                GetPoolInfosError::ConvertTokenDecimals(raw_pool_info.token0_decimals),
+            )?;
+
+            let token1_decimals = raw_pool_info.token1_decimals.clone().to_u32().ok_or(
+                GetPoolInfosError::ConvertTokenDecimals(raw_pool_info.token1_decimals),
+            )?;
+
+            pool_infos.push(PoolInfo {
+                address: raw_pool_info.address,
+                fee,
+                tvl,
+                token0: Token {
+                    address: raw_pool_info.token0_address,
+                    symbol: raw_pool_info.token0_symbol,
+                    name: raw_pool_info.token0_name,
+                    decimals: token0_decimals,
+                },
+                token1: Token {
+                    address: raw_pool_info.token1_address,
+                    symbol: raw_pool_info.token1_symbol,
+                    name: raw_pool_info.token1_name,
+                    decimals: token1_decimals,
+                },
+            })
+        }
+
+        Ok(pool_infos)
     }
 
     pub async fn get_paginated_sorted_campaigns_data(
@@ -269,19 +331,19 @@ impl Db {
         offset: i32,
         limit: i32,
         asc: bool,
-    ) -> Result<(BigUint, Vec<CampaignInfo>), ReadDbError> {
+    ) -> Result<(BigUint, Vec<CampaignInfo>), GetPaginatedSortedCampaignsDataError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
-            .map_err(ReadDbError::Connect)?;
+            .map_err(GetPaginatedSortedCampaignsDataError::Connect)?;
 
         let count: BigUint = campaigns::table
             .filter(campaigns::valid.eq(true))
             .select(count(campaigns::id))
             .first::<i64>(&mut connection)
             .await
-            .map_err(ReadDbError::Fetch)?
+            .map_err(GetPaginatedSortedCampaignsDataError::Fetch)?
             .into();
 
         let order_direction = if asc { "ASC" } else { "DESC" };
@@ -289,7 +351,7 @@ impl Db {
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
-        let campaign_infos = sql_query(format!(
+        let raw_campaign_infos = sql_query(format!(
             "WITH paginated_campaigns AS (
                 SELECT
                     id,
@@ -362,10 +424,54 @@ impl Db {
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .load::<RawCampaignInfo>(&mut connection)
         .await
-        .map_err(ReadDbError::Fetch)?
-        .into_iter()
-        .fold(HashMap::new(), |mut accumulator, raw_campaign_info| {
-            let entry = accumulator
+        .map_err(GetPaginatedSortedCampaignsDataError::Fetch)?;
+
+        let mut campaigns = HashMap::new();
+        for raw_campaign_info in raw_campaign_infos.into_iter() {
+            let pool_fee = raw_campaign_info.pool_fee.clone().to_f64().ok_or(
+                GetPaginatedSortedCampaignsDataError::ConvertPoolFee(raw_campaign_info.pool_fee),
+            )?;
+
+            let pool_usd_tvl = if let Some(pool_usd_tvl) = raw_campaign_info.pool_usd_tvl {
+                Some(pool_usd_tvl.clone().to_f64().ok_or(
+                    GetPaginatedSortedCampaignsDataError::ConvertPoolTvl(pool_usd_tvl),
+                )?)
+            } else {
+                None
+            };
+
+            let token0_decimals = raw_campaign_info.token0_decimals.clone().to_u32().ok_or(
+                GetPaginatedSortedCampaignsDataError::ConvertTokenDecimals(
+                    raw_campaign_info.token0_decimals,
+                ),
+            )?;
+
+            let token1_decimals = raw_campaign_info.token1_decimals.clone().to_u32().ok_or(
+                GetPaginatedSortedCampaignsDataError::ConvertTokenDecimals(
+                    raw_campaign_info.token1_decimals,
+                ),
+            )?;
+
+            let reward_decimals = raw_campaign_info.reward_decimals.clone().to_u32().ok_or(
+                GetPaginatedSortedCampaignsDataError::ConvertTokenDecimals(
+                    raw_campaign_info.reward_decimals,
+                ),
+            )?;
+
+            let reward_usd_price =
+                if let Some(reward_usd_price) = raw_campaign_info.reward_usd_price {
+                    Some(reward_usd_price.clone().to_f64().ok_or(
+                        GetPaginatedSortedCampaignsDataError::ConvertUsdPrice(reward_usd_price),
+                    )?)
+                } else {
+                    None
+                };
+
+            let reward_amount =
+                humanize_token_amount(raw_campaign_info.reward_amount, reward_decimals)
+                    .map_err(GetPaginatedSortedCampaignsDataError::HumanizeRewardAmount)?;
+
+            let entry = campaigns
                 .entry(raw_campaign_info.id)
                 .or_insert_with(|| CampaignInfo {
                     id: raw_campaign_info.id,
@@ -382,16 +488,16 @@ impl Db {
                             address: raw_campaign_info.token0_address,
                             symbol: raw_campaign_info.token0_symbol,
                             name: raw_campaign_info.token0_name,
-                            decimals: raw_campaign_info.token0_decimals,
+                            decimals: token0_decimals,
                         },
                         token1: Token {
                             address: raw_campaign_info.token1_address,
                             symbol: raw_campaign_info.token1_symbol,
                             name: raw_campaign_info.token1_name,
-                            decimals: raw_campaign_info.token1_decimals,
+                            decimals: token1_decimals,
                         },
-                        fee: raw_campaign_info.pool_fee,
-                        tvl: raw_campaign_info.pool_usd_tvl,
+                        fee: pool_fee,
+                        tvl: pool_usd_tvl,
                     },
                     whitelist: raw_campaign_info.whitelist,
                     blacklist: raw_campaign_info.blacklist,
@@ -402,17 +508,16 @@ impl Db {
                 address: raw_campaign_info.reward_address,
                 symbol: raw_campaign_info.reward_symbol,
                 name: raw_campaign_info.reward_name,
-                decimals: raw_campaign_info.reward_decimals,
-                amount: raw_campaign_info.reward_amount,
-                usd_price: raw_campaign_info.reward_usd_price,
+                decimals: reward_decimals,
+                amount: reward_amount,
+                usd_price: reward_usd_price,
             });
+        }
 
-            accumulator
-        })
-        .into_values()
-        .collect::<Vec<CampaignInfo>>();
-
-        Ok((count, campaign_infos))
+        Ok((
+            count,
+            campaigns.into_values().collect::<Vec<CampaignInfo>>(),
+        ))
     }
 
     pub async fn get_claims_data(
