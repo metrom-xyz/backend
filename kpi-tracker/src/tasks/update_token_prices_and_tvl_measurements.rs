@@ -15,7 +15,7 @@ use crate::{
     db::{Db, WriteDbError},
 };
 
-const BD_SCALE: i64 = 5;
+const PRICES_SCALE: i64 = 4;
 
 #[derive(Error, Debug)]
 pub enum UpdateTokenPricesAndTvlMeasurementsError {
@@ -64,7 +64,7 @@ pub async fn update_token_prices_and_tvl_measurements(
 
         let tvl = ((token0_usd_price.unwrap() * pool.token0.tvl)
             + (token1_usd_price.unwrap() * pool.token1.tvl))
-            .with_scale(4);
+            .with_scale(PRICES_SCALE);
         if !tvl.is_zero() {
             tvl_measurements.push(TvlMeasurement {
                 pool_address: pool.address,
@@ -112,7 +112,7 @@ async fn fetch_base_token_usd_prices(
     let mut prices = HashMap::new();
     for (id, address) in base_tokens.iter() {
         if let Some(price) = fetched.get(id) {
-            prices.insert(*address, price.clone().with_scale(BD_SCALE));
+            prices.insert(*address, price.clone().with_scale(PRICES_SCALE));
         } else {
             tracing::error!("Could not fetch price for base token {}", address,);
         }
@@ -177,7 +177,7 @@ fn resolve_token_prices(
 
     Ok(prices
         .into_iter()
-        .map(|(address, wrapped_price)| (address, wrapped_price.price))
+        .map(|(address, wrapped_price)| (address, wrapped_price.price.with_scale(PRICES_SCALE)))
         .collect())
 }
 
@@ -204,7 +204,7 @@ fn update_token_price(
             ))?;
 
     if base_token_liquidity >= min_base_token_liquidity_usd {
-        let price = (base_token_usd_price * quote_token.price.clone()).with_scale(BD_SCALE);
+        let price = base_token_usd_price * quote_token.price.clone();
         if !price.is_zero() {
             let quote_token_price =
                 prices
