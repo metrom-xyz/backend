@@ -172,7 +172,12 @@ pub async fn get_campaigns(
         let apr = if let Some(remaining_rewards_tvl_ratio) = remaining_rewards_tvl_ratio {
             let campaign_period = (campaign_info.to - campaign_info.from) as f64;
             let year_multiplier = SECONDS_IN_YEAR / campaign_period;
-            Some(remaining_rewards_tvl_ratio * year_multiplier * 100f64)
+            let apr = remaining_rewards_tvl_ratio * year_multiplier * 100f64;
+            if apr > 0f64 {
+                Some(apr)
+            } else {
+                None
+            }
         } else {
             None
         };
