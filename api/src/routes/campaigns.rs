@@ -3,7 +3,7 @@ use std::num::TryFromIntError;
 use chrono::Utc;
 use metrom_commons::{
     traits::ToPrimitive,
-    types::{Address, BigUint, Bytes32, GenericRejection},
+    types::{Address,     Bytes32, GenericRejection},
 };
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
@@ -62,7 +62,7 @@ pub struct CampaignInfoWithApr {
 #[serde(rename_all = "camelCase")]
 struct Response {
     pub campaigns: Vec<CampaignInfoWithApr>,
-    pub amount: BigUint,
+    pub amount: u32,
 }
 
 pub async fn get_campaigns(

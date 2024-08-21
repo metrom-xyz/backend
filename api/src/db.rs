@@ -331,20 +331,19 @@ impl Db {
         offset: i32,
         limit: i32,
         asc: bool,
-    ) -> Result<(BigUint, Vec<CampaignInfo>), GetPaginatedSortedCampaignsDataError> {
+    ) -> Result<(u32, Vec<CampaignInfo>), GetPaginatedSortedCampaignsDataError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(GetPaginatedSortedCampaignsDataError::Connect)?;
 
-        let count: BigUint = campaigns::table
+        let count = campaigns::table
             .filter(campaigns::valid.eq(true))
             .select(count(campaigns::id))
             .first::<i64>(&mut connection)
             .await
-            .map_err(GetPaginatedSortedCampaignsDataError::Fetch)?
-            .into();
+            .map_err(GetPaginatedSortedCampaignsDataError::Fetch)? as u32;
 
         let order_direction = if asc { "ASC" } else { "DESC" };
 
