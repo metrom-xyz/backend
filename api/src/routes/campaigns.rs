@@ -3,7 +3,7 @@ use std::num::TryFromIntError;
 use chrono::Utc;
 use metrom_commons::{
     traits::ToPrimitive,
-    types::{Address,     Bytes32, GenericRejection},
+    types::{Address, Bytes32, GenericRejection},
 };
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
@@ -153,21 +153,21 @@ pub async fn get_campaigns(
             });
         }
 
-        let (pool_tvl, remaining_rewards_tvl_ratio) =
-            if let Some(pool_tvl) = campaign_info.pool.tvl.clone() {
-                let pool_tvl = pool_tvl.clone().to_f64().ok_or_else(|| {
-                    tracing::error!("Could not convert USD pool TVL {pool_tvl} to f64");
-                    warp::reject::custom(GenericRejection)
-                })?;
+        let (pool_tvl, remaining_rewards_tvl_ratio) = if let Some(pool_tvl) = campaign_info.pool.tvl
+        {
+            let pool_tvl = pool_tvl.clone().to_f64().ok_or_else(|| {
+                tracing::error!("Could not convert USD pool TVL {pool_tvl} to f64");
+                warp::reject::custom(GenericRejection)
+            })?;
 
-                if let Some(remaining_rewards_usd_value) = remaining_rewards_usd_value {
-                    (Some(pool_tvl), Some(remaining_rewards_usd_value / pool_tvl))
-                } else {
-                    (Some(pool_tvl), None)
-                }
+            if let Some(remaining_rewards_usd_value) = remaining_rewards_usd_value {
+                (Some(pool_tvl), Some(remaining_rewards_usd_value / pool_tvl))
             } else {
-                (None, None)
-            };
+                (Some(pool_tvl), None)
+            }
+        } else {
+            (None, None)
+        };
 
         let apr = if let Some(remaining_rewards_tvl_ratio) = remaining_rewards_tvl_ratio {
             let campaign_period = (campaign_info.to - campaign_info.from) as f64;
