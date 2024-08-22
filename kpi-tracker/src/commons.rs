@@ -15,11 +15,20 @@ pub struct AmmConfig {
     pub fee_unit: BigUint,
 }
 
-pub type BaseTokens = HashMap<String, Address>;
+#[derive(Debug, Deserialize, Eq, PartialEq)]
+pub struct BaseToken {
+    pub address: Address,
+    pub symbol: String,
+    pub name: String,
+    pub decimals: BigUint,
+}
+
+pub type BaseTokens = HashMap<String, BaseToken>;
 
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub db: DbConfig,
+    pub chain_id: BigUint,
     pub update_schedule: String,
     pub min_base_token_liquidity_usd: f64,
     pub max_measurements_range_seconds: u32,

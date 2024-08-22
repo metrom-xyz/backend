@@ -358,21 +358,26 @@ pub enum FetchPoolUpdatesInRangeError {
     UnknownUpdate,
 }
 
-pub struct AmmSubgraphClient(SubgraphClient);
+pub struct AmmSubgraphClient {
+    chain_id: BigUint,
+    inner: SubgraphClient
+}
 
 #[cfg_attr(test, mockall::automock)]
 impl AmmSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(Self(SubgraphClient::new(
+    pub fn new<U: reqwest::IntoUrl + 'static>(chain_id: BigUint, url: U) -> Result<Self, SubgraphClientError> {
+        Ok(Self {
+            chain_id,
+            inner: SubgraphClient::new(
             url,
             SUBGRAPH_TIMEOUT,
             SUBGRAPH_MAX_RPS,
-        )?))
+        )?})
     }
 
     pub async fn fetch_owns_pool(&self, pool: &Address) -> Result<bool, SubgraphQueryError> {
         Ok(self
-            .0
+            .inner
             .query(PoolByIdQuery::build(PoolByIdVariables {
                 pool: pool.encode_hex_with_prefix().into(),
             }))
@@ -394,7 +399,7 @@ impl AmmSubgraphClient {
         let pool = pool.encode_hex_with_prefix();
 
         Ok(self
-            .0
+            .inner
             .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
                 block,
                 pool: pool.clone().into(),
@@ -427,7 +432,7 @@ impl AmmSubgraphClient {
         let mut positions = vec![];
         loop {
             let initial_positions = if let Some(whitelist) = whitelist {
-                self.0
+                self.inner
                     .query(WhitelistedInitialCampaignPositionsQuery::build(
                         WhitelistedInitialCampaignPositionsVariables {
                             block: block_number,
@@ -442,7 +447,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchInitialCampaignPositionsError::Query)?
                     .positions
             } else if let Some(blacklist) = blacklist {
-                self.0
+                self.inner
                     .query(BlacklistedInitialCampaignPositionsQuery::build(
                         BlacklistedInitialCampaignPositionsVariables {
                             block: block_number,
@@ -457,7 +462,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchInitialCampaignPositionsError::Query)?
                     .positions
             } else {
-                self.0
+                self.inner
                     .query(UnrestrictedInitialCampaignPositionsQuery::build(
                         UnrestrictedInitialCampaignPositionsVariables {
                             block: block_number,
@@ -480,6 +485,7 @@ impl AmmSubgraphClient {
 
             for initial_position in initial_positions.into_iter() {
                     positions.push(Position {
+                        chain_id: self.chain_id.clone(),
                         campaign_id: campaign.id,
                         id: initial_position.id,
                         owner: initial_position.owner,
@@ -519,7 +525,7 @@ impl AmmSubgraphClient {
         let mut updates = vec![];
         loop {
             let updates_in_range = if let Some(whitelist) = whitelist {
-                self.0
+                self.inner
                     .query(WhitelistedPoolEventsInRangeQuery::build(
                         WhitelistedPoolEventsInRangeVariables {
                             from: from.clone(),
@@ -534,7 +540,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchPoolUpdatesInRangeError::Query)?
                     .events
             } else if let Some(blacklist) = blacklist {
-                self.0
+                self.inner
                     .query(BlacklistedPoolEventsInRangeQuery::build(
                         BlacklistedPoolEventsInRangeVariables {
                             from: from.clone(),
@@ -549,7 +555,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchPoolUpdatesInRangeError::Query)?
                     .events
             } else {
-                self.0
+                self.inner
                     .query(UnrestrictedPoolEventsInRangeQuery::build(
                         UnrestrictedPoolEventsInRangeVariables {
                             from: from.clone(),

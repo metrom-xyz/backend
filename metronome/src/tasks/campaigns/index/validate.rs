@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use metrom_commons::types::{Address, Blacklist, Campaign, Reward, Whitelist};
+use metrom_commons::types::{Address, BigUint, Blacklist, Campaign, Reward, Whitelist};
 use thiserror::Error;
 
 use crate::{
@@ -16,6 +16,7 @@ use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
 #[tracing::instrument(skip_all)]
 pub async fn validate(
+    chain_id: BigUint,
     db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
@@ -27,14 +28,17 @@ pub async fn validate(
         indexed_campaign.id
     );
 
-    match db.valid_pool_exists(&indexed_campaign.pool_address).await {
+    match db
+        .valid_pool_exists(&chain_id, &indexed_campaign.pool_address)
+        .await
+    {
         Ok(exists) => {
             if !exists {
                 tracing::error!(
                     "The pool for campaign with id {} is invalid, marking the whole campaign as invalid",
                     indexed_campaign.id,
                 );
-                return mark_indexed_campaign_invalid(indexed_campaign);
+                return mark_indexed_campaign_invalid(chain_id, indexed_campaign);
             }
         }
         Err(err) => {
@@ -43,7 +47,7 @@ pub async fn validate(
                 indexed_campaign.id,
                 err
             );
-            return mark_indexed_campaign_invalid(indexed_campaign);
+            return mark_indexed_campaign_invalid(chain_id, indexed_campaign);
         }
     };
 
@@ -55,6 +59,7 @@ pub async fn validate(
             Ok(resolved_specification) => {
                 if let Some(list) = resolved_specification.whitelist {
                     whitelist = Some(Whitelist {
+                        chain_id: chain_id.clone(),
                         campaign_id: indexed_campaign.id,
                         list: list.into_iter().collect::<Vec<Address>>(),
                     });
@@ -62,6 +67,7 @@ pub async fn validate(
 
                 if let Some(list) = resolved_specification.blacklist {
                     blacklist = Some(Blacklist {
+                        chain_id: chain_id.clone(),
                         campaign_id: indexed_campaign.id,
                         list: list.into_iter().collect::<Vec<Address>>(),
                     });
@@ -73,7 +79,7 @@ pub async fn validate(
                     "The campaign with id {} has an invalid specification, marking it as invalid",
                     indexed_campaign.id
                 );
-                return mark_indexed_campaign_invalid(indexed_campaign);
+                return mark_indexed_campaign_invalid(chain_id, indexed_campaign);
             }
         };
 
@@ -87,6 +93,7 @@ pub async fn validate(
 
     IndexedCampaign {
         campaign: Campaign {
+            chain_id: chain_id.clone(),
             id: indexed_campaign.id,
             from: indexed_campaign.from,
             to: indexed_campaign.to,
@@ -101,6 +108,7 @@ pub async fn validate(
             .rewards
             .into_iter()
             .map(|reward| Reward {
+                chain_id: chain_id.clone(),
                 campaign_id: indexed_campaign.id,
                 token: reward.token,
                 amount: reward.amount,
@@ -130,9 +138,13 @@ async fn resolve_specification(
         .map_err(ResolveSpecificationError::Validate)
 }
 
-fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexedCampaign {
+fn mark_indexed_campaign_invalid(
+    chain_id: BigUint,
+    campaign: IndexedSubgraphCampaign,
+) -> IndexedCampaign {
     IndexedCampaign {
         campaign: Campaign {
+            chain_id: chain_id.clone(),
             id: campaign.id,
             from: campaign.from,
             to: campaign.to,
@@ -147,6 +159,7 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexedCa
             .rewards
             .into_iter()
             .map(|reward| Reward {
+                chain_id: chain_id.clone(),
                 campaign_id: campaign.id,
                 token: reward.token,
                 amount: reward.amount.clone(),

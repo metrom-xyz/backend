@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
 use serde::Serialize;
@@ -19,22 +21,25 @@ use super::{
     tx::Tx,
 };
 
-pub const CAMPAIGNS_CHECKPOINT_ID: i32 = 0;
+pub static CAMPAIGNS_CHECKPOINT_ID: LazyLock<BigUint> =
+    LazyLock::new(|| "1".parse::<BigUint>().unwrap());
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = checkpoints)]
-#[diesel(primary_key(id))]
+#[diesel(primary_key(chain_id, id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Checkpoint {
-    pub id: i32,
+    pub chain_id: BigUint,
+    pub id: BigUint,
     pub block_number: BigUint,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq, Serialize)]
 #[diesel(table_name = tokens)]
-#[diesel(primary_key(address))]
+#[diesel(primary_key(chain_id, address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Token {
+    pub chain_id: BigUint,
     pub address: Address,
     pub decimals: BigUint,
     pub symbol: String,
@@ -43,10 +48,11 @@ pub struct Token {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = pools)]
-#[diesel(primary_key(address))]
+#[diesel(primary_key(chain_id, address))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Pool {
+    pub chain_id: BigUint,
     pub address: Address,
     pub amm: String,
     pub token0_address: Address,
@@ -56,10 +62,11 @@ pub struct Pool {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = campaigns)]
-#[diesel(primary_key(id))]
+#[diesel(primary_key(chain_id, id))]
 #[diesel(treat_none_as_null = true)]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Campaign {
+    pub chain_id: BigUint,
     pub id: Bytes32,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
@@ -73,9 +80,10 @@ pub struct Campaign {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = rewards)]
-#[diesel(primary_key(campaign_id, token))]
+#[diesel(primary_key(chain_id, campaign_id, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Reward {
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub token: Address,
     pub amount: BigUint,
@@ -85,6 +93,7 @@ pub struct Reward {
 impl Into<Claim> for Reward {
     fn into(self) -> Claim {
         Claim {
+            chain_id: self.chain_id,
             campaign_id: self.campaign_id,
             account: Address::zero(),
             token: self.token,
@@ -95,9 +104,10 @@ impl Into<Claim> for Reward {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = positions)]
-#[diesel(primary_key(campaign_id, id))]
+#[diesel(primary_key(chain_id, campaign_id, id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Position {
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub id: Bytes,
     pub owner: Address,
@@ -115,9 +125,10 @@ impl Position {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = ongoing_reward_assignments)]
-#[diesel(primary_key(campaign_id, account, token))]
+#[diesel(primary_key(chain_id, campaign_id, account, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct OngoingRewardAssignment {
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub account: Address,
     pub token: Address,
@@ -128,6 +139,7 @@ pub struct OngoingRewardAssignment {
 impl Into<Claim> for OngoingRewardAssignment {
     fn into(self) -> Claim {
         Claim {
+            chain_id: self.chain_id,
             campaign_id: self.campaign_id,
             account: self.account,
             token: self.token,
@@ -138,9 +150,10 @@ impl Into<Claim> for OngoingRewardAssignment {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = claims)]
-#[diesel(primary_key(campaign_id, account, token))]
+#[diesel(primary_key(chain_id, campaign_id, account, token))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Claim {
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub account: Address,
     pub token: Address,
@@ -149,36 +162,40 @@ pub struct Claim {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = merkle_trees)]
-#[diesel(primary_key(campaign_id))]
+#[diesel(primary_key(chain_id, campaign_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct MerkleTree {
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub data: RawMerkleTree,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = whitelists)]
-#[diesel(primary_key(campaign_id))]
+#[diesel(primary_key(chain_id, campaign_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Whitelist {
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub list: Vec<Address>,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = blacklists)]
-#[diesel(primary_key(campaign_id))]
+#[diesel(primary_key(chain_id, campaign_id))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Blacklist {
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub list: Vec<Address>,
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = transactions)]
-#[diesel(primary_key(hash))]
+#[diesel(primary_key(chain_id, hash))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Transaction {
+    pub chain_id: BigUint,
     pub hash: Bytes32,
     pub nonce: i32,
     pub body: Tx,
@@ -187,9 +204,10 @@ pub struct Transaction {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = tvl_measurements)]
-#[diesel(primary_key(pool_address, block_number, block_timestamp))]
+#[diesel(primary_key(chain_id, pool_address, block_number, block_timestamp))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct TvlMeasurement {
+    pub chain_id: BigUint,
     pub pool_address: Address,
     pub block_number: BigUint,
     pub block_timestamp: NaiveDateTime,
@@ -198,9 +216,10 @@ pub struct TvlMeasurement {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = token_price_measurements)]
-#[diesel(primary_key(token_address, block_number, block_timestamp))]
+#[diesel(primary_key(chain_id, token_address, block_number, block_timestamp))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct TokenPriceMeasurement {
+    pub chain_id: BigUint,
     pub token_address: Address,
     pub block_number: BigUint,
     pub block_timestamp: NaiveDateTime,

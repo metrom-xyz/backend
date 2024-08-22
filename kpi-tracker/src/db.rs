@@ -16,7 +16,7 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{pools, token_price_measurements, tokens, tvl_measurements},
-    Pool, Token, TokenPriceMeasurement, TvlMeasurement,
+    BigUint, Pool, Token, TokenPriceMeasurement, TvlMeasurement,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -119,7 +119,7 @@ impl Db {
                     for pools in pools.chunks(RECORDS_CHUNK_SIZE) {
                         diesel::insert_into(pools::table)
                             .values(pools)
-                            .on_conflict(pools::address)
+                            .on_conflict((pools::chain_id, pools::address))
                             .do_update()
                             .set(pools::fee.eq(excluded(pools::fee)))
                             .execute(tx_connection)
@@ -136,6 +136,7 @@ impl Db {
 
     pub async fn advance_token_prices_and_tvl_measurements(
         &self,
+        chain_id: &BigUint,
         max_measurements_range_seconds: i32,
         token_price_measurements: Vec<TokenPriceMeasurement>,
         tvl_measurements: Vec<TvlMeasurement>,
@@ -148,16 +149,20 @@ impl Db {
                 async move {
                     diesel::delete(tvl_measurements::table)
                         .filter(
-                            tvl_measurements::block_timestamp
-                                .lt(now - max_measurements_range_seconds.seconds()),
+                            tvl_measurements::chain_id.eq(chain_id).and(
+                                tvl_measurements::block_timestamp
+                                    .lt(now - max_measurements_range_seconds.seconds()),
+                            ),
                         )
                         .execute(tx_connection)
                         .await?;
 
                     diesel::delete(token_price_measurements::table)
                         .filter(
-                            token_price_measurements::block_timestamp
-                                .lt(now - max_measurements_range_seconds.seconds()),
+                            token_price_measurements::chain_id.eq(chain_id).and(
+                                token_price_measurements::block_timestamp
+                                    .lt(now - max_measurements_range_seconds.seconds()),
+                            ),
                         )
                         .execute(tx_connection)
                         .await?;

@@ -68,15 +68,20 @@ pub enum FetchErc20TokensError {
     Query(#[source] SubgraphQueryError),
 }
 
-pub struct MetromSubgraphClient(SubgraphClient);
+pub struct MetromSubgraphClient {
+    chain_id: BigUint,
+    inner: SubgraphClient,
+}
 
 impl MetromSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(Self(SubgraphClient::new(
-            url,
-            SUBGRAPH_TIMEOUT,
-            SUBGRAPH_MAX_RPS,
-        )?))
+    pub fn new<U: reqwest::IntoUrl>(
+        chain_id: BigUint,
+        url: U,
+    ) -> Result<Self, SubgraphClientError> {
+        Ok(Self {
+            chain_id,
+            inner: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
+        })
     }
 
     #[tracing::instrument(skip_all)]
@@ -84,7 +89,7 @@ impl MetromSubgraphClient {
         &self,
     ) -> Result<Vec<SubgraphWhitelistedRewardToken>, FetchWhitelistedRewardTokensError> {
         let response = self
-            .0
+            .inner
             .query(WhitelistedRewardTokenQuery::build(()))
             .await
             .map_err(FetchWhitelistedRewardTokensError::Query)?
@@ -94,6 +99,7 @@ impl MetromSubgraphClient {
         for data in response.into_iter() {
             whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
                 token: Token {
+                    chain_id: self.chain_id.clone(),
                     address: data.token.id,
                     symbol: data.token.symbol,
                     name: data.token.name,
@@ -116,7 +122,7 @@ impl MetromSubgraphClient {
         }
 
         let response = self
-            .0
+            .inner
             .query(Erc20TokensQuery::build(Erc20TokensVariables {
                 addresses: Some(addresses.into_iter().collect()),
             }))
@@ -128,6 +134,7 @@ impl MetromSubgraphClient {
             out.insert(
                 token.id,
                 Token {
+                    chain_id: self.chain_id.clone(),
                     address: token.id,
                     decimals: token.decimals,
                     name: token.name,

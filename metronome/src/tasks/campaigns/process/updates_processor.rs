@@ -216,6 +216,7 @@ impl CampaignUpdatesProcessor {
 
             if !recoverable.is_zero() {
                 ongoing_reward_assignments.push(OngoingRewardAssignment {
+                    chain_id: self.campaign.chain_id.clone(),
                     campaign_id: self.campaign.id,
                     account: Address::zero(),
                     token: reward.token,
@@ -335,6 +336,7 @@ impl CampaignUpdatesProcessor {
                 .map_err(ProcessPositionUpdateError::NegativeBurn)?;
 
             let earning_position = EarningPosition::new(Position {
+                chain_id: self.campaign.chain_id.clone(),
                 campaign_id: self.campaign.id,
                 id: update.id.clone(),
                 owner: update.owner,
@@ -375,6 +377,7 @@ impl CampaignUpdatesProcessor {
                     .or_default()
                     .entry(reward_token)
                     .or_insert_with(|| OngoingRewardAssignment {
+                        chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id,
                         account: position.owner,
                         token: reward_token,
@@ -395,6 +398,7 @@ impl CampaignUpdatesProcessor {
                     .or_default()
                     .entry(reward.token)
                     .or_insert_with(|| OngoingRewardAssignment {
+                        chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id,
                         account: Address::zero(),
                         token: reward.token,
@@ -448,8 +452,10 @@ mod test {
     #[test]
     fn test_success_no_liquidity() {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         let campaign = Campaign {
+            chain_id: chain_id.clone(),
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -465,6 +471,7 @@ mod test {
 
         let reward_token = Address::random();
         let reward = Reward {
+            chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
@@ -526,8 +533,10 @@ mod test {
     #[test]
     fn test_success_multiple() {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         let campaign = Campaign {
+            chain_id: chain_id.clone(),
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -543,6 +552,7 @@ mod test {
 
         let reward_token = Address::random();
         let reward = Reward {
+            chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
@@ -623,8 +633,10 @@ mod test {
     #[test]
     fn test_success_multiple_rewards() {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         let campaign = Campaign {
+            chain_id: chain_id.clone(),
             id: "0x01".parse().unwrap(),
             from,
             to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -642,6 +654,7 @@ mod test {
             .parse::<Address>()
             .unwrap();
         let reward_1 = Reward {
+            chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token_1,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
@@ -652,6 +665,7 @@ mod test {
             .parse::<Address>()
             .unwrap();
         let reward_2 = Reward {
+            chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
             token: reward_token_2,
             amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals

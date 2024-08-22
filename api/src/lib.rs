@@ -4,9 +4,10 @@ mod subgraph;
 mod types;
 mod utils;
 
-use std::{env, fs::File, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 
 use metrom_commons::types::BigDecimal;
+use routes::whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery;
 use subgraph::MetromSubgraphClient;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 use types::Config;
@@ -69,13 +70,17 @@ pub async fn start() {
         .await
         .expect("Could not get database connection pool");
 
-    let metrom_subgraph_client = MetromSubgraphClient::new(config.api.subgraphs.metrom)
-        .map(Arc::new)
-        .expect("Could not instantiate Metrom subgraph client");
+    let mut metrom_subgraph_clients = HashMap::new();
+    for (chain_id, subgraph_url) in config.api.subgraphs.metrom.into_iter() {
+        let subgraph_client = MetromSubgraphClient::new(chain_id.clone(), subgraph_url)
+            .map(Arc::new)
+            .expect("Could not instantiate Metrom subgraph client");
+        metrom_subgraph_clients.insert(chain_id, subgraph_client);
+    }
 
     let call_context = CallContext {
         db,
-        metrom_subgraph_client,
+        metrom_subgraph_clients: Arc::new(metrom_subgraph_clients),
         stale_measurements_limit: Duration::from_secs(config.api.stale_measurements_seconds),
     };
 
@@ -118,6 +123,7 @@ pub async fn start() {
         .and(warp::path("whitelisted-reward-tokens"))
         .and(warp::path::end())
         .and(warp::any().map(move || cloned_call_context.clone()))
+        .and(warp::query::<GetWhitelistedRewardTokensQuery>())
         .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
 
     warp::serve(

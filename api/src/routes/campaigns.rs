@@ -46,6 +46,7 @@ pub struct PoolInfoWithAmm {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignInfoWithApr {
+    pub chain_id: u32,
     pub id: Bytes32,
     pub from: i64,
     pub to: i64,
@@ -183,6 +184,7 @@ pub async fn get_campaigns(
         };
 
         campaign_infos_with_apr.push(CampaignInfoWithApr {
+            chain_id: campaign_info.chain_id,
             id: campaign_info.id,
             from: campaign_info.from,
             to: campaign_info.to,
