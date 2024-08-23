@@ -20,7 +20,7 @@ use crate::types::{Address, BigUint, Bytes32, Claim};
 #[derive(Serialize)]
 pub struct Leaf {
     pub account: Address,
-    pub token: Address,
+    pub token_address: Address,
     pub amount: BigUint,
 }
 
@@ -29,7 +29,7 @@ pub fn claims_to_leaves(claims: &[Claim]) -> Vec<Leaf> {
         .iter()
         .map(|claim| Leaf {
             account: claim.account,
-            token: claim.token,
+            token_address: claim.token_address,
             amount: claim.amount.clone(),
         })
         .collect::<Vec<Leaf>>()
@@ -38,7 +38,7 @@ pub fn claims_to_leaves(claims: &[Claim]) -> Vec<Leaf> {
 fn hash_claim(claim: &Claim) -> Bytes32 {
     let encoded = [
         claim.account.into_token(),
-        claim.token.into_token(),
+        claim.token_address.into_token(),
         U256::from_big_endian(&claim.amount.to_big_endian_bytes()).into_token(),
     ]
     .encode();
@@ -198,7 +198,7 @@ mod test {
                 account: "0x0000000000000000000000000000000000000001"
                     .parse::<Address>()
                     .unwrap(),
-                token: "0x0000000000000000000000000000000000000002"
+                token_address: "0x0000000000000000000000000000000000000002"
                     .parse::<Address>()
                     .unwrap(),
                 amount: "10".parse::<BigUint>().unwrap(),
@@ -217,7 +217,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000002"
+            token_address: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: "10".parse::<BigUint>().unwrap(),
@@ -242,7 +242,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000002"
+            token_address: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: "10".parse::<BigUint>().unwrap(),
@@ -254,7 +254,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000004"
+            token_address: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: "1000".parse::<BigUint>().unwrap(),
@@ -279,7 +279,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000002"
+            token_address: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: "10".parse::<BigUint>().unwrap(),
@@ -291,7 +291,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000004"
+            token_address: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: "1000".parse::<BigUint>().unwrap(),
@@ -303,7 +303,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000006"
+            token_address: "0x0000000000000000000000000000000000000006"
                 .parse::<Address>()
                 .unwrap(),
             amount: "100".parse::<BigUint>().unwrap(),
@@ -328,7 +328,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000002"
+            token_address: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: "10".parse::<BigUint>().unwrap(),
@@ -348,7 +348,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000002"
+            token_address: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: "10".parse::<BigUint>().unwrap(),
@@ -360,7 +360,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000004"
+            token_address: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: "1000".parse::<BigUint>().unwrap(),
@@ -381,7 +381,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000002"
+            token_address: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: "10".parse::<BigUint>().unwrap(),
@@ -393,7 +393,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000004"
+            token_address: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: "1000".parse::<BigUint>().unwrap(),
@@ -405,7 +405,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000006"
+            token_address: "0x0000000000000000000000000000000000000006"
                 .parse::<Address>()
                 .unwrap(),
             amount: "100".parse::<BigUint>().unwrap(),
@@ -429,7 +429,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000002"
+            token_address: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: "10".parse::<BigUint>().unwrap(),
@@ -441,7 +441,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000004"
+            token_address: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: "1000".parse::<BigUint>().unwrap(),
@@ -453,7 +453,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000006"
+            token_address: "0x0000000000000000000000000000000000000006"
                 .parse::<Address>()
                 .unwrap(),
             amount: "100".parse::<BigUint>().unwrap(),
@@ -465,7 +465,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000007"
                 .parse::<Address>()
                 .unwrap(),
-            token: "0x0000000000000000000000000000000000000008"
+            token_address: "0x0000000000000000000000000000000000000008"
                 .parse::<Address>()
                 .unwrap(),
             amount: "150".parse::<BigUint>().unwrap(),

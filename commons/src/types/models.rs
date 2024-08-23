@@ -80,12 +80,12 @@ pub struct Campaign {
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = rewards)]
-#[diesel(primary_key(chain_id, campaign_id, token))]
+#[diesel(primary_key(chain_id, campaign_id, token_address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Reward {
     pub chain_id: BigUint,
     pub campaign_id: Bytes32,
-    pub token: Address,
+    pub token_address: Address,
     pub amount: BigUint,
 }
 
@@ -96,7 +96,7 @@ impl Into<Claim> for Reward {
             chain_id: self.chain_id,
             campaign_id: self.campaign_id,
             account: Address::zero(),
-            token: self.token,
+            token_address: self.token_address,
             amount: self.amount,
         }
     }
@@ -125,13 +125,13 @@ impl Position {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = ongoing_reward_assignments)]
-#[diesel(primary_key(chain_id, campaign_id, account, token))]
+#[diesel(primary_key(chain_id, campaign_id, account, token_address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct OngoingRewardAssignment {
     pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub account: Address,
-    pub token: Address,
+    pub token_address: Address,
     pub amount: BigUint,
 }
 
@@ -142,7 +142,7 @@ impl Into<Claim> for OngoingRewardAssignment {
             chain_id: self.chain_id,
             campaign_id: self.campaign_id,
             account: self.account,
-            token: self.token,
+            token_address: self.token_address,
             amount: self.amount,
         }
     }
@@ -150,13 +150,13 @@ impl Into<Claim> for OngoingRewardAssignment {
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, AsChangeset, Debug, Clone, PartialEq)]
 #[diesel(table_name = claims)]
-#[diesel(primary_key(chain_id, campaign_id, account, token))]
+#[diesel(primary_key(chain_id, campaign_id, account, token_address))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct Claim {
     pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub account: Address,
-    pub token: Address,
+    pub token_address: Address,
     pub amount: BigUint,
 }
 

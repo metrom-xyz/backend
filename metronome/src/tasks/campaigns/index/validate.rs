@@ -110,7 +110,7 @@ pub async fn validate(
             .map(|reward| Reward {
                 chain_id: chain_id.clone(),
                 campaign_id: indexed_campaign.id,
-                token: reward.token,
+                token_address: reward.token,
                 amount: reward.amount,
             })
             .collect(),
@@ -161,7 +161,7 @@ fn mark_indexed_campaign_invalid(
             .map(|reward| Reward {
                 chain_id: chain_id.clone(),
                 campaign_id: campaign.id,
-                token: reward.token,
+                token_address: reward.token,
                 amount: reward.amount.clone(),
             })
             .collect(),

@@ -409,7 +409,7 @@ impl Db {
                                 ongoing_reward_assignments::chain_id,
                                 ongoing_reward_assignments::campaign_id,
                                 ongoing_reward_assignments::account,
-                                ongoing_reward_assignments::token,
+                                ongoing_reward_assignments::token_address,
                             ))
                             .do_update()
                             .set(
@@ -530,7 +530,7 @@ impl Db {
                                 claims::chain_id,
                                 claims::campaign_id,
                                 claims::account,
-                                claims::token,
+                                claims::token_address,
                             ))
                             .do_update()
                             .set(claims::amount.eq(excluded(claims::amount)))

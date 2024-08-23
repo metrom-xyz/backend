@@ -427,8 +427,8 @@ impl Db {
                 JOIN tokens t0 ON p.token0_address = t0.address
                 JOIN tokens t1 ON p.token1_address = t1.address
                 JOIN rewards r ON c.id = r.campaign_id
-                JOIN tokens rt ON r.token = rt.address
-                LEFT JOIN timed_price_measurements tpm ON r.token = tpm.token_address
+                JOIN tokens rt ON r.token_address = rt.address
+                LEFT JOIN timed_price_measurements tpm ON r.token_address = tpm.token_address
                 LEFT JOIN timed_tvl_measurements ttm ON p.address = ttm.pool_address
                 LEFT JOIN whitelists wl ON c.id = wl.campaign_id
                 LEFT JOIN blacklists bl ON c.id = bl.campaign_id;"
@@ -556,7 +556,7 @@ impl Db {
             .inner_join(
                 tokens::table.on(claims::chain_id
                     .eq(tokens::chain_id)
-                    .and(claims::token.eq(tokens::address))),
+                    .and(claims::token_address.eq(tokens::address))),
             )
             .filter(claims::account.eq(address))
             .select((Claim::as_select(), DbToken::as_select()))

@@ -32,10 +32,10 @@ diesel::table! {
 }
 
 diesel::table! {
-    claims (chain_id, campaign_id, token, account) {
+    claims (chain_id, campaign_id, token_address, account) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
-        token -> Bytea,
+        token_address -> Bytea,
         account -> Bytea,
         amount -> Numeric,
     }
@@ -50,10 +50,10 @@ diesel::table! {
 }
 
 diesel::table! {
-    ongoing_reward_assignments (chain_id, campaign_id, token, account) {
+    ongoing_reward_assignments (chain_id, campaign_id, token_address, account) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
-        token -> Bytea,
+        token_address -> Bytea,
         account -> Bytea,
         amount -> Numeric,
     }
@@ -85,10 +85,10 @@ diesel::table! {
 }
 
 diesel::table! {
-    rewards (chain_id, campaign_id, token) {
+    rewards (chain_id, campaign_id, token_address) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
-        token -> Bytea,
+        token_address -> Bytea,
         amount -> Numeric,
     }
 }

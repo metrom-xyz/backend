@@ -219,7 +219,7 @@ impl CampaignUpdatesProcessor {
                     chain_id: self.campaign.chain_id.clone(),
                     campaign_id: self.campaign.id,
                     account: Address::zero(),
-                    token: reward.token,
+                    token_address: reward.token_address,
                     amount: recoverable_amount,
                 });
             }
@@ -260,7 +260,8 @@ impl CampaignUpdatesProcessor {
                         let earned_reward = assignable_reward_amount.clone()
                             * liquidity_percentage.clone()
                             / MILLION_BU.clone();
-                        earning_position.increase_earning(recoverable_reward.token, earned_reward)
+                        earning_position
+                            .increase_earning(recoverable_reward.token_address, earned_reward)
                     }
                 }
             }
@@ -380,7 +381,7 @@ impl CampaignUpdatesProcessor {
                         chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id,
                         account: position.owner,
-                        token: reward_token,
+                        token_address: reward_token,
                         amount: BigUint::zero(),
                     });
                 assignment.amount += earned;
@@ -396,12 +397,12 @@ impl CampaignUpdatesProcessor {
                 let assignment = reward_assignments_by_lp
                     .entry(Address::zero())
                     .or_default()
-                    .entry(reward.token)
+                    .entry(reward.token_address)
                     .or_insert_with(|| OngoingRewardAssignment {
                         chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id,
                         account: Address::zero(),
-                        token: reward.token,
+                        token_address: reward.token_address,
                         amount: BigUint::zero(),
                     });
                 assignment.amount += recoverable;
@@ -473,7 +474,7 @@ mod test {
         let reward = Reward {
             chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
-            token: reward_token,
+            token_address: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
         };
         rewards.push(reward);
@@ -514,7 +515,7 @@ mod test {
         let first_reward_assignment = reward_assignments.first().unwrap();
         assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(first_reward_assignment.account, Address::zero());
-        assert_eq!(first_reward_assignment.token, reward_token);
+        assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
             first_reward_assignment.amount,
             "5000000000000000000".parse().unwrap()
@@ -523,7 +524,7 @@ mod test {
         let second_reward_assignment = reward_assignments.last().unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(second_reward_assignment.account, owner);
-        assert_eq!(second_reward_assignment.token, reward_token.clone());
+        assert_eq!(second_reward_assignment.token_address, reward_token.clone());
         assert_eq!(
             second_reward_assignment.amount,
             "5000000000000000000".parse().unwrap()
@@ -554,7 +555,7 @@ mod test {
         let reward = Reward {
             chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
-            token: reward_token,
+            token_address: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
         };
         rewards.push(reward);
@@ -614,7 +615,7 @@ mod test {
         let first_reward_assignment = reward_assignments.first().unwrap();
         assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(first_reward_assignment.account, first_owner);
-        assert_eq!(first_reward_assignment.token, reward_token);
+        assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
             first_reward_assignment.amount,
             "7500000000000000000".parse().unwrap()
@@ -623,7 +624,7 @@ mod test {
         let second_reward_assignment = reward_assignments.last().unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(second_reward_assignment.account, second_owner);
-        assert_eq!(second_reward_assignment.token, reward_token.clone());
+        assert_eq!(second_reward_assignment.token_address, reward_token.clone());
         assert_eq!(
             second_reward_assignment.amount,
             "2500000000000000000".parse().unwrap()
@@ -656,7 +657,7 @@ mod test {
         let reward_1 = Reward {
             chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
-            token: reward_token_1,
+            token_address: reward_token_1,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
         };
         rewards.push(reward_1);
@@ -667,7 +668,7 @@ mod test {
         let reward_2 = Reward {
             chain_id: chain_id.clone(),
             campaign_id: campaign.id.clone(),
-            token: reward_token_2,
+            token_address: reward_token_2,
             amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
         };
         rewards.push(reward_2);
@@ -725,7 +726,7 @@ mod test {
         reward_assignments.sort_by(|a, b| {
             let by_account = a.account.cmp(&b.account);
             if by_account == Ordering::Equal {
-                a.token.cmp(&b.token)
+                a.token_address.cmp(&b.token_address)
             } else {
                 by_account
             }
@@ -734,7 +735,7 @@ mod test {
         let first_reward_assignment = reward_assignments.get(0).unwrap();
         assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(first_reward_assignment.account, first_owner);
-        assert_eq!(first_reward_assignment.token, reward_token_1);
+        assert_eq!(first_reward_assignment.token_address, reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
             "7500000000000000000".parse().unwrap()
@@ -743,13 +744,13 @@ mod test {
         let second_reward_assignment = reward_assignments.get(1).unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(second_reward_assignment.account, first_owner);
-        assert_eq!(second_reward_assignment.token, reward_token_2);
+        assert_eq!(second_reward_assignment.token_address, reward_token_2);
         assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
 
         let third_reward_assignment = reward_assignments.get(2).unwrap();
         assert_eq!(third_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(third_reward_assignment.account, second_owner);
-        assert_eq!(third_reward_assignment.token, reward_token_1);
+        assert_eq!(third_reward_assignment.token_address, reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
             "2500000000000000000".parse().unwrap()
@@ -758,7 +759,7 @@ mod test {
         let fourth_reward_assignment = reward_assignments.get(3).unwrap();
         assert_eq!(fourth_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(fourth_reward_assignment.account, second_owner);
-        assert_eq!(fourth_reward_assignment.token, reward_token_2);
+        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
     }
 }
