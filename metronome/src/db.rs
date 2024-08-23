@@ -319,9 +319,21 @@ impl Db {
             .map_err(ReadDbError::Connect)?;
 
         campaigns::table
-            .inner_join(pools::table.on(campaigns::pool_address.eq(pools::address)))
-            .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
-            .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
+            .inner_join(
+                pools::table.on(campaigns::chain_id
+                    .eq(pools::chain_id)
+                    .and(campaigns::pool_address.eq(pools::address))),
+            )
+            .left_join(
+                whitelists::table.on(whitelists::chain_id
+                    .eq(campaigns::chain_id)
+                    .and(campaigns::id.eq(whitelists::campaign_id))),
+            )
+            .left_join(
+                blacklists::table.on(blacklists::chain_id
+                    .eq(campaigns::chain_id)
+                    .and(campaigns::id.eq(blacklists::campaign_id))),
+            )
             .filter(
                 campaigns::chain_id
                     .eq(chain_id)
