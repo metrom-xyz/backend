@@ -1,5 +1,3 @@
-use std::num::TryFromIntError;
-
 use chrono::Utc;
 use metrom_commons::{
     traits::ToPrimitive,
@@ -15,8 +13,6 @@ const SECONDS_IN_YEAR: f64 = (60 * 60 * 24 * 365) as f64;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetCampaignsQuery {
-    pub page_size: usize,
-    pub page_number: usize,
     pub asc: Option<bool>,
 }
 
@@ -63,44 +59,16 @@ pub struct CampaignInfoWithApr {
 #[serde(rename_all = "camelCase")]
 struct Response {
     pub campaigns: Vec<CampaignInfoWithApr>,
-    pub amount: u32,
 }
 
 pub async fn get_campaigns(
     call_context: CallContext,
     query: GetCampaignsQuery,
 ) -> Result<impl Reply, Rejection> {
-    if query.page_size == 0 || query.page_number < 1 || query.page_size > 20 {
-        return Err(warp::reject::custom(GenericRejection));
-    }
-
-    let page_size: i32 = query.page_size.try_into().map_err(|err| {
-        tracing::error!(
-            "Could not convert page size {} to i32: {:?}",
-            query.page_size,
-            err
-        );
-        warp::reject::custom(GenericRejection)
-    })?;
-
-    let page_number: i32 = query
-        .page_number
-        .try_into()
-        .map_err(|err: TryFromIntError| {
-            tracing::error!(
-                "Could not convert page number {} to i32: {:?}",
-                query.page_number,
-                err
-            );
-            warp::reject::custom(GenericRejection)
-        })?;
-
-    let (campaigns_amount, campaign_infos) = call_context
+    let campaign_infos = call_context
         .db
         .get_paginated_sorted_campaigns_data(
             call_context.stale_measurements_limit,
-            (page_number - 1) * page_size,
-            page_size,
             query.asc.unwrap_or(false),
         )
         .await
@@ -217,6 +185,5 @@ pub async fn get_campaigns(
 
     Ok(warp::reply::json(&Response {
         campaigns: campaign_infos_with_apr,
-        amount: campaigns_amount,
     }))
 }

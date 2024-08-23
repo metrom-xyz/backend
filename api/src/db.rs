@@ -6,11 +6,10 @@ use std::{
 
 use chrono::{NaiveDateTime, Utc};
 use diesel::{
-    dsl::count,
     pg::Pg,
     prelude::*,
     sql_query,
-    sql_types::{Array, Bytea, Integer, Nullable, Numeric, Text, Timestamp},
+    sql_types::{Array, Bytea, Nullable, Numeric, Text, Timestamp},
     SelectableHelper,
 };
 use diesel_async::{
@@ -24,7 +23,7 @@ use futures::FutureExt;
 use metrom_commons::{
     traits::ToPrimitive,
     types::{
-        db_schema::{campaigns, claims, merkle_trees, tokens},
+        db_schema::{claims, merkle_trees, tokens},
         Address, BigDecimal, BigUint, Bytes32, Claim, GetMerkleProofError, MerkleTree,
         Token as DbToken,
     },
@@ -345,22 +344,13 @@ impl Db {
     pub async fn get_paginated_sorted_campaigns_data(
         &self,
         stale_measurements_limit: Duration,
-        offset: i32,
-        limit: i32,
         asc: bool,
-    ) -> Result<(u32, Vec<CampaignInfo>), GetPaginatedSortedCampaignsDataError> {
+    ) -> Result<Vec<CampaignInfo>, GetPaginatedSortedCampaignsDataError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(GetPaginatedSortedCampaignsDataError::Connect)?;
-
-        let count = campaigns::table
-            .filter(campaigns::valid.eq(true))
-            .select(count(campaigns::id))
-            .first::<i64>(&mut connection)
-            .await
-            .map_err(GetPaginatedSortedCampaignsDataError::Fetch)? as u32;
 
         let order_direction = if asc { "ASC" } else { "DESC" };
 
@@ -380,21 +370,19 @@ impl Db {
                 FROM campaigns
                 WHERE valid = true
                 ORDER BY created_at {order_direction}
-                OFFSET $1
-                LIMIT $2
             ), timed_price_measurements AS (
                 SELECT DISTINCT ON (token_address) token_address,
                     price
                 FROM token_price_measurements
-                WHERE block_timestamp > $3
-                    AND block_timestamp <= $4
+                WHERE block_timestamp > $1
+                    AND block_timestamp <= $2
                 ORDER BY token_address, block_timestamp DESC
             ), timed_tvl_measurements AS (
                 SELECT DISTINCT ON (pool_address) pool_address,
                     tvl
                 FROM tvl_measurements
-                WHERE block_timestamp > $3
-                    AND block_timestamp <= $4
+                WHERE block_timestamp > $1
+                    AND block_timestamp <= $2
                 ORDER BY pool_address, block_timestamp DESC
             )
             SELECT
@@ -436,8 +424,6 @@ impl Db {
                 LEFT JOIN whitelists wl ON c.id = wl.campaign_id
                 LEFT JOIN blacklists bl ON c.id = bl.campaign_id;"
         ))
-        .bind::<Integer, _>(offset)
-        .bind::<Integer, _>(limit)
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .load::<RawCampaignInfo>(&mut connection)
@@ -539,10 +525,7 @@ impl Db {
             });
         }
 
-        Ok((
-            count,
-            campaigns.into_values().collect::<Vec<CampaignInfo>>(),
-        ))
+        Ok(campaigns.into_values().collect::<Vec<CampaignInfo>>())
     }
 
     pub async fn get_claim_infos(
