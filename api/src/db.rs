@@ -280,18 +280,19 @@ impl Db {
                     SELECT DISTINCT ON (pool_address) pool_address,
                         tvl 
                     FROM tvl_measurements
-                    WHERE block_timestamp > $1
-                        AND block_timestamp <= $2
-                        AND tvl >= $3
+                    WHERE chain_id = $1
+                        AND block_timestamp > $2
+                        AND block_timestamp <= $3
+                        AND tvl >= $4
                     ORDER BY pool_address, block_timestamp DESC
                 ) ltvl ON p.address = ltvl.pool_address
-            WHERE p.chain_id = $4 
+            WHERE p.chain_id = $1
                 AND p.amm = $5",
         )
+        .bind::<Numeric, _>(chain_id.clone())
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .bind::<Numeric, _>(min_tvl_usd)
-        .bind::<Numeric, _>(chain_id)
         .bind::<Text, _>(amm)
         .load::<RawPoolInfo>(&mut connection)
         .await
