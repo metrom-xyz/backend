@@ -1,7 +1,7 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    blacklists (campaign_id) {
+    blacklists (chain_id, campaign_id) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
         list -> Array<Bytea>,
@@ -136,7 +136,7 @@ diesel::table! {
 }
 
 diesel::table! {
-    whitelists (campaign_id) {
+    whitelists (chain_id, campaign_id) {
         chain_id -> Numeric,
         campaign_id -> Bytea,
         list -> Array<Bytea>,
