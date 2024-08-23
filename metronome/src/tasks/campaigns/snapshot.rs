@@ -36,6 +36,7 @@ pub enum SnapshotError<C: JsonRpcClient + 'static> {
 
 #[derive(Clone)]
 pub struct SnapshotCampaignsParams<C: JsonRpcClient + 'static> {
+    pub chain_id: BigUint,
     pub db: Db,
     pub data_manager_client: Arc<DataManagerClient>,
     pub tx_manager: Arc<TxManager<C>>,
@@ -50,7 +51,7 @@ pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
 
     let snapshottable_campaigns = params
         .db
-        .get_snapshottable_campaigns()
+        .get_snapshottable_campaigns(&params.chain_id)
         .await
         .map_err(SnapshotError::GetSnapshottableCampaigns)?;
 
@@ -68,6 +69,7 @@ pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
     for campaign in snapshottable_campaigns.into_iter() {
         join_set.spawn(snapshot_campaign(
             time,
+            params.chain_id.clone(),
             params.db.clone(),
             params.data_manager_client.clone(),
             campaign,
@@ -130,6 +132,7 @@ pub enum SnapshotCampaignError {
 
 async fn snapshot_campaign(
     time: NaiveDateTime,
+    chain_id: BigUint,
     db: Db,
     data_manager_client: Arc<DataManagerClient>,
     campaign: Campaign,
@@ -164,6 +167,7 @@ async fn snapshot_campaign(
     };
 
     let merkle_tree = MerkleTree {
+        chain_id,
         campaign_id: campaign.id,
         data: RawMerkleTree::from_claims(&claims)
             .map_err(SnapshotCampaignError::BuildMerkleTree)?,

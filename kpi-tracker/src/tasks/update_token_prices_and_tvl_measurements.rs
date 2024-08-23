@@ -6,7 +6,9 @@ use std::{
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
     traits::{ToPrimitive, Zero},
-    types::{Address, BigDecimal, LightBlock, TokenPriceMeasurement, TvlMeasurement, BD_0},
+    types::{
+        Address, BigDecimal, BigUint, LightBlock, TokenPriceMeasurement, TvlMeasurement, BD_0,
+    },
 };
 use thiserror::Error;
 
@@ -29,6 +31,7 @@ pub enum UpdateTokenPricesAndTvlMeasurementsError {
 
 #[allow(clippy::too_many_arguments)]
 pub async fn update_token_prices_and_tvl_measurements(
+    chain_id: BigUint,
     min_base_token_liquidity_usd: f64,
     max_measurements_range_seconds: i32,
     latest_valid_block: LightBlock,
@@ -67,6 +70,7 @@ pub async fn update_token_prices_and_tvl_measurements(
             .with_scale(PRICES_SCALE);
         if !tvl.is_zero() {
             tvl_measurements.push(TvlMeasurement {
+                chain_id: chain_id.clone(),
                 pool_address: pool.address,
                 block_number: latest_valid_block.number.clone(),
                 block_timestamp: latest_valid_block.timestamp,
@@ -78,7 +82,9 @@ pub async fn update_token_prices_and_tvl_measurements(
 
     let token_price_measurements = token_prices
         .into_iter()
+        .filter(|(_, price)| !price.is_zero())
         .map(|(token_address, price)| TokenPriceMeasurement {
+            chain_id: chain_id.clone(),
             token_address,
             block_number: latest_valid_block.number.clone(),
             block_timestamp: latest_valid_block.timestamp,
@@ -91,6 +97,7 @@ pub async fn update_token_prices_and_tvl_measurements(
     );
 
     db.advance_token_prices_and_tvl_measurements(
+        &chain_id,
         max_measurements_range_seconds,
         token_price_measurements,
         tvl_measurements,
@@ -110,11 +117,14 @@ async fn fetch_base_token_usd_prices(
     let fetched = defillama_client.fetch_prices(ids).await?;
 
     let mut prices = HashMap::new();
-    for (id, address) in base_tokens.iter() {
+    for (id, base_token) in base_tokens.iter() {
         if let Some(price) = fetched.get(id) {
-            prices.insert(*address, price.clone().with_scale(PRICES_SCALE));
+            prices.insert(base_token.address, price.clone().with_scale(PRICES_SCALE));
         } else {
-            tracing::error!("Could not fetch price for base token {}", address,);
+            tracing::error!(
+                "Could not fetch price for base token {}",
+                base_token.address  
+            );
         }
     }
 

@@ -1,8 +1,14 @@
 use metrom_commons::types::{Address, BigUint, GenericRejection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetWhitelistedRewardTokensQuery {
+    pub chain_id: BigUint,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,9 +32,20 @@ pub struct WhitelistedRewardTokens {
 // blockchain and here
 pub async fn get_whitelisted_reward_tokens(
     call_context: CallContext,
+    query: GetWhitelistedRewardTokensQuery,
 ) -> Result<impl Reply, Rejection> {
-    let whitelisted_tokens = call_context
-        .metrom_subgraph_client
+    let subgraph_client = call_context
+        .metrom_subgraph_clients
+        .get(&query.chain_id)
+        .ok_or_else(|| {
+            tracing::error!(
+                "Could not find Metrom subgraph client for chain id {}",
+                query.chain_id
+            );
+            warp::reject::custom(GenericRejection)
+        })?;
+
+    let whitelisted_tokens = subgraph_client
         .fetch_whitelisted_reward_tokens()
         .await
         .map_err(|err| {

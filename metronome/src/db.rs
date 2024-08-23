@@ -163,14 +163,21 @@ impl Db {
             .map_err(WriteDbError::Write)
     }
 
-    pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError> {
+    pub async fn get_checkpoint(
+        &self,
+        chain_id: &BigUint,
+    ) -> Result<Option<Checkpoint>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
         checkpoints::table
-            .find(CAMPAIGNS_CHECKPOINT_ID)
+            .filter(
+                checkpoints::chain_id
+                    .eq(chain_id)
+                    .and(checkpoints::id.eq(CAMPAIGNS_CHECKPOINT_ID.clone())),
+            )
             .select(Checkpoint::as_select())
             .first(&mut connection)
             .await
@@ -178,21 +185,32 @@ impl Db {
             .map_err(ReadDbError::Fetch)
     }
 
-    pub async fn valid_pool_exists(&self, pool_address: &Address) -> Result<bool, ReadDbError> {
+    pub async fn valid_pool_exists(
+        &self,
+        chain_id: &BigUint,
+        pool_address: &Address,
+    ) -> Result<bool, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
             .map_err(ReadDbError::Connect)?;
 
-        diesel::select(exists(pools::table.filter(pools::address.eq(pool_address))))
-            .get_result(&mut connection)
-            .await
-            .map_err(ReadDbError::Fetch)
+        diesel::select(exists(
+            pools::table.filter(
+                pools::chain_id
+                    .eq(chain_id)
+                    .and(pools::address.eq(pool_address)),
+            ),
+        ))
+        .get_result(&mut connection)
+        .await
+        .map_err(ReadDbError::Fetch)
     }
 
     pub async fn advance_indexing(
         &self,
+        chain_id: &BigUint,
         checkpoint_block: &BigUint,
         indexed_campaigns: Vec<IndexedCampaign>,
     ) -> Result<(usize, usize), WriteDbError> {
@@ -269,10 +287,11 @@ impl Db {
 
                     diesel::insert_into(checkpoints::table)
                         .values((
-                            checkpoints::id.eq(CAMPAIGNS_CHECKPOINT_ID),
+                            checkpoints::chain_id.eq(chain_id),
+                            checkpoints::id.eq(CAMPAIGNS_CHECKPOINT_ID.clone()),
                             checkpoints::block_number.eq(checkpoint_block),
                         ))
-                        .on_conflict(checkpoints::id)
+                        .on_conflict((checkpoints::chain_id, checkpoints::id))
                         .do_update()
                         .set(checkpoints::block_number.eq(excluded(checkpoints::block_number)))
                         .execute(tx_connection)
@@ -290,6 +309,7 @@ impl Db {
 
     pub async fn get_processable_campaigns(
         &self,
+        chain_id: &BigUint,
         update_time: &NaiveDateTime,
     ) -> Result<Vec<(Campaign, String, Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
         let mut connection = self
@@ -303,8 +323,9 @@ impl Db {
             .left_join(whitelists::table.on(campaigns::id.eq(whitelists::campaign_id)))
             .left_join(blacklists::table.on(campaigns::id.eq(blacklists::campaign_id)))
             .filter(
-                campaigns::valid
-                    .eq(true)
+                campaigns::chain_id
+                    .eq(chain_id)
+                    .and(campaigns::valid.eq(true))
                     .and(campaigns::from.le(update_time))
                     .and(
                         campaigns::updated_at
@@ -334,7 +355,11 @@ impl Db {
             .map_err(ReadDbError::Connect)?;
 
         rewards::table
-            .filter(rewards::campaign_id.eq(&campaign.id))
+            .filter(
+                rewards::chain_id
+                    .eq(&campaign.chain_id)
+                    .and(rewards::campaign_id.eq(&campaign.id)),
+            )
             .select(Reward::as_select())
             .load(&mut connection)
             .await
@@ -352,7 +377,11 @@ impl Db {
             .map_err(ReadDbError::Connect)?;
 
         positions::table
-            .filter(positions::campaign_id.eq(&campaign.id))
+            .filter(
+                positions::chain_id
+                    .eq(&campaign.chain_id)
+                    .and(positions::campaign_id.eq(&campaign.id)),
+            )
             .select(Position::as_select())
             .load(&mut connection)
             .await
@@ -377,9 +406,10 @@ impl Db {
                         diesel::insert_into(ongoing_reward_assignments::table)
                             .values(updated_ongoing_reward_assignments)
                             .on_conflict((
+                                ongoing_reward_assignments::chain_id,
                                 ongoing_reward_assignments::campaign_id,
                                 ongoing_reward_assignments::account,
-                                ongoing_reward_assignments::token,
+                                ongoing_reward_assignments::token_address,
                             ))
                             .do_update()
                             .set(
@@ -394,7 +424,11 @@ impl Db {
                     for updated_positions in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
                         diesel::insert_into(positions::table)
                             .values(updated_positions)
-                            .on_conflict((positions::campaign_id, positions::id))
+                            .on_conflict((
+                                positions::chain_id,
+                                positions::campaign_id,
+                                positions::id,
+                            ))
                             .do_update()
                             .set(positions::liquidity.eq(excluded(positions::liquidity)))
                             .execute(tx_connection)
@@ -402,7 +436,11 @@ impl Db {
                     }
 
                     diesel::update(campaigns::table)
-                        .filter(campaigns::id.eq(&campaign.id))
+                        .filter(
+                            campaigns::chain_id
+                                .eq(&campaign.chain_id)
+                                .and(campaigns::id.eq(&campaign.id)),
+                        )
                         .set((
                             campaigns::updated_at.eq(&campaign.updated_at),
                             campaigns::tick.eq(&campaign.tick),
@@ -418,7 +456,10 @@ impl Db {
             .map_err(WriteDbError::Write)
     }
 
-    pub async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError> {
+    pub async fn get_snapshottable_campaigns(
+        &self,
+        chain_id: &BigUint,
+    ) -> Result<Vec<Campaign>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -427,17 +468,19 @@ impl Db {
 
         campaigns::table
             .filter(
-                (campaigns::valid
-                    .eq(true)
-                    .and(campaigns::updated_at.is_not_null())
-                    .and(
-                        campaigns::snapshotted_at
-                            .is_null()
-                            .or(campaigns::snapshotted_at.lt(campaigns::to.nullable())),
-                    ))
-                .or(campaigns::valid
-                    .eq(false)
-                    .and(campaigns::snapshotted_at.is_null())),
+                campaigns::chain_id.eq(chain_id).and(
+                    (campaigns::valid
+                        .eq(true)
+                        .and(campaigns::updated_at.is_not_null())
+                        .and(
+                            campaigns::snapshotted_at
+                                .is_null()
+                                .or(campaigns::snapshotted_at.lt(campaigns::to.nullable())),
+                        ))
+                    .or(campaigns::valid
+                        .eq(false)
+                        .and(campaigns::snapshotted_at.is_null())),
+                ),
             )
             .select(Campaign::as_select())
             .load(&mut connection)
@@ -456,7 +499,11 @@ impl Db {
             .map_err(ReadDbError::Connect)?;
 
         ongoing_reward_assignments::table
-            .filter(ongoing_reward_assignments::campaign_id.eq(&campaign.id))
+            .filter(
+                ongoing_reward_assignments::chain_id
+                    .eq(&campaign.chain_id)
+                    .and(ongoing_reward_assignments::campaign_id.eq(&campaign.id)),
+            )
             .select(OngoingRewardAssignment::as_select())
             .load(&mut connection)
             .await
@@ -479,7 +526,12 @@ impl Db {
                     for updated_claims in updated_claims.chunks(RECORDS_CHUNK_SIZE) {
                         diesel::insert_into(claims::table)
                             .values(updated_claims)
-                            .on_conflict((claims::campaign_id, claims::account, claims::token))
+                            .on_conflict((
+                                claims::chain_id,
+                                claims::campaign_id,
+                                claims::account,
+                                claims::token_address,
+                            ))
                             .do_update()
                             .set(claims::amount.eq(excluded(claims::amount)))
                             .execute(tx_connection)
@@ -489,7 +541,7 @@ impl Db {
                     if let Some(merkle_tree) = merkle_tree {
                         diesel::insert_into(merkle_trees::table)
                             .values(&merkle_tree)
-                            .on_conflict(merkle_trees::campaign_id)
+                            .on_conflict((merkle_trees::chain_id, merkle_trees::campaign_id))
                             .do_update()
                             .set(merkle_trees::data.eq(&merkle_tree.data))
                             .execute(tx_connection)
@@ -498,7 +550,11 @@ impl Db {
 
                     let invalid_campaign_snapshotted_at = Some(snapshot_time);
                     diesel::update(campaigns::table)
-                        .filter(campaigns::id.eq(&campaign.id))
+                        .filter(
+                            campaigns::chain_id
+                                .eq(&campaign.chain_id)
+                                .and(campaigns::id.eq(&campaign.id)),
+                        )
                         .set(campaigns::snapshotted_at.eq(if campaign.valid {
                             &campaign.updated_at
                         } else {
@@ -513,7 +569,14 @@ impl Db {
                             // assignments
 
                             diesel::delete(ongoing_reward_assignments::table)
-                                .filter(ongoing_reward_assignments::campaign_id.eq(&campaign.id))
+                                .filter(
+                                    ongoing_reward_assignments::chain_id
+                                        .eq(&campaign.chain_id)
+                                        .and(
+                                            ongoing_reward_assignments::campaign_id
+                                                .eq(&campaign.id),
+                                        ),
+                                )
                                 .execute(tx_connection)
                                 .await?;
                         }
@@ -527,7 +590,10 @@ impl Db {
             .map_err(WriteDbError::Write)
     }
 
-    pub async fn get_transactions_sorted_by_nonce(&self) -> Result<Vec<Transaction>, ReadDbError> {
+    pub async fn get_transactions_sorted_by_nonce(
+        &self,
+        chain_id: &BigUint,
+    ) -> Result<Vec<Transaction>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -535,6 +601,7 @@ impl Db {
             .map_err(ReadDbError::Connect)?;
 
         transactions::table
+            .filter(transactions::chain_id.eq(chain_id))
             .select(Transaction::as_select())
             .order_by(transactions::nonce.asc())
             .load(&mut connection)
@@ -544,6 +611,7 @@ impl Db {
 
     pub async fn update_transactions(
         &self,
+        chain_id: &BigUint,
         deletable_transaction_hashes: Vec<Bytes32>,
         updated_transaction: Option<UpdatedTransaction>,
     ) -> Result<(), WriteDbError> {
@@ -554,15 +622,22 @@ impl Db {
             .transaction(move |tx_connection| {
                 async move {
                     diesel::delete(
-                        transactions::table
-                            .filter(transactions::hash.eq_any(deletable_transaction_hashes)),
+                        transactions::table.filter(
+                            transactions::chain_id
+                                .eq(chain_id)
+                                .and(transactions::hash.eq_any(deletable_transaction_hashes)),
+                        ),
                     )
                     .execute(tx_connection)
                     .await?;
 
                     if let Some(updated_transaction) = updated_transaction {
                         diesel::update(transactions::table)
-                            .filter(transactions::hash.eq(updated_transaction.old_hash))
+                            .filter(
+                                transactions::chain_id
+                                    .eq(chain_id)
+                                    .and(transactions::hash.eq(updated_transaction.old_hash)),
+                            )
                             .set((
                                 transactions::hash.eq(updated_transaction.new_hash),
                                 transactions::body.eq(updated_transaction.new_body),
@@ -580,7 +655,10 @@ impl Db {
             .map_err(WriteDbError::Write)
     }
 
-    pub async fn get_max_transactions_nonce(&self) -> Result<Option<i32>, ReadDbError> {
+    pub async fn get_max_transactions_nonce(
+        &self,
+        chain_id: &BigUint,
+    ) -> Result<Option<i32>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -588,6 +666,7 @@ impl Db {
             .map_err(ReadDbError::Connect)?;
 
         transactions::table
+            .filter(transactions::chain_id.eq(chain_id))
             .select(max(transactions::nonce))
             .first::<Option<i32>>(&mut connection)
             .await
@@ -624,21 +703,27 @@ mockall::mock! {
             tokens: Vec<Token>
         ) -> Result<(), WriteDbError>;
 
-        pub async fn get_checkpoint(&self) -> Result<Option<Checkpoint>, ReadDbError>;
+        pub async fn get_checkpoint(
+            &self,
+            chain_id: &BigUint
+        ) -> Result<Option<Checkpoint>, ReadDbError>;
 
         pub async fn valid_pool_exists(
             &self,
+            chain_id: &BigUint,
             pool_address: &Address,
         ) -> Result<bool, ReadDbError>;
 
         pub async fn advance_indexing(
             &self,
+            chain_id: &BigUint,
             checkpoint_block: &BigUint,
             indexed_campaigns: Vec<IndexedCampaign>,
         ) -> Result<(usize, usize), WriteDbError>;
 
         pub async fn get_processable_campaigns(
             &self,
+            chain_id: &BigUint,
             update_time: &NaiveDateTime,
         ) -> Result<Vec<(Campaign, String, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
 
@@ -659,7 +744,10 @@ mockall::mock! {
             updated_ongoing_reward_assignments: &[OngoingRewardAssignment],
         ) -> Result<(), WriteDbError>;
 
-        pub async fn get_snapshottable_campaigns(&self) -> Result<Vec<Campaign>, ReadDbError>;
+        pub async fn get_snapshottable_campaigns(
+            &self,
+            chain_id: &BigUint
+        ) -> Result<Vec<Campaign>, ReadDbError>;
 
         pub async fn get_campaign_ongoing_reward_assignments(
             &self,
@@ -674,15 +762,22 @@ mockall::mock! {
             merkle_tree: Option<MerkleTree>,
         ) -> Result<(), WriteDbError>;
 
-        pub async fn get_transactions_sorted_by_nonce(&self) -> Result<Vec<Transaction>, ReadDbError>;
+        pub async fn get_transactions_sorted_by_nonce(
+            &self,
+            chain_id: &BigUint
+        ) -> Result<Vec<Transaction>, ReadDbError>;
 
         pub async fn update_transactions(
             &self,
+            chain_id: &BigUint,
             deletable_transaction_hashes: Vec<Bytes32>,
             updated_transaction: Option<UpdatedTransaction>,
         ) -> Result<(), WriteDbError>;
 
-        pub async fn get_max_transactions_nonce(&self) -> Result<Option<i32>, ReadDbError>;
+        pub async fn get_max_transactions_nonce(
+            &self,
+            chain_id: &BigUint
+        ) -> Result<Option<i32>, ReadDbError>;
 
         pub async fn insert_transaction(
             &self,

@@ -4,7 +4,7 @@ use std::{
 };
 
 use futures::stream::{FuturesUnordered, StreamExt};
-use metrom_commons::types::{LightBlock, Pool, Token};
+use metrom_commons::types::{BigUint, LightBlock, Pool, Token};
 use thiserror::Error;
 
 use crate::{
@@ -22,6 +22,7 @@ pub enum UpdateTokensAndPoolsError {
 }
 
 pub async fn update_tokens_and_pools(
+    chain_id: BigUint,
     db: Db,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
     base_tokens: Arc<BaseTokens>,
@@ -30,7 +31,7 @@ pub async fn update_tokens_and_pools(
 
     tracing::info!("Fetching pools by AMM");
     let (block, pools_fetched, pools_by_amm) =
-        fetch_pools_across_amms(&amm_subgraph_clients, base_tokens)
+        fetch_pools_across_amms(&amm_subgraph_clients, base_tokens.clone())
             .await
             .map_err(UpdateTokensAndPoolsError::FetchPoolsAcrossAmms)?;
     tracing::info!(
@@ -41,6 +42,21 @@ pub async fn update_tokens_and_pools(
 
     let mut tokens = HashMap::new();
     let mut pools = vec![];
+
+    // always make sure base tokens are in the database, even if no pair with them is present
+    for (_, base_token) in base_tokens.iter() {
+        tokens.insert(
+            base_token.address,
+            Token {
+                chain_id: chain_id.clone(),
+                address: base_token.address,
+                symbol: base_token.symbol.clone(),
+                name: base_token.name.clone(),
+                decimals: base_token.decimals.clone(),
+            },
+        );
+    }
+
     let mut out = vec![];
     for (amm, amm_pools) in pools_by_amm.into_iter() {
         for amm_pool in amm_pools.into_iter() {
@@ -52,6 +68,7 @@ pub async fn update_tokens_and_pools(
                 name.truncate(64);
 
                 entry.insert(Token {
+                    chain_id: chain_id.clone(),
                     address: amm_pool.token0.address,
                     symbol,
                     name,
@@ -67,6 +84,7 @@ pub async fn update_tokens_and_pools(
                 name.truncate(64);
 
                 entry.insert(Token {
+                    chain_id: chain_id.clone(),
                     address: amm_pool.token1.address,
                     symbol,
                     name,
@@ -75,6 +93,7 @@ pub async fn update_tokens_and_pools(
             }
 
             pools.push(Pool {
+                chain_id: chain_id.clone(),
                 address: amm_pool.address,
                 amm: amm.clone(),
                 token0_address: amm_pool.token0.address,
@@ -113,7 +132,15 @@ async fn fetch_pools_across_amms(
     let block_number = block.number.clone();
     let mut futures = amm_subgraph_clients
         .iter()
-        .map(|client| client.fetch_pools(&block_number, base_tokens.values().collect()))
+        .map(|client| {
+            client.fetch_pools(
+                &block_number,
+                base_tokens
+                    .values()
+                    .map(|base_token| &base_token.address)
+                    .collect(),
+            )
+        })
         .collect::<FuturesUnordered<_>>();
 
     let mut pools_fetched = 0;

@@ -28,6 +28,7 @@ pub enum IndexCampaignsError {
 
 #[tracing::instrument(skip_all)]
 pub async fn index_campaigns(
+    chain_id: &BigUint,
     db: Db,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
@@ -36,7 +37,7 @@ pub async fn index_campaigns(
 ) -> Result<(), IndexCampaignsError> {
     tracing::info!("Indexing new campaigns");
 
-    let from_block = resolve_from_block(db.clone(), metrom_subgraph_client.clone())
+    let from_block = resolve_from_block(chain_id, db.clone(), metrom_subgraph_client.clone())
         .await
         .map_err(IndexCampaignsError::ResolveFromBlock)?;
 
@@ -54,6 +55,7 @@ pub async fn index_campaigns(
     let mut join_set = JoinSet::new();
     for indexed_campaign in indexed_campaigns.into_iter() {
         join_set.spawn(validate::validate(
+            chain_id.clone(),
             db.clone(),
             s3.clone(),
             data_manager_client.clone(),
@@ -75,7 +77,7 @@ pub async fn index_campaigns(
     }
 
     let (valid, invalid) = db
-        .advance_indexing(&to_block, indexed_campaigns)
+        .advance_indexing(chain_id, &to_block, indexed_campaigns)
         .await
         .map_err(IndexCampaignsError::Advance)?;
 
@@ -108,11 +110,12 @@ pub enum ResolveFromBlockError {
 }
 
 pub async fn resolve_from_block(
+    chain_id: &BigUint,
     db: Db,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
 ) -> Result<BigUint, ResolveFromBlockError> {
     let checkpoint = db
-        .get_checkpoint()
+        .get_checkpoint(chain_id)
         .await
         .map_err(ResolveFromBlockError::GetCheckpoint)?;
 
@@ -152,12 +155,13 @@ mod test {
             cloned_db
                 .expect_get_checkpoint()
                 .times(1)
-                .return_once(|| Err(ReadDbError::Fetch(diesel::result::Error::NotFound)));
+                .return_once(|_| Err(ReadDbError::Fetch(diesel::result::Error::NotFound)));
 
             cloned_db
         });
 
         assert!(index_campaigns(
+            &"1".parse::<BigUint>().unwrap(),
             mocked_db,
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
@@ -178,6 +182,7 @@ mod test {
         let mocked_s3 = S3Client::default();
         let mut mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
         let mocked_data_manager = DataManagerClient::default();
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         let from_block = "1234".parse::<BigUint>().unwrap();
         let to_block = "12345".parse::<BigUint>().unwrap();
@@ -189,9 +194,10 @@ mod test {
             cloned_db
                 .expect_get_checkpoint()
                 .times(1)
-                .return_once(move || {
+                .return_once(move |chain_id| {
                     Ok(Some(Checkpoint {
-                        id: CAMPAIGNS_CHECKPOINT_ID,
+                        chain_id: chain_id.clone(),
+                        id: CAMPAIGNS_CHECKPOINT_ID.clone(),
                         block_number: mock_from_block,
                     }))
                 });
@@ -209,6 +215,7 @@ mod test {
             });
 
         assert!(index_campaigns(
+            &chain_id,
             mocked_db,
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
@@ -230,14 +237,15 @@ mod test {
     async fn test_resolve_from_block_db_error() {
         let mut mocked_db = Db::default();
         let mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         mocked_db
             .expect_get_checkpoint()
             .times(1)
-            .return_once(|| Err(ReadDbError::Fetch(diesel::result::Error::NotFound)));
+            .return_once(|_| Err(ReadDbError::Fetch(diesel::result::Error::NotFound)));
 
         assert!(
-            resolve_from_block(mocked_db, Arc::new(mocked_metrom_sugbraph_client))
+            resolve_from_block(&chain_id, mocked_db, Arc::new(mocked_metrom_sugbraph_client))
                 .await
                 .is_err_and(|err| matches!(
                     err,
@@ -250,13 +258,14 @@ mod test {
     async fn test_resolve_from_block_no_checkpoint() {
         let mut mocked_db = Db::default();
         let mut mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         let expected_from_block = "1234".parse::<BigUint>().unwrap();
 
         mocked_db
             .expect_get_checkpoint()
             .times(1)
-            .returning(|| Ok(None));
+            .returning(|_| Ok(None));
 
         let returned_from_block = LightBlock {
             number: expected_from_block.clone(),
@@ -268,9 +277,13 @@ mod test {
             .return_once(|| Ok(returned_from_block));
 
         assert_eq!(
-            resolve_from_block(mocked_db, Arc::new(mocked_metrom_sugbraph_client))
-                .await
-                .unwrap(),
+            resolve_from_block(
+                &chain_id,
+                mocked_db,
+                Arc::new(mocked_metrom_sugbraph_client)
+            )
+            .await
+            .unwrap(),
             expected_from_block,
         )
     }
@@ -279,22 +292,28 @@ mod test {
     async fn test_resolve_from_block_with_checkpoint() {
         let mut mocked_db = Db::default();
         let mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         let expected_from_block = "1234".parse::<BigUint>().unwrap();
 
         let checkpoint = Checkpoint {
-            id: CAMPAIGNS_CHECKPOINT_ID,
+            chain_id: chain_id.clone(),
+            id: CAMPAIGNS_CHECKPOINT_ID.clone(),
             block_number: expected_from_block.clone(),
         };
         mocked_db
             .expect_get_checkpoint()
             .times(1)
-            .return_once(|| Ok(Some(checkpoint)));
+            .return_once(|_| Ok(Some(checkpoint)));
 
         assert_eq!(
-            resolve_from_block(mocked_db, Arc::new(mocked_metrom_sugbraph_client))
-                .await
-                .unwrap(),
+            resolve_from_block(
+                &chain_id,
+                mocked_db,
+                Arc::new(mocked_metrom_sugbraph_client)
+            )
+            .await
+            .unwrap(),
             expected_from_block,
         )
     }

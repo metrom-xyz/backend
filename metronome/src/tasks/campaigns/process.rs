@@ -4,7 +4,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use chrono::NaiveDateTime;
 use futures::TryFutureExt;
-use metrom_commons::types::{Blacklist, Bytes32, Campaign, Position, Whitelist};
+use metrom_commons::types::{BigUint, Blacklist, Bytes32, Campaign, Position, Whitelist};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use updates_processor::{CampaignUpdatesProcessor, PeriodRewardPercentageError};
@@ -39,13 +39,14 @@ pub enum ProcessCampaignsError {
     fields(timestamp = %to_timestamp)
 )]
 pub async fn process_campaigns(
+    chain_id: &BigUint,
     db: Db,
     to_timestamp: NaiveDateTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
 ) -> Result<(), ProcessCampaignsError> {
     let processable_campaigns = db
-        .get_processable_campaigns(&to_timestamp)
+        .get_processable_campaigns(chain_id, &to_timestamp)
         .await
         .map_err(ProcessCampaignsError::GetProcessableCampaigns)?;
 

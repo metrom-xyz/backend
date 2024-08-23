@@ -86,6 +86,7 @@ pub async fn start() {
     let result = CronScheduler::start(
         config.update_schedule,
         UpdateParams {
+            chain_id: config.chain_id.clone(),
             db,
             min_base_token_liquidity_usd: config.min_base_token_liquidity_usd,
             max_measurements_range_seconds: config.max_measurements_range_seconds as i32,

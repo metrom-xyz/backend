@@ -1,4 +1,8 @@
-use std::{collections::HashMap, fs, io, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    time::Duration,
+};
 
 use chrono::{NaiveDateTime, Utc};
 use diesel::{
@@ -7,6 +11,7 @@ use diesel::{
     prelude::*,
     sql_query,
     sql_types::{Array, Bytea, Integer, Nullable, Numeric, Text, Timestamp},
+    SelectableHelper,
 };
 use diesel_async::{
     pooled_connection::{
@@ -19,8 +24,9 @@ use futures::FutureExt;
 use metrom_commons::{
     traits::ToPrimitive,
     types::{
-        db_schema::{campaigns, claims, merkle_trees},
-        Address, BigDecimal, BigUint, Bytes32, Claim, MerkleTree,
+        db_schema::{campaigns, claims, merkle_trees, tokens},
+        Address, BigDecimal, BigUint, Bytes32, Claim, GetMerkleProofError, MerkleTree,
+        Token as DbToken,
     },
 };
 use native_tls::{Certificate, TlsConnector};
@@ -28,17 +34,11 @@ use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
 use crate::{
-    types::{CampaignInfo, DbConfig, PoolInfo, PoolInfoWithAmm, RewardWithUsdPrice, Token},
+    types::{
+        CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, RewardWithUsdPrice, Token,
+    },
     utils::{humanize_token_amount, HumanizeTokenAmountError},
 };
-
-#[derive(Error, Debug)]
-pub enum ReadDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] PoolError),
-    #[error("Could not fetch entities from the database")]
-    Fetch(#[source] diesel::result::Error),
-}
 
 #[derive(Error, Debug)]
 pub enum GetPoolInfosError {
@@ -60,6 +60,8 @@ pub enum GetPaginatedSortedCampaignsDataError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
+    #[error("Could not convert chain id {0} to u32")]
+    ConvertChainId(BigUint),
     #[error("Could not convert pool fee {0} to f64")]
     ConvertPoolFee(BigDecimal),
     #[error("Could not convert pool TVL {0} to f64")]
@@ -73,11 +75,21 @@ pub enum GetPaginatedSortedCampaignsDataError {
 }
 
 #[derive(Error, Debug)]
-pub enum GetClaimsDataInChainByAddressError {
-    #[error("Could not read database data")]
-    Read(#[source] ReadDbError),
+pub enum GetClaimInfosError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("Could not convert token decimals {0} to u32")]
+    ConvertTokenDecimals(BigUint),
+    #[error("Could not humanize claim amount")]
+    HumanizeRewardAmount(#[source] HumanizeTokenAmountError),
+    #[error("Could not convert chain id {0} to u32")]
+    ConvertChainId(BigUint),
     #[error("Could not find Merkle tree for campaign with id {0}")]
     NoMerkleTree(Bytes32),
+    #[error("Could not get Merkle tree inclusion proof for claim on campaign with id {0}")]
+    Proof(Bytes32, #[source] GetMerkleProofError),
 }
 
 #[derive(Error, Debug)]
@@ -97,6 +109,8 @@ pub enum ConnectError {
 #[derive(Debug, QueryableByName)]
 #[diesel(check_for_backend(Pg))]
 pub struct RawCampaignInfo {
+    #[diesel(sql_type = Numeric)]
+    pub chain_id: BigUint,
     #[diesel(sql_type = Bytea)]
     pub id: Bytes32,
     #[diesel(sql_type = Timestamp)]
@@ -353,6 +367,7 @@ impl Db {
         let raw_campaign_infos = sql_query(format!(
             "WITH paginated_campaigns AS (
                 SELECT
+                    chain_id,
                     id,
                     \"from\",
                     \"to\",
@@ -380,6 +395,7 @@ impl Db {
                 ORDER BY pool_address, block_timestamp DESC
             )
             SELECT
+                c.chain_id,
                 c.id,
                 c.from,
                 c.to,
@@ -411,8 +427,8 @@ impl Db {
                 JOIN tokens t0 ON p.token0_address = t0.address
                 JOIN tokens t1 ON p.token1_address = t1.address
                 JOIN rewards r ON c.id = r.campaign_id
-                JOIN tokens rt ON r.token = rt.address
-                LEFT JOIN timed_price_measurements tpm ON r.token = tpm.token_address
+                JOIN tokens rt ON r.token_address = rt.address
+                LEFT JOIN timed_price_measurements tpm ON r.token_address = tpm.token_address
                 LEFT JOIN timed_tvl_measurements ttm ON p.address = ttm.pool_address
                 LEFT JOIN whitelists wl ON c.id = wl.campaign_id
                 LEFT JOIN blacklists bl ON c.id = bl.campaign_id;"
@@ -427,6 +443,12 @@ impl Db {
 
         let mut campaigns = HashMap::new();
         for raw_campaign_info in raw_campaign_infos.into_iter() {
+            let chain_id = raw_campaign_info.chain_id.clone().to_u32().ok_or(
+                GetPaginatedSortedCampaignsDataError::ConvertChainId(
+                    raw_campaign_info.chain_id.clone(),
+                ),
+            )?;
+
             let pool_fee = raw_campaign_info.pool_fee.clone().to_f64().ok_or(
                 GetPaginatedSortedCampaignsDataError::ConvertPoolFee(raw_campaign_info.pool_fee),
             )?;
@@ -473,6 +495,7 @@ impl Db {
             let entry = campaigns
                 .entry(raw_campaign_info.id)
                 .or_insert_with(|| CampaignInfo {
+                    chain_id,
                     id: raw_campaign_info.id,
                     from: raw_campaign_info.from.and_utc().timestamp(),
                     to: raw_campaign_info.to.and_utc().timestamp(),
@@ -519,43 +542,41 @@ impl Db {
         ))
     }
 
-    pub async fn get_claims_data(
+    pub async fn get_claim_infos(
         &self,
         address: &Address,
-    ) -> Result<Vec<(MerkleTree, Vec<Claim>)>, GetClaimsDataInChainByAddressError> {
+    ) -> Result<Vec<ClaimInfo>, GetClaimInfosError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
-            .map_err(ReadDbError::Connect)
-            .map_err(GetClaimsDataInChainByAddressError::Read)?;
+            .map_err(GetClaimInfosError::Connect)?;
 
-        let user_claims: Vec<Claim> = claims::table
+        let claims_and_tokens: Vec<(Claim, DbToken)> = claims::table
+            .inner_join(
+                tokens::table.on(claims::chain_id
+                    .eq(tokens::chain_id)
+                    .and(claims::token_address.eq(tokens::address))),
+            )
             .filter(claims::account.eq(address))
-            .select(Claim::as_select())
+            .select((Claim::as_select(), DbToken::as_select()))
             .load(&mut connection)
             .await
-            .map_err(ReadDbError::Fetch)
-            .map_err(GetClaimsDataInChainByAddressError::Read)?;
+            .map_err(GetClaimInfosError::Fetch)?;
 
-        let claims_by_campaign_id = user_claims.into_iter().fold(
-            HashMap::<Bytes32, Vec<Claim>>::new(),
-            |mut map, user_claim| {
-                let entry = map.entry(user_claim.campaign_id).or_default();
-                entry.push(user_claim);
-                map
-            },
-        );
+        let campaign_ids = claims_and_tokens
+            .iter()
+            .map(|(claim, _)| claim.campaign_id)
+            .collect::<HashSet<Bytes32>>();
 
         let merkle_trees: Vec<MerkleTree> = merkle_trees::table
-            .filter(merkle_trees::campaign_id.eq_any(claims_by_campaign_id.keys()))
+            .filter(merkle_trees::campaign_id.eq_any(campaign_ids))
             .select(MerkleTree::as_select())
             .load(&mut connection)
             .await
-            .map_err(ReadDbError::Fetch)
-            .map_err(GetClaimsDataInChainByAddressError::Read)?;
+            .map_err(GetClaimInfosError::Fetch)?;
 
-        let mut merkle_trees_by_campaign_id = merkle_trees.into_iter().fold(
+        let merkle_trees_by_campaign_id = merkle_trees.into_iter().fold(
             HashMap::<Bytes32, MerkleTree>::new(),
             |mut map, merkle_tree| {
                 map.insert(merkle_tree.campaign_id, merkle_tree);
@@ -563,18 +584,46 @@ impl Db {
             },
         );
 
-        let mut out = vec![];
-        for (campaign_id, claims) in claims_by_campaign_id.into_iter() {
-            let merkle_tree = merkle_trees_by_campaign_id.remove(&campaign_id);
-            if let Some(merkle_tree) = merkle_tree {
-                out.push((merkle_tree, claims));
-            } else {
-                return Err(GetClaimsDataInChainByAddressError::NoMerkleTree(
-                    campaign_id,
-                ));
-            }
+        let mut claim_infos = vec![];
+        for (claim, token) in claims_and_tokens.into_iter() {
+            let decimals = token
+                .decimals
+                .clone()
+                .to_u32()
+                .ok_or(GetClaimInfosError::ConvertTokenDecimals(token.decimals))?;
+
+            let amount = humanize_token_amount(claim.amount.clone(), decimals)
+                .map_err(GetClaimInfosError::HumanizeRewardAmount)?;
+
+            let chain_id = claim
+                .chain_id
+                .clone()
+                .to_u32()
+                .ok_or(GetClaimInfosError::ConvertChainId(claim.chain_id.clone()))?;
+
+            let merkle_tree = merkle_trees_by_campaign_id
+                .get(&claim.campaign_id)
+                .ok_or(GetClaimInfosError::NoMerkleTree(claim.campaign_id))?;
+            let proof = merkle_tree
+                .data
+                .proof(&claim)
+                .map_err(|err| GetClaimInfosError::Proof(claim.campaign_id, err))?;
+
+            claim_infos.push(ClaimInfo {
+                chain_id,
+                campaign_id: claim.campaign_id,
+                account: claim.account,
+                token: Token {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    decimals,
+                },
+                amount,
+                proof,
+            });
         }
 
-        Ok(out)
+        Ok(claim_infos)
     }
 }

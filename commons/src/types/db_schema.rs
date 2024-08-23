@@ -1,14 +1,16 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    blacklists (campaign_id) {
+    blacklists (chain_id, campaign_id) {
+        chain_id -> Numeric,
         campaign_id -> Bytea,
         list -> Array<Bytea>,
     }
 }
 
 diesel::table! {
-    campaigns (id) {
+    campaigns (chain_id, id) {
+        chain_id -> Numeric,
         id -> Bytea,
         from -> Timestamp,
         to -> Timestamp,
@@ -22,39 +24,44 @@ diesel::table! {
 }
 
 diesel::table! {
-    checkpoints (id) {
-        id -> Int4,
+    checkpoints (chain_id, id) {
+        chain_id -> Numeric,
+        id -> Numeric,
         block_number -> Numeric,
     }
 }
 
 diesel::table! {
-    claims (campaign_id, token, account) {
+    claims (chain_id, campaign_id, token_address, account) {
+        chain_id -> Numeric,
         campaign_id -> Bytea,
-        token -> Bytea,
+        token_address -> Bytea,
         account -> Bytea,
         amount -> Numeric,
     }
 }
 
 diesel::table! {
-    merkle_trees (campaign_id) {
+    merkle_trees (chain_id, campaign_id) {
+        chain_id -> Numeric,
         campaign_id -> Bytea,
         data -> Bytea,
     }
 }
 
 diesel::table! {
-    ongoing_reward_assignments (campaign_id, token, account) {
+    ongoing_reward_assignments (chain_id, campaign_id, token_address, account) {
+        chain_id -> Numeric,
         campaign_id -> Bytea,
-        token -> Bytea,
+        token_address -> Bytea,
         account -> Bytea,
         amount -> Numeric,
     }
 }
 
 diesel::table! {
-    pools (address) {
+    pools (chain_id, address) {
+        chain_id -> Numeric,
         address -> Bytea,
         #[max_length = 32]
         amm -> Varchar,
@@ -65,7 +72,8 @@ diesel::table! {
 }
 
 diesel::table! {
-    positions (campaign_id, id) {
+    positions (chain_id, campaign_id, id) {
+        chain_id -> Numeric,
         campaign_id -> Bytea,
         id -> Bytea,
         owner -> Bytea,
@@ -77,15 +85,17 @@ diesel::table! {
 }
 
 diesel::table! {
-    rewards (campaign_id, token) {
+    rewards (chain_id, campaign_id, token_address) {
+        chain_id -> Numeric,
         campaign_id -> Bytea,
-        token -> Bytea,
+        token_address -> Bytea,
         amount -> Numeric,
     }
 }
 
 diesel::table! {
-    token_price_measurements (token_address, block_number, block_timestamp) {
+    token_price_measurements (chain_id, token_address, block_number, block_timestamp) {
+        chain_id -> Numeric,
         token_address -> Bytea,
         block_number -> Numeric,
         block_timestamp -> Timestamp,
@@ -94,7 +104,8 @@ diesel::table! {
 }
 
 diesel::table! {
-    tokens (address) {
+    tokens (chain_id, address) {
+        chain_id -> Numeric,
         address -> Bytea,
         decimals -> Numeric,
         #[max_length = 64]
@@ -105,7 +116,8 @@ diesel::table! {
 }
 
 diesel::table! {
-    transactions (hash) {
+    transactions (chain_id, hash) {
+        chain_id -> Numeric,
         hash -> Bytea,
         nonce -> Int4,
         body -> Jsonb,
@@ -114,7 +126,8 @@ diesel::table! {
 }
 
 diesel::table! {
-    tvl_measurements (pool_address, block_number, block_timestamp) {
+    tvl_measurements (chain_id, pool_address, block_number, block_timestamp) {
+        chain_id -> Numeric,
         pool_address -> Bytea,
         block_number -> Numeric,
         block_timestamp -> Timestamp,
@@ -123,24 +136,12 @@ diesel::table! {
 }
 
 diesel::table! {
-    whitelists (campaign_id) {
+    whitelists (chain_id, campaign_id) {
+        chain_id -> Numeric,
         campaign_id -> Bytea,
         list -> Array<Bytea>,
     }
 }
-
-diesel::joinable!(blacklists -> campaigns (campaign_id));
-diesel::joinable!(campaigns -> pools (pool_address));
-diesel::joinable!(claims -> campaigns (campaign_id));
-diesel::joinable!(claims -> tokens (token));
-diesel::joinable!(merkle_trees -> campaigns (campaign_id));
-diesel::joinable!(ongoing_reward_assignments -> campaigns (campaign_id));
-diesel::joinable!(positions -> campaigns (campaign_id));
-diesel::joinable!(rewards -> campaigns (campaign_id));
-diesel::joinable!(rewards -> tokens (token));
-diesel::joinable!(token_price_measurements -> tokens (token_address));
-diesel::joinable!(tvl_measurements -> pools (pool_address));
-diesel::joinable!(whitelists -> campaigns (campaign_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     blacklists,

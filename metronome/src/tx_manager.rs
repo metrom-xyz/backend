@@ -10,7 +10,7 @@ use ethers::{
 use futures::FutureExt;
 use metrom_commons::{
     cron_scheduler::{CronScheduler, StartTaskError, TaskError},
-    types::{Bytes32, Transaction, Tx},
+    types::{BigUint, Bytes32, Transaction, Tx},
 };
 use thiserror::Error;
 use tokio::{sync::Mutex, task::JoinHandle};
@@ -60,6 +60,7 @@ pub enum SendTransactionsError<C: JsonRpcClient + 'static> {
 
 pub struct TxManager<C: JsonRpcClient + 'static> {
     state_lock: Arc<Mutex<()>>,
+    chain_id: BigUint,
     db: Db,
     updater_client: MetromSigner<C>,
     metrom_contract: Arc<MetromContract<C>>,
@@ -70,6 +71,7 @@ pub struct TxManager<C: JsonRpcClient + 'static> {
 
 impl<C: JsonRpcClient + 'static> TxManager<C> {
     pub fn new(
+        chain_id: BigUint,
         db: Db,
         updater_client: MetromSigner<C>,
         metrom_contract: Arc<MetromContract<C>>,
@@ -79,6 +81,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
     ) -> Self {
         Self {
             state_lock: Arc::new(Mutex::new(())),
+            chain_id,
             db,
             updater_client,
             metrom_contract,
@@ -113,7 +116,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
         let transactions = self
             .db
-            .get_transactions_sorted_by_nonce()
+            .get_transactions_sorted_by_nonce(&self.chain_id)
             .await
             .map_err(RefreshTransactionsError::GetTransactions)?;
 
@@ -250,7 +253,11 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
         if !deletable_transaction_hashes.is_empty() || updated_transaction.is_some() {
             self.db
-                .update_transactions(deletable_transaction_hashes, updated_transaction)
+                .update_transactions(
+                    &self.chain_id,
+                    deletable_transaction_hashes,
+                    updated_transaction,
+                )
                 .await
                 .map_err(RefreshTransactionsError::UpdateDb)?;
         }
@@ -266,7 +273,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
         let mut nonce: i32 = if let Some(nonce) = self
             .db
-            .get_max_transactions_nonce()
+            .get_max_transactions_nonce(&self.chain_id)
             .await
             .map_err(SendTransactionsError::GetDatabaseNonce)?
         {
@@ -303,6 +310,7 @@ impl<C: JsonRpcClient + 'static> TxManager<C> {
 
             self.db
                 .insert_transaction(Transaction {
+                    chain_id: self.chain_id.clone(),
                     hash: Bytes32(sent_tx.tx_hash().0),
                     nonce,
                     body: Tx(raw_transaction.into()),
@@ -380,9 +388,10 @@ mod test {
 
         db.expect_get_transactions_sorted_by_nonce()
             .times(1)
-            .return_once(|| Ok(vec![]));
+            .return_once(|_| Ok(vec![]));
 
         let manager = TxManager::new(
+            "1".parse::<BigUint>().unwrap(),
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -409,6 +418,7 @@ mod test {
         client.push_response(MockResponse::Error(json_rpc_error.clone()));
 
         let manager = TxManager::new(
+            "1".parse::<BigUint>().unwrap(),
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -431,6 +441,7 @@ mod test {
         let (provider, client) = Provider::mocked();
         let provider = Arc::new(provider);
         let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         // get receipt
         let json_rpc_error = JsonRpcError {
@@ -448,8 +459,9 @@ mod test {
         let tx_hash = Bytes32(H256::random().0);
         db.expect_get_transactions_sorted_by_nonce()
             .times(1)
-            .return_once(move || {
+            .return_once(move |chain_id| {
                 Ok(vec![Transaction {
+                    chain_id: chain_id.clone(),
                     hash: tx_hash.clone(),
                     nonce: 1,
                     body: Tx(TransactionRequest {
@@ -462,6 +474,7 @@ mod test {
         db.expect_update_transactions().never();
 
         let manager = TxManager::new(
+            chain_id,
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -479,6 +492,7 @@ mod test {
         let (provider, client) = Provider::mocked();
         let provider = Arc::new(provider);
         let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         // second get receipt fails
         let json_rpc_error = JsonRpcError {
@@ -507,9 +521,10 @@ mod test {
 
         db.expect_get_transactions_sorted_by_nonce()
             .times(1)
-            .return_once(move || {
+            .return_once(move |chain_id| {
                 Ok(vec![
                     Transaction {
+                        chain_id: chain_id.clone(),
                         hash: tx_hash,
                         nonce: 0,
                         body: Tx(TransactionRequest {
@@ -518,6 +533,7 @@ mod test {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                     Transaction {
+                        chain_id: chain_id.clone(),
                         hash: Bytes32(H256::random().0),
                         nonce: 1,
                         body: Tx(TransactionRequest {
@@ -530,15 +546,16 @@ mod test {
 
         db.expect_update_transactions()
             .times(1)
-            .withf(move |deletable_hashes, updated| {
+            .withf(move |_, deletable_hashes, updated| {
                 assert_eq!(deletable_hashes.len(), 1);
                 assert_eq!(*deletable_hashes.first().unwrap(), tx_hash);
                 assert!(updated.is_none());
                 true
             })
-            .return_once(move |_, _| Ok(()));
+            .return_once(move |_, _, _| Ok(()));
 
         let manager = TxManager::new(
+            chain_id,
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -557,6 +574,7 @@ mod test {
         let provider = Arc::new(provider);
         let metrom_contract = Metrom::new(Address::random().0, provider.clone());
         let min_confirmations = 10;
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         // get receipt succeeds and marks the tx as confirmed on-chain at block 1
         client.push_response(MockResponse::Value(
@@ -576,8 +594,9 @@ mod test {
         let tx_hash = Bytes32(H256::random().0);
         db.expect_get_transactions_sorted_by_nonce()
             .times(1)
-            .return_once(move || {
+            .return_once(move |chain_id| {
                 Ok(vec![Transaction {
+                    chain_id: chain_id.clone(),
                     hash: tx_hash.clone(),
                     nonce: 1,
                     body: Tx(TransactionRequest {
@@ -589,6 +608,7 @@ mod test {
         db.expect_update_transactions().never();
 
         let manager = TxManager::new(
+            chain_id,
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -607,6 +627,7 @@ mod test {
         let provider = Arc::new(provider);
         let metrom_contract = Metrom::new(Address::random().0, provider.clone());
         let min_confirmations = 10;
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         // get receipt succeeds and marks the tx as confirmed on-chain at block 1
         client.push_response(MockResponse::Value(
@@ -626,8 +647,9 @@ mod test {
         let tx_hash = Bytes32(H256::random().0);
         db.expect_get_transactions_sorted_by_nonce()
             .times(1)
-            .return_once(move || {
+            .return_once(move |chain_id| {
                 Ok(vec![Transaction {
+                    chain_id: chain_id.clone(),
                     hash: tx_hash.clone(),
                     nonce: 1,
                     body: Tx(TransactionRequest {
@@ -639,15 +661,16 @@ mod test {
 
         db.expect_update_transactions()
             .times(1)
-            .withf(move |deletable_hashes, updated| {
+            .withf(move |_, deletable_hashes, updated| {
                 assert!(updated.is_none());
                 assert_eq!(deletable_hashes.len(), 1);
                 assert_eq!(*deletable_hashes.first().unwrap(), tx_hash);
                 true
             })
-            .return_once(move |_, _| Ok(()));
+            .return_once(move |_, _, _| Ok(()));
 
         let manager = TxManager::new(
+            chain_id,
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -665,6 +688,7 @@ mod test {
         let (provider, client) = Provider::mocked();
         let provider = Arc::new(provider);
         let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         // mock the the bumped gas price tx send (by returning its hash)
         let bumped_second_tx_hash = Bytes32(H256::random().0);
@@ -696,9 +720,10 @@ mod test {
         let second_initial_gas_price = U256::from_dec_str("1000000000").unwrap();
         db.expect_get_transactions_sorted_by_nonce()
             .times(1)
-            .return_once(move || {
+            .return_once(move |chain_id| {
                 Ok(vec![
                     Transaction {
+                        chain_id: chain_id.clone(),
                         hash: first_hash.clone(),
                         nonce: 0,
                         body: Tx(TransactionRequest {
@@ -707,6 +732,7 @@ mod test {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                     Transaction {
+                        chain_id: chain_id.clone(),
                         hash: second_hash.clone(),
                         nonce: 1,
                         body: Tx(TransactionRequest {
@@ -716,6 +742,7 @@ mod test {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                     Transaction {
+                        chain_id: chain_id.clone(),
                         hash: Bytes32(H256::random().0),
                         nonce: 1,
                         body: Tx(TransactionRequest {
@@ -728,7 +755,7 @@ mod test {
 
         db.expect_update_transactions()
             .times(1)
-            .withf(move |deletable_hashes, updated| {
+            .withf(move |_, deletable_hashes, updated| {
                 assert_eq!(deletable_hashes.len(), 1);
                 assert_eq!(*deletable_hashes.first().unwrap(), first_hash);
                 let updated = updated.as_ref().unwrap();
@@ -740,9 +767,10 @@ mod test {
                 );
                 true
             })
-            .return_once(move |_, _| Ok(()));
+            .return_once(move |_, _, _| Ok(()));
 
         let manager = TxManager::new(
+            chain_id,
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -760,6 +788,7 @@ mod test {
         let (provider, client) = Provider::mocked();
         let provider = Arc::new(provider);
         let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         // get receipt succeeds but returns none (tx not confirmed scenario)
         client.push_response(MockResponse::Value(
@@ -774,8 +803,9 @@ mod test {
         let first_hash = Bytes32(H256::random().0);
         db.expect_get_transactions_sorted_by_nonce()
             .times(1)
-            .return_once(move || {
+            .return_once(move |chain_id| {
                 Ok(vec![Transaction {
+                    chain_id: chain_id.clone(),
                     hash: first_hash.clone(),
                     nonce: 0,
                     body: Tx(TransactionRequest {
@@ -788,6 +818,7 @@ mod test {
         db.expect_update_transactions().never();
 
         let manager = TxManager::new(
+            chain_id,
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),
@@ -805,6 +836,7 @@ mod test {
         let (provider, client) = Provider::mocked();
         let provider = Arc::new(provider);
         let metrom_contract = Metrom::new(Address::random().0, provider.clone());
+        let chain_id = "1".parse::<BigUint>().unwrap();
 
         // mock the tx send by returning its hash
         let sent_tx_hash = Bytes32(H256::random().0);
@@ -838,7 +870,7 @@ mod test {
 
         db.expect_get_max_transactions_nonce()
             .times(1)
-            .return_once(move || Ok(Some(2i32)));
+            .return_once(move |_| Ok(Some(2i32)));
 
         db.expect_insert_transaction()
             .times(1)
@@ -852,6 +884,7 @@ mod test {
             .return_once(move |_| Ok(()));
 
         TxManager::new(
+            chain_id,
             db,
             get_signer(provider.clone()),
             Arc::new(metrom_contract),

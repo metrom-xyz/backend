@@ -88,12 +88,13 @@ async fn get_config() -> Config {
 }
 
 fn get_amm_subgraph_clients(
+    chain_id: BigUint,
     config: HashMap<String, String>,
 ) -> HashMap<String, Arc<AmmSubgraphClient>> {
     let mut amm_subgraph_clients = HashMap::with_capacity(config.len());
 
     for (amm, url) in config.into_iter() {
-        let client = AmmSubgraphClient::new(url.clone())
+        let client = AmmSubgraphClient::new(chain_id.clone(), url.clone())
             .map(Arc::new)
             .unwrap_or_else(|_| {
                 panic!("Could not build AMM subgraph client for {amm} with URL {url}")
@@ -109,7 +110,10 @@ pub async fn start() {
 
     let config = get_config().await;
 
-    let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(config.metronome.subgraphs.amms));
+    let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(
+        config.metronome.chain_id.clone(),
+        config.metronome.subgraphs.amms,
+    ));
 
     let data_manager_client =
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
@@ -185,6 +189,7 @@ pub async fn start() {
             .tokens
             .iter()
             .map(|token| Token {
+                chain_id: config.metronome.chain_id.clone(),
                 address: token.address,
                 symbol: token.symbol.clone(),
                 name: token.name.clone(),
@@ -198,6 +203,7 @@ pub async fn start() {
     let mut tasks = FuturesUnordered::new();
 
     let tx_manager = Arc::new(TxManager::new(
+        config.metronome.chain_id.clone(),
         db.clone(),
         updater_client,
         metrom_contract.clone(),
@@ -215,6 +221,7 @@ pub async fn start() {
     let snapshot_campaigns_task = CronScheduler::new(
         config.metronome.snapshot_schedule,
         Arc::new(SnapshotCampaignsParams {
+            chain_id: config.metronome.chain_id.clone(),
             db: db.clone(),
             data_manager_client: data_manager_client.clone(),
             tx_manager: tx_manager.clone(),
@@ -240,6 +247,7 @@ pub async fn start() {
         CronScheduler::start(
             config.metronome.update_schedule,
             UpdateCampaignsParams {
+                chain_id: config.metronome.chain_id.clone(),
                 db: db.clone(),
                 s3: s3.clone(),
                 data_manager_client: data_manager_client.clone(),

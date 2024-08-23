@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use metrom_commons::clients::defillama::DefiLlamaClient;
+use metrom_commons::{clients::defillama::DefiLlamaClient, types::BigUint};
 use thiserror::Error;
 
 use crate::{commons::BaseTokens, db::Db, subgraph::AmmSubgraphClient};
@@ -22,6 +22,7 @@ pub enum UpdateError {
 
 #[derive(Clone)]
 pub struct UpdateParams {
+    pub chain_id: BigUint,
     pub db: Db,
     pub base_tokens: Arc<BaseTokens>,
     pub min_base_token_liquidity_usd: f64,
@@ -35,6 +36,7 @@ pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
     tracing::info!("Updating");
 
     let (block, pools) = update_tokens_and_pools(
+        params.chain_id.clone(),
         params.db.clone(),
         params.amm_subgraph_clients.clone(),
         params.base_tokens.clone(),
@@ -43,6 +45,7 @@ pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
     .map_err(UpdateError::UpdateTokensAndPools)?;
 
     update_token_prices_and_tvl_measurements(
+        params.chain_id.clone(),
         params.min_base_token_liquidity_usd,
         params.max_measurements_range_seconds,
         block,

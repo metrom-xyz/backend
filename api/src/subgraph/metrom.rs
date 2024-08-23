@@ -1,6 +1,4 @@
-use std::collections::{HashMap, HashSet};
-
-use cynic::{QueryBuilder, QueryFragment, QueryVariables};
+use cynic::{QueryBuilder, QueryFragment};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     types::{Address, BigUint, Token},
@@ -33,24 +31,6 @@ struct WhitelistedRewardTokenQuery {
     whitelisted_reward_tokens: Vec<WhitelistedRewardToken>,
 }
 
-// erc20 tokens query structs
-
-#[derive(QueryVariables, Debug)]
-struct Erc20TokensVariables {
-    addresses: Option<Vec<Address>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "metrom-subgraph",
-    graphql_type = "Query",
-    variables = "Erc20TokensVariables"
-)]
-struct Erc20TokensQuery {
-    #[arguments(where: { id_in: $addresses })]
-    tokens: Vec<SubgraphToken>,
-}
-
 pub struct SubgraphWhitelistedRewardToken {
     pub token: Token,
     pub minimum_rate: BigUint,
@@ -62,21 +42,20 @@ pub enum FetchWhitelistedRewardTokensError {
     Query(#[source] SubgraphQueryError),
 }
 
-#[derive(Error, Debug)]
-pub enum FetchErc20TokensError {
-    #[error("An error occurred when executing the subgraph query")]
-    Query(#[source] SubgraphQueryError),
+pub struct MetromSubgraphClient {
+    chain_id: BigUint,
+    inner: SubgraphClient,
 }
 
-pub struct MetromSubgraphClient(SubgraphClient);
-
 impl MetromSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(Self(SubgraphClient::new(
-            url,
-            SUBGRAPH_TIMEOUT,
-            SUBGRAPH_MAX_RPS,
-        )?))
+    pub fn new<U: reqwest::IntoUrl>(
+        chain_id: BigUint,
+        url: U,
+    ) -> Result<Self, SubgraphClientError> {
+        Ok(Self {
+            chain_id,
+            inner: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
+        })
     }
 
     #[tracing::instrument(skip_all)]
@@ -84,7 +63,7 @@ impl MetromSubgraphClient {
         &self,
     ) -> Result<Vec<SubgraphWhitelistedRewardToken>, FetchWhitelistedRewardTokensError> {
         let response = self
-            .0
+            .inner
             .query(WhitelistedRewardTokenQuery::build(()))
             .await
             .map_err(FetchWhitelistedRewardTokensError::Query)?
@@ -94,6 +73,7 @@ impl MetromSubgraphClient {
         for data in response.into_iter() {
             whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
                 token: Token {
+                    chain_id: self.chain_id.clone(),
                     address: data.token.id,
                     symbol: data.token.symbol,
                     name: data.token.name,
@@ -104,38 +84,5 @@ impl MetromSubgraphClient {
         }
 
         Ok(whitelisted_reward_tokens)
-    }
-
-    #[tracing::instrument(skip_all)]
-    pub async fn fetch_erc20_tokens(
-        &self,
-        addresses: HashSet<Address>,
-    ) -> Result<HashMap<Address, Token>, FetchErc20TokensError> {
-        if addresses.is_empty() {
-            return Ok(HashMap::new());
-        }
-
-        let response = self
-            .0
-            .query(Erc20TokensQuery::build(Erc20TokensVariables {
-                addresses: Some(addresses.into_iter().collect()),
-            }))
-            .await
-            .map_err(FetchErc20TokensError::Query)?;
-
-        let mut out = HashMap::new();
-        for token in response.tokens.into_iter() {
-            out.insert(
-                token.id,
-                Token {
-                    address: token.id,
-                    decimals: token.decimals,
-                    name: token.name,
-                    symbol: token.symbol,
-                },
-            );
-        }
-
-        Ok(out)
     }
 }

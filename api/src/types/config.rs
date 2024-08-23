@@ -1,5 +1,6 @@
-use std::net::IpAddr;
+use std::{collections::HashMap, net::IpAddr};
 
+use metrom_commons::types::BigUint;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -10,7 +11,7 @@ pub struct DbConfig {
 
 #[derive(Debug, Deserialize)]
 pub struct SubgraphsConfig {
-    pub metrom: String,
+    pub metrom: HashMap<BigUint, String>,
 }
 
 #[derive(Debug, Deserialize)]
