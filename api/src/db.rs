@@ -248,6 +248,7 @@ impl Db {
 
     pub async fn get_pool_infos(
         &self,
+        chain_id: BigUint,
         amm: String,
         stale_measurements_limit: Duration,
         min_tvl_usd: BigDecimal,
@@ -285,11 +286,13 @@ impl Db {
                         AND tvl >= $3
                     ORDER BY pool_address, block_timestamp DESC
                 ) ltvl ON p.address = ltvl.pool_address
-            WHERE p.amm = $4",
+            WHERE p.chain_id = $4 
+                AND p.amm = $5",
         )
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .bind::<Numeric, _>(min_tvl_usd)
+        .bind::<Numeric, _>(chain_id)
         .bind::<Text, _>(amm)
         .load::<RawPoolInfo>(&mut connection)
         .await

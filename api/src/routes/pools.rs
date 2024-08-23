@@ -1,4 +1,4 @@
-use metrom_commons::types::{BigDecimal, GenericRejection};
+use metrom_commons::types::{BigDecimal, BigUint, GenericRejection};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -7,6 +7,7 @@ use crate::types::{CallContext, PoolInfo};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetPoolsQuery {
+    pub chain_id: BigUint,
     pub amm: String,
 }
 
@@ -24,6 +25,7 @@ pub async fn get_pools(
     let pools = call_context
         .db
         .get_pool_infos(
+            query.chain_id,
             query.amm,
             call_context.stale_measurements_limit,
             min_tvl_usd,
