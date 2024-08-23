@@ -274,17 +274,20 @@ impl Db {
                 t1.name AS token1_name,
                 t1.decimals AS token1_decimals
             FROM pools p
-                JOIN tokens t0 ON p.token0_address = t0.address
-                JOIN tokens t1 ON p.token1_address = t1.address
+                JOIN tokens t0 ON p.chain_id = t0.chain_id
+                AND p.token0_address = t0.address
+                JOIN tokens t1 ON p.chain_id = t1.chain_id
+                AND p.token1_address = t1.address
                 JOIN (
                     SELECT DISTINCT ON (pool_address) pool_address,
-                        tvl 
+                        tvl
                     FROM tvl_measurements
                     WHERE chain_id = $1
                         AND block_timestamp > $2
                         AND block_timestamp <= $3
                         AND tvl >= $4
-                    ORDER BY pool_address, block_timestamp DESC
+                    ORDER BY pool_address,
+                        block_timestamp DESC
                 ) ltvl ON p.address = ltvl.pool_address
             WHERE p.chain_id = $1
                 AND p.amm = $5",
@@ -360,8 +363,7 @@ impl Db {
 
         let raw_campaign_infos = sql_query(format!(
             "WITH paginated_campaigns AS (
-                SELECT
-                    chain_id,
+                SELECT chain_id,
                     id,
                     \"from\",
                     \"to\",
@@ -371,23 +373,28 @@ impl Db {
                 FROM campaigns
                 WHERE valid = true
                 ORDER BY created_at {order_direction}
-            ), timed_price_measurements AS (
+            ),
+            timed_price_measurements AS (
                 SELECT DISTINCT ON (token_address) token_address,
+                    chain_id,
                     price
                 FROM token_price_measurements
                 WHERE block_timestamp > $1
                     AND block_timestamp <= $2
-                ORDER BY token_address, block_timestamp DESC
-            ), timed_tvl_measurements AS (
+                ORDER BY token_address,
+                    block_timestamp DESC
+            ),
+            timed_tvl_measurements AS (
                 SELECT DISTINCT ON (pool_address) pool_address,
+                    chain_id,
                     tvl
                 FROM tvl_measurements
                 WHERE block_timestamp > $1
                     AND block_timestamp <= $2
-                ORDER BY pool_address, block_timestamp DESC
+                ORDER BY pool_address,
+                    block_timestamp DESC
             )
-            SELECT
-                c.chain_id,
+            SELECT c.chain_id,
                 c.id,
                 c.from,
                 c.to,
@@ -413,17 +420,25 @@ impl Db {
                 ttm.tvl AS pool_usd_tvl,
                 wl.list as whitelist,
                 bl.list as blacklist
-            FROM
-                paginated_campaigns c
-                JOIN pools p ON c.pool_address = p.address
-                JOIN tokens t0 ON p.token0_address = t0.address
-                JOIN tokens t1 ON p.token1_address = t1.address
-                JOIN rewards r ON c.id = r.campaign_id
-                JOIN tokens rt ON r.token_address = rt.address
-                LEFT JOIN timed_price_measurements tpm ON r.token_address = tpm.token_address
-                LEFT JOIN timed_tvl_measurements ttm ON p.address = ttm.pool_address
-                LEFT JOIN whitelists wl ON c.id = wl.campaign_id
-                LEFT JOIN blacklists bl ON c.id = bl.campaign_id;"
+            FROM paginated_campaigns c
+                JOIN pools p ON c.chain_id = p.chain_id
+                AND c.pool_address = p.address
+                JOIN tokens t0 ON p.chain_id = t0.chain_id
+                AND p.token0_address = t0.address
+                JOIN tokens t1 ON p.chain_id = t1.chain_id
+                AND p.token1_address = t1.address
+                JOIN rewards r ON r.chain_id = c.chain_id
+                AND c.id = r.campaign_id
+                JOIN tokens rt ON r.chain_id = rt.chain_id
+                AND r.token_address = rt.address
+                LEFT JOIN timed_price_measurements tpm ON r.chain_id = tpm.chain_id
+                AND r.token_address = tpm.token_address
+                LEFT JOIN timed_tvl_measurements ttm ON p.chain_id = ttm.chain_id
+                AND p.address = ttm.pool_address
+                LEFT JOIN whitelists wl ON c.chain_id = wl.chain_id
+                AND c.id = wl.campaign_id
+                LEFT JOIN blacklists bl ON c.chain_id = bl.chain_id
+                AND c.id = bl.campaign_id;"
         ))
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
