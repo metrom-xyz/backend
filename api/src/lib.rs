@@ -7,7 +7,9 @@ mod utils;
 use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 
 use metrom_commons::types::BigDecimal;
-use routes::whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery;
+use routes::{
+    campaigns::GetCampaignQuery, whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery,
+};
 use subgraph::MetromSubgraphClient;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 use types::Config;
@@ -15,7 +17,7 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    routes::{campaigns::GetCampaignsQuery, claims::GetClaimsQuery, pools::GetPoolsQuery},
+    routes::{claims::GetClaimsQuery, pools::GetPoolsQuery},
     types::CallContext,
 };
 
@@ -115,8 +117,15 @@ pub async fn start() {
         .and(warp::path("campaigns"))
         .and(warp::path::end())
         .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetCampaignsQuery>())
         .and_then(routes::campaigns::get_campaigns);
+
+    let cloned_call_context = call_context.clone();
+    let get_campaign = warp::get()
+        .and(warp::path("campaign"))
+        .and(warp::path::end())
+        .and(warp::any().map(move || cloned_call_context.clone()))
+        .and(warp::query::<GetCampaignQuery>())
+        .and_then(routes::campaigns::get_campaign);
 
     let cloned_call_context = call_context.clone();
     let get_whitelisted_reward_token = warp::get()
@@ -129,6 +138,7 @@ pub async fn start() {
     warp::serve(
         get_claims
             .or(get_campaigns)
+            .or(get_campaign)
             .or(get_pools)
             .or(get_whitelisted_reward_token)
             .with(cors),

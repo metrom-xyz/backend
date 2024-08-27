@@ -55,23 +55,25 @@ pub enum GetPoolInfosError {
 }
 
 #[derive(Error, Debug)]
-pub enum GetPaginatedSortedCampaignsDataError {
+pub enum GetPaginatedSortedCampaignsInfoError {
     #[error("Could not get database connection")]
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-    #[error("Could not convert chain id {0} to u32")]
-    ConvertChainId(BigUint),
-    #[error("Could not convert pool fee {0} to f64")]
-    ConvertPoolFee(BigDecimal),
-    #[error("Could not convert pool TVL {0} to f64")]
-    ConvertPoolTvl(BigDecimal),
-    #[error("Could not convert token decimals {0} to u32")]
-    ConvertTokenDecimals(BigUint),
-    #[error("Could not convert USD price {0} to f64")]
-    ConvertUsdPrice(BigDecimal),
-    #[error("Could not humanize reward amount")]
-    HumanizeRewardAmount(#[source] HumanizeTokenAmountError),
+    #[error("Could not process raw campaign info")]
+    ProcessRawCampaign(#[source] ProcessRawCampaignError),
+}
+
+#[derive(Error, Debug)]
+pub enum GetCampaignInfoError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("Could not process raw campaign info")]
+    ProcessRawCampaign(#[source] ProcessRawCampaignError),
+    #[error("Could not find campaign with id {0} in chain with id {1}")]
+    NotFound(Bytes32, BigUint),
 }
 
 #[derive(Error, Debug)]
@@ -373,18 +375,15 @@ impl Db {
         Ok(pool_infos)
     }
 
-    pub async fn get_paginated_sorted_campaigns_data(
+    pub async fn get_paginated_sorted_campaigns_info(
         &self,
         stale_measurements_limit: Duration,
-        asc: bool,
-    ) -> Result<Vec<CampaignInfo>, GetPaginatedSortedCampaignsDataError> {
+    ) -> Result<Vec<CampaignInfo>, GetPaginatedSortedCampaignsInfoError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
-            .map_err(GetPaginatedSortedCampaignsDataError::Connect)?;
-
-        let order_direction = if asc { "ASC" } else { "DESC" };
+            .map_err(GetPaginatedSortedCampaignsInfoError::Connect)?;
 
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
@@ -400,7 +399,6 @@ impl Db {
                     snapshotted_at
                 FROM campaigns
                 WHERE valid = true
-                ORDER BY created_at {order_direction}
             ),
             timed_price_measurements AS (
                 SELECT DISTINCT ON (token_address) token_address,
@@ -472,104 +470,114 @@ impl Db {
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .load::<RawCampaignInfo>(&mut connection)
         .await
-        .map_err(GetPaginatedSortedCampaignsDataError::Fetch)?;
+        .map_err(GetPaginatedSortedCampaignsInfoError::Fetch)?;
 
-        let mut campaigns = HashMap::new();
-        for raw_campaign_info in raw_campaign_infos.into_iter() {
-            let chain_id = raw_campaign_info.chain_id.clone().to_u32().ok_or(
-                GetPaginatedSortedCampaignsDataError::ConvertChainId(
-                    raw_campaign_info.chain_id.clone(),
-                ),
-            )?;
-
-            let pool_fee = raw_campaign_info.pool_fee.clone().to_f64().ok_or(
-                GetPaginatedSortedCampaignsDataError::ConvertPoolFee(raw_campaign_info.pool_fee),
-            )?;
-
-            let pool_usd_tvl = if let Some(pool_usd_tvl) = raw_campaign_info.pool_usd_tvl {
-                Some(pool_usd_tvl.clone().to_f64().ok_or(
-                    GetPaginatedSortedCampaignsDataError::ConvertPoolTvl(pool_usd_tvl),
-                )?)
-            } else {
-                None
-            };
-
-            let token0_decimals = raw_campaign_info.token0_decimals.clone().to_u32().ok_or(
-                GetPaginatedSortedCampaignsDataError::ConvertTokenDecimals(
-                    raw_campaign_info.token0_decimals,
-                ),
-            )?;
-
-            let token1_decimals = raw_campaign_info.token1_decimals.clone().to_u32().ok_or(
-                GetPaginatedSortedCampaignsDataError::ConvertTokenDecimals(
-                    raw_campaign_info.token1_decimals,
-                ),
-            )?;
-
-            let reward_decimals = raw_campaign_info.reward_decimals.clone().to_u32().ok_or(
-                GetPaginatedSortedCampaignsDataError::ConvertTokenDecimals(
-                    raw_campaign_info.reward_decimals,
-                ),
-            )?;
-
-            let reward_usd_price =
-                if let Some(reward_usd_price) = raw_campaign_info.reward_usd_price {
-                    Some(reward_usd_price.clone().to_f64().ok_or(
-                        GetPaginatedSortedCampaignsDataError::ConvertUsdPrice(reward_usd_price),
-                    )?)
-                } else {
-                    None
-                };
-
-            let reward_amount =
-                humanize_token_amount(raw_campaign_info.reward_amount, reward_decimals)
-                    .map_err(GetPaginatedSortedCampaignsDataError::HumanizeRewardAmount)?;
-
-            let entry = campaigns
-                .entry(raw_campaign_info.id)
-                .or_insert_with(|| CampaignInfo {
-                    chain_id,
-                    id: raw_campaign_info.id,
-                    from: raw_campaign_info.from.and_utc().timestamp(),
-                    to: raw_campaign_info.to.and_utc().timestamp(),
-                    created_at: raw_campaign_info.created_at.and_utc().timestamp(),
-                    snapshotted_at: raw_campaign_info
-                        .snapshotted_at
-                        .map(|ts| ts.and_utc().timestamp()),
-                    pool: PoolInfoWithAmm {
-                        address: raw_campaign_info.pool_address,
-                        amm: raw_campaign_info.amm,
-                        token0: Token {
-                            address: raw_campaign_info.token0_address,
-                            symbol: raw_campaign_info.token0_symbol,
-                            name: raw_campaign_info.token0_name,
-                            decimals: token0_decimals,
-                        },
-                        token1: Token {
-                            address: raw_campaign_info.token1_address,
-                            symbol: raw_campaign_info.token1_symbol,
-                            name: raw_campaign_info.token1_name,
-                            decimals: token1_decimals,
-                        },
-                        fee: pool_fee,
-                        tvl: pool_usd_tvl,
-                    },
-                    whitelist: raw_campaign_info.whitelist,
-                    blacklist: raw_campaign_info.blacklist,
-                    rewards: vec![],
-                });
-
-            entry.rewards.push(RewardWithUsdPrice {
-                address: raw_campaign_info.reward_address,
-                symbol: raw_campaign_info.reward_symbol,
-                name: raw_campaign_info.reward_name,
-                decimals: reward_decimals,
-                amount: reward_amount,
-                usd_price: reward_usd_price,
-            });
-        }
+        let campaigns = process_raw_campaigns(raw_campaign_infos)
+            .map_err(GetPaginatedSortedCampaignsInfoError::ProcessRawCampaign)?;
 
         Ok(campaigns.into_values().collect::<Vec<CampaignInfo>>())
+    }
+
+    pub async fn get_campaign_info(
+        &self,
+        chain_id: &BigUint,
+        id: &Bytes32,
+        stale_measurements_limit: Duration,
+    ) -> Result<CampaignInfo, GetCampaignInfoError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(GetCampaignInfoError::Connect)?;
+
+        let upper_timestamp_limit = Utc::now();
+        let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
+
+        let raw_campaign_infos = sql_query(format!(
+            "WITH timed_price_measurements AS (
+                SELECT DISTINCT ON (token_address) token_address,
+                    chain_id,
+                    price
+                FROM token_price_measurements
+                WHERE block_timestamp > $1
+                    AND block_timestamp <= $2
+                ORDER BY token_address,
+                    block_timestamp DESC
+            ),
+            timed_tvl_measurements AS (
+                SELECT DISTINCT ON (pool_address) pool_address,
+                    chain_id,
+                    tvl
+                FROM tvl_measurements
+                WHERE block_timestamp > $1
+                    AND block_timestamp <= $2
+                ORDER BY pool_address,
+                    block_timestamp DESC
+            )
+            SELECT c.chain_id,
+                c.id,
+                c.from,
+                c.to,
+                c.created_at,
+                c.snapshotted_at,
+                p.address AS pool_address,
+                p.fee as pool_fee,
+                p.amm AS amm,
+                t0.address AS token0_address,
+                t0.symbol AS token0_symbol,
+                t0.name AS token0_name,
+                t0.decimals AS token0_decimals,
+                t1.address AS token1_address,
+                t1.symbol AS token1_symbol,
+                t1.name AS token1_name,
+                t1.decimals AS token1_decimals,
+                r.amount AS reward_amount,
+                rt.address AS reward_address,
+                rt.symbol AS reward_symbol,
+                rt.name AS reward_name,
+                rt.decimals AS reward_decimals,
+                tpm.price AS reward_usd_price,
+                ttm.tvl AS pool_usd_tvl,
+                wl.list as whitelist,
+                bl.list as blacklist
+            FROM campaigns c
+                JOIN pools p ON c.chain_id = p.chain_id
+                AND c.pool_address = p.address
+                JOIN tokens t0 ON p.chain_id = t0.chain_id
+                AND p.token0_address = t0.address
+                JOIN tokens t1 ON p.chain_id = t1.chain_id
+                AND p.token1_address = t1.address
+                JOIN rewards r ON r.chain_id = c.chain_id
+                AND c.id = r.campaign_id
+                JOIN tokens rt ON r.chain_id = rt.chain_id
+                AND r.token_address = rt.address
+                LEFT JOIN timed_price_measurements tpm ON r.chain_id = tpm.chain_id
+                AND r.token_address = tpm.token_address
+                LEFT JOIN timed_tvl_measurements ttm ON p.chain_id = ttm.chain_id
+                AND p.address = ttm.pool_address
+                LEFT JOIN whitelists wl ON c.chain_id = wl.chain_id
+                AND c.id = wl.campaign_id
+                LEFT JOIN blacklists bl ON c.chain_id = bl.chain_id
+                AND c.id = bl.campaign_id
+            WHERE c.valid = true 
+                AND c.chain_id = $3
+                AND c.id = $4"
+        ))
+        .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
+        .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
+        .bind::<Numeric, _>(chain_id)
+        .bind::<Bytea, _>(id)
+        .load::<RawCampaignInfo>(&mut connection)
+        .await
+        .map_err(GetCampaignInfoError::Fetch)?;
+
+        let mut campaigns = process_raw_campaigns(raw_campaign_infos)
+            .map_err(GetCampaignInfoError::ProcessRawCampaign)?;
+        let campaign = campaigns
+            .remove(id)
+            .ok_or(GetCampaignInfoError::NotFound(id.clone(), chain_id.clone()))?;
+
+        Ok(campaign)
     }
 
     pub async fn get_claim_infos(
@@ -717,4 +725,117 @@ impl Db {
 
         Ok(priced_token_infos)
     }
+}
+
+#[derive(Error, Debug)]
+pub enum ProcessRawCampaignError {
+    #[error("Could not convert chain id {0} to u32")]
+    ConvertChainId(BigUint),
+    #[error("Could not convert pool fee {0} to f64")]
+    ConvertPoolFee(BigDecimal),
+    #[error("Could not convert pool TVL {0} to f64")]
+    ConvertPoolTvl(BigDecimal),
+    #[error("Could not convert token decimals {0} to u32")]
+    ConvertTokenDecimals(BigUint),
+    #[error("Could not convert USD price {0} to f64")]
+    ConvertUsdPrice(BigDecimal),
+    #[error("Could not humanize reward amount")]
+    HumanizeRewardAmount(#[source] HumanizeTokenAmountError),
+}
+
+pub fn process_raw_campaigns(
+    raw_campaign_infos: Vec<RawCampaignInfo>,
+) -> Result<HashMap<Bytes32, CampaignInfo>, ProcessRawCampaignError> {
+    let mut campaigns = HashMap::new();
+    for raw_campaign_info in raw_campaign_infos.into_iter() {
+        let chain_id = raw_campaign_info.chain_id.clone().to_u32().ok_or(
+            ProcessRawCampaignError::ConvertChainId(raw_campaign_info.chain_id.clone()),
+        )?;
+
+        let pool_fee = raw_campaign_info.pool_fee.clone().to_f64().ok_or(
+            ProcessRawCampaignError::ConvertPoolFee(raw_campaign_info.pool_fee),
+        )?;
+
+        let pool_usd_tvl = if let Some(pool_usd_tvl) = raw_campaign_info.pool_usd_tvl {
+            Some(
+                pool_usd_tvl
+                    .clone()
+                    .to_f64()
+                    .ok_or(ProcessRawCampaignError::ConvertPoolTvl(pool_usd_tvl))?,
+            )
+        } else {
+            None
+        };
+
+        let token0_decimals = raw_campaign_info.token0_decimals.clone().to_u32().ok_or(
+            ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.token0_decimals),
+        )?;
+
+        let token1_decimals = raw_campaign_info.token1_decimals.clone().to_u32().ok_or(
+            ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.token1_decimals),
+        )?;
+
+        let reward_decimals = raw_campaign_info.reward_decimals.clone().to_u32().ok_or(
+            ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.reward_decimals),
+        )?;
+
+        let reward_usd_price = if let Some(reward_usd_price) = raw_campaign_info.reward_usd_price {
+            Some(
+                reward_usd_price
+                    .clone()
+                    .to_f64()
+                    .ok_or(ProcessRawCampaignError::ConvertUsdPrice(reward_usd_price))?,
+            )
+        } else {
+            None
+        };
+
+        let reward_amount = humanize_token_amount(raw_campaign_info.reward_amount, reward_decimals)
+            .map_err(ProcessRawCampaignError::HumanizeRewardAmount)?;
+
+        let entry = campaigns
+            .entry(raw_campaign_info.id)
+            .or_insert_with(|| CampaignInfo {
+                chain_id,
+                id: raw_campaign_info.id,
+                from: raw_campaign_info.from.and_utc().timestamp(),
+                to: raw_campaign_info.to.and_utc().timestamp(),
+                created_at: raw_campaign_info.created_at.and_utc().timestamp(),
+                snapshotted_at: raw_campaign_info
+                    .snapshotted_at
+                    .map(|ts| ts.and_utc().timestamp()),
+                pool: PoolInfoWithAmm {
+                    address: raw_campaign_info.pool_address,
+                    amm: raw_campaign_info.amm,
+                    token0: Token {
+                        address: raw_campaign_info.token0_address,
+                        symbol: raw_campaign_info.token0_symbol,
+                        name: raw_campaign_info.token0_name,
+                        decimals: token0_decimals,
+                    },
+                    token1: Token {
+                        address: raw_campaign_info.token1_address,
+                        symbol: raw_campaign_info.token1_symbol,
+                        name: raw_campaign_info.token1_name,
+                        decimals: token1_decimals,
+                    },
+                    fee: pool_fee,
+                    tvl: pool_usd_tvl,
+                },
+                whitelist: raw_campaign_info.whitelist,
+                blacklist: raw_campaign_info.blacklist,
+                rewards: vec![],
+            });
+
+        entry.rewards.push(RewardWithUsdPrice {
+            address: raw_campaign_info.reward_address,
+            symbol: raw_campaign_info.reward_symbol,
+            name: raw_campaign_info.reward_name,
+            decimals: reward_decimals,
+            amount: reward_amount,
+            usd_price: reward_usd_price,
+        });
+    }
+
+    Ok(campaigns)
 }
