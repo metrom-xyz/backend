@@ -672,7 +672,7 @@ impl Db {
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
-        let raw_priced_token_infos = sql_query(format!(
+        let raw_priced_token_infos = sql_query(
             "SELECT DISTINCT ON (t.chain_id, t.address) t.chain_id,
                 t.address,
                 t.symbol,
@@ -686,8 +686,8 @@ impl Db {
                 AND tpm.block_timestamp <= $2
                 AND t.chain_id = $3
                 AND t.address IN (SELECT UNNEST($4::bytea[]))   
-            ORDER BY t.chain_id, t.address, tpm.block_timestamp DESC"
-        ))
+            ORDER BY t.chain_id, t.address, tpm.block_timestamp DESC",
+        )
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .bind::<Numeric, _>(chain_id)
