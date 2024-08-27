@@ -388,7 +388,7 @@ impl Db {
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
-        let raw_campaign_infos = sql_query(format!(
+        let raw_campaign_infos = sql_query(
             "WITH paginated_campaigns AS (
                 SELECT chain_id,
                     id,
@@ -464,8 +464,8 @@ impl Db {
                 LEFT JOIN whitelists wl ON c.chain_id = wl.chain_id
                 AND c.id = wl.campaign_id
                 LEFT JOIN blacklists bl ON c.chain_id = bl.chain_id
-                AND c.id = bl.campaign_id;"
-        ))
+                AND c.id = bl.campaign_id;",
+        )
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .load::<RawCampaignInfo>(&mut connection)
@@ -493,7 +493,7 @@ impl Db {
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
-        let raw_campaign_infos = sql_query(format!(
+        let raw_campaign_infos = sql_query(
             "WITH timed_price_measurements AS (
                 SELECT DISTINCT ON (token_address) token_address,
                     chain_id,
@@ -561,8 +561,8 @@ impl Db {
                 AND c.id = bl.campaign_id
             WHERE c.valid = true 
                 AND c.chain_id = $3
-                AND c.id = $4"
-        ))
+                AND c.id = $4",
+        )
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .bind::<Numeric, _>(chain_id)
@@ -575,7 +575,7 @@ impl Db {
             .map_err(GetCampaignInfoError::ProcessRawCampaign)?;
         let campaign = campaigns
             .remove(id)
-            .ok_or(GetCampaignInfoError::NotFound(id.clone(), chain_id.clone()))?;
+            .ok_or(GetCampaignInfoError::NotFound(*id, chain_id.clone()))?;
 
         Ok(campaign)
     }
