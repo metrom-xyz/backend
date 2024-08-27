@@ -72,7 +72,7 @@ pub async fn start() {
 
     let mut metrom_subgraph_clients = HashMap::new();
     for (chain_id, subgraph_url) in config.api.subgraphs.metrom.into_iter() {
-        let subgraph_client = MetromSubgraphClient::new(chain_id.clone(), subgraph_url)
+        let subgraph_client = MetromSubgraphClient::new(subgraph_url)
             .map(Arc::new)
             .expect("Could not instantiate Metrom subgraph client");
         metrom_subgraph_clients.insert(chain_id, subgraph_client);

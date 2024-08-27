@@ -34,7 +34,8 @@ use thiserror::Error;
 
 use crate::{
     types::{
-        CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, RewardWithUsdPrice, Token,
+        CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, PricedTokenInfo,
+        RewardWithUsdPrice, Token,
     },
     utils::{humanize_token_amount, HumanizeTokenAmountError},
 };
@@ -89,6 +90,18 @@ pub enum GetClaimInfosError {
     NoMerkleTree(Bytes32),
     #[error("Could not get Merkle tree inclusion proof for claim on campaign with id {0}")]
     Proof(Bytes32, #[source] GetMerkleProofError),
+}
+
+#[derive(Error, Debug)]
+pub enum GetPricedTokenInfosError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("Could not convert token decimals {0} to u32")]
+    ConvertTokenDecimals(BigUint),
+    #[error("Could not convert price {0} to f64")]
+    ConvertPrice(BigDecimal),
 }
 
 #[derive(Error, Debug)]
@@ -194,6 +207,21 @@ pub struct RawPoolInfo {
     pub token1_name: String,
     #[diesel(sql_type = Numeric)]
     pub token1_decimals: BigUint,
+}
+
+#[derive(Debug, QueryableByName)]
+#[diesel(check_for_backend(Pg))]
+pub struct RawPricedTokenInfo {
+    #[diesel(sql_type = Bytea)]
+    pub address: Address,
+    #[diesel(sql_type = Text)]
+    pub symbol: String,
+    #[diesel(sql_type = Text)]
+    pub name: String,
+    #[diesel(sql_type = Numeric)]
+    pub decimals: BigUint,
+    #[diesel(sql_type = Numeric)]
+    pub price: BigDecimal,
 }
 
 #[derive(Clone)]
@@ -627,5 +655,66 @@ impl Db {
         }
 
         Ok(claim_infos)
+    }
+
+    pub async fn get_priced_token_infos(
+        &self,
+        chain_id: &BigUint,
+        addresses: Vec<Address>,
+        stale_measurements_limit: Duration,
+    ) -> Result<Vec<PricedTokenInfo>, GetPricedTokenInfosError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(GetPricedTokenInfosError::Connect)?;
+
+        let upper_timestamp_limit = Utc::now();
+        let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
+
+        let raw_priced_token_infos = sql_query(format!(
+            "SELECT DISTINCT ON (t.chain_id, t.address) t.chain_id,
+                t.address,
+                t.symbol,
+                t.name,
+                t.decimals,
+                tpm.price
+            FROM tokens t
+                JOIN token_price_measurements tpm ON t.chain_id = tpm.chain_id
+                AND t.address = tpm.token_address
+            WHERE tpm.block_timestamp > $1
+                AND tpm.block_timestamp <= $2
+                AND t.chain_id = $3
+                AND t.address IN (SELECT UNNEST($4::bytea[]))   
+            ORDER BY t.chain_id, t.address, tpm.block_timestamp DESC"
+        ))
+        .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
+        .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
+        .bind::<Numeric, _>(chain_id)
+        .bind::<Array<Bytea>, _>(addresses)
+        .load::<RawPricedTokenInfo>(&mut connection)
+        .await
+        .map_err(GetPricedTokenInfosError::Fetch)?;
+
+        let mut priced_token_infos = vec![];
+        for raw_priced_token_info in raw_priced_token_infos.into_iter() {
+            let decimals = raw_priced_token_info.decimals.clone().to_u32().ok_or(
+                GetPricedTokenInfosError::ConvertTokenDecimals(raw_priced_token_info.decimals),
+            )?;
+
+            let price = raw_priced_token_info.price.clone().to_f64().ok_or(
+                GetPricedTokenInfosError::ConvertPrice(raw_priced_token_info.price),
+            )?;
+
+            priced_token_infos.push(PricedTokenInfo {
+                address: raw_priced_token_info.address,
+                symbol: raw_priced_token_info.symbol,
+                name: raw_priced_token_info.name,
+                decimals,
+                price,
+            });
+        }
+
+        Ok(priced_token_infos)
     }
 }

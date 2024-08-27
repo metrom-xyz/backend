@@ -1,9 +1,12 @@
 use cynic::{QueryBuilder, QueryFragment};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    types::{Address, BigUint, Token},
+    traits::ToPrimitive,
+    types::{Address, BigUint},
 };
 use thiserror::Error;
+
+use crate::utils::{humanize_token_amount, HumanizeTokenAmountError};
 
 use super::{metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
@@ -13,8 +16,6 @@ use super::{metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT
 #[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
 pub struct SubgraphToken {
     pub id: Address,
-    pub symbol: String,
-    pub name: String,
     pub decimals: BigUint,
 }
 
@@ -32,30 +33,29 @@ struct WhitelistedRewardTokenQuery {
 }
 
 pub struct SubgraphWhitelistedRewardToken {
-    pub token: Token,
-    pub minimum_rate: BigUint,
+    pub token_address: Address,
+    pub minimum_rate: f64,
 }
 
 #[derive(Error, Debug)]
 pub enum FetchWhitelistedRewardTokensError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
+    #[error("An error occurred when converting decimals {0} to u32")]
+    ConvertDecimals(BigUint),
+    #[error("An error occurred when humanizing a whitelisted reward token rate")]
+    HumanizeRate(#[source] HumanizeTokenAmountError),
 }
 
-pub struct MetromSubgraphClient {
-    chain_id: BigUint,
-    inner: SubgraphClient,
-}
+pub struct MetromSubgraphClient(SubgraphClient);
 
 impl MetromSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(
-        chain_id: BigUint,
-        url: U,
-    ) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            chain_id,
-            inner: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
-        })
+    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
+        Ok(Self(SubgraphClient::new(
+            url,
+            SUBGRAPH_TIMEOUT,
+            SUBGRAPH_MAX_RPS,
+        )?))
     }
 
     #[tracing::instrument(skip_all)]
@@ -63,7 +63,7 @@ impl MetromSubgraphClient {
         &self,
     ) -> Result<Vec<SubgraphWhitelistedRewardToken>, FetchWhitelistedRewardTokensError> {
         let response = self
-            .inner
+            .0
             .query(WhitelistedRewardTokenQuery::build(()))
             .await
             .map_err(FetchWhitelistedRewardTokensError::Query)?
@@ -71,15 +71,16 @@ impl MetromSubgraphClient {
 
         let mut whitelisted_reward_tokens = vec![];
         for data in response.into_iter() {
+            let decimals = data.token.decimals.clone().to_u32().ok_or(
+                FetchWhitelistedRewardTokensError::ConvertDecimals(data.token.decimals),
+            )?;
+
+            let minimum_rate = humanize_token_amount(data.minimum_rate, decimals)
+                .map_err(FetchWhitelistedRewardTokensError::HumanizeRate)?;
+
             whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
-                token: Token {
-                    chain_id: self.chain_id.clone(),
-                    address: data.token.id,
-                    symbol: data.token.symbol,
-                    name: data.token.name,
-                    decimals: data.token.decimals,
-                },
-                minimum_rate: data.minimum_rate,
+                token_address: data.token.id,
+                minimum_rate,
             });
         }
 
