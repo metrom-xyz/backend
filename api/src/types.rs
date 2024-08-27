@@ -89,3 +89,13 @@ pub struct ClaimInfo {
     pub amount: f64,
     pub proof: Vec<Bytes32>,
 }
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PricedTokenInfo {
+    pub address: Address,
+    pub decimals: u32,
+    pub symbol: String,
+    pub name: String,
+    pub price: f64,
+}
