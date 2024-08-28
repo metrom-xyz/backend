@@ -137,7 +137,7 @@ pub async fn start() {
 
     let cloned_call_context = call_context.clone();
     let get_activities = warp::get()
-        .and(warp::path("activity"))
+        .and(warp::path("activities"))
         .and(warp::path::end())
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetActivityQuery>())
