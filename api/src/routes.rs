@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod campaigns;
 pub mod claims;
 pub mod pools;

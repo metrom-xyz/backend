@@ -17,7 +17,7 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    routes::{claims::GetClaimsQuery, pools::GetPoolsQuery},
+    routes::{activity::GetActivityQuery, claims::GetClaimsQuery, pools::GetPoolsQuery},
     types::CallContext,
 };
 
@@ -128,19 +128,28 @@ pub async fn start() {
         .and_then(routes::campaigns::get_campaign);
 
     let cloned_call_context = call_context.clone();
-    let get_whitelisted_reward_token = warp::get()
+    let get_whitelisted_reward_tokens = warp::get()
         .and(warp::path("whitelisted-reward-tokens"))
         .and(warp::path::end())
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetWhitelistedRewardTokensQuery>())
         .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
 
+    let cloned_call_context = call_context.clone();
+    let get_activity = warp::get()
+        .and(warp::path("activity"))
+        .and(warp::path::end())
+        .and(warp::any().map(move || cloned_call_context.clone()))
+        .and(warp::query::<GetActivityQuery>())
+        .and_then(routes::activity::get_activity);
+
     warp::serve(
         get_claims
             .or(get_campaigns)
             .or(get_campaign)
             .or(get_pools)
-            .or(get_whitelisted_reward_token)
+            .or(get_whitelisted_reward_tokens)
+            .or(get_activity)
             .with(cors),
     )
     .run((config.api.host, config.api.port))
