@@ -26,7 +26,6 @@ pub struct Transaction {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-
 pub struct ClaimReward {
     pub token: Token,
     pub amount: f64,
@@ -43,7 +42,6 @@ pub enum ActivityPayload {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-
 pub struct Activity {
     pub transaction: Transaction,
     pub payload: ActivityPayload,

@@ -136,7 +136,7 @@ pub async fn start() {
         .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
 
     let cloned_call_context = call_context.clone();
-    let get_activity = warp::get()
+    let get_activities = warp::get()
         .and(warp::path("activity"))
         .and(warp::path::end())
         .and(warp::any().map(move || cloned_call_context.clone()))
@@ -149,7 +149,7 @@ pub async fn start() {
             .or(get_campaign)
             .or(get_pools)
             .or(get_whitelisted_reward_tokens)
-            .or(get_activity)
+            .or(get_activities)
             .with(cors),
     )
     .run((config.api.host, config.api.port))
