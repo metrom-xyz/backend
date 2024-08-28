@@ -55,7 +55,7 @@ pub enum GetPoolInfosError {
 }
 
 #[derive(Error, Debug)]
-pub enum GetPaginatedSortedCampaignsInfoError {
+pub enum GetCampaignInfosError {
     #[error("Could not get database connection")]
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
@@ -104,6 +104,16 @@ pub enum GetPricedTokenInfosError {
     ConvertTokenDecimals(BigUint),
     #[error("Could not convert price {0} to f64")]
     ConvertPrice(BigDecimal),
+}
+
+#[derive(Error, Debug)]
+pub enum GetUnpricedTokenInfosError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("Could not convert token decimals {0} to u32")]
+    ConvertTokenDecimals(BigUint),
 }
 
 #[derive(Error, Debug)]
@@ -375,32 +385,21 @@ impl Db {
         Ok(pool_infos)
     }
 
-    pub async fn get_paginated_sorted_campaigns_info(
+    pub async fn get_campaign_infos(
         &self,
         stale_measurements_limit: Duration,
-    ) -> Result<Vec<CampaignInfo>, GetPaginatedSortedCampaignsInfoError> {
+    ) -> Result<Vec<CampaignInfo>, GetCampaignInfosError> {
         let mut connection = self
             .connection_pool
             .get()
             .await
-            .map_err(GetPaginatedSortedCampaignsInfoError::Connect)?;
+            .map_err(GetCampaignInfosError::Connect)?;
 
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
         let raw_campaign_infos = sql_query(
-            "WITH paginated_campaigns AS (
-                SELECT chain_id,
-                    id,
-                    \"from\",
-                    \"to\",
-                    pool_address,
-                    created_at,
-                    snapshotted_at
-                FROM campaigns
-                WHERE valid = true
-            ),
-            timed_price_measurements AS (
+            "WITH timed_price_measurements AS (
                 SELECT DISTINCT ON (token_address) token_address,
                     chain_id,
                     price
@@ -446,7 +445,7 @@ impl Db {
                 ttm.tvl AS pool_usd_tvl,
                 wl.list as whitelist,
                 bl.list as blacklist
-            FROM paginated_campaigns c
+            FROM campaigns c
                 JOIN pools p ON c.chain_id = p.chain_id
                 AND c.pool_address = p.address
                 JOIN tokens t0 ON p.chain_id = t0.chain_id
@@ -464,16 +463,17 @@ impl Db {
                 LEFT JOIN whitelists wl ON c.chain_id = wl.chain_id
                 AND c.id = wl.campaign_id
                 LEFT JOIN blacklists bl ON c.chain_id = bl.chain_id
-                AND c.id = bl.campaign_id;",
+                AND c.id = bl.campaign_id
+            WHERE c.valid = true",
         )
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .load::<RawCampaignInfo>(&mut connection)
         .await
-        .map_err(GetPaginatedSortedCampaignsInfoError::Fetch)?;
+        .map_err(GetCampaignInfosError::Fetch)?;
 
         let campaigns = process_raw_campaigns(raw_campaign_infos)
-            .map_err(GetPaginatedSortedCampaignsInfoError::ProcessRawCampaign)?;
+            .map_err(GetCampaignInfosError::ProcessRawCampaign)?;
 
         Ok(campaigns.into_values().collect::<Vec<CampaignInfo>>())
     }
@@ -668,7 +668,7 @@ impl Db {
     pub async fn get_priced_token_infos(
         &self,
         chain_id: &BigUint,
-        addresses: Vec<Address>,
+        addresses: HashSet<Address>,
         stale_measurements_limit: Duration,
     ) -> Result<Vec<PricedTokenInfo>, GetPricedTokenInfosError> {
         let mut connection = self
@@ -699,7 +699,7 @@ impl Db {
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .bind::<Numeric, _>(chain_id)
-        .bind::<Array<Bytea>, _>(addresses)
+        .bind::<Array<Bytea>, _>(addresses.into_iter().collect::<Vec<Address>>())
         .load::<RawPricedTokenInfo>(&mut connection)
         .await
         .map_err(GetPricedTokenInfosError::Fetch)?;
@@ -724,6 +724,48 @@ impl Db {
         }
 
         Ok(priced_token_infos)
+    }
+
+    pub async fn get_unpriced_token_infos(
+        &self,
+        chain_id: &BigUint,
+        addresses: HashSet<Address>,
+    ) -> Result<HashMap<Address, Token>, GetUnpricedTokenInfosError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(GetUnpricedTokenInfosError::Connect)?;
+
+        let raw_unpriced_token_infos = tokens::table
+            .filter(
+                tokens::chain_id
+                    .eq(chain_id)
+                    .and(tokens::address.eq_any(addresses)),
+            )
+            .select(DbToken::as_select())
+            .load(&mut connection)
+            .await
+            .map_err(GetUnpricedTokenInfosError::Fetch)?;
+
+        let mut unpriced_token_infos = HashMap::new();
+        for raw_unpriced_token_info in raw_unpriced_token_infos.into_iter() {
+            let decimals = raw_unpriced_token_info.decimals.clone().to_u32().ok_or(
+                GetUnpricedTokenInfosError::ConvertTokenDecimals(raw_unpriced_token_info.decimals),
+            )?;
+
+            unpriced_token_infos.insert(
+                raw_unpriced_token_info.address,
+                Token {
+                    address: raw_unpriced_token_info.address,
+                    symbol: raw_unpriced_token_info.symbol,
+                    name: raw_unpriced_token_info.name,
+                    decimals,
+                },
+            );
+        }
+
+        Ok(unpriced_token_infos)
     }
 }
 

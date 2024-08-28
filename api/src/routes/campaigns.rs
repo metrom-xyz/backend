@@ -55,7 +55,7 @@ struct GetCampaignsResponse {
 pub async fn get_campaigns(call_context: CallContext) -> Result<impl Reply, Rejection> {
     let campaign_infos = call_context
         .db
-        .get_paginated_sorted_campaigns_info(call_context.stale_measurements_limit)
+        .get_campaign_infos(call_context.stale_measurements_limit)
         .await
         .map_err(|err| {
             tracing::error!("Could not fetch campaign infos from the database: {err:?}");

@@ -1,8 +1,9 @@
-use cynic::{QueryBuilder, QueryFragment};
+use chrono::NaiveDateTime;
+use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::ToPrimitive,
-    types::{Address, BigUint},
+    types::{Address, BigUint, Bytes, Bytes32, NaiveDateTimeFromBigUintError},
 };
 use thiserror::Error;
 
@@ -37,6 +38,85 @@ pub struct SubgraphWhitelistedRewardToken {
     pub minimum_rate: f64,
 }
 
+// activity query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
+struct SubgraphTransaction {
+    id: Bytes32,
+    timestamp: BigUint,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
+pub struct SubgraphTokenId {
+    pub id: Address,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "ClaimRewardEvent")]
+struct SubgraphClaimRewardEvent {
+    id: Bytes,
+    transaction: SubgraphTransaction,
+    token: SubgraphTokenId,
+    amount: BigUint,
+    receiver: Address,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Campaign")]
+struct SubgraphCampaign {
+    id: Bytes32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "CreateCampaignEvent")]
+struct SubgraphCreateCampaignEvent {
+    id: Bytes,
+    transaction: SubgraphTransaction,
+    campaign: SubgraphCampaign,
+}
+
+#[derive(QueryVariables, Debug)]
+pub struct ActivityVariables {
+    address: Option<Address>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "ActivityVariables"
+)]
+struct ActivityQuery {
+    #[arguments(first: 50, where: { transaction_: { from: $address } })]
+    claim_reward_events: Vec<SubgraphClaimRewardEvent>,
+    #[arguments(first: 50, where: { transaction_: { from: $address } })]
+    create_campaign_events: Vec<SubgraphCreateCampaignEvent>,
+}
+
+pub struct Transaction {
+    pub hash: Bytes32,
+    pub timestamp: NaiveDateTime,
+}
+
+pub struct ClaimReward {
+    pub token_address: Address,
+    pub amount: BigUint,
+    pub receiver: Address,
+}
+
+pub enum ActivityPayload {
+    ClaimReward(ClaimReward),
+    CreateCampaign(Bytes32),
+}
+
+pub struct Activity {
+    pub id: Bytes,
+    pub transaction: Transaction,
+    pub payload: ActivityPayload,
+}
+
 #[derive(Error, Debug)]
 pub enum FetchWhitelistedRewardTokensError {
     #[error("An error occurred when executing the subgraph query")]
@@ -45,6 +125,14 @@ pub enum FetchWhitelistedRewardTokensError {
     ConvertDecimals(BigUint),
     #[error("An error occurred when humanizing a whitelisted reward token rate")]
     HumanizeRate(#[source] HumanizeTokenAmountError),
+}
+
+#[derive(Error, Debug)]
+pub enum FetchActivityError {
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
+    #[error("An error occurred when converting timestamp to NaiveDateTime")]
+    ConvertTimestamp(#[source] NaiveDateTimeFromBigUintError),
 }
 
 pub struct MetromSubgraphClient(SubgraphClient);
@@ -85,5 +173,65 @@ impl MetromSubgraphClient {
         }
 
         Ok(whitelisted_reward_tokens)
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn fetch_activity(
+        &self,
+        address: Address,
+    ) -> Result<Vec<Activity>, FetchActivityError> {
+        let response = self
+            .0
+            .query(ActivityQuery::build(ActivityVariables {
+                address: Some(address),
+            }))
+            .await
+            .map_err(FetchActivityError::Query)?;
+
+        let mut activities = vec![];
+
+        for claim_reward_event in response.claim_reward_events.into_iter() {
+            let timestamp: NaiveDateTime = claim_reward_event
+                .transaction
+                .timestamp
+                .try_into()
+                .map_err(FetchActivityError::ConvertTimestamp)?;
+
+            let transaction = Transaction {
+                hash: claim_reward_event.transaction.id,
+                timestamp,
+            };
+
+            activities.push(Activity {
+                id: claim_reward_event.id,
+                transaction,
+                payload: ActivityPayload::ClaimReward(ClaimReward {
+                    token_address: claim_reward_event.token.id,
+                    amount: claim_reward_event.amount,
+                    receiver: claim_reward_event.receiver,
+                }),
+            });
+        }
+
+        for create_campaign_event in response.create_campaign_events.into_iter() {
+            let timestamp: NaiveDateTime = create_campaign_event
+                .transaction
+                .timestamp
+                .try_into()
+                .map_err(FetchActivityError::ConvertTimestamp)?;
+
+            let transaction = Transaction {
+                hash: create_campaign_event.transaction.id,
+                timestamp,
+            };
+
+            activities.push(Activity {
+                id: create_campaign_event.id,
+                transaction,
+                payload: ActivityPayload::CreateCampaign(create_campaign_event.campaign.id),
+            });
+        }
+
+        Ok(activities)
     }
 }

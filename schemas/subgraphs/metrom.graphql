@@ -102,6 +102,7 @@ enum AcceptCampaignOwnershipEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -109,8 +110,7 @@ enum AcceptCampaignOwnershipEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -212,6 +212,7 @@ enum AcceptOwnershipEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -219,8 +220,7 @@ enum AcceptOwnershipEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -472,6 +472,7 @@ enum Campaign_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -479,8 +480,7 @@ enum Campaign_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -623,6 +623,7 @@ enum ClaimFeeEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -630,8 +631,7 @@ enum ClaimFeeEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -780,6 +780,7 @@ enum ClaimRewardEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -787,8 +788,7 @@ enum ClaimRewardEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -897,8 +897,7 @@ enum ClaimableFee_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -1139,6 +1138,7 @@ enum CreateCampaignEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -1146,8 +1146,7 @@ enum CreateCampaignEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -1390,6 +1389,7 @@ enum DistributeRewardEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -1397,8 +1397,7 @@ enum DistributeRewardEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -1491,8 +1490,7 @@ enum FeeRebate_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -1506,8 +1504,7 @@ type InitializeEvent {
   transaction: Transaction!
   metrom: Metrom!
   owner: Bytes!
-  campaignsUpdater: Bytes!
-  ratesUpdater: Bytes!
+  updater: Bytes!
   fee: BigInt!
   minimumCampaignDuration: BigInt!
   maximumCampaignDuration: BigInt!
@@ -1576,26 +1573,16 @@ input InitializeEvent_filter {
   owner_not_in: [Bytes!]
   owner_contains: Bytes
   owner_not_contains: Bytes
-  campaignsUpdater: Bytes
-  campaignsUpdater_not: Bytes
-  campaignsUpdater_gt: Bytes
-  campaignsUpdater_lt: Bytes
-  campaignsUpdater_gte: Bytes
-  campaignsUpdater_lte: Bytes
-  campaignsUpdater_in: [Bytes!]
-  campaignsUpdater_not_in: [Bytes!]
-  campaignsUpdater_contains: Bytes
-  campaignsUpdater_not_contains: Bytes
-  ratesUpdater: Bytes
-  ratesUpdater_not: Bytes
-  ratesUpdater_gt: Bytes
-  ratesUpdater_lt: Bytes
-  ratesUpdater_gte: Bytes
-  ratesUpdater_lte: Bytes
-  ratesUpdater_in: [Bytes!]
-  ratesUpdater_not_in: [Bytes!]
-  ratesUpdater_contains: Bytes
-  ratesUpdater_not_contains: Bytes
+  updater: Bytes
+  updater_not: Bytes
+  updater_gt: Bytes
+  updater_lt: Bytes
+  updater_gte: Bytes
+  updater_lte: Bytes
+  updater_in: [Bytes!]
+  updater_not_in: [Bytes!]
+  updater_contains: Bytes
+  updater_not_contains: Bytes
   fee: BigInt
   fee_not: BigInt
   fee_gt: BigInt
@@ -1632,6 +1619,7 @@ enum InitializeEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -1639,15 +1627,13 @@ enum InitializeEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
   metrom__campaignsAmount
   owner
-  campaignsUpdater
-  ratesUpdater
+  updater
   fee
   minimumCampaignDuration
   maximumCampaignDuration
@@ -1665,8 +1651,7 @@ type Metrom {
   ossified: Boolean!
   owner: Bytes!
   pendingOwner: Bytes!
-  campaignsUpdater: Bytes!
-  ratesUpdater: Bytes!
+  updater: Bytes!
   fee: BigInt!
   minimumCampaignDuration: BigInt!
   maximumCampaignDuration: BigInt!
@@ -1765,20 +1750,13 @@ type Metrom {
     orderDirection: OrderDirection
     where: AcceptOwnershipEvent_filter
   ): [AcceptOwnershipEvent!]!
-  setCampaignsUpdaterEvents(
+  setUpdaterEvents(
     skip: Int = 0
     first: Int = 100
-    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderBy: SetUpdaterEvent_orderBy
     orderDirection: OrderDirection
-    where: SetCampaignsUpdaterEvent_filter
-  ): [SetCampaignsUpdaterEvent!]!
-  setRatesUpdaterEvents(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: SetRatesUpdaterEvent_orderBy
-    orderDirection: OrderDirection
-    where: SetRatesUpdaterEvent_filter
-  ): [SetRatesUpdaterEvent!]!
+    where: SetUpdaterEvent_filter
+  ): [SetUpdaterEvent!]!
   setFeeEvents(
     skip: Int = 0
     first: Int = 100
@@ -1865,26 +1843,16 @@ input Metrom_filter {
   pendingOwner_not_in: [Bytes!]
   pendingOwner_contains: Bytes
   pendingOwner_not_contains: Bytes
-  campaignsUpdater: Bytes
-  campaignsUpdater_not: Bytes
-  campaignsUpdater_gt: Bytes
-  campaignsUpdater_lt: Bytes
-  campaignsUpdater_gte: Bytes
-  campaignsUpdater_lte: Bytes
-  campaignsUpdater_in: [Bytes!]
-  campaignsUpdater_not_in: [Bytes!]
-  campaignsUpdater_contains: Bytes
-  campaignsUpdater_not_contains: Bytes
-  ratesUpdater: Bytes
-  ratesUpdater_not: Bytes
-  ratesUpdater_gt: Bytes
-  ratesUpdater_lt: Bytes
-  ratesUpdater_gte: Bytes
-  ratesUpdater_lte: Bytes
-  ratesUpdater_in: [Bytes!]
-  ratesUpdater_not_in: [Bytes!]
-  ratesUpdater_contains: Bytes
-  ratesUpdater_not_contains: Bytes
+  updater: Bytes
+  updater_not: Bytes
+  updater_gt: Bytes
+  updater_lt: Bytes
+  updater_gte: Bytes
+  updater_lte: Bytes
+  updater_in: [Bytes!]
+  updater_not_in: [Bytes!]
+  updater_contains: Bytes
+  updater_not_contains: Bytes
   fee: BigInt
   fee_not: BigInt
   fee_gt: BigInt
@@ -1933,8 +1901,7 @@ input Metrom_filter {
   acceptCampaignOwnershipEvents_: AcceptCampaignOwnershipEvent_filter
   transferOwnershipEvents_: TransferOwnershipEvent_filter
   acceptOwnershipEvents_: AcceptOwnershipEvent_filter
-  setCampaignsUpdaterEvents_: SetCampaignsUpdaterEvent_filter
-  setRatesUpdaterEvents_: SetRatesUpdaterEvent_filter
+  setUpdaterEvents_: SetUpdaterEvent_filter
   setFeeEvents_: SetFeeEvent_filter
   setFeeRebateEvents_: SetFeeRebateEvent_filter
   setMinimumCampaignDuration_: SetMinimumCampaignDurationEvent_filter
@@ -1951,13 +1918,13 @@ enum Metrom_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   ossified
   owner
   pendingOwner
-  campaignsUpdater
-  ratesUpdater
+  updater
   fee
   minimumCampaignDuration
   maximumCampaignDuration
@@ -1987,8 +1954,7 @@ enum Metrom_orderBy {
   acceptCampaignOwnershipEvents
   transferOwnershipEvents
   acceptOwnershipEvents
-  setCampaignsUpdaterEvents
-  setRatesUpdaterEvents
+  setUpdaterEvents
   setFeeEvents
   setFeeRebateEvents
   setMinimumCampaignDuration
@@ -2074,6 +2040,7 @@ enum OssifyEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -2081,8 +2048,7 @@ enum OssifyEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -2506,7 +2472,7 @@ type Query {
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
   ): [AcceptOwnershipEvent!]!
-  setCampaignsUpdaterEvent(
+  setUpdaterEvent(
     id: ID!
     """
     The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
@@ -2516,13 +2482,13 @@ type Query {
     Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
-  ): SetCampaignsUpdaterEvent
-  setCampaignsUpdaterEvents(
+  ): SetUpdaterEvent
+  setUpdaterEvents(
     skip: Int = 0
     first: Int = 100
-    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderBy: SetUpdaterEvent_orderBy
     orderDirection: OrderDirection
-    where: SetCampaignsUpdaterEvent_filter
+    where: SetUpdaterEvent_filter
     """
     The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
     """
@@ -2531,33 +2497,7 @@ type Query {
     Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [SetCampaignsUpdaterEvent!]!
-  setRatesUpdaterEvent(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): SetRatesUpdaterEvent
-  setRatesUpdaterEvents(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: SetRatesUpdaterEvent_orderBy
-    orderDirection: OrderDirection
-    where: SetRatesUpdaterEvent_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [SetRatesUpdaterEvent!]!
+  ): [SetUpdaterEvent!]!
   setFeeEvent(
     id: ID!
     """
@@ -2985,6 +2925,7 @@ enum RecoverRewardEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -2992,8 +2933,7 @@ enum RecoverRewardEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -3231,104 +3171,6 @@ enum Reward_orderBy {
   recoveredByAccount
 }
 
-type SetCampaignsUpdaterEvent {
-  id: Bytes!
-  transaction: Transaction!
-  metrom: Metrom!
-  campaignsUpdater: Bytes!
-}
-
-input SetCampaignsUpdaterEvent_filter {
-  id: Bytes
-  id_not: Bytes
-  id_gt: Bytes
-  id_lt: Bytes
-  id_gte: Bytes
-  id_lte: Bytes
-  id_in: [Bytes!]
-  id_not_in: [Bytes!]
-  id_contains: Bytes
-  id_not_contains: Bytes
-  transaction: String
-  transaction_not: String
-  transaction_gt: String
-  transaction_lt: String
-  transaction_gte: String
-  transaction_lte: String
-  transaction_in: [String!]
-  transaction_not_in: [String!]
-  transaction_contains: String
-  transaction_contains_nocase: String
-  transaction_not_contains: String
-  transaction_not_contains_nocase: String
-  transaction_starts_with: String
-  transaction_starts_with_nocase: String
-  transaction_not_starts_with: String
-  transaction_not_starts_with_nocase: String
-  transaction_ends_with: String
-  transaction_ends_with_nocase: String
-  transaction_not_ends_with: String
-  transaction_not_ends_with_nocase: String
-  transaction_: Transaction_filter
-  metrom: String
-  metrom_not: String
-  metrom_gt: String
-  metrom_lt: String
-  metrom_gte: String
-  metrom_lte: String
-  metrom_in: [String!]
-  metrom_not_in: [String!]
-  metrom_contains: String
-  metrom_contains_nocase: String
-  metrom_not_contains: String
-  metrom_not_contains_nocase: String
-  metrom_starts_with: String
-  metrom_starts_with_nocase: String
-  metrom_not_starts_with: String
-  metrom_not_starts_with_nocase: String
-  metrom_ends_with: String
-  metrom_ends_with_nocase: String
-  metrom_not_ends_with: String
-  metrom_not_ends_with_nocase: String
-  metrom_: Metrom_filter
-  campaignsUpdater: Bytes
-  campaignsUpdater_not: Bytes
-  campaignsUpdater_gt: Bytes
-  campaignsUpdater_lt: Bytes
-  campaignsUpdater_gte: Bytes
-  campaignsUpdater_lte: Bytes
-  campaignsUpdater_in: [Bytes!]
-  campaignsUpdater_not_in: [Bytes!]
-  campaignsUpdater_contains: Bytes
-  campaignsUpdater_not_contains: Bytes
-  """
-  Filter for the block changed event.
-  """
-  _change_block: BlockChangedFilter
-  and: [SetCampaignsUpdaterEvent_filter]
-  or: [SetCampaignsUpdaterEvent_filter]
-}
-
-enum SetCampaignsUpdaterEvent_orderBy {
-  id
-  transaction
-  transaction__id
-  transaction__blockNumber
-  transaction__timestamp
-  metrom
-  metrom__id
-  metrom__ossified
-  metrom__owner
-  metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
-  metrom__fee
-  metrom__minimumCampaignDuration
-  metrom__maximumCampaignDuration
-  metrom__campaignsAmount
-  campaignsUpdater
-}
-
 type SetFeeEvent {
   id: Bytes!
   transaction: Transaction!
@@ -3409,6 +3251,7 @@ enum SetFeeEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -3416,8 +3259,7 @@ enum SetFeeEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -3516,6 +3358,7 @@ enum SetFeeRebateEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -3523,8 +3366,7 @@ enum SetFeeRebateEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -3613,6 +3455,7 @@ enum SetMaximumCampaignDurationEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -3620,8 +3463,7 @@ enum SetMaximumCampaignDurationEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -3709,6 +3551,7 @@ enum SetMinimumCampaignDurationEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -3716,8 +3559,7 @@ enum SetMinimumCampaignDurationEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -3827,6 +3669,7 @@ enum SetMinimumRewardTokenRateEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -3834,8 +3677,7 @@ enum SetMinimumRewardTokenRateEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -3848,14 +3690,14 @@ enum SetMinimumRewardTokenRateEvent_orderBy {
   minimumRate
 }
 
-type SetRatesUpdaterEvent {
+type SetUpdaterEvent {
   id: Bytes!
   transaction: Transaction!
   metrom: Metrom!
-  ratesUpdater: Bytes!
+  updater: Bytes!
 }
 
-input SetRatesUpdaterEvent_filter {
+input SetUpdaterEvent_filter {
   id: Bytes
   id_not: Bytes
   id_gt: Bytes
@@ -3908,28 +3750,29 @@ input SetRatesUpdaterEvent_filter {
   metrom_not_ends_with: String
   metrom_not_ends_with_nocase: String
   metrom_: Metrom_filter
-  ratesUpdater: Bytes
-  ratesUpdater_not: Bytes
-  ratesUpdater_gt: Bytes
-  ratesUpdater_lt: Bytes
-  ratesUpdater_gte: Bytes
-  ratesUpdater_lte: Bytes
-  ratesUpdater_in: [Bytes!]
-  ratesUpdater_not_in: [Bytes!]
-  ratesUpdater_contains: Bytes
-  ratesUpdater_not_contains: Bytes
+  updater: Bytes
+  updater_not: Bytes
+  updater_gt: Bytes
+  updater_lt: Bytes
+  updater_gte: Bytes
+  updater_lte: Bytes
+  updater_in: [Bytes!]
+  updater_not_in: [Bytes!]
+  updater_contains: Bytes
+  updater_not_contains: Bytes
   """
   Filter for the block changed event.
   """
   _change_block: BlockChangedFilter
-  and: [SetRatesUpdaterEvent_filter]
-  or: [SetRatesUpdaterEvent_filter]
+  and: [SetUpdaterEvent_filter]
+  or: [SetUpdaterEvent_filter]
 }
 
-enum SetRatesUpdaterEvent_orderBy {
+enum SetUpdaterEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -3937,13 +3780,12 @@ enum SetRatesUpdaterEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
   metrom__campaignsAmount
-  ratesUpdater
+  updater
 }
 
 type Subscription {
@@ -4363,7 +4205,7 @@ type Subscription {
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
   ): [AcceptOwnershipEvent!]!
-  setCampaignsUpdaterEvent(
+  setUpdaterEvent(
     id: ID!
     """
     The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
@@ -4373,13 +4215,13 @@ type Subscription {
     Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
-  ): SetCampaignsUpdaterEvent
-  setCampaignsUpdaterEvents(
+  ): SetUpdaterEvent
+  setUpdaterEvents(
     skip: Int = 0
     first: Int = 100
-    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderBy: SetUpdaterEvent_orderBy
     orderDirection: OrderDirection
-    where: SetCampaignsUpdaterEvent_filter
+    where: SetUpdaterEvent_filter
     """
     The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
     """
@@ -4388,33 +4230,7 @@ type Subscription {
     Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [SetCampaignsUpdaterEvent!]!
-  setRatesUpdaterEvent(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): SetRatesUpdaterEvent
-  setRatesUpdaterEvents(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: SetRatesUpdaterEvent_orderBy
-    orderDirection: OrderDirection
-    where: SetRatesUpdaterEvent_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [SetRatesUpdaterEvent!]!
+  ): [SetUpdaterEvent!]!
   setFeeEvent(
     id: ID!
     """
@@ -4796,6 +4612,7 @@ enum Token_orderBy {
 
 type Transaction {
   id: Bytes!
+  from: Bytes!
   blockNumber: BigInt!
   timestamp: BigInt!
   initializeEvent(
@@ -4864,20 +4681,13 @@ type Transaction {
     orderDirection: OrderDirection
     where: AcceptOwnershipEvent_filter
   ): [AcceptOwnershipEvent!]!
-  setCampaignsUpdaterEvents(
+  setUpdaterEvents(
     skip: Int = 0
     first: Int = 100
-    orderBy: SetCampaignsUpdaterEvent_orderBy
+    orderBy: SetUpdaterEvent_orderBy
     orderDirection: OrderDirection
-    where: SetCampaignsUpdaterEvent_filter
-  ): [SetCampaignsUpdaterEvent!]!
-  setRatesUpdaterEvents(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: SetRatesUpdaterEvent_orderBy
-    orderDirection: OrderDirection
-    where: SetRatesUpdaterEvent_filter
-  ): [SetRatesUpdaterEvent!]!
+    where: SetUpdaterEvent_filter
+  ): [SetUpdaterEvent!]!
   setFeeEvents(
     skip: Int = 0
     first: Int = 100
@@ -4919,6 +4729,16 @@ input Transaction_filter {
   id_not_in: [Bytes!]
   id_contains: Bytes
   id_not_contains: Bytes
+  from: Bytes
+  from_not: Bytes
+  from_gt: Bytes
+  from_lt: Bytes
+  from_gte: Bytes
+  from_lte: Bytes
+  from_in: [Bytes!]
+  from_not_in: [Bytes!]
+  from_contains: Bytes
+  from_not_contains: Bytes
   blockNumber: BigInt
   blockNumber_not: BigInt
   blockNumber_gt: BigInt
@@ -4947,8 +4767,7 @@ input Transaction_filter {
   acceptCampaignOwnershipEvents_: AcceptCampaignOwnershipEvent_filter
   transferOwnershipEvents_: TransferOwnershipEvent_filter
   acceptOwnershipEvents_: AcceptOwnershipEvent_filter
-  setCampaignsUpdaterEvents_: SetCampaignsUpdaterEvent_filter
-  setRatesUpdaterEvents_: SetRatesUpdaterEvent_filter
+  setUpdaterEvents_: SetUpdaterEvent_filter
   setFeeEvents_: SetFeeEvent_filter
   setFeeRebateEvents_: SetFeeRebateEvent_filter
   setMinimumCampaignDuration_: SetMinimumCampaignDurationEvent_filter
@@ -4963,6 +4782,7 @@ input Transaction_filter {
 
 enum Transaction_orderBy {
   id
+  from
   blockNumber
   timestamp
   initializeEvent
@@ -4986,8 +4806,7 @@ enum Transaction_orderBy {
   acceptCampaignOwnershipEvents
   transferOwnershipEvents
   acceptOwnershipEvents
-  setCampaignsUpdaterEvents
-  setRatesUpdaterEvents
+  setUpdaterEvents
   setFeeEvents
   setFeeRebateEvents
   setMinimumCampaignDuration
@@ -5098,6 +4917,7 @@ enum TransferCampaignOwnershipEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -5105,8 +4925,7 @@ enum TransferCampaignOwnershipEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -5208,6 +5027,7 @@ enum TransferOwnershipEvent_orderBy {
   id
   transaction
   transaction__id
+  transaction__from
   transaction__blockNumber
   transaction__timestamp
   metrom
@@ -5215,8 +5035,7 @@ enum TransferOwnershipEvent_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
@@ -5307,8 +5126,7 @@ enum WhitelistedRewardToken_orderBy {
   metrom__ossified
   metrom__owner
   metrom__pendingOwner
-  metrom__campaignsUpdater
-  metrom__ratesUpdater
+  metrom__updater
   metrom__fee
   metrom__minimumCampaignDuration
   metrom__maximumCampaignDuration
