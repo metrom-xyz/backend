@@ -16,7 +16,7 @@ pub fn humanize_token_amount(
 ) -> Result<f64, HumanizeTokenAmountError> {
     let divider: BigDecimal = 10i64.pow(decimals).into();
     let amount: BigDecimal = amount.into();
-    let amount = (amount / divider).with_scale(4);
+    let amount = amount / divider;
     amount
         .clone()
         .to_f64()
