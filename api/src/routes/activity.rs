@@ -102,7 +102,7 @@ pub async fn get_activity(
 
     // sort activities by timestamp + log index desc
     // (this info is encoded in the activity's id)
-    raw_activities.sort_by_key(|activity| activity.id.clone());
+    raw_activities.sort_by(|a, b| b.id.cmp(&a.id));
 
     let mut activity = vec![];
     for raw_activity in raw_activities.into_iter() {
