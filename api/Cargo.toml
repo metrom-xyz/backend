@@ -1,14 +1,23 @@
 [package]
 name = "api"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
 chrono = "0.4.38"
 cynic = "3.7.3"
-diesel = { version = "2.1.6", features = ["postgres", "serde_json", "numeric", "chrono"] }
-diesel-async = { version = "0.4.1", features = ["postgres", "deadpool", "async-connection-wrapper"] }
+diesel = { version = "2.1.6", features = [
+    "postgres",
+    "serde_json",
+    "numeric",
+    "chrono",
+] }
+diesel-async = { version = "0.4.1", features = [
+    "postgres",
+    "deadpool",
+    "async-connection-wrapper",
+] }
 directories = "5.0.1"
 ethers = { version = "2.0.14" }
 futures = "0.3.30"
@@ -33,7 +42,7 @@ tracing-subscriber = { version = "0.3.18", features = [
     "fmt",
     "env-filter",
     "json",
-]}
+] }
 warp = "0.3.7"
 
 [build-dependencies]
