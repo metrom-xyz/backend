@@ -33,7 +33,7 @@ jobs:
         uses: docker/metadata-action@v3
         with:
           tags: |
-            type=match,pattern=metronome/(.*),group=1
+            type=match,pattern=metronome-(.*),group=1
             type=sha,prefix=
           images: ${{ env.REGISTRY }}/${{ env.ORG_NAME }}/${{ env.IMAGE_NAME }}
       - name: Build and push Docker image
