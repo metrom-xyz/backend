@@ -280,7 +280,7 @@ impl Db {
         .max_size(5)
         .build()
         .map_err(ConnectError::BuildConnectionPool)?;
-        let _ = pool    .get().await.map_err(ConnectError::GetConnection)?;
+        let _ = pool.get().await.map_err(ConnectError::GetConnection)?;
         Ok(Self {
             connection_pool: pool,
         })
@@ -331,7 +331,8 @@ impl Db {
                         block_timestamp DESC
                 ) ltvl ON p.address = ltvl.pool_address
             WHERE p.chain_id = $1
-                AND p.amm = $5",
+                AND p.amm = $5
+            ORDER BY ltvl.tvl DESC",
         )
         .bind::<Numeric, _>(chain_id.clone())
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
