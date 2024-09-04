@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, LazyLock},
 };
 
 use metrom_commons::{
@@ -18,6 +18,8 @@ use crate::{
 };
 
 const PRICES_SCALE: i64 = 4;
+
+pub static BD_2: LazyLock<BigDecimal> = LazyLock::new(|| "2".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
 pub enum UpdateTokenPricesAndTvlMeasurementsError {
@@ -50,24 +52,37 @@ pub async fn update_token_prices_and_tvl_measurements(
 
     tracing::info!("Resolving token prices");
     let token_prices =
-        resolve_token_prices(min_base_token_liquidity_usd, &pools, base_token_usd_prices)
+        resolve_token_prices(min_base_token_liquidity_usd, &pools, &base_token_usd_prices)
             .map_err(UpdateTokenPricesAndTvlMeasurementsError::ResolveTokenPrices)?;
     tracing::info!("{} token prices resolved", token_prices.len());
 
     tracing::info!("Measuring TVLs");
     let mut tvl_measurements = vec![];
     for pool in pools.into_iter() {
-        let token0_usd_price = token_prices.get(&pool.token0.address).cloned();
-        let token1_usd_price = token_prices.get(&pool.token0.address).cloned();
+        let token0_usd_price = base_token_usd_prices.get(&pool.token0.address).cloned();
+        let token1_usd_price = base_token_usd_prices.get(&pool.token1.address).cloned();
 
-        if token0_usd_price.is_none() && token1_usd_price.is_none() {
-            // a price could not be determined for both tokens in the pair, skip
-            continue;
-        }
+        let tvl = match (token0_usd_price, token1_usd_price) {
+            (None, None) => {
+                // a price could not be determined for both tokens in the pool, skip
+                continue;
+            }
+            (Some(token0_usd_price), Some(token1_usd_price)) => {
+                // both tokens in the pool are base tokens: sum the usd amounts
+                (pool.token0.tvl * token0_usd_price) + (pool.token1.tvl * token1_usd_price)
+            }
+            (Some(token0_usd_price), None) => {
+                // in this case only the token 0 is a base token: calculate its usd
+                // value and duplicate it
+                (pool.token0.tvl * token0_usd_price) * BD_2.clone()
+            }
+            (None, Some(token1_usd_price)) => {
+                // in this case only the token 1 is a base token: calculate its usd
+                // value and duplicate it
+                (pool.token1.tvl * token1_usd_price) * BD_2.clone()
+            }
+        };
 
-        let tvl = ((token0_usd_price.unwrap() * pool.token0.tvl)
-            + (token1_usd_price.unwrap() * pool.token1.tvl))
-            .with_scale(PRICES_SCALE);
         if !tvl.is_zero() {
             tvl_measurements.push(TvlMeasurement {
                 chain_id: chain_id.clone(),
@@ -123,7 +138,7 @@ async fn fetch_base_token_usd_prices(
         } else {
             tracing::error!(
                 "Could not fetch price for base token {}",
-                base_token.address  
+                base_token.address
             );
         }
     }
@@ -140,20 +155,24 @@ struct TemporaryTokenPrice {
 fn resolve_token_prices(
     min_base_token_liquidity_usd: f64,
     pools: &[SubgraphFetchedPool],
-    base_token_usd_prices: HashMap<Address, BigDecimal>,
+    base_token_usd_prices: &HashMap<Address, BigDecimal>,
 ) -> Result<HashMap<Address, BigDecimal>, UpdateTokenPriceError> {
     let mut prices: HashMap<Address, TemporaryTokenPrice> = HashMap::new();
 
-    // we start by finding the prices of those tokens that are directly paired
-    // with base tokens, and then we use these prices to potentially resolve prices
-    // for pairs with no base tokens in them
+    // here we try to find the prices of those tokens that are directly paired
+    // with base tokens. If a pool has no base token in it, we ignore it (double check,
+    // since pools without base tokens should have been already filtered out in the
+    // subgraph query)
     for pool in pools.iter() {
         let token0_usd_price = base_token_usd_prices.get(&pool.token0.address);
         let token1_usd_price = base_token_usd_prices.get(&pool.token1.address);
 
-        if token0_usd_price.is_some() && token1_usd_price.is_some() {
-            // should never happen unless an error happ                             ens fetching a base token price,
-            // as only pairs with at least a base token in the pool are considered
+        if (token0_usd_price.is_some() && token1_usd_price.is_some())
+            || (token0_usd_price.is_none() && token1_usd_price.is_none())
+        {
+            // the second case in the if condition should never happen unless an error
+            // happens fetching a base token prices, as only pairs with at least a base
+            // token in the pool are considered and fetched from the subgraph
             continue;
         } else if let Some(token0_usd_price) = token0_usd_price {
             update_token_price(
@@ -175,11 +194,11 @@ fn resolve_token_prices(
     }
 
     // add base token prices to prices map
-    for (address, price) in base_token_usd_prices.into_iter() {
+    for (address, price) in base_token_usd_prices.iter() {
         prices.insert(
-            address,
+            *address,
             TemporaryTokenPrice {
-                price,
+                price: price.clone(),
                 liquidity: f64::INFINITY,
             },
         );
@@ -229,5 +248,6 @@ fn update_token_price(
             }
         }
     }
+
     Ok(())
 }

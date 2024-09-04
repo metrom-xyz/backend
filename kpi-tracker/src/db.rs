@@ -89,6 +89,7 @@ impl Db {
                 config,
             ),
         )
+        .max_size(5)
         .build()
         .map_err(ConnectError::BuildConnectionPool)?;
         let _ = pool.get().await.map_err(ConnectError::GetConnection)?;
