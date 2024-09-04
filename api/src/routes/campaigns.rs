@@ -155,13 +155,16 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
     };
 
     let apr = if let Some(remaining_rewards_tvl_ratio) = remaining_rewards_tvl_ratio {
-        let campaign_period = (campaign_info.to - campaign_info.from) as f64;
-        let year_multiplier = SECONDS_IN_YEAR / campaign_period;
-        let apr = remaining_rewards_tvl_ratio * year_multiplier * 100f64;
-        if apr > 0f64 {
-            Some(apr)
-        } else {
+        if remaining_duration == 0.0 {
             None
+        } else {
+            let year_multiplier = SECONDS_IN_YEAR / remaining_duration;
+            let apr = remaining_rewards_tvl_ratio * year_multiplier * 100f64;
+            if apr > 0f64 {
+                Some(apr)
+            } else {
+                None
+            }
         }
     } else {
         None
