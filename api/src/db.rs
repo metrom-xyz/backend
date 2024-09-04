@@ -400,23 +400,25 @@ impl Db {
 
         let raw_campaign_infos = sql_query(
             "WITH timed_price_measurements AS (
-                SELECT DISTINCT ON (token_address) token_address,
-                    chain_id,
+                SELECT DISTINCT ON (chain_id, token_address) chain_id,
+                    token_address,
                     price
                 FROM token_price_measurements
                 WHERE block_timestamp > $1
                     AND block_timestamp <= $2
-                ORDER BY token_address,
+                ORDER BY chain_id,
+                    token_address,
                     block_timestamp DESC
             ),
             timed_tvl_measurements AS (
-                SELECT DISTINCT ON (pool_address) pool_address,
-                    chain_id,
+                SELECT DISTINCT ON (chain_id, pool_address) chain_id,
+                    pool_address,
                     tvl
                 FROM tvl_measurements
                 WHERE block_timestamp > $1
                     AND block_timestamp <= $2
-                ORDER BY pool_address,
+                ORDER BY chain_id,
+                    pool_address,
                     block_timestamp DESC
             )
             SELECT c.chain_id,
@@ -495,23 +497,25 @@ impl Db {
 
         let raw_campaign_infos = sql_query(
             "WITH timed_price_measurements AS (
-                SELECT DISTINCT ON (token_address) token_address,
-                    chain_id,
+                SELECT DISTINCT ON (chain_id, token_address) chain_id,
+                    token_address,
                     price
                 FROM token_price_measurements
                 WHERE block_timestamp > $1
                     AND block_timestamp <= $2
-                ORDER BY token_address,
+                ORDER BY chain_id,
+                    token_address,
                     block_timestamp DESC
             ),
             timed_tvl_measurements AS (
-                SELECT DISTINCT ON (pool_address) pool_address,
-                    chain_id,
+                SELECT DISTINCT ON (chain_id, pool_address) chain_id,
+                    pool_address,
                     tvl
                 FROM tvl_measurements
                 WHERE block_timestamp > $1
                     AND block_timestamp <= $2
-                ORDER BY pool_address,
+                ORDER BY chain_id,
+                    pool_address,
                     block_timestamp DESC
             )
             SELECT c.chain_id,
