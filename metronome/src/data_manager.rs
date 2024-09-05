@@ -6,10 +6,7 @@ use governor::{
     state::{InMemoryState, NotKeyed},
     Quota, RateLimiter,
 };
-use metrom_commons::{
-    clients::get_retryable_http_client,
-    types::{Bytes32, Leaf},
-};
+use metrom_commons::{clients::get_retryable_http_client, types::Bytes32};
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -89,20 +86,23 @@ impl DataManagerClient {
         Ok(())
     }
 
-    pub async fn persist_leaves(&self, leaves: &[Leaf]) -> Result<Bytes32, PersistLeavesError> {
+    pub async fn persist_snapshot<J: Serialize + Sized + 'static>(
+        &self,
+        snapshot: J,
+    ) -> Result<Bytes32, PersistLeavesError> {
         self.rate_limiter.until_ready().await;
         Ok(self
             .inner
             .post(
                 self.url
                     .clone()
-                    .join("/data/leaves")
+                    .join("/data/snapshots")
                     .map_err(PersistLeavesError::Url)?,
             )
             .header("authorization", self.bearer.clone())
             .header("accept", "application/json")
             .header("content-type", "application/json")
-            .json(leaves)
+            .json(&snapshot)
             .send()
             .await
             .map_err(PersistLeavesError::Send)?

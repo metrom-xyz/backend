@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDateTime;
 use ethers::providers::JsonRpcClient;
 use metrom_commons::types::{
-    claims_to_leaves, Address, BigUint, Campaign, Claim, MerkleTree, NewRawMerkleTreeError,
+    claims_to_leaves, Address, BigUint, Campaign, Claim, Leaf, MerkleTree, NewRawMerkleTreeError,
     RawMerkleTree,
 };
 use serde::Serialize;
@@ -32,6 +32,12 @@ pub enum SnapshotError<C: JsonRpcClient + 'static> {
     GetSnapshottableCampaigns(#[source] ReadDbError),
     #[error("Could not update on-chain state")]
     OnChain(#[source] SendTransactionsError<C>),
+}
+
+#[derive(Serialize)]
+pub struct Snapshot {
+    timestamp: i64,
+    leaves: Vec<Leaf>,
 }
 
 #[derive(Clone)]
@@ -173,15 +179,20 @@ async fn snapshot_campaign(
             .map_err(SnapshotCampaignError::BuildMerkleTree)?,
     };
 
-    let leaves_data_hash = data_manager_client
-        .persist_leaves(&claims_to_leaves(&claims))
+    let snapshot = Snapshot {
+        timestamp: time.and_utc().timestamp(),
+        leaves: claims_to_leaves(&claims),
+    };
+
+    let snapshot_data_hash = data_manager_client
+        .persist_snapshot(snapshot)
         .await
         .map_err(SnapshotCampaignError::PersistLeaves)?;
 
     let on_chain_update = DistributeRewardsBundle {
         campaign_id: *campaign.id,
         root: *merkle_tree.data.root(),
-        data: *leaves_data_hash,
+        data: *snapshot_data_hash,
     };
 
     db.update_snapshot(time, &campaign, claims, Some(merkle_tree))
