@@ -117,6 +117,24 @@ pub struct Activity {
     pub payload: ActivityPayload,
 }
 
+// campaigns owned by address
+
+#[derive(QueryVariables, Debug)]
+pub struct CampaignIdsByOwnerVariables {
+    owner: Option<Address>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "CampaignIdsByOwnerVariables"
+)]
+struct CampaignIdsByOwnerQuery {
+    #[arguments(first: 1000, where: { owner: $owner })]
+    campaigns: Vec<SubgraphCampaign>,
+}
+
 #[derive(Error, Debug)]
 pub enum FetchWhitelistedRewardTokensError {
     #[error("An error occurred when executing the subgraph query")]
@@ -133,6 +151,12 @@ pub enum FetchActivityError {
     Query(#[source] SubgraphQueryError),
     #[error("An error occurred when converting timestamp to NaiveDateTime")]
     ConvertTimestamp(#[source] NaiveDateTimeFromBigUintError),
+}
+
+#[derive(Error, Debug)]
+pub enum FetchCampaignIdsByOwnerError {
+    #[error("An error occurred when executing the subgraph query")]
+    Query(#[source] SubgraphQueryError),
 }
 
 pub struct MetromSubgraphClient(SubgraphClient);
@@ -233,5 +257,27 @@ impl MetromSubgraphClient {
         }
 
         Ok(activities)
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn fetch_campaign_ids_by_owner(
+        &self,
+        address: Address,
+    ) -> Result<Vec<Bytes32>, FetchCampaignIdsByOwnerError> {
+        let response = self
+            .0
+            .query(CampaignIdsByOwnerQuery::build(
+                CampaignIdsByOwnerVariables {
+                    owner: Some(address),
+                },
+            ))
+            .await
+            .map_err(FetchCampaignIdsByOwnerError::Query)?;
+
+        Ok(response
+            .campaigns
+            .into_iter()
+            .map(|campaign| campaign.id)
+            .collect())
     }
 }

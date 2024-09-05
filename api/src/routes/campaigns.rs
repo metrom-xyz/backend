@@ -1,4 +1,5 @@
 use chrono::Utc;
+use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
 use metrom_commons::types::{Address, BigUint, Bytes32, GenericRejection};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
@@ -6,6 +7,12 @@ use warp::{Rejection, Reply};
 use crate::types::{CallContext, CampaignInfo, Token};
 
 const SECONDS_IN_YEAR: f64 = (60 * 60 * 24 * 365) as f64;
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GetCampaignsQuery {
+    pub owner: Option<Address>,
+}
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -52,15 +59,58 @@ struct GetCampaignsResponse {
     pub campaigns: Vec<CampaignInfoWithApr>,
 }
 
-pub async fn get_campaigns(call_context: CallContext) -> Result<impl Reply, Rejection> {
-    let campaign_infos = call_context
-        .db
-        .get_campaign_infos(call_context.stale_measurements_limit)
-        .await
-        .map_err(|err| {
-            tracing::error!("Could not fetch campaign infos from the database: {err:?}");
-            warp::reject::custom(GenericRejection)
-        })?;
+pub async fn get_campaigns(
+    call_context: CallContext,
+    query: GetCampaignsQuery,
+) -> Result<impl Reply, Rejection> {
+    let campaign_infos = if let Some(owner) = query.owner {
+        let mut futures = call_context
+            .metrom_subgraph_clients
+            .iter()
+            .map(|(chain_id, subgraph)| {
+                subgraph.fetch_campaign_ids_by_owner(owner).map_ok(|ids| {
+                    ids.into_iter()
+                        .map(|id| (chain_id.clone(), id))
+                        .collect::<Vec<(BigUint, Bytes32)>>()
+                })
+            })
+            .collect::<FuturesUnordered<_>>();
+
+        let mut filters = vec![];
+        while let Some(res) = futures.next().await {
+            let subfilters = res.map_err(|err| {
+                tracing::error!(
+                    "Could not fetch campaign ids owned by address {}: {:?}",
+                    owner,
+                    err
+                );
+                warp::reject::custom(GenericRejection)
+            })?;
+            filters.extend(subfilters.into_iter());
+        }
+
+        if filters.is_empty() {
+            vec![]
+        } else {
+            call_context
+                .db
+                .get_campaign_infos(Some(filters), call_context.stale_measurements_limit)
+                .await
+                .map_err(|err| {
+                    tracing::error!("Could not fetch campaign infos from the database: {err:?}");
+                    warp::reject::custom(GenericRejection)
+                })?
+        }
+    } else {
+        call_context
+            .db
+            .get_campaign_infos(None, call_context.stale_measurements_limit)
+            .await
+            .map_err(|err| {
+                tracing::error!("Could not fetch campaign infos from the database: {err:?}");
+                warp::reject::custom(GenericRejection)
+            })?
+    };
 
     let mut campaigns = vec![];
     for campaign_info in campaign_infos.into_iter() {

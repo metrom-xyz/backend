@@ -389,6 +389,7 @@ impl Db {
 
     pub async fn get_campaign_infos(
         &self,
+        filters: Option<Vec<(BigUint, Bytes32)>>,
         stale_measurements_limit: Duration,
     ) -> Result<Vec<CampaignInfo>, GetCampaignInfosError> {
         let mut connection = self
@@ -400,7 +401,7 @@ impl Db {
         let upper_timestamp_limit = Utc::now();
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
 
-        let raw_campaign_infos = sql_query(
+        let mut query = sql_query(format!(
             "WITH timed_price_measurements AS (
                 SELECT DISTINCT ON (chain_id, token_address) chain_id,
                     token_address,
@@ -468,13 +469,36 @@ impl Db {
                 AND c.id = wl.campaign_id
                 LEFT JOIN blacklists bl ON c.chain_id = bl.chain_id
                 AND c.id = bl.campaign_id
-            WHERE c.valid = true",
-        )
+            WHERE c.valid = true{}",
+            if filters.is_some() {
+                " AND (c.chain_id, c.id)     IN (SELECT UNNEST($3::numeric[]), UNNEST($4::bytea[]))"
+            } else {
+                ""
+            }
+        ))
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
-        .load::<RawCampaignInfo>(&mut connection)
-        .await
-        .map_err(GetCampaignInfosError::Fetch)?;
+        .into_boxed();
+
+        if let Some(filters) = filters {
+            let (chain_ids, campaign_ids) = filters.into_iter().fold(
+                (vec![], vec![]),
+                |(mut chain_ids, mut campaign_ids), (chain_id, campaign_id)| {
+                    chain_ids.push(chain_id);
+                    campaign_ids.push(campaign_id);
+
+                    (chain_ids, campaign_ids)
+                },
+            );
+            query = query
+                .bind::<Array<Numeric>, _>(chain_ids)
+                .bind::<Array<Bytea>, _>(campaign_ids);
+        }
+
+        let raw_campaign_infos = query
+            .load::<RawCampaignInfo>(&mut connection)
+            .await
+            .map_err(GetCampaignInfosError::Fetch)?;
 
         let campaigns = process_raw_campaigns(raw_campaign_infos)
             .map_err(GetCampaignInfosError::ProcessRawCampaign)?;

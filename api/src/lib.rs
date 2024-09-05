@@ -8,7 +8,8 @@ use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::D
 
 use metrom_commons::types::BigDecimal;
 use routes::{
-    campaigns::GetCampaignQuery, whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery,
+    campaigns::{GetCampaignQuery, GetCampaignsQuery},
+    whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery,
 };
 use subgraph::MetromSubgraphClient;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
@@ -117,6 +118,7 @@ pub async fn start() {
         .and(warp::path("campaigns"))
         .and(warp::path::end())
         .and(warp::any().map(move || cloned_call_context.clone()))
+        .and(warp::query::<GetCampaignsQuery>())
         .and_then(routes::campaigns::get_campaigns);
 
     let cloned_call_context = call_context.clone();
