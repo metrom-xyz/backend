@@ -18,6 +18,7 @@ use thiserror::Error;
 use crate::types::{Address, BigUint, Bytes32, Claim};
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Leaf {
     pub account: Address,
     pub token_address: Address,
