@@ -35,6 +35,7 @@ pub enum SnapshotError<C: JsonRpcClient + 'static> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     timestamp: i64,
     leaves: Vec<Leaf>,
