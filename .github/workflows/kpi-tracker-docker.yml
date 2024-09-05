@@ -4,9 +4,6 @@ on:
   push:
     tags:
       - kpi-tracker/v*
-    branches:
-      - develop
-      - staging
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
