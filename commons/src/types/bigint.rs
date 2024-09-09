@@ -1,5 +1,6 @@
 use std::{fmt, sync::LazyLock};
 
+use alloy::primitives::U256;
 use bigdecimal::{num_bigint::ToBigInt, BigDecimal};
 use derive_more::{
     Add, AddAssign, Deref, DerefMut, Display, Div, DivAssign, FromStr, Mul, MulAssign, Neg, Rem,
@@ -12,7 +13,6 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Numeric,
 };
-use ethers::types::U256;
 use num::{
     bigint::BigInt as NumBigInt,
     traits::{FromBytes, FromPrimitive},
@@ -64,9 +64,9 @@ impl From<BigUint> for BigInt {
 
 impl From<U256> for BigInt {
     fn from(value: U256) -> Self {
-        let mut bytes = [0u8; 32];
-        value.to_big_endian(&mut bytes);
-        Self(NumBigInt::from_be_bytes(&bytes))
+        Self(NumBigInt::from_be_bytes(
+            value.to_be_bytes::<32>().as_slice(),
+        ))
     }
 }
 

@@ -1,5 +1,6 @@
 use std::fmt::{Display, Formatter};
 
+use alloy::{hex::ToHexExt, primitives::Address as AlloyAddress};
 use derive_more::{Deref, FromStr};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
@@ -8,7 +9,6 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Bytea,
 };
-use ethers::{types::Address as EthersAddress, utils::hex::ToHexExt};
 use serde::{Deserialize, Serialize};
 
 #[derive(
@@ -28,22 +28,22 @@ use serde::{Deserialize, Serialize};
     Copy,
 )]
 #[diesel(sql_type = Bytea)]
-pub struct Address(EthersAddress);
+pub struct Address(AlloyAddress);
 
 impl Address {
-    pub fn new(value: EthersAddress) -> Self {
+    pub fn new(value: AlloyAddress) -> Self {
         Self(value)
     }
 
     pub fn zero() -> Self {
-        Self(EthersAddress::zero())
+        Self(AlloyAddress::new([0u8; 20]))
     }
 
     pub fn random() -> Self {
-        Self(EthersAddress::random())
+        Self(AlloyAddress::random())
     }
 
-    pub fn unwrap(self) -> EthersAddress {
+    pub fn unwrap(self) -> AlloyAddress {
         self.0
     }
 }
@@ -57,13 +57,13 @@ impl Display for Address {
 impl FromSql<Bytea, Pg> for Address {
     fn from_sql(bytes: PgValue) -> deserialize::Result<Self> {
         let value = <Vec<u8> as FromSql<Bytea, Pg>>::from_sql(bytes)?;
-        Ok(Address(EthersAddress::from_slice(value.as_slice())))
+        Ok(Address(AlloyAddress::from_slice(value.as_slice())))
     }
 }
 
 impl ToSql<Bytea, Pg> for Address {
     fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
-        let value = self.0.as_bytes();
+        let value = self.0.as_slice();
         <&[u8] as ToSql<Bytea, Pg>>::to_sql(&value, &mut out.reborrow())
     }
 }

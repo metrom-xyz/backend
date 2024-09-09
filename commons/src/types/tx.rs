@@ -1,3 +1,4 @@
+use alloy::rpc::types::TransactionRequest;
 use derive_more::{Deref, DerefMut};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
@@ -6,7 +7,6 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Jsonb,
 };
-use ethers::types::TransactionRequest;
 use serde::{Deserialize, Serialize};
 
 #[derive(

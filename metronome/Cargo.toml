@@ -5,6 +5,8 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
+alloy = { version = "0.3.1", features = ["full"] }
+async-trait = "0.1.82"
 aws-config = "1.5.1"
 aws-credential-types = { version = "1.2.0", features = [
     "hardcoded-credentials",
@@ -26,7 +28,6 @@ diesel-async = { version = "0.4.1", features = [
     "async-connection-wrapper",
 ] }
 directories = "5.0.1"
-ethers = { version = "2.0.14", features = ["rustls", "abigen"] }
 futures = "0.3.30"
 governor = "0.6.3"
 metrom-commons = { path = "../commons" }
@@ -56,3 +57,4 @@ cynic-codegen = "3.7.3"
 [dev-dependencies]
 mockall = "0.12.1"
 mockall_double = "0.3.1"
+wiremock = "0.6.2"

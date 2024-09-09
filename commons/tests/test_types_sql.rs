@@ -1,9 +1,12 @@
+use alloy::{
+    primitives::{Address as AlloyAddress, TxKind, U256},
+    rpc::types::TransactionRequest,
+};
 use diesel::{
     sql_types::{Bytea, Jsonb, Numeric},
     Connection, IntoSql, PgConnection, RunQueryDsl,
 };
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
-use ethers::types::{NameOrAddress, TransactionRequest, H160, U256};
 use metrom_commons::types::{Address, BigInt, BigUint, Bytes32, RawMerkleTree, Tx};
 
 use testcontainers::runners::AsyncRunner;
@@ -150,10 +153,13 @@ fn test_raw_merkle_tree(connection: &mut PgConnection) {
 }
 
 fn test_tx(connection: &mut PgConnection) {
-    let tx = TransactionRequest::pay(
-        NameOrAddress::Address(H160(Address::random().0)),
-        U256::from_dec_str("10000000").unwrap(),
-    );
+    let tx = TransactionRequest {
+        from: Some(AlloyAddress(Address::random().0)),
+        to: Some(TxKind::Call(AlloyAddress(Address::random().0))),
+        value: Some("1000000".parse::<U256>().unwrap()),
+        ..Default::default()
+    };
+
     let value = Tx(tx);
     assert_eq!(
         diesel::select(value.clone().into_sql::<Jsonb>())

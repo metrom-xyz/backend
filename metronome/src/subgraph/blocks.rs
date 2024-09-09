@@ -159,7 +159,7 @@ mod test {
             LatestBlockWithOffsetQuery::build(LatestBlockWithOffsetVariables { skip: 2 });
         assert_eq!(
             operation.query,
-            "query LatestBlockWithOffsetQuery($skip: Int!) {\n  blocks(orderBy: number, orderDirection: desc, first: 1, skip: $skip) {\n    number\n    timestamp\n  }\n}\n\n"
+            "query LatestBlockWithOffsetQuery($skip: Int!) {\n  blocks(orderBy: number, orderDirection: desc, first: 1, skip: $skip) {\n    number\n    timestamp\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -174,7 +174,7 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query BlockAtTimestampQuery($timestamp: BigInt) {\n  blocks(first: 1, orderBy: timestamp, orderDirection: asc, where: {timestamp_gte: $timestamp, }) {\n    number\n    timestamp\n  }\n}\n\n"
+            "query BlockAtTimestampQuery($timestamp: BigInt) {\n  blocks(first: 1, orderBy: timestamp, orderDirection: asc, where: {timestamp_gte: $timestamp}) {\n    number\n    timestamp\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),

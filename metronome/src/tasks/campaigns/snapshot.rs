@@ -1,20 +1,19 @@
 use std::sync::Arc;
 
 use chrono::NaiveDateTime;
-use ethers::providers::JsonRpcClient;
 use metrom_commons::types::{
-    claims_to_leaves, Address, BigUint, Campaign, Claim, Leaf, MerkleTree, NewRawMerkleTreeError,
-    RawMerkleTree,
+    claims_to_leaves, Address, BigUint, Bytes32, Campaign, Claim, Leaf, MerkleTree,
+    NewRawMerkleTreeError, RawMerkleTree,
 };
 use serde::Serialize;
 use thiserror::Error;
 use tokio::task::JoinSet;
 
 use crate::{
-    contract::metrom::DistributeRewardsBundle,
+    contract::Metrom::DistributeRewardsBundle,
     data_manager::PersistLeavesError,
     db::{ReadDbError, WriteDbError},
-    tx_manager::{SendTransactionsError, TxManager},
+    tx_manager::{SendTransactionsError, TransactionsManager},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -27,11 +26,11 @@ pub struct WeightedLp {
 }
 
 #[derive(Error, Debug)]
-pub enum SnapshotError<C: JsonRpcClient + 'static> {
+pub enum SnapshotError {
     #[error("Could not get snapshottable campaigns from the database")]
     GetSnapshottableCampaigns(#[source] ReadDbError),
     #[error("Could not update on-chain state")]
-    OnChain(#[source] SendTransactionsError<C>),
+    OnChain(#[source] SendTransactionsError),
 }
 
 #[derive(Serialize)]
@@ -42,18 +41,18 @@ pub struct Snapshot {
 }
 
 #[derive(Clone)]
-pub struct SnapshotCampaignsParams<C: JsonRpcClient + 'static> {
+pub struct SnapshotCampaignsParams {
     pub chain_id: BigUint,
     pub db: Db,
     pub data_manager_client: Arc<DataManagerClient>,
-    pub tx_manager: Arc<TxManager<C>>,
+    pub tx_manager: Arc<TransactionsManager>,
 }
 
 #[tracing::instrument(skip_all, fields(snapshot_time))]
-pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
+pub async fn snapshot_campaigns(
     time: NaiveDateTime,
-    params: Arc<SnapshotCampaignsParams<C>>,
-) -> Result<(), SnapshotError<C>> {
+    params: Arc<SnapshotCampaignsParams>,
+) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
     let snapshottable_campaigns = params
@@ -88,8 +87,7 @@ pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
         match join_result {
             Err(err) => {
                 tracing::error!(
-                    error = ?err,
-                    "An error occurred while joining a campaign snapshotting task",
+                    "An error occurred while joining a campaign snapshotting task: {err:?}",
                 );
             }
             Ok(task_result) => match task_result {
@@ -99,10 +97,7 @@ pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
                     }
                 }
                 Err(err) => {
-                    tracing::error!(
-                        error = ?err,
-                        "An error occurred in a campaign snapshotting task",
-                    );
+                    tracing::error!("An error occurred in a campaign snapshotting task: {err:?}",);
                 }
             },
         };
@@ -125,6 +120,8 @@ pub async fn snapshot_campaigns<C: JsonRpcClient + 'static>(
 
 #[derive(Error, Debug)]
 pub enum SnapshotCampaignError {
+    #[error("Trying to snapshot campaign with id {0}, but it has never been updated")]
+    NoUpdateTime(Bytes32),
     #[error("Could not get reward assignments from the database")]
     GetRewardAssignments(#[source] ReadDbError),
     #[error("Could not get rewards from the database")]
@@ -144,9 +141,11 @@ async fn snapshot_campaign(
     data_manager_client: Arc<DataManagerClient>,
     campaign: Campaign,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
-    // in case the campaign is invalid we reimbourse its creator for
-    // safety reasons
-
+    let snapshot_timestamp = campaign
+        .updated_at
+        .ok_or(SnapshotCampaignError::NoUpdateTime(campaign.id))?
+        .and_utc()
+        .timestamp();
     let claims = if campaign.valid {
         let reward_assignments = db
             .get_campaign_ongoing_reward_assignments(&campaign)
@@ -165,6 +164,8 @@ async fn snapshot_campaign(
             .map(|assignment| assignment.into())
             .collect::<Vec<Claim>>()
     } else {
+        // in case the campaign is invalid we reimbourse its creator for
+        // safety reasons
         db.get_campaign_rewards(&campaign)
             .await
             .map_err(SnapshotCampaignError::GetRewards)?
@@ -181,7 +182,7 @@ async fn snapshot_campaign(
     };
 
     let snapshot = Snapshot {
-        timestamp: time.and_utc().timestamp(),
+        timestamp: snapshot_timestamp,
         leaves: claims_to_leaves(&claims),
     };
 
@@ -191,9 +192,9 @@ async fn snapshot_campaign(
         .map_err(SnapshotCampaignError::PersistLeaves)?;
 
     let on_chain_update = DistributeRewardsBundle {
-        campaign_id: *campaign.id,
-        root: *merkle_tree.data.root(),
-        data: *snapshot_data_hash,
+        campaignId: campaign.id.into(),
+        root: merkle_tree.data.root().into(),
+        data: snapshot_data_hash.into(),
     };
 
     db.update_snapshot(time, &campaign, claims, Some(merkle_tree))

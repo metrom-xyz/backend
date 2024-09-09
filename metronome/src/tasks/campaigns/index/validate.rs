@@ -75,9 +75,9 @@ pub async fn validate(
             }
             Err(err) => {
                 tracing::error!(
-                    error = ?err,
-                    "The campaign with id {} has an invalid specification, marking it as invalid",
-                    indexed_campaign.id
+                    "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
+                    indexed_campaign.id,
+                    err
                 );
                 return mark_indexed_campaign_invalid(chain_id, indexed_campaign);
             }
@@ -87,7 +87,12 @@ pub async fn validate(
             .persist_hash(indexed_campaign.specification)
             .await
         {
-            tracing::error!(error = ?err, "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately", indexed_campaign.specification, indexed_campaign.id);
+            tracing::error!(
+                "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately: {:?}",
+                indexed_campaign.specification,
+                indexed_campaign.id,
+                err
+            );
         }
     }
 

@@ -68,8 +68,7 @@ pub async fn index_campaigns(
         match join_result {
             Err(err) => {
                 tracing::error!(
-                    error = ?err,
-                    "An error occurred while joining a campaign indexing task, address immediately"
+                    "An error occurred while joining a campaign indexing task, address immediately: {err:?}"
                 );
             }
             Ok(indexed_campaign) => indexed_campaigns.push(indexed_campaign),

@@ -3,6 +3,7 @@ use std::{
     sync::LazyLock,
 };
 
+use alloy::primitives::U256;
 use bigdecimal::{BigDecimal as InnerBigDecimal, FromPrimitive, One, Zero};
 use derive_more::{Add, AddAssign, Deref, DerefMut, Div, FromStr, Mul, MulAssign, Sub, SubAssign};
 use diesel::{
@@ -12,7 +13,6 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Numeric,
 };
-use ethers::types::U256;
 use num::{bigint::ToBigInt, pow::Pow};
 use serde::{Deserialize, Serialize};
 
