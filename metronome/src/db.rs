@@ -740,6 +740,7 @@ mockall::mock! {
             indexed_campaigns: Vec<IndexedCampaign>,
         ) -> Result<(usize, usize), WriteDbError>;
 
+        #[allow(clippy::type_complexity)]
         pub async fn get_processable_campaigns(
             &self,
             chain_id: &BigUint,

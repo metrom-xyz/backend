@@ -225,10 +225,9 @@ mod test {
         .is_err_and(|err| matches!(
             err,
             IndexCampaignsError::FetchNewCampaignsInBlocksRange(err_from_block, err_to_block, err)
-                if err_from_block == from_block && err_to_block == to_block && match err {
-                    FetchNewCampaignsInRangeError::Query(SubgraphQueryError::NoData) => true,
-                    _ => false
-                }
+                if err_from_block == from_block &&
+                    err_to_block == to_block &&
+                    matches!(err, FetchNewCampaignsInRangeError::Query(SubgraphQueryError::NoData))
         )));
     }
 

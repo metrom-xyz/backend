@@ -243,7 +243,7 @@ mod test {
             amount: "10".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::from_claims(&vec![claim]).unwrap();
+        let tree = RawMerkleTree::from_claims(&[claim]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 1);
         assert_eq!(
@@ -354,7 +354,7 @@ mod test {
             amount: "10".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::from_claims(&vec![claim1.clone()]).unwrap();
+        let tree = RawMerkleTree::from_claims(&[claim1.clone()]).unwrap();
         let proof = tree.proof(&claim1).unwrap();
 
         assert!(proof.is_empty());
@@ -437,8 +437,9 @@ mod test {
         let proof = tree.proof(&claim3).unwrap();
 
         assert_eq!(proof.len(), 2);
-        assert_eq!(proof.get(0).unwrap().clone(), hash_claim(&claim1).unwrap());
-        assert_eq!(proof.get(1).unwrap().clone(), hash_claim(&claim2).unwrap());
+        let mut proof_iter = proof.into_iter();
+        assert_eq!(proof_iter.next().unwrap(), hash_claim(&claim1).unwrap());
+        assert_eq!(proof_iter.next().unwrap(), hash_claim(&claim2).unwrap());
     }
 
     #[test]
@@ -502,15 +503,18 @@ mod test {
                 .parse::<Bytes32>()
                 .unwrap()
         );
+
         assert_eq!(proof.len(), 2);
+
+        let mut proof_iter = proof.into_iter();
         assert_eq!(
-            proof.get(0).unwrap().clone(),
+            proof_iter.next().unwrap().clone(),
             "0xd0312258c2e747cd3cfafd6da995bf9b98e528d71cca8118023c7fb7706cd985"
                 .parse::<Bytes32>()
                 .unwrap()
         );
         assert_eq!(
-            proof.get(1).unwrap().clone(),
+            proof_iter.next().unwrap().clone(),
             "0x0f111051e78245d9dc7d06085c76bbd34e6c73fc9fcf4553f5195a5253378a0e"
                 .parse::<Bytes32>()
                 .unwrap()

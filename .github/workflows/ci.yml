@@ -9,6 +9,7 @@ on:
     types: [opened, synchronize, reopened]
 env:
   CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-Dwarnings"
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
@@ -18,11 +19,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v3
-      - name: Remove old toolchain components
-        run: rm -rf /home/runner/.cargo/bin
       - name: Manage Rust toolchain
         uses: actions-rs/toolchain@v1
       - name: Clippy
-        run: cargo clippy -- -Dwarnings
+        run: cargo clippy --all-targets --all-features
       - name: Test
         run: cargo test

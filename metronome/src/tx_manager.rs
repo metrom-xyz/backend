@@ -283,10 +283,11 @@ impl TransactionsManager {
         for mut transaction in transactions.into_iter() {
             transaction.set_nonce(nonce);
 
-            let filled_transaction =
-                MetromUpdaterProvider::txfill(&self.updater_provider, transaction)
-                    .await
-                    .map_err(SendTransactionsError::FillTransaction)?;
+            let filled_transaction = &self
+                .updater_provider
+                .txfill(transaction)
+                .await
+                .map_err(SendTransactionsError::FillTransaction)?;
             let filled_transaction = filled_transaction
                 .as_builder()
                 .ok_or(SendTransactionsError::NoBuilder)?;
@@ -435,7 +436,7 @@ mod test {
                 .await;
         }
 
-        pub fn mocked_receipt<'a>(status: bool, block_number: u64) -> TransactionReceipt {
+        pub fn mocked_receipt(status: bool, block_number: u64) -> TransactionReceipt {
             TransactionReceipt {
                 inner: ReceiptEnvelope::Legacy(ReceiptWithBloom {
                     receipt: Receipt {
@@ -524,10 +525,7 @@ mod test {
         );
 
         assert!(manager.refresh_transactions().await.is_err_and(|err| {
-            match err {
-                RefreshTransactionsError::GetCurrentBlockNumber(_) => true,
-                _ => false,
-            }
+            matches!(err, RefreshTransactionsError::GetCurrentBlockNumber(_))
         }));
     }
 
@@ -549,7 +547,7 @@ mod test {
             .return_once(move |chain_id| {
                 Ok(vec![Transaction {
                     chain_id: chain_id.clone(),
-                    hash: tx_hash.clone(),
+                    hash: tx_hash,
                     nonce: 1,
                     body: Tx(TransactionRequest {
                         ..Default::default()
@@ -716,7 +714,7 @@ mod test {
             .return_once(move |chain_id| {
                 Ok(vec![Transaction {
                     chain_id: chain_id.clone(),
-                    hash: tx_hash.clone(),
+                    hash: tx_hash,
                     nonce: 1,
                     body: Tx(TransactionRequest {
                         ..Default::default()
@@ -776,7 +774,7 @@ mod test {
         jrpc::mock_success(
             &mock_server,
             "eth_sendRawTransaction",
-            bumped_second_tx_hash.clone(),
+            bumped_second_tx_hash,
         )
         .await;
 
@@ -789,7 +787,7 @@ mod test {
                 Ok(vec![
                     Transaction {
                         chain_id: chain_id.clone(),
-                        hash: first_hash.clone(),
+                        hash: first_hash,
                         nonce: 0,
                         body: Tx(TransactionRequest {
                             ..Default::default()
@@ -798,7 +796,7 @@ mod test {
                     },
                     Transaction {
                         chain_id: chain_id.clone(),
-                        hash: second_hash.clone(),
+                        hash: second_hash,
                         nonce: 1,
                         body: Tx(TransactionRequest {
                             gas_price: Some(second_initial_gas_price),
@@ -868,7 +866,7 @@ mod test {
             .return_once(move |chain_id| {
                 Ok(vec![Transaction {
                     chain_id: chain_id.clone(),
-                    hash: first_hash.clone(),
+                    hash: first_hash,
                     nonce: 0,
                     body: Tx(TransactionRequest {
                         ..Default::default()
@@ -933,7 +931,7 @@ mod test {
 
         // mock the tx send by returning its hash
         let sent_tx_hash = Bytes32(B256::random().0);
-        jrpc::mock_success(&mock_server, "eth_sendRawTransaction", sent_tx_hash.clone()).await;
+        jrpc::mock_success(&mock_server, "eth_sendRawTransaction", sent_tx_hash).await;
 
         db.expect_get_max_transactions_nonce()
             .times(1)
