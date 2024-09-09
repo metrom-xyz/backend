@@ -1,9 +1,8 @@
 name: API Docker
 on:
-  workflow_dispatch:
   push:
     tags:
-      - api-v*
+      - api/v*
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
