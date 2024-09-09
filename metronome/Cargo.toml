@@ -5,8 +5,12 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "0.3.1", features = ["full"] }
-async-trait = "0.1.82"
+alloy = { version = "0.3.1", features = [
+    "rpc",
+    "rpc-types",
+    "contract",
+    "signer-local",
+] }
 aws-config = "1.5.1"
 aws-credential-types = { version = "1.2.0", features = [
     "hardcoded-credentials",
