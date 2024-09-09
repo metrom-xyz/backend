@@ -256,6 +256,11 @@ pub async fn start() {
         config
             .metronome
             .transactions_manager
+            .force_legacy
+            .unwrap_or(false),
+        config
+            .metronome
+            .transactions_manager
             .max_campaign_updates_per_transaction,
         config
             .metronome

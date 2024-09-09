@@ -67,6 +67,7 @@ pub struct TransactionsManager {
     updater_provider: MetromUpdaterProvider,
     updater_wallet: EthereumWallet,
     metrom_contract: Arc<MetromContract>,
+    force_legacy: bool,
     max_campaign_updates_per_transaction: usize,
     min_resubmission_time_seconds: i64,
     min_confirmations: u64,
@@ -80,6 +81,7 @@ impl TransactionsManager {
         updater_provider: MetromUpdaterProvider,
         updater_wallet: EthereumWallet,
         metrom_contract: Arc<MetromContract>,
+        force_legacy: bool,
         max_campaign_updates_per_transaction: usize,
         min_resubmission_time_seconds: i64,
         min_confirmations: u64,
@@ -91,6 +93,7 @@ impl TransactionsManager {
             updater_provider,
             updater_wallet,
             metrom_contract,
+            force_legacy,
             max_campaign_updates_per_transaction,
             min_resubmission_time_seconds,
             min_confirmations,
@@ -287,6 +290,11 @@ impl TransactionsManager {
                     &self.updater_wallet,
                 ),
             );
+            if self.force_legacy {
+                // this forces alloy to use the legacy gas estimation algorithm
+                // for networks that don't support eip 1559
+                transaction.set_access_list(vec![Default::default()].into());
+            }
 
             let filled_transaction = &self
                 .updater_provider
@@ -501,6 +509,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             0,
             0,
@@ -524,6 +533,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             0,
             0,
@@ -569,6 +579,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             0,
             0,
@@ -636,6 +647,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             0,
             10,
@@ -685,6 +697,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             0,
             min_confirmations,
@@ -744,6 +757,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             0,
             min_confirmations,
@@ -843,6 +857,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             0,
             0,
@@ -888,6 +903,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             100000,
             0,
@@ -967,6 +983,7 @@ mod test {
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
+            false,
             1,
             100000,
             0,

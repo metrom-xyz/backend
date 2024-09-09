@@ -19,6 +19,7 @@ metronome:
   rpc_url: https://alfajores-forno.celo-testnet.org
   metrom_contract_address: 0x0000000000000000000000000000000000000000
   transactions_manager:
+    force_legacy: false
     refresh_schedule: "0 */2 * * * *"
     min_resubmission_time_seconds: 60
     min_confirmations: 4
