@@ -283,11 +283,10 @@ impl TransactionsManager {
         for mut transaction in transactions.into_iter() {
             transaction.set_nonce(nonce);
 
-            let filled_transaction = self
-                .updater_provider
-                .txfill(transaction)
-                .await
-                .map_err(SendTransactionsError::FillTransaction)?;
+            let filled_transaction =
+                MetromUpdaterProvider::txfill(&self.updater_provider, transaction)
+                    .await
+                    .map_err(SendTransactionsError::FillTransaction)?;
             let filled_transaction = filled_transaction
                 .as_builder()
                 .ok_or(SendTransactionsError::NoBuilder)?;
