@@ -282,6 +282,11 @@ impl TransactionsManager {
 
         for mut transaction in transactions.into_iter() {
             transaction.set_nonce(nonce);
+            transaction.set_from(
+                <EthereumWallet as NetworkWallet<Ethereum>>::default_signer_address(
+                    &self.updater_wallet,
+                ),
+            );
 
             let filled_transaction = &self
                 .updater_provider
