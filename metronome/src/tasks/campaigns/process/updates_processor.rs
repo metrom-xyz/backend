@@ -473,7 +473,7 @@ mod test {
         let reward_token = Address::random();
         let reward = Reward {
             chain_id: chain_id.clone(),
-            campaign_id: campaign.id.clone(),
+            campaign_id: campaign.id,
             token_address: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
         };
@@ -554,7 +554,7 @@ mod test {
         let reward_token = Address::random();
         let reward = Reward {
             chain_id: chain_id.clone(),
-            campaign_id: campaign.id.clone(),
+            campaign_id: campaign.id,
             token_address: reward_token,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
         };
@@ -656,7 +656,7 @@ mod test {
             .unwrap();
         let reward_1 = Reward {
             chain_id: chain_id.clone(),
-            campaign_id: campaign.id.clone(),
+            campaign_id: campaign.id,
             token_address: reward_token_1,
             amount: "10000000000000000000".parse().unwrap(), // 1 ether
         };
@@ -667,7 +667,7 @@ mod test {
             .unwrap();
         let reward_2 = Reward {
             chain_id: chain_id.clone(),
-            campaign_id: campaign.id.clone(),
+            campaign_id: campaign.id,
             token_address: reward_token_2,
             amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
         };
@@ -732,7 +732,9 @@ mod test {
             }
         });
 
-        let first_reward_assignment = reward_assignments.get(0).unwrap();
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token_1);
@@ -741,13 +743,13 @@ mod test {
             "7500000000000000000".parse().unwrap()
         );
 
-        let second_reward_assignment = reward_assignments.get(1).unwrap();
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.token_address, reward_token_2);
         assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
 
-        let third_reward_assignment = reward_assignments.get(2).unwrap();
+        let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.token_address, reward_token_1);
@@ -756,7 +758,7 @@ mod test {
             "2500000000000000000".parse().unwrap()
         );
 
-        let fourth_reward_assignment = reward_assignments.get(3).unwrap();
+        let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.campaign_id, campaign.id.clone());
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);

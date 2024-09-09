@@ -1,4 +1,4 @@
-use std::{fs, io};
+use std::{fmt::Debug, fs, io};
 
 use chrono::NaiveDateTime;
 use diesel::{
@@ -91,6 +91,12 @@ pub enum ConnectError {
 #[derive(Clone)]
 pub struct Db {
     connection_pool: deadpool::Pool<AsyncPgConnection>,
+}
+
+impl Debug for Db {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Metrom backend database")
+    }
 }
 
 impl Db {
@@ -734,6 +740,7 @@ mockall::mock! {
             indexed_campaigns: Vec<IndexedCampaign>,
         ) -> Result<(usize, usize), WriteDbError>;
 
+        #[allow(clippy::type_complexity)]
         pub async fn get_processable_campaigns(
             &self,
             chain_id: &BigUint,
@@ -800,5 +807,9 @@ mockall::mock! {
 
     impl Clone for Db {
         fn clone(&self) -> Self;
+    }
+
+    impl Debug for Db {
+        fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result;
     }
 }

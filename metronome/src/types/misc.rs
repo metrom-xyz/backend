@@ -1,18 +1,26 @@
-use std::sync::Arc;
-
-use chrono::NaiveDateTime;
-use ethers::{
-    contract::Multicall, middleware::SignerMiddleware, providers::Provider, signers::LocalWallet,
+use alloy::{
+    network::Ethereum,
+    providers::{
+        fillers::{ChainIdFiller, FillProvider, GasFiller, JoinFill},
+        Identity, ReqwestProvider,
+    },
+    transports::http::ReqwestTransport,
 };
+use chrono::NaiveDateTime;
 use metrom_commons::types::{
     Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Reward, Whitelist,
 };
 
-use crate::contract::metrom::Metrom;
+use crate::contract::{Metrom::MetromInstance, Multicall3::Multicall3Instance};
 
-pub type MetromSigner<C> = SignerMiddleware<Arc<Provider<C>>, LocalWallet>;
-pub type MetromContract<C> = Metrom<Provider<C>>;
-pub type MulticallContract<C> = Multicall<Provider<C>>;
+pub type MetromUpdaterProvider = FillProvider<
+    JoinFill<JoinFill<Identity, GasFiller>, ChainIdFiller>,
+    ReqwestProvider,
+    ReqwestTransport,
+    Ethereum,
+>;
+pub type MetromContract = MetromInstance<ReqwestTransport, ReqwestProvider, Ethereum>;
+pub type Multicall3Contract = Multicall3Instance<ReqwestTransport, ReqwestProvider, Ethereum>;
 
 #[derive(Clone, Debug)]
 pub struct IndexedSubgraphReward {

@@ -1,5 +1,6 @@
 use std::array::TryFromSliceError;
 
+use alloy::{dyn_abi::DynSolValue, primitives::keccak256};
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
     expression::AsExpression,
@@ -7,15 +8,12 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Bytea,
 };
-use ethers::{
-    abi::{AbiEncode, Tokenizable},
-    types::U256,
-    utils::keccak256,
-};
 use serde::Serialize;
 use thiserror::Error;
 
 use crate::types::{Address, BigUint, Bytes32, Claim};
+
+use super::biguint::U256FromBigUntError;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,14 +34,27 @@ pub fn claims_to_leaves(claims: &[Claim]) -> Vec<Leaf> {
         .collect::<Vec<Leaf>>()
 }
 
-fn hash_claim(claim: &Claim) -> Bytes32 {
-    let encoded = [
-        claim.account.into_token(),
-        claim.token_address.into_token(),
-        U256::from_big_endian(&claim.amount.to_big_endian_bytes()).into_token(),
-    ]
-    .encode();
-    Bytes32(keccak256(keccak256(encoded)))
+#[derive(Error, Debug)]
+pub enum HashClaimError {
+    #[error("The claim amount is too large")]
+    AmountTooLarge(#[source] U256FromBigUntError),
+}
+
+fn hash_claim(claim: &Claim) -> Result<Bytes32, HashClaimError> {
+    let encoded = DynSolValue::Tuple(vec![
+        DynSolValue::Address(*claim.account),
+        DynSolValue::Address(*claim.token_address),
+        DynSolValue::Uint(
+            claim
+                .amount
+                .clone()
+                .try_into()
+                .map_err(HashClaimError::AmountTooLarge)?,
+            256,
+        ),
+    ])
+    .abi_encode();
+    Ok(Bytes32(keccak256(keccak256(encoded)).0))
 }
 
 fn parent_index(i: usize) -> usize {
@@ -58,10 +69,14 @@ fn sibling_index(i: usize) -> usize {
 pub enum NewRawMerkleTreeError {
     #[error("Empty leaves array passed")]
     Empty,
+    #[error("An error occurred while hashing a claim")]
+    HashClaim(#[source] HashClaimError),
 }
 
 #[derive(Error, Debug)]
 pub enum GetMerkleProofError {
+    #[error("An error occurred while hashing the claim")]
+    HashClaim(#[source] HashClaimError),
     #[error("Could not get node at index {0}")]
     GetAtIndex(usize),
     #[error("Could not get sibling node at index {0}")]
@@ -83,7 +98,10 @@ impl RawMerkleTree {
             Err(NewRawMerkleTreeError::Empty)?;
         }
 
-        let mut initial_nodes = claims.iter().map(hash_claim).collect::<Vec<Bytes32>>();
+        let mut initial_nodes = vec![];
+        for claim in claims.iter() {
+            initial_nodes.push(hash_claim(claim).map_err(NewRawMerkleTreeError::HashClaim)?)
+        }
         initial_nodes.sort();
 
         let tree_size = claims_len * 2 - 1;
@@ -96,7 +114,7 @@ impl RawMerkleTree {
         for i in (0..tree_size - claims_len).rev() {
             let a = &nodes[i * 2 + 2];
             let b = &nodes[i * 2 + 1];
-            nodes[i] = Bytes32(keccak256(if a < b { a.concat(b) } else { b.concat(a) }));
+            nodes[i] = Bytes32(keccak256(if a < b { a.concat(b) } else { b.concat(a) }).0);
         }
 
         Ok(Self(nodes))
@@ -120,7 +138,7 @@ impl RawMerkleTree {
         if self.nodes_amount() == 1 {
             Ok(proof)
         } else {
-            let hashed_claim = hash_claim(claim);
+            let hashed_claim = hash_claim(claim).map_err(GetMerkleProofError::HashClaim)?;
             let nodes_amount = self.nodes_amount();
             let leaves_amount = (nodes_amount + 1) / 2;
             for mut i in nodes_amount - 1 - leaves_amount..nodes_amount {
@@ -203,7 +221,8 @@ mod test {
                     .parse::<Address>()
                     .unwrap(),
                 amount: "10".parse::<BigUint>().unwrap(),
-            }),
+            })
+            .unwrap(),
             "0x6eff46370c586e68ae631c40f66f2bd5f5a84741fc34dce5df36d1faa90efeaf"
                 .parse::<Bytes32>()
                 .unwrap()
@@ -224,7 +243,7 @@ mod test {
             amount: "10".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::from_claims(&vec![claim]).unwrap();
+        let tree = RawMerkleTree::from_claims(&[claim]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 1);
         assert_eq!(
@@ -335,7 +354,7 @@ mod test {
             amount: "10".parse::<BigUint>().unwrap(),
         };
 
-        let tree = RawMerkleTree::from_claims(&vec![claim1.clone()]).unwrap();
+        let tree = RawMerkleTree::from_claims(&[claim1.clone()]).unwrap();
         let proof = tree.proof(&claim1).unwrap();
 
         assert!(proof.is_empty());
@@ -371,7 +390,7 @@ mod test {
         let proof = tree.proof(&claim2).unwrap();
 
         assert_eq!(proof.len(), 1);
-        assert_eq!(proof.first().unwrap().clone(), hash_claim(&claim1))
+        assert_eq!(proof.first().unwrap().clone(), hash_claim(&claim1).unwrap())
     }
 
     #[test]
@@ -418,8 +437,9 @@ mod test {
         let proof = tree.proof(&claim3).unwrap();
 
         assert_eq!(proof.len(), 2);
-        assert_eq!(proof.get(0).unwrap().clone(), hash_claim(&claim1));
-        assert_eq!(proof.get(1).unwrap().clone(), hash_claim(&claim2));
+        let mut proof_iter = proof.into_iter();
+        assert_eq!(proof_iter.next().unwrap(), hash_claim(&claim1).unwrap());
+        assert_eq!(proof_iter.next().unwrap(), hash_claim(&claim2).unwrap());
     }
 
     #[test]
@@ -483,15 +503,18 @@ mod test {
                 .parse::<Bytes32>()
                 .unwrap()
         );
+
         assert_eq!(proof.len(), 2);
+
+        let mut proof_iter = proof.into_iter();
         assert_eq!(
-            proof.get(0).unwrap().clone(),
+            proof_iter.next().unwrap().clone(),
             "0xd0312258c2e747cd3cfafd6da995bf9b98e528d71cca8118023c7fb7706cd985"
                 .parse::<Bytes32>()
                 .unwrap()
         );
         assert_eq!(
-            proof.get(1).unwrap().clone(),
+            proof_iter.next().unwrap().clone(),
             "0x0f111051e78245d9dc7d06085c76bbd34e6c73fc9fcf4553f5195a5253378a0e"
                 .parse::<Bytes32>()
                 .unwrap()

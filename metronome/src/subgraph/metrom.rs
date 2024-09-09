@@ -237,7 +237,7 @@ mod test {
         let operation = MetromDeploymentTxQuery::build(());
         assert_eq!(
             operation.query,
-            "query MetromDeploymentTxQuery {\n  metroms(first: 1) {\n    transaction {\n      blockNumber\n      timestamp\n    }\n  }\n}\n\n"
+            "query MetromDeploymentTxQuery {\n  metroms(first: 1) {\n    transaction {\n      blockNumber\n      timestamp\n    }\n  }\n}\n"
         );
     }
 
@@ -255,7 +255,7 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock, }) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n\n"
+            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock}) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),

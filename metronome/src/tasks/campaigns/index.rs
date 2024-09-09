@@ -68,8 +68,7 @@ pub async fn index_campaigns(
         match join_result {
             Err(err) => {
                 tracing::error!(
-                    error = ?err,
-                    "An error occurred while joining a campaign indexing task, address immediately"
+                    "An error occurred while joining a campaign indexing task, address immediately: {err:?}"
                 );
             }
             Ok(indexed_campaign) => indexed_campaigns.push(indexed_campaign),
@@ -226,10 +225,9 @@ mod test {
         .is_err_and(|err| matches!(
             err,
             IndexCampaignsError::FetchNewCampaignsInBlocksRange(err_from_block, err_to_block, err)
-                if err_from_block == from_block && err_to_block == to_block && match err {
-                    FetchNewCampaignsInRangeError::Query(SubgraphQueryError::NoData) => true,
-                    _ => false
-                }
+                if err_from_block == from_block &&
+                    err_to_block == to_block &&
+                    matches!(err, FetchNewCampaignsInRangeError::Query(SubgraphQueryError::NoData))
         )));
     }
 

@@ -3,6 +3,7 @@ use std::{
     str::FromStr,
 };
 
+use alloy::primitives::B256;
 use derive_more::Deref;
 use diesel::{
     deserialize::{self, FromSql, FromSqlRow},
@@ -11,7 +12,6 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Bytea,
 };
-use ethers::types::H256;
 use rustc_hex::{FromHex, ToHex};
 use serde::de;
 use thiserror::Error;
@@ -117,15 +117,21 @@ impl FromStr for Bytes32 {
     }
 }
 
-impl From<H256> for Bytes32 {
-    fn from(value: H256) -> Self {
+impl From<B256> for Bytes32 {
+    fn from(value: B256) -> Self {
         Bytes32(value.0)
     }
 }
 
-impl From<Bytes32> for H256 {
+impl From<&B256> for Bytes32 {
+    fn from(value: &B256) -> Self {
+        Bytes32(value.0)
+    }
+}
+
+impl From<Bytes32> for B256 {
     fn from(value: Bytes32) -> Self {
-        H256(value.0)
+        B256::new(value.0)
     }
 }
 

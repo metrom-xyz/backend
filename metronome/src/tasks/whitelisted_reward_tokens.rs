@@ -3,71 +3,89 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use ethers::{
-    contract::MulticallError,
-    providers::{JsonRpcClient, Provider},
-    types::U256,
-    utils::{parse_units, ConversionError},
+use alloy::{
+    contract,
+    primitives::{
+        utils::{parse_units, UnitsError},
+        U256,
+    },
+    sol_types::{Error as SolError, SolCall},
 };
 use metrom_commons::{
     clients::defillama::{DefiLlamaClient, FetchPricesError},
     types::BigDecimal,
 };
 use thiserror::Error;
-use tokio::sync::Mutex;
 
 use crate::{
-    contract::metrom::SetMinimumRewardTokenRateBundle,
-    tx_manager::{SendTransactionsError, TxManager},
-    types::{MetromContract, MulticallContract, WhitelistedRewardToken},
+    contract::{
+        Metrom::{minimumRewardTokenRateCall, SetMinimumRewardTokenRateBundle},
+        Multicall3::Call3,
+    },
+    tx_manager::{SendTransactionsError, TransactionsManager},
+    types::{MetromContract, Multicall3Contract, WhitelistedRewardToken},
 };
 
 static BD_2: LazyLock<BigDecimal> = LazyLock::new(|| "2".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
-pub enum UpdateError<C: JsonRpcClient + 'static> {
+pub enum UpdateError {
     #[error("Could not fetch current whitelisted reward token prices from DefiLlama")]
-    FetchCurrentRates(#[source] MulticallError<Provider<C>>),
+    FetchCurrentRates(#[source] contract::Error),
     #[error("Could not fetch current on-chain whitelisted reward token rates")]
     FetchPrices(#[source] FetchPricesError),
     #[error("Could not convert human readable rate to on-chain rate")]
-    ParseUnits(#[source] ConversionError),
+    ParseUnits(#[source] UnitsError),
     #[error("Could not get current on-chain rate at index {0}")]
     GetCurrentRateAtIndex(usize),
+    #[error("Could not decode fetch current rate call at index {0}")]
+    DecodeCurrentRate(usize, #[source] SolError),
     #[error("Could not update on-chain state")]
-    OnChain(#[source] SendTransactionsError<C>),
+    OnChain(#[source] SendTransactionsError),
 }
 
 #[derive(Clone)]
-pub struct UpdateWhitelistedRewardTokenRatesParams<C: JsonRpcClient + 'static> {
-    pub multicall_contract: Arc<Mutex<MulticallContract<C>>>,
-    pub metrom_contract: Arc<MetromContract<C>>,
-    pub tx_manager: Arc<TxManager<C>>,
+pub struct UpdateWhitelistedRewardTokenRatesParams {
+    pub multicall_contract: Arc<Multicall3Contract>,
+    pub metrom_contract: Arc<MetromContract>,
+    pub tx_manager: Arc<TransactionsManager>,
     pub whitelisted_reward_tokens: Arc<Vec<WhitelistedRewardToken>>,
     pub defillama_client: Arc<DefiLlamaClient>,
 }
 
 #[tracing::instrument(skip_all)]
-pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
-    params: Arc<UpdateWhitelistedRewardTokenRatesParams<C>>,
-) -> Result<(), UpdateError<C>> {
-    let mut locked_multicall = params.multicall_contract.lock().await;
-    let mut current_rates_iter = locked_multicall
-        .add_calls(
-            false,
-            params.whitelisted_reward_tokens.iter().map(|token| {
-                params
-                    .metrom_contract
-                    .minimum_reward_token_rate(*token.address)
-            }),
+pub async fn update_whitelisted_reward_token_rates(
+    params: Arc<UpdateWhitelistedRewardTokenRatesParams>,
+) -> Result<(), UpdateError> {
+    let raw_current_rates = params
+        .multicall_contract
+        .aggregate3(
+            params
+                .whitelisted_reward_tokens
+                .iter()
+                .map(|token| Call3 {
+                    target: *params.metrom_contract.address(),
+                    callData: minimumRewardTokenRateCall::new((*token.address,))
+                        .abi_encode()
+                        .into(),
+                    allowFailure: false,
+                })
+                .collect(),
         )
-        .call_array::<U256>()
+        .call()
         .await
         .map_err(UpdateError::FetchCurrentRates)?
-        .into_iter();
-    locked_multicall.clear_calls();
-    // manually release the mutex
-    drop(locked_multicall);
+        .returnData;
+
+    let mut current_rates = vec![];
+    for (i, raw_current_rate) in raw_current_rates.into_iter().enumerate() {
+        let current_rate =
+            minimumRewardTokenRateCall::abi_decode_returns(&raw_current_rate.returnData, true)
+                .map_err(|err| UpdateError::DecodeCurrentRate(i, err))?
+                .minimumRate;
+
+        current_rates.push(current_rate);
+    }
 
     let updated_prices = params
         .defillama_client
@@ -83,12 +101,13 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
 
     // determine which prices have to be updated on-chain based on the new prices
     // and the set thresholds
+    let mut current_rates_iter = current_rates.into_iter();
     let mut updates = vec![];
     for (i, token) in params.whitelisted_reward_tokens.iter().enumerate() {
         if let Some(updated_price) = updated_prices.get(&token.defillama_id) {
             let updated_rate: U256 = parse_units(
-                (token.desired_usd_hourly_rate.clone() / updated_price.clone()).to_string(),
-                token.decimals,
+                &(token.desired_usd_hourly_rate.clone() / updated_price.clone()).to_string(),
+                token.decimals as u8,
             )
             .map_err(UpdateError::ParseUnits)?
             .into();
@@ -104,7 +123,7 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
                 );
                 updates.push(SetMinimumRewardTokenRateBundle {
                     token: *token.address,
-                    minimum_rate: updated_rate,
+                    minimumRate: updated_rate,
                 });
             } else {
                 let difference = absolute_percentage_difference(current_rate, updated_rate);
@@ -112,11 +131,11 @@ pub async fn update_whitelisted_reward_token_rates<C: JsonRpcClient + 'static>(
                     tracing::info!(
                         "Updating rate for token {} as the %age difference is {}",
                         token.address,
-                        difference
+                        difference.with_scale(2)
                     );
                     updates.push(SetMinimumRewardTokenRateBundle {
                         token: *token.address,
-                        minimum_rate: updated_rate,
+                        minimumRate: updated_rate,
                     });
                 } else {
                     tracing::info!("Not updating whitelisted reward minimum token rate as the previous and current rate %age difference is {difference}")
@@ -162,8 +181,8 @@ mod test {
     fn test_absolute_percentage_difference() {
         assert_eq!(
             absolute_percentage_difference(
-                U256::from_dec_str("80").unwrap(),
-                U256::from_dec_str("81").unwrap()
+                "80".parse::<U256>().unwrap(),
+                "81".parse::<U256>().unwrap()
             )
             .with_scale(6),
             "0.012422".parse::<BigDecimal>().unwrap()
@@ -171,8 +190,8 @@ mod test {
 
         assert_eq!(
             absolute_percentage_difference(
-                U256::from_dec_str("1").unwrap(),
-                U256::from_dec_str("200").unwrap()
+                "1".parse::<U256>().unwrap(),
+                "200".parse::<U256>().unwrap()
             )
             .with_scale(4),
             "1.9800".parse::<BigDecimal>().unwrap()

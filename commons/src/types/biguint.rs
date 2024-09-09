@@ -1,5 +1,6 @@
 use std::fmt;
 
+use alloy::primitives::U256;
 use bigdecimal::BigDecimal as DieselBigDecimal;
 use chrono::{DateTime, NaiveDateTime};
 use derive_more::{
@@ -13,7 +14,6 @@ use diesel::{
     serialize::{self, ToSql},
     sql_types::Numeric,
 };
-use ethers::types::U256;
 use num::{
     bigint::{BigUint as NumBigUint, ToBigInt},
     traits::{FromBytes, FromPrimitive, One, ToPrimitive, Zero},
@@ -123,15 +123,28 @@ impl TryFrom<BigInt> for BigUint {
 
 impl From<U256> for BigUint {
     fn from(value: U256) -> Self {
-        let mut bytes = [0u8; 32];
-        value.to_big_endian(&mut bytes);
-        Self(NumBigUint::from_be_bytes(&bytes))
+        Self(NumBigUint::from_be_bytes(
+            &value.to_be_bytes::<32>(),
+        ))
     }
 }
 
-impl From<BigUint> for U256 {
-    fn from(val: BigUint) -> Self {
-        U256::from_big_endian(&val.to_big_endian_bytes())
+#[derive(Error, Debug)]
+pub enum U256FromBigUntError {
+    #[error("The number is too large")]
+    TooLarge,
+}
+
+impl TryFrom<BigUint> for U256 {
+    type Error = U256FromBigUntError;
+
+    fn try_from(val: BigUint) -> Result<Self, Self::Error> {
+        let bytes = val.to_big_endian_bytes();
+        if bytes.len() > 32 {
+            Err(U256FromBigUntError::TooLarge)
+        } else {
+            Ok(U256::from_be_slice(&bytes))
+        }
     }
 }
 

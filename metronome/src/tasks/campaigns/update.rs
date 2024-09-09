@@ -50,8 +50,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
         Ok(res) => res,
         Err(err) => {
             tracing::error!(
-                error = ?err,
-                "Could not fetch latest block number with reorg offset, skipping update cycle"
+                "Could not fetch latest block number with reorg offset, skipping update cycle: {err:?}"
             );
             return;
         }

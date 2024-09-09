@@ -7,19 +7,58 @@ pub mod tx_manager;
 pub mod types;
 
 pub mod contract {
-    use ethers::contract::abigen;
+    use alloy::sol;
 
-    abigen!(Metrom, "./abis/Metrom.json");
+    sol! {
+        #[sol(rpc)]
+        contract Multicall3 {
+            struct Call3 {
+                address target;
+                bool allowFailure;
+                bytes callData;
+            }
+
+            struct Result {
+                bool success;
+                bytes returnData;
+            }
+
+            function aggregate3(Call3[] calldata calls) external view returns (Result[] memory returnData);
+        }
+    }
+
+    sol! {
+        #[sol(rpc)]
+        contract Metrom {
+            struct DistributeRewardsBundle {
+                bytes32 campaignId;
+                bytes32 root;
+                bytes32 data;
+            }
+
+            struct SetMinimumRewardTokenRateBundle {
+                address token;
+                uint256 minimumRate;
+            }
+
+            function minimumRewardTokenRate(address token) external view returns (uint256 minimumRate);
+
+            function distributeRewards(DistributeRewardsBundle[] calldata bundles) external;
+
+            function setMinimumRewardTokenRates(SetMinimumRewardTokenRateBundle[] calldata bundles) external;
+        }
+    }
 }
 
 use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc};
 
-use ethers::{
-    contract::{Multicall, MulticallVersion},
-    middleware::MiddlewareBuilder,
-    providers::{Http, Provider},
-    signers::{LocalWallet, Signer},
-    utils::hex::ToHexExt,
+use alloy::{
+    network::{Ethereum, EthereumWallet, NetworkWallet},
+    providers::{
+        fillers::{ChainIdFiller, GasFiller},
+        ProviderBuilder,
+    },
+    signers::local::PrivateKeySigner,
 };
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
@@ -34,9 +73,12 @@ use tasks::{
 };
 use tokio::sync::Mutex;
 use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
-use tx_manager::TxManager;
+use tx_manager::TransactionsManager;
 
-use crate::{contract::metrom::Metrom, types::Config};
+use crate::{
+    contract::{Metrom, Multicall3},
+    types::Config,
+};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{
@@ -131,47 +173,50 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not build DefiLlama client");
 
-    let rpc_provider = Provider::<Http>::try_from(config.metronome.rpc_url.clone())
-        .map(Arc::new)
-        .unwrap_or_else(|_| {
-            panic!(
-                "Could not build RPC provider from RPC URL {}",
-                config.metronome.rpc_url,
-            )
-        });
+    let rpc_url: reqwest::Url = config
+        .metronome
+        .rpc_url
+        .clone()
+        .parse()
+        .unwrap_or_else(|err| panic!("Could not parse RPC URL: {err:?}"));
+    let rpc_provider = ProviderBuilder::new().on_http(rpc_url.clone());
 
     let metrom_contract = Arc::new(Metrom::new(
         config.metronome.metrom_contract_address.unwrap(),
         rpc_provider.clone(),
     ));
 
-    let multicall_contract = Multicall::new(
+    let multicall_contract = Arc::new(Multicall3::new(
+        config
+            .metronome
+            .whitelisted_rewards
+            .multicall_address
+            .unwrap(),
         rpc_provider.clone(),
-        Some(
-            config
-                .metronome
-                .whitelisted_rewards
-                .multicall_address
-                .unwrap(),
-        ),
-    )
-    .await
-    .map(|multicall| Arc::new(Mutex::new(multicall.version(MulticallVersion::Multicall3))))
-    .expect("Could not build multicall");
+    ));
 
-    let updater_client = config
+    let updater_provider = ProviderBuilder::new()
+        .filler(GasFiller)
+        .filler(ChainIdFiller::new(Some(
+            config.metronome.chain_id.to_u64().unwrap_or_else(|| {
+                panic!(
+                    "Could not convert chain id {} to u64",
+                    config.metronome.chain_id
+                )
+            }),
+        )))
+        .on_http(rpc_url);
+
+    let updater_wallet = config
         .metronome
-        .tx_manager
+        .transactions_manager
         .updater_private_key
-        .parse::<LocalWallet>()
-        .map(|wallet| {
-            let wallet = wallet.with_chain_id(config.metronome.chain_id.to_u64().unwrap());
-            rpc_provider.clone().with_signer(wallet)
-        })
+        .parse::<PrivateKeySigner>()
+        .map(EthereumWallet::new)
         .expect("Could not build updater signer");
     tracing::info!(
         "Submitting update transactions from address {}",
-        updater_client.address().encode_hex_with_prefix()
+        NetworkWallet::<Ethereum>::default_signer_address(&updater_wallet)
     );
 
     let blocks_subgraph_client = BlocksSubgraphClient::new(config.metronome.subgraphs.blocks)
@@ -202,19 +247,26 @@ pub async fn start() {
 
     let mut tasks = FuturesUnordered::new();
 
-    let tx_manager = Arc::new(TxManager::new(
+    let tx_manager = Arc::new(TransactionsManager::new(
         config.metronome.chain_id.clone(),
         db.clone(),
-        updater_client,
+        updater_provider,
+        updater_wallet,
         metrom_contract.clone(),
-        config.metronome.tx_manager.max_campaign_updates_per_tx,
-        config.metronome.tx_manager.min_resubmission_time_seconds,
-        config.metronome.tx_manager.min_confirmations,
+        config
+            .metronome
+            .transactions_manager
+            .max_campaign_updates_per_transaction,
+        config
+            .metronome
+            .transactions_manager
+            .min_resubmission_time_seconds,
+        config.metronome.transactions_manager.min_confirmations,
     ));
     tasks.push(
         tx_manager
             .clone()
-            .start_background_checker(config.metronome.tx_manager.refresh_schedule)
+            .start_background_checker(config.metronome.transactions_manager.refresh_schedule)
             .expect("Could not start tx manager background checker"),
     );
 

@@ -82,16 +82,12 @@ pub async fn process_campaigns(
         match join_result {
             Err(err) => {
                 tracing::error!(
-                    error = ?err,
-                    "An error occurred while joining a campaign processing task"
+                    "An error occurred while joining a campaign processing task: {err:?}"
                 );
             }
             Ok(task_result) => {
                 if let Err(err) = task_result {
-                    tracing::error!(
-                        error = ?err,
-                        "An error occurred in a campaign processing task"
-                    );
+                    tracing::error!("An error occurred in a campaign processing task: {err:?}");
                 }
             }
         };
