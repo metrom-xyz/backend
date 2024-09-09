@@ -34,5 +34,7 @@ jobs:
         uses: actions-rs/toolchain@v1
         with:
           toolchain: stable
+      - name: Clippy version
+        run: cargo clippy --version
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features
