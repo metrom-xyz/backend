@@ -5,7 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "0.3.1", features = [
+alloy = { version = "0.3.2", features = [
     "rpc",
     "rpc-types",
     "dyn-abi",

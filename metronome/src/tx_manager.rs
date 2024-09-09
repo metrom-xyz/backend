@@ -285,7 +285,7 @@ impl TransactionsManager {
 
             let filled_transaction = &self
                 .updater_provider
-                .txfill(transaction)
+                .fill(transaction)
                 .await
                 .map_err(SendTransactionsError::FillTransaction)?;
             let filled_transaction = filled_transaction
