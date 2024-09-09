@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - kpi-tracker/v*
+      - kpi-tracker-v*
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
