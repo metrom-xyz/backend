@@ -15,8 +15,9 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{pools, token_price_measurements, tokens, tvl_measurements},
-    BigUint, Pool, Token, TokenPriceMeasurement, TvlMeasurement,
+    db_schema::{checkpoints, pools, token_price_measurements, tokens, tvl_measurements},
+    BigUint, Checkpoint, Pool, Token, TokenPriceMeasurement, TvlMeasurement,
+    KPI_TRACKER_CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -25,6 +26,14 @@ use thiserror::Error;
 use crate::commons::DbConfig;
 
 const RECORDS_CHUNK_SIZE: usize = 500;
+
+#[derive(Error, Debug)]
+pub enum ReadDbError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+}
 
 #[derive(Error, Debug)]
 pub enum WriteDbError {
@@ -135,6 +144,28 @@ impl Db {
             .map_err(WriteDbError::Write)
     }
 
+    pub async fn get_checkpoint(
+        &self,
+        chain_id: &BigUint,
+    ) -> Result<Option<Checkpoint>, ReadDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+        checkpoints::table
+            .filter(
+                checkpoints::chain_id
+                    .eq(chain_id)
+                    .and(checkpoints::id.eq(KPI_TRACKER_CHECKPOINT_ID.clone())),
+            )
+            .select(Checkpoint::as_select())
+            .first(&mut connection)
+            .await
+            .optional()
+            .map_err(ReadDbError::Fetch)
+    }
+
     pub async fn advance_token_prices_and_tvl_measurements(
         &self,
         chain_id: &BigUint,
@@ -183,6 +214,37 @@ impl Db {
                             .execute(tx_connection)
                             .await?;
                     }
+
+                    diesel::result::QueryResult::Ok(())
+                }
+                .scope_boxed()
+            })
+            .await
+            .map_err(WriteDbError::Write)
+    }
+
+    pub async fn advance_checkpointing(
+        &self,
+        chain_id: &BigUint,
+        checkpoint_block: &BigUint,
+    ) -> Result<(), WriteDbError> {
+        self.connection_pool
+            .get()
+            .await
+            .map_err(WriteDbError::Connect)?
+            .transaction(|tx_connection| {
+                async move {
+                    diesel::insert_into(checkpoints::table)
+                        .values((
+                            checkpoints::chain_id.eq(chain_id),
+                            checkpoints::id.eq(KPI_TRACKER_CHECKPOINT_ID.clone()),
+                            checkpoints::block_number.eq(checkpoint_block),
+                        ))
+                        .on_conflict((checkpoints::chain_id, checkpoints::id))
+                        .do_update()
+                        .set(checkpoints::block_number.eq(excluded(checkpoints::block_number)))
+                        .execute(tx_connection)
+                        .await?;
 
                     diesel::result::QueryResult::Ok(())
                 }

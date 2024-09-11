@@ -48,6 +48,7 @@ pub use models::Transaction;
 pub use models::TvlMeasurement;
 pub use models::Whitelist;
 pub use models::CAMPAIGNS_CHECKPOINT_ID;
+pub use models::KPI_TRACKER_CHECKPOINT_ID;
 
 #[derive(Debug)]
 pub struct GenericRejection;

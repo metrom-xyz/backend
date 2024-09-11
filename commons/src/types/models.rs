@@ -23,6 +23,8 @@ use super::{
 
 pub static CAMPAIGNS_CHECKPOINT_ID: LazyLock<BigUint> =
     LazyLock::new(|| "1".parse::<BigUint>().unwrap());
+pub static KPI_TRACKER_CHECKPOINT_ID: LazyLock<BigUint> =
+    LazyLock::new(|| "2".parse::<BigUint>().unwrap());
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = checkpoints)]
