@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
@@ -19,22 +20,26 @@ static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDecimal>
 // get currently indexed block query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "_Block_")]
-pub struct Block {
-    pub number: i32,
-    pub timestamp: Option<i32>,
+#[cynic(schema = "amm-subgraph", graphql_type = "IndexedBlock")]
+pub struct IndexedBlock {
+    pub number: BigUint,
+    pub timestamp: BigUint,
+}
+
+#[derive(QueryVariables, Debug)]
+struct IndexedBlockVariables {
+    id: cynic::Id,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "_Meta_")]
-pub struct Meta {
-    pub block: Block,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Query")]
-struct IndexingBlockQuery {
-    _meta: Option<Meta>,
+#[cynic(
+    schema = "amm-subgraph",
+    graphql_type = "Query",
+    variables = "IndexedBlockVariables"
+)]
+struct IndexedBlockQuery {
+    #[arguments(id: $id)]
+    indexed_block: Option<IndexedBlock>,
 }
 
 // get pools at block query structs
@@ -89,9 +94,9 @@ struct PoolsAtBlockQuery {
 pub enum FetchLatestIndexedBlockError {
     #[error("Cannot fetch subgraph indexing block")]
     Query(#[source] SubgraphQueryError),
-    #[error("No meta object found")]
-    NoMeta,
-    #[error("No block timestamp is present in meta response")]
+    #[error("No indexed block object found")]
+    NoIndexedBlock,
+    #[error("No block timestamp is present in indexed block response")]
     NoBlockTimestamp,
     #[error("Could not convert timestamp {0} to NaiveDateTime")]
     ConvertTimestamp(BigUint, #[source] NaiveDateTimeFromBigUintError),
@@ -129,23 +134,21 @@ impl AmmSubgraphClient {
     ) -> Result<LightBlock, FetchLatestIndexedBlockError> {
         let block = self
             .inner
-            .query(IndexingBlockQuery::build(()))
+            .query(IndexedBlockQuery::build(IndexedBlockVariables {
+                id: "0x01".into(),
+            }))
             .await
             .map_err(FetchLatestIndexedBlockError::Query)?
-            ._meta
-            .ok_or(FetchLatestIndexedBlockError::NoMeta)?
-            .block;
+            .indexed_block
+            .ok_or(FetchLatestIndexedBlockError::NoIndexedBlock)?;
 
-        let timestamp = block
-            .timestamp
-            .ok_or(FetchLatestIndexedBlockError::NoBlockTimestamp)?;
-        let timestamp: BigUint = (timestamp as i64).into();
+        let timestamp: NaiveDateTime =
+            block.timestamp.clone().try_into().map_err(|err| {
+                FetchLatestIndexedBlockError::ConvertTimestamp(block.timestamp, err)
+            })?;
         Ok(LightBlock {
-            number: (block.number as i64).into(),
-            timestamp: timestamp
-                .clone()
-                .try_into()
-                .map_err(|err| FetchLatestIndexedBlockError::ConvertTimestamp(timestamp, err))?,
+            number: block.number,
+            timestamp,
         })
     }
 

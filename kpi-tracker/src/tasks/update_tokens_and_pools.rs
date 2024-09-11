@@ -170,20 +170,16 @@ async fn fetch_latest_common_indexed_block_across_amms(
         .map(|client| client.fetch_latest_indexed_block())
         .collect::<FuturesUnordered<_>>();
 
-    let mut latest_common_indexed_block = None;
-    let latest_common_indexed_block_ref = &mut latest_common_indexed_block;
+    let mut latest_common_indexed_block: Option<LightBlock> = None;
     while let Some(res) = futures.next().await {
         let block = res.map_err(FetchLatestCommonIndexedBlockAcrossAmmsError::Fetch)?;
 
-        match latest_common_indexed_block_ref {
-            None => {
-                *latest_common_indexed_block_ref = Some(block);
+        if let Some(latest_common_indexed_block) = &mut latest_common_indexed_block {
+            if block.number < latest_common_indexed_block.number {
+                *latest_common_indexed_block = block;
             }
-            Some(current_block) => {
-                if block.number < current_block.number {
-                    *latest_common_indexed_block_ref = Some(block);
-                }
-            }
+        } else {
+            latest_common_indexed_block = Some(block)
         }
     }
 
