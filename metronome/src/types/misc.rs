@@ -8,7 +8,7 @@ use alloy::{
 };
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    Address, BigInt, BigUint, Blacklist, Bytes, Bytes32, Campaign, Reward, Whitelist,
+    Address, BigInt, BigUint, Bytes, Bytes32, Campaign, Reward, Specification,
 };
 
 use crate::contract::{Metrom::MetromInstance, Multicall3::Multicall3Instance};
@@ -42,9 +42,8 @@ pub struct IndexedSubgraphCampaign {
 #[derive(Clone, Debug)]
 pub struct IndexedCampaign {
     pub campaign: Campaign,
+    pub specification: Option<Specification>,
     pub rewards: Vec<Reward>,
-    pub whitelist: Option<Whitelist>,
-    pub blacklist: Option<Blacklist>,
 }
 
 pub struct PositionUpdate {

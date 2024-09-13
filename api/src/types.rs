@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use diesel::prelude::Queryable;
+use metrom_commons::types::raw_specification::RawSpecification;
 use metrom_commons::types::Address;
 
 pub use config::Config;
@@ -74,8 +75,7 @@ pub struct CampaignInfo {
     pub created_at: i64,
     pub snapshotted_at: Option<i64>,
     pub pool: PoolInfoWithAmm,
-    pub whitelist: Option<Vec<Address>>,
-    pub blacklist: Option<Vec<Address>>,
+    pub specification: Option<RawSpecification>,
     pub rewards: Vec<RewardWithUsdPrice>,
 }
 

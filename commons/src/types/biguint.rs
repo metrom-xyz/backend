@@ -123,9 +123,7 @@ impl TryFrom<BigInt> for BigUint {
 
 impl From<U256> for BigUint {
     fn from(value: U256) -> Self {
-        Self(NumBigUint::from_be_bytes(
-            &value.to_be_bytes::<32>(),
-        ))
+        Self(NumBigUint::from_be_bytes(&value.to_be_bytes::<32>()))
     }
 }
 

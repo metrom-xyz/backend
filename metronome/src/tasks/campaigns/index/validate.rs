@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use metrom_commons::types::{Address, BigUint, Blacklist, Campaign, Reward, Whitelist};
+use metrom_commons::types::{BigUint, Campaign, Reward, Specification};
 use thiserror::Error;
 
 use crate::{
-    s3::FetchSpecificationError,
+    s3::FetchRawSpecificationError,
     types::{
-        IndexedCampaign, IndexedSubgraphCampaign, ValidateSpecificationError,
-        ValidatedSpecification,
+        validate_raw_campaign_specification, IndexedCampaign, IndexedSubgraphCampaign,
+        ValidateRawCampaignSpecificationError,
     },
 };
 
@@ -51,35 +51,18 @@ pub async fn validate(
         }
     };
 
-    let mut whitelist = None;
-    let mut blacklist = None;
+    let mut specification = None;
 
     if !indexed_campaign.specification.is_zero() {
-        match resolve_specification(s3, &indexed_campaign).await {
-            Ok(resolved_specification) => {
-                if let Some(list) = resolved_specification.whitelist {
-                    whitelist = Some(Whitelist {
-                        chain_id: chain_id.clone(),
-                        campaign_id: indexed_campaign.id,
-                        list: list.into_iter().collect::<Vec<Address>>(),
-                    });
-                }
-
-                if let Some(list) = resolved_specification.blacklist {
-                    blacklist = Some(Blacklist {
-                        chain_id: chain_id.clone(),
-                        campaign_id: indexed_campaign.id,
-                        list: list.into_iter().collect::<Vec<Address>>(),
-                    });
-                }
-            }
+        match resolve_specification(chain_id.clone(), s3, &indexed_campaign).await {
+            Ok(resolved_specification) => specification = Some(resolved_specification),
             Err(err) => {
                 tracing::error!(
                     "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
                     indexed_campaign.id,
                     err
                 );
-                return mark_indexed_campaign_invalid(chain_id, indexed_campaign);
+                return mark_indexed_campaign_invalid(chain_id.clone(), indexed_campaign);
             }
         };
 
@@ -119,27 +102,28 @@ pub async fn validate(
                 amount: reward.amount,
             })
             .collect(),
-        whitelist,
-        blacklist,
+        specification,
     }
 }
 
 #[derive(Error, Debug)]
 pub enum ResolveSpecificationError {
     #[error("Could not fetch specification from S3")]
-    Fetch(#[source] FetchSpecificationError),
+    Fetch(#[source] FetchRawSpecificationError),
     #[error("The campaign's specification is invalid")]
-    Validate(#[source] ValidateSpecificationError),
+    Validate(#[source] ValidateRawCampaignSpecificationError),
 }
 
 async fn resolve_specification(
+    chain_id: BigUint,
     s3: Arc<S3Client>,
     indexed_campaign: &IndexedSubgraphCampaign,
-) -> Result<ValidatedSpecification, ResolveSpecificationError> {
-    s3.fetch_specification(indexed_campaign.specification)
+) -> Result<Specification, ResolveSpecificationError> {
+    let raw_specification = s3
+        .fetch_raw_specification(indexed_campaign.specification)
         .await
-        .map_err(ResolveSpecificationError::Fetch)?
-        .validate()
+        .map_err(ResolveSpecificationError::Fetch)?;
+    validate_raw_campaign_specification(chain_id.clone(), indexed_campaign.id, raw_specification)
         .map_err(ResolveSpecificationError::Validate)
 }
 
@@ -170,7 +154,6 @@ fn mark_indexed_campaign_invalid(
                 amount: reward.amount.clone(),
             })
             .collect(),
-        whitelist: None,
-        blacklist: None,
+        specification: None,
     }
 }

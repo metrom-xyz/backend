@@ -27,6 +27,10 @@ impl Bytes32 {
         Self([0; 32])
     }
 
+    pub fn random() -> Self {
+        Self(B256::random().0)
+    }
+
     pub fn is_zero(&self) -> bool {
         self.0 == [0u8; 32]
     }

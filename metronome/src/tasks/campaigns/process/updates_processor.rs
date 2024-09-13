@@ -8,8 +8,8 @@ use chrono::{NaiveDateTime, TimeDelta};
 use metrom_commons::{
     traits::{CheckedSub, Signed, Zero},
     types::{
-        Address, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign, OngoingRewardAssignment,
-        Position, Reward,
+        raw_specification::RawSpecification, Address, BigInt, BigUint, BigUintFromBigIntError,
+        Bytes, Campaign, OngoingRewardAssignment, Position, Reward,
     },
 };
 use thiserror::Error;
@@ -131,8 +131,10 @@ pub enum FinalizeError {
     ConsolidateRewards(#[source] PeriodRewardPercentageError),
 }
 
-pub struct CampaignUpdatesProcessor {
+pub struct CampaignUpdatesProcessor<'a> {
     campaign: Campaign,
+    // TODO: use this specification in the update processor
+    specification: Option<&'a RawSpecification>,
     recoverable_rewards: Vec<RecoverableReward>,
     campaign_duration: BigUint,
     current_pool_tick: BigInt,
@@ -140,9 +142,10 @@ pub struct CampaignUpdatesProcessor {
     total_active_liquidity: BigUint,
 }
 
-impl CampaignUpdatesProcessor {
+impl<'a> CampaignUpdatesProcessor<'a> {
     pub fn new(
         campaign: Campaign,
+        specification: Option<&'a RawSpecification>,
         rewards: Vec<Reward>,
         positions: Vec<Position>,
     ) -> Result<Self, NewCampaignUpdatesProcessorError> {
@@ -171,6 +174,7 @@ impl CampaignUpdatesProcessor {
 
         Ok(Self {
             campaign,
+            specification,
             recoverable_rewards,
             campaign_duration,
             current_pool_tick,
@@ -482,7 +486,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions).unwrap();
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -563,7 +567,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions).unwrap();
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -676,7 +680,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions).unwrap();
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()

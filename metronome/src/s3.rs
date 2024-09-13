@@ -15,17 +15,17 @@ use governor::{
 };
 use metrom_commons::{
     clients::{RETRY_POLICY_MAX_RETRY_BOUND, RETRY_POLICY_MIN_RETRY_BOUND},
-    types::Bytes32,
+    types::{raw_specification::RawSpecification, Bytes32},
 };
 use thiserror::Error;
 
-use crate::types::{S3Config, Specification};
+use crate::types::S3Config;
 
 const MAX_SPECIFICATION_LENGTH: i64 = 5120; // 5 kibibytes
 const RPS: u32 = 5;
 
 #[derive(Error, Debug)]
-pub enum FetchSpecificationError {
+pub enum FetchRawSpecificationError {
     #[error("Error while checking if the specification with key {0} exists on S3")]
     Head(String, #[source] SdkError<HeadObjectError>),
     #[error("Could not fetch content length for existing specification with key {0}")]
@@ -75,10 +75,10 @@ impl S3Client {
         }
     }
 
-    pub async fn fetch_specification(
+    pub async fn fetch_raw_specification(
         &self,
         specification: Bytes32,
-    ) -> Result<Specification, FetchSpecificationError> {
+    ) -> Result<RawSpecification, FetchRawSpecificationError> {
         let key = specification.to_string()[2..].to_owned();
 
         self.rate_limiter.until_ready().await;
@@ -89,13 +89,13 @@ impl S3Client {
             .key(key.clone())
             .send()
             .await
-            .map_err(|err| FetchSpecificationError::Head(key.clone(), err))?;
+            .map_err(|err| FetchRawSpecificationError::Head(key.clone(), err))?;
 
         let content_length = head
             .content_length
-            .ok_or(FetchSpecificationError::NoContentLength(key.clone()))?;
+            .ok_or(FetchRawSpecificationError::NoContentLength(key.clone()))?;
         if content_length > MAX_SPECIFICATION_LENGTH {
-            Err(FetchSpecificationError::TooLarge(content_length))?
+            Err(FetchRawSpecificationError::TooLarge(content_length))?
         }
 
         self.rate_limiter.until_ready().await;
@@ -106,14 +106,14 @@ impl S3Client {
             .key(key.clone())
             .send()
             .await
-            .map_err(|err| FetchSpecificationError::Get(key.clone(), err))?
+            .map_err(|err| FetchRawSpecificationError::Get(key.clone(), err))?
             .body
             .collect()
             .await
-            .map_err(|err| FetchSpecificationError::ReadBody(key.clone(), err))?
+            .map_err(|err| FetchRawSpecificationError::ReadBody(key.clone(), err))?
             .into_bytes();
 
-        serde_json::from_slice::<Specification>(&bytes)
-            .map_err(|err| FetchSpecificationError::Deserialize(key, err))
+        serde_json::from_slice::<RawSpecification>(&bytes)
+            .map_err(|err| FetchRawSpecificationError::Deserialize(key, err))
     }
 }
