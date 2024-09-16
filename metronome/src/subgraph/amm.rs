@@ -5,8 +5,8 @@ use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::ToPrimitive,
     types::{
-        Address,  BigInt, BigUint, Blacklist, Bytes, Campaign, LightBlock,
-        NaiveDateTimeFromBigUintError, Position, Whitelist,
+        raw_specification::RawSpecification, Address, BigInt, BigUint, Bytes, Campaign, LightBlock,
+        NaiveDateTimeFromBigUintError, Position,
     },
 };
 use thiserror::Error;
@@ -269,7 +269,7 @@ struct WhitelistedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            position_: { 
+            position_: {
                 owner_in: $whitelist,
                 // FIXME: for now direct positions are ignored, address this once direct
                 // positions are supported
@@ -335,7 +335,11 @@ pub enum FetchInitialCampaignPositionsError {
     #[error("Could not convert block number {0} to i32")]
     ConvertBlockNumber(BigUint),
     #[error("Could not get pool token prices from {0} to {1} from the database")]
-    GetPoolTokenPricesInRange(NaiveDateTime, NaiveDateTime, #[source] GetPoolTokenPricesInRange),
+    GetPoolTokenPricesInRange(
+        NaiveDateTime,
+        NaiveDateTime,
+        #[source] GetPoolTokenPricesInRange,
+    ),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Missing token price")]
@@ -347,7 +351,11 @@ pub enum FetchPoolUpdatesInRangeError {
     #[error("Invalid time range given: to comes before from")]
     InvalidRange,
     #[error("Could not get pool token prices from {0} to {1} from the database")]
-    GetPoolTokenPricesInRange(NaiveDateTime, NaiveDateTime, #[source] GetPoolTokenPricesInRange),
+    GetPoolTokenPricesInRange(
+        NaiveDateTime,
+        NaiveDateTime,
+        #[source] GetPoolTokenPricesInRange,
+    ),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Error while converting update timestamp to date")]
@@ -360,26 +368,26 @@ pub enum FetchPoolUpdatesInRangeError {
 
 pub struct AmmSubgraphClient {
     chain_id: BigUint,
-    inner: SubgraphClient
+    inner: SubgraphClient,
 }
 
 #[cfg_attr(test, mockall::automock)]
 impl AmmSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl + 'static>(chain_id: BigUint, url: U) -> Result<Self, SubgraphClientError> {
+    pub fn new<U: reqwest::IntoUrl + 'static>(
+        chain_id: BigUint,
+        url: U,
+    ) -> Result<Self, SubgraphClientError> {
         Ok(Self {
             chain_id,
-            inner: SubgraphClient::new(
-            url,
-            SUBGRAPH_TIMEOUT,
-            SUBGRAPH_MAX_RPS,
-        )?})
+            inner: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
+        })
     }
 
     pub async fn fetch_owns_pool(&self, pool: &Address) -> Result<bool, SubgraphQueryError> {
         Ok(self
             .inner
             .query(PoolByIdQuery::build(PoolByIdVariables {
-                pool: pool.encode_hex_with_prefix().into()
+                pool: pool.encode_hex_with_prefix().into(),
             }))
             .await?
             .pool
@@ -416,8 +424,7 @@ impl AmmSubgraphClient {
         &self,
         campaign: &Campaign,
         block: &LightBlock,
-        whitelist: Option<&'a Whitelist>,
-        blacklist: Option<&'a Blacklist>,
+        specification: Option<&'a RawSpecification>,
     ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
         let block_number =
             block
@@ -431,7 +438,9 @@ impl AmmSubgraphClient {
 
         let mut positions = vec![];
         loop {
-            let initial_positions = if let Some(whitelist) = whitelist {
+            let initial_positions = if let Some(whitelist) =
+                specification.and_then(|specification| specification.whitelist.as_ref())
+            {
                 self.inner
                     .query(WhitelistedInitialCampaignPositionsQuery::build(
                         WhitelistedInitialCampaignPositionsVariables {
@@ -440,13 +449,15 @@ impl AmmSubgraphClient {
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
                             liquidity_gt: Some(BigUint::zero()),
-                            whitelist: Some(whitelist.list.clone()),
+                            whitelist: Some(whitelist.clone()),
                         },
                     ))
                     .await
                     .map_err(FetchInitialCampaignPositionsError::Query)?
                     .positions
-            } else if let Some(blacklist) = blacklist {
+            } else if let Some(blacklist) =
+                specification.and_then(|specification| specification.blacklist.as_ref())
+            {
                 self.inner
                     .query(BlacklistedInitialCampaignPositionsQuery::build(
                         BlacklistedInitialCampaignPositionsVariables {
@@ -455,7 +466,7 @@ impl AmmSubgraphClient {
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
                             liquidity_gt: Some(BigUint::zero()),
-                            blacklist: Some(blacklist.list.clone()),
+                            blacklist: Some(blacklist.clone()),
                         },
                     ))
                     .await
@@ -484,16 +495,16 @@ impl AmmSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                    positions.push(Position {
-                        chain_id: self.chain_id.clone(),
-                        campaign_id: campaign.id,
-                        id: initial_position.id,
-                        owner: initial_position.owner,
-                        direct: false,
-                        lower_tick: initial_position.lower_tick,
-                        upper_tick: initial_position.upper_tick,
-                        liquidity: initial_position.liquidity,
-                    });
+                positions.push(Position {
+                    chain_id: self.chain_id.clone(),
+                    campaign_id: campaign.id,
+                    id: initial_position.id,
+                    owner: initial_position.owner,
+                    direct: false,
+                    lower_tick: initial_position.lower_tick,
+                    upper_tick: initial_position.upper_tick,
+                    liquidity: initial_position.liquidity,
+                });
             }
 
             if last_id.is_empty() {
@@ -510,8 +521,7 @@ impl AmmSubgraphClient {
         pool: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        whitelist: Option<&'a Whitelist>,
-        blacklist: Option<&'a Blacklist>,
+        specification: Option<&'a RawSpecification>,
     ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange);
@@ -524,7 +534,9 @@ impl AmmSubgraphClient {
 
         let mut updates = vec![];
         loop {
-            let updates_in_range = if let Some(whitelist) = whitelist {
+            let updates_in_range = if let Some(whitelist) =
+                specification.and_then(|specification| specification.whitelist.as_ref())
+            {
                 self.inner
                     .query(WhitelistedPoolEventsInRangeQuery::build(
                         WhitelistedPoolEventsInRangeVariables {
@@ -533,13 +545,15 @@ impl AmmSubgraphClient {
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.clone(),
                             last_id: Some(last_id),
-                            whitelist: Some(whitelist.list.clone()),
+                            whitelist: Some(whitelist.clone()),
                         },
                     ))
                     .await
                     .map_err(FetchPoolUpdatesInRangeError::Query)?
                     .events
-            } else if let Some(blacklist) = blacklist {
+            } else if let Some(blacklist) =
+                specification.and_then(|specification| specification.blacklist.as_ref())
+            {
                 self.inner
                     .query(BlacklistedPoolEventsInRangeQuery::build(
                         BlacklistedPoolEventsInRangeVariables {
@@ -548,7 +562,7 @@ impl AmmSubgraphClient {
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.clone(),
                             last_id: Some(last_id),
-                            blacklist: Some(blacklist.list.clone()),
+                            blacklist: Some(blacklist.clone()),
                         },
                     ))
                     .await
@@ -588,24 +602,20 @@ impl AmmSubgraphClient {
                         timestamp,
                         payload: PoolUpdatePayload::Tick(TickUpdate { new_tick }),
                     });
-                } else if let (
-                    Some(liquidity_delta),
-                    Some(updated_position),
-                ) = (
-                    update_in_range.liquidity_delta,
-                    update_in_range.position,
-                ) {
-                        updates.push(PoolUpdate {
-                            timestamp,
-                            payload: PoolUpdatePayload::Position(PositionUpdate {
-                                id: updated_position.id,
-                                owner: updated_position.owner,
-                                lower_tick: updated_position.lower_tick,
-                                upper_tick: updated_position.upper_tick,
-                                direct: false,
-                                delta: liquidity_delta,
-                            }),
-                        });
+                } else if let (Some(liquidity_delta), Some(updated_position)) =
+                    (update_in_range.liquidity_delta, update_in_range.position)
+                {
+                    updates.push(PoolUpdate {
+                        timestamp,
+                        payload: PoolUpdatePayload::Position(PositionUpdate {
+                            id: updated_position.id,
+                            owner: updated_position.owner,
+                            lower_tick: updated_position.lower_tick,
+                            upper_tick: updated_position.upper_tick,
+                            direct: false,
+                            delta: liquidity_delta,
+                        }),
+                    });
                 } else {
                     Err(FetchPoolUpdatesInRangeError::UnknownUpdate)?;
                 }

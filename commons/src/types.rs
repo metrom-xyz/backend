@@ -7,6 +7,7 @@ mod bytes32;
 pub mod db_schema;
 mod models;
 mod raw_merkle_tree;
+pub mod raw_specification;
 mod tx;
 
 use chrono::NaiveDateTime;
@@ -33,7 +34,6 @@ pub use raw_merkle_tree::{
 
 pub use tx::Tx;
 
-pub use models::Blacklist;
 pub use models::Campaign;
 pub use models::Checkpoint;
 pub use models::Claim;
@@ -42,11 +42,11 @@ pub use models::OngoingRewardAssignment;
 pub use models::Pool;
 pub use models::Position;
 pub use models::Reward;
+pub use models::Specification;
 pub use models::Token;
 pub use models::TokenPriceMeasurement;
 pub use models::Transaction;
 pub use models::TvlMeasurement;
-pub use models::Whitelist;
 pub use models::CAMPAIGNS_CHECKPOINT_ID;
 pub use models::KPI_TRACKER_CHECKPOINT_ID;
 

@@ -17,12 +17,12 @@ use diesel_async::{
 use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
-        blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, tokens, transactions, whitelists,
+        campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
+        rewards, specifications, tokens, transactions,
     },
-    Address, BigUint, Blacklist, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
-    OngoingRewardAssignment, Position, Reward, Token, Transaction, Tx, Whitelist,
-    CAMPAIGNS_CHECKPOINT_ID,
+    raw_specification::RawSpecification,
+    Address, BigUint, Bytes32, Campaign, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment,
+    Position, Reward, Specification, Token, Transaction, Tx, CAMPAIGNS_CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -62,9 +62,8 @@ struct IndexingAccumulator {
     pub valid_campaigns: usize,
     pub invalid_campaigns: usize,
     pub campaigns: Vec<Campaign>,
+    pub specifications: Vec<Specification>,
     pub rewards: Vec<Reward>,
-    pub whitelists: Vec<Whitelist>,
-    pub blacklists: Vec<Blacklist>,
 }
 
 pub struct UpdatedTransaction {
@@ -226,9 +225,8 @@ impl Db {
                 valid_campaigns: 0,
                 invalid_campaigns: 0,
                 campaigns: vec![],
+                specifications: vec![],
                 rewards: vec![],
-                whitelists: vec![],
-                blacklists: vec![],
             },
             |mut accumulator, indexed_campaign| {
                 if indexed_campaign.campaign.valid {
@@ -242,12 +240,8 @@ impl Db {
                     .rewards
                     .extend(indexed_campaign.rewards.into_iter());
 
-                if let Some(whitelist) = indexed_campaign.whitelist {
-                    accumulator.whitelists.push(whitelist);
-                }
-
-                if let Some(blacklist) = indexed_campaign.blacklist {
-                    accumulator.blacklists.push(blacklist);
+                if let Some(specification) = indexed_campaign.specification {
+                    accumulator.specifications.push(specification);
                 }
 
                 accumulator
@@ -263,7 +257,6 @@ impl Db {
                     for campaigns in accumulator.campaigns.chunks(RECORDS_CHUNK_SIZE) {
                         diesel::insert_into(campaigns::table)
                             .values(campaigns)
-                            .on_conflict_do_nothing()
                             .execute(tx_connection)
                             .await?;
                     }
@@ -276,17 +269,9 @@ impl Db {
                             .await?;
                     }
 
-                    for whitelists in accumulator.whitelists.chunks(RECORDS_CHUNK_SIZE) {
-                        diesel::insert_into(whitelists::table)
-                            .values(whitelists)
-                            .on_conflict_do_nothing()
-                            .execute(tx_connection)
-                            .await?;
-                    }
-
-                    for blacklists in accumulator.blacklists.chunks(RECORDS_CHUNK_SIZE) {
-                        diesel::insert_into(blacklists::table)
-                            .values(blacklists)
+                    for specifications in accumulator.specifications.chunks(RECORDS_CHUNK_SIZE) {
+                        diesel::insert_into(specifications::table)
+                            .values(specifications)
                             .on_conflict_do_nothing()
                             .execute(tx_connection)
                             .await?;
@@ -318,7 +303,7 @@ impl Db {
         &self,
         chain_id: &BigUint,
         update_time: &NaiveDateTime,
-    ) -> Result<Vec<(Campaign, String, Option<Whitelist>, Option<Blacklist>)>, ReadDbError> {
+    ) -> Result<Vec<(Campaign, String, Option<RawSpecification>)>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -332,14 +317,9 @@ impl Db {
                     .and(campaigns::pool_address.eq(pools::address))),
             )
             .left_join(
-                whitelists::table.on(whitelists::chain_id
+                specifications::table.on(specifications::chain_id
                     .eq(campaigns::chain_id)
-                    .and(campaigns::id.eq(whitelists::campaign_id))),
-            )
-            .left_join(
-                blacklists::table.on(blacklists::chain_id
-                    .eq(campaigns::chain_id)
-                    .and(campaigns::id.eq(blacklists::campaign_id))),
+                    .and(campaigns::id.eq(specifications::campaign_id))),
             )
             .filter(
                 campaigns::chain_id
@@ -355,8 +335,7 @@ impl Db {
             .select((
                 Campaign::as_select(),
                 pools::amm,
-                Option::<Whitelist>::as_select(),
-                Option::<Blacklist>::as_select(),
+                specifications::body.nullable(),
             ))
             .load(&mut connection)
             .await
@@ -745,7 +724,7 @@ mockall::mock! {
             &self,
             chain_id: &BigUint,
             update_time: &NaiveDateTime,
-        ) -> Result<Vec<(Campaign, String, Option<Whitelist>, Option<Blacklist>)>, ReadDbError>;
+        ) -> Result<Vec<(Campaign, String, Option<RawSpecification>)>, ReadDbError>;
 
         pub async fn get_campaign_rewards(
             &self,

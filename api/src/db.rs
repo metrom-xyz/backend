@@ -9,7 +9,7 @@ use diesel::{
     pg::Pg,
     prelude::*,
     sql_query,
-    sql_types::{Array, Bytea, Nullable, Numeric, Text, Timestamp},
+    sql_types::{Array, Bytea, Jsonb, Nullable, Numeric, Text, Timestamp},
     SelectableHelper,
 };
 use diesel_async::{
@@ -24,6 +24,7 @@ use metrom_commons::{
     traits::ToPrimitive,
     types::{
         db_schema::{claims, merkle_trees, tokens},
+        raw_specification::RawSpecification,
         Address, BigDecimal, BigUint, Bytes32, Claim, GetMerkleProofError, MerkleTree,
         Token as DbToken,
     },
@@ -186,10 +187,8 @@ pub struct RawCampaignInfo {
     #[diesel(sql_type = Nullable<Numeric>)]
     pub pool_usd_tvl: Option<BigDecimal>,
 
-    #[diesel(sql_type = Nullable<Array<Bytea>>)]
-    pub whitelist: Option<Vec<Address>>,
-    #[diesel(sql_type = Nullable<Array<Bytea>>)]
-    pub blacklist: Option<Vec<Address>>,
+    #[diesel(sql_type = Nullable<Jsonb>)]
+    pub specification: Option<RawSpecification>,
 }
 
 #[derive(Debug, QueryableByName)]
@@ -448,8 +447,7 @@ impl Db {
                 rt.decimals AS reward_decimals,
                 tpm.price AS reward_usd_price,
                 ttm.tvl AS pool_usd_tvl,
-                wl.list as whitelist,
-                bl.list as blacklist
+                s.body as specification
             FROM campaigns c
                 JOIN pools p ON c.chain_id = p.chain_id
                 AND c.pool_address = p.address
@@ -465,10 +463,8 @@ impl Db {
                 AND r.token_address = tpm.token_address
                 LEFT JOIN timed_tvl_measurements ttm ON p.chain_id = ttm.chain_id
                 AND p.address = ttm.pool_address
-                LEFT JOIN whitelists wl ON c.chain_id = wl.chain_id
-                AND c.id = wl.campaign_id
-                LEFT JOIN blacklists bl ON c.chain_id = bl.chain_id
-                AND c.id = bl.campaign_id
+                LEFT JOIN specifications s ON c.chain_id = s.chain_id
+                AND c.id = s.campaign_id
             WHERE c.valid = true{}",
             if filters.is_some() {
                 " AND (c.chain_id, c.id)     IN (SELECT UNNEST($3::numeric[]), UNNEST($4::bytea[]))"
@@ -568,8 +564,7 @@ impl Db {
                 rt.decimals AS reward_decimals,
                 tpm.price AS reward_usd_price,
                 ttm.tvl AS pool_usd_tvl,
-                wl.list as whitelist,
-                bl.list as blacklist
+                s.body as specification
             FROM campaigns c
                 JOIN pools p ON c.chain_id = p.chain_id
                 AND c.pool_address = p.address
@@ -585,10 +580,8 @@ impl Db {
                 AND r.token_address = tpm.token_address
                 LEFT JOIN timed_tvl_measurements ttm ON p.chain_id = ttm.chain_id
                 AND p.address = ttm.pool_address
-                LEFT JOIN whitelists wl ON c.chain_id = wl.chain_id
-                AND c.id = wl.campaign_id
-                LEFT JOIN blacklists bl ON c.chain_id = bl.chain_id
-                AND c.id = bl.campaign_id
+                LEFT JOIN specifications s ON c.chain_id = s.chain_id
+                AND c.id = s.campaign_id
             WHERE c.valid = true 
                 AND c.chain_id = $3
                 AND c.id = $4",
@@ -894,8 +887,7 @@ pub fn process_raw_campaigns(
                     fee: pool_fee,
                     tvl: pool_usd_tvl,
                 },
-                whitelist: raw_campaign_info.whitelist,
-                blacklist: raw_campaign_info.blacklist,
+                specification: raw_campaign_info.specification,
                 rewards: vec![],
             });
 

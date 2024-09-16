@@ -1,6 +1,8 @@
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
-use metrom_commons::types::{Address, BigUint, Bytes32, GenericRejection};
+use metrom_commons::types::{
+    raw_specification::RawSpecification, Address, BigUint, Bytes32, GenericRejection,
+};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -47,8 +49,7 @@ pub struct CampaignInfoWithApr {
     pub created_at: i64,
     pub snapshotted_at: Option<i64>,
     pub pool: PoolInfoWithAmm,
-    pub whitelist: Option<Vec<Address>>,
-    pub blacklist: Option<Vec<Address>>,
+    pub specification: Option<RawSpecification>,
     pub rewards: Vec<RewardWithUsdPriceAndRemaining>,
     pub apr: Option<f64>,
 }
@@ -245,8 +246,7 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
             fee: campaign_info.pool.fee,
             tvl: pool_tvl,
         },
-        whitelist: campaign_info.whitelist,
-        blacklist: campaign_info.blacklist,
+        specification: campaign_info.specification,
         rewards: rewards_with_remaning,
         apr,
     }

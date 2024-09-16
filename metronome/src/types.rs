@@ -22,6 +22,5 @@ pub use misc::PoolUpdatePayload;
 pub use misc::PositionUpdate;
 pub use misc::TickUpdate;
 
-pub use specification::Specification;
-pub use specification::ValidateSpecificationError;
-pub use specification::ValidatedSpecification;
+pub use specification::validate_raw_campaign_specification;
+pub use specification::ValidateRawCampaignSpecificationError;

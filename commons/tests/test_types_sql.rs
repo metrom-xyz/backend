@@ -7,7 +7,10 @@ use diesel::{
     Connection, IntoSql, PgConnection, RunQueryDsl,
 };
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
-use metrom_commons::types::{Address, BigInt, BigUint, Bytes32, RawMerkleTree, Tx};
+use metrom_commons::types::{
+    raw_specification::{KpiGoal, KpiSpecification, RawSpecification},
+    Address, BigInt, BigUint, Bytes32, RawMerkleTree, Tx,
+};
 
 use testcontainers::runners::AsyncRunner;
 use testcontainers_modules::postgres::Postgres;
@@ -24,16 +27,6 @@ async fn test_types_sql_serde() {
     ))
     .unwrap();
 
-    diesel::sql_query("CREATE ROLE metronome;")
-        .execute(&mut connection)
-        .unwrap();
-    diesel::sql_query("CREATE ROLE api;")
-        .execute(&mut connection)
-        .unwrap();
-    diesel::sql_query("CREATE ROLE kpi_tracker;")
-        .execute(&mut connection)
-        .unwrap();
-
     connection.run_pending_migrations(MIGRATIONS).unwrap();
 
     test_address(&mut connection);
@@ -41,6 +34,7 @@ async fn test_types_sql_serde() {
     test_biguint(&mut connection);
     test_raw_merkle_tree(&mut connection);
     test_tx(&mut connection);
+    test_raw_specification(&mut connection);
 }
 
 fn test_address(connection: &mut PgConnection) {
@@ -164,6 +158,98 @@ fn test_tx(connection: &mut PgConnection) {
     assert_eq!(
         diesel::select(value.clone().into_sql::<Jsonb>())
             .get_result::<Tx>(connection)
+            .unwrap(),
+        value
+    );
+}
+
+fn test_raw_specification(connection: &mut PgConnection) {
+    // empty
+    let value = RawSpecification {
+        whitelist: None,
+        blacklist: None,
+        kpi: None,
+    };
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Jsonb>())
+            .get_result::<RawSpecification>(connection)
+            .unwrap(),
+        value
+    );
+
+    // whitelist
+    let value = RawSpecification {
+        whitelist: Some(vec![Address::random()]),
+        blacklist: None,
+        kpi: None,
+    };
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Jsonb>())
+            .get_result::<RawSpecification>(connection)
+            .unwrap(),
+        value
+    );
+
+    // blacklist
+    let value = RawSpecification {
+        whitelist: None,
+        blacklist: Some(vec![Address::random()]),
+        kpi: None,
+    };
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Jsonb>())
+            .get_result::<RawSpecification>(connection)
+            .unwrap(),
+        value
+    );
+
+    // both lists
+    let value = RawSpecification {
+        whitelist: Some(vec![Address::random()]),
+        blacklist: Some(vec![Address::random()]),
+        kpi: None,
+    };
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Jsonb>())
+            .get_result::<RawSpecification>(connection)
+            .unwrap(),
+        value
+    );
+
+    // kpi, no minimum payout
+    let value = RawSpecification {
+        whitelist: Some(vec![Address::random()]),
+        blacklist: Some(vec![Address::random()]),
+        kpi: Some(KpiSpecification {
+            minimum_payout_percentage: None,
+            goal: KpiGoal::RangePoolTvl {
+                lower_usd_target: 0.0,
+                upper_usd_target: 10000.0,
+            },
+        }),
+    };
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Jsonb>())
+            .get_result::<RawSpecification>(connection)
+            .unwrap(),
+        value
+    );
+
+    // kpi, with minimum payout
+    let value = RawSpecification {
+        whitelist: Some(vec![Address::random()]),
+        blacklist: Some(vec![Address::random()]),
+        kpi: Some(KpiSpecification {
+            minimum_payout_percentage: Some(90.0),
+            goal: KpiGoal::RangePoolTvl {
+                lower_usd_target: 0.0,
+                upper_usd_target: 10000.0,
+            },
+        }),
+    };
+    assert_eq!(
+        diesel::select(value.clone().into_sql::<Jsonb>())
+            .get_result::<RawSpecification>(connection)
             .unwrap(),
         value
     );

@@ -1,14 +1,6 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
-    blacklists (chain_id, campaign_id) {
-        chain_id -> Numeric,
-        campaign_id -> Bytea,
-        list -> Array<Bytea>,
-    }
-}
-
-diesel::table! {
     campaigns (chain_id, id) {
         chain_id -> Numeric,
         id -> Bytea,
@@ -94,6 +86,14 @@ diesel::table! {
 }
 
 diesel::table! {
+    specifications (chain_id, campaign_id) {
+        chain_id -> Numeric,
+        campaign_id -> Bytea,
+        body -> Jsonb,
+    }
+}
+
+diesel::table! {
     token_price_measurements (chain_id, token_address, block_number, block_timestamp) {
         chain_id -> Numeric,
         token_address -> Bytea,
@@ -135,16 +135,7 @@ diesel::table! {
     }
 }
 
-diesel::table! {
-    whitelists (chain_id, campaign_id) {
-        chain_id -> Numeric,
-        campaign_id -> Bytea,
-        list -> Array<Bytea>,
-    }
-}
-
 diesel::allow_tables_to_appear_in_same_query!(
-    blacklists,
     campaigns,
     checkpoints,
     claims,
@@ -153,9 +144,9 @@ diesel::allow_tables_to_appear_in_same_query!(
     pools,
     positions,
     rewards,
+    specifications,
     token_price_measurements,
     tokens,
     transactions,
     tvl_measurements,
-    whitelists,
 );

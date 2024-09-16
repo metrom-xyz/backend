@@ -13,11 +13,11 @@ use super::{
     bytes::Bytes,
     bytes32::Bytes32,
     db_schema::{
-        blacklists, campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments,
-        pools, positions, rewards, token_price_measurements, tokens, transactions,
-        tvl_measurements, whitelists,
+        campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
+        rewards, specifications, token_price_measurements, tokens, transactions, tvl_measurements,
     },
     raw_merkle_tree::RawMerkleTree,
+    raw_specification::RawSpecification,
     tx::Tx,
 };
 
@@ -173,26 +173,6 @@ pub struct MerkleTree {
 }
 
 #[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = whitelists)]
-#[diesel(primary_key(chain_id, campaign_id))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct Whitelist {
-    pub chain_id: BigUint,
-    pub campaign_id: Bytes32,
-    pub list: Vec<Address>,
-}
-
-#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = blacklists)]
-#[diesel(primary_key(chain_id, campaign_id))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct Blacklist {
-    pub chain_id: BigUint,
-    pub campaign_id: Bytes32,
-    pub list: Vec<Address>,
-}
-
-#[derive(Identifiable, Insertable, Queryable, Selectable, Debug, Clone, PartialEq)]
 #[diesel(table_name = transactions)]
 #[diesel(primary_key(chain_id, hash))]
 #[diesel(check_for_backend(diesel::pg::Pg))]
@@ -226,4 +206,14 @@ pub struct TokenPriceMeasurement {
     pub block_number: BigUint,
     pub block_timestamp: NaiveDateTime,
     pub price: BigDecimal,
+}
+
+#[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = specifications)]
+#[diesel(primary_key(chain_id, campaign_id))]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct Specification {
+    pub chain_id: BigUint,
+    pub campaign_id: Bytes32,
+    pub body: RawSpecification,
 }
