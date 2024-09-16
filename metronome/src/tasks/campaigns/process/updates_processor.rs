@@ -1,102 +1,29 @@
-use std::{
-    collections::HashMap,
-    ops::{Deref, DerefMut},
-    sync::LazyLock,
-};
+use std::{collections::HashMap, sync::LazyLock};
 
 use chrono::{NaiveDateTime, TimeDelta};
 use metrom_commons::{
     traits::{CheckedSub, Signed, Zero},
     types::{
         raw_specification::RawSpecification, Address, BigInt, BigUint, BigUintFromBigIntError,
-        Bytes, Campaign, OngoingRewardAssignment, Position, Reward,
+        Bytes, Campaign, OngoingRewardAssignment, Position, Reward, BU_0,
     },
 };
 use thiserror::Error;
 
 use crate::types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate};
 
-static MILLION_BU: LazyLock<BigUint> = LazyLock::new(|| "1000000".parse::<BigUint>().unwrap());
-
-struct EarningPosition {
-    inner: Position,
-    earnings: HashMap<Address, BigUint>,
-}
-
-impl Deref for EarningPosition {
-    type Target = Position;
-
-    fn deref(&self) -> &Self::Target {
-        &self.inner
-    }
-}
-
-impl DerefMut for EarningPosition {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.inner
-    }
-}
-
-impl EarningPosition {
-    pub fn new(position: Position) -> Self {
-        Self {
-            inner: position,
-            earnings: HashMap::new(),
-        }
-    }
-
-    pub fn increase_earning(&mut self, reward_token: Address, delta: BigUint) {
-        if delta.is_zero() {
-            return;
-        }
-        let earning = self
-            .earnings
-            .entry(reward_token)
-            .or_insert_with(BigUint::zero);
-        *earning = earning.clone() + delta;
-    }
-
-    pub fn final_state(self) -> (Position, HashMap<Address, BigUint>) {
-        (self.inner, self.earnings)
-    }
-}
-
-struct RecoverableReward {
-    inner: Reward,
-    recoverable: BigUint,
-}
-
-impl Deref for RecoverableReward {
-    type Target = Reward;
-
-    fn deref(&self) -> &Self::Target {
-        &self.inner
-    }
-}
-
-impl RecoverableReward {
-    pub fn new(reward: Reward) -> Self {
-        Self {
-            inner: reward,
-            recoverable: BigUint::zero(),
-        }
-    }
-
-    pub fn increase_recoverable(&mut self, delta: BigUint) {
-        self.recoverable += delta;
-    }
-
-    pub fn final_state(self) -> (Reward, BigUint) {
-        (self.inner, self.recoverable)
-    }
-}
+static BU_1_000_000: LazyLock<BigUint> = LazyLock::new(|| "1000000".parse::<BigUint>().unwrap());
 
 #[derive(Error, Debug)]
 pub enum NewCampaignUpdatesProcessorError {
     #[error("Pool tick is not set: cannot determine the amount of currently active positions")]
     NoPoolTick,
+    #[error("Could not get campaign's last updated at value")]
+    NoUpdatedAt,
     #[error("Could not get campaign duration in seconds")]
     GetCampaignDuration(#[source] GetElapsedSecondsError),
+    #[error("Could not determine the campaign's update period duration")]
+    UpdatePeriodDuration(#[source] GetElapsedSecondsError),
 }
 
 #[derive(Error, Debug)]
@@ -125,61 +52,81 @@ pub enum ProcessPositionUpdateError {
     BurnMoreThanAllowed,
 }
 
-#[derive(Error, Debug)]
-pub enum FinalizeError {
-    #[error("Could not consolidate rewards")]
-    ConsolidateRewards(#[source] PeriodRewardPercentageError),
+struct DistributableReward {
+    pub token: Address,
+    pub initial_amount: BigUint,
+    pub recoverable: BigUint,
+    pub distributed: HashMap<Address, BigUint>,
 }
 
-pub struct CampaignUpdatesProcessor<'a> {
+pub struct CampaignUpdatesProcessor {
+    updating_to: NaiveDateTime,
+    update_period_duration: BigUint,
     campaign: Campaign,
-    // TODO: use this specification in the update processor
-    #[allow(dead_code)]
-    specification: Option<&'a RawSpecification>,
-    recoverable_rewards: Vec<RecoverableReward>,
-    campaign_duration: BigUint,
+    rewards: Vec<DistributableReward>,
     current_pool_tick: BigInt,
-    earning_positions_by_id: HashMap<Bytes, EarningPosition>,
+    positions_by_id: HashMap<Bytes, Position>,
     total_active_liquidity: BigUint,
 }
 
-impl<'a> CampaignUpdatesProcessor<'a> {
-    pub fn new(
+impl CampaignUpdatesProcessor {
+    pub async fn new<'a>(
         campaign: Campaign,
+        // TODO: use this
+        #[allow(unused_variables)]
         specification: Option<&'a RawSpecification>,
         rewards: Vec<Reward>,
         positions: Vec<Position>,
+        updating_to: NaiveDateTime,
     ) -> Result<Self, NewCampaignUpdatesProcessorError> {
         let current_pool_tick = campaign
             .tick
             .clone()
             .ok_or(NewCampaignUpdatesProcessorError::NoPoolTick)?;
 
-        let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
-            .map_err(NewCampaignUpdatesProcessorError::GetCampaignDuration)?;
-
-        let mut total_active_liquidity = BigUint::zero();
-        let mut earning_positions_by_id = HashMap::new();
+        let mut total_active_liquidity = BU_0.clone();
+        let mut positions_by_id = HashMap::new();
         for position in positions.into_iter() {
             if position.is_active(&current_pool_tick) {
                 total_active_liquidity += position.liquidity.clone();
             }
 
-            earning_positions_by_id.insert(position.id.clone(), EarningPosition::new(position));
+            positions_by_id.insert(position.id.clone(), position);
         }
 
-        let recoverable_rewards = rewards
+        let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
+            .map_err(NewCampaignUpdatesProcessorError::GetCampaignDuration)?;
+        let updating_from = campaign
+            .updated_at
+            .ok_or(NewCampaignUpdatesProcessorError::NoUpdatedAt)?;
+        let updating_to = updating_to.min(campaign.to);
+        let update_period_duration = get_elapsed_seconds(updating_from, updating_to)
+            .map_err(NewCampaignUpdatesProcessorError::UpdatePeriodDuration)?;
+        let period_rewards_percentage =
+            update_period_duration.clone() * BU_1_000_000.clone() / campaign_duration.clone();
+
+        let rewards = rewards
             .into_iter()
-            .map(RecoverableReward::new)
-            .collect::<Vec<RecoverableReward>>();
+            .map(|reward| {
+                let distributable_reward_amount =
+                    reward.amount * period_rewards_percentage.clone() / BU_1_000_000.clone();
+
+                DistributableReward {
+                    token: reward.token_address,
+                    initial_amount: distributable_reward_amount,
+                    recoverable: BU_0.clone(),
+                    distributed: HashMap::new(),
+                }
+            })
+            .collect::<Vec<DistributableReward>>();
 
         Ok(Self {
+            updating_to,
             campaign,
-            specification,
-            recoverable_rewards,
-            campaign_duration,
+            update_period_duration,
+            rewards,
             current_pool_tick,
-            earning_positions_by_id,
+            positions_by_id,
             total_active_liquidity,
         })
     }
@@ -200,46 +147,7 @@ impl<'a> CampaignUpdatesProcessor<'a> {
         let update_period_duration = get_elapsed_seconds(last_updated_at, resolved_to)
             .map_err(PeriodRewardPercentageError::GetLastUpdateIntervalDuration)?;
 
-        Ok(update_period_duration * MILLION_BU.clone() / self.campaign_duration.clone())
-    }
-
-    pub fn mark_period_as_recoverable(
-        mut self,
-        timestamp: NaiveDateTime,
-    ) -> Result<(Campaign, Vec<Position>, Vec<OngoingRewardAssignment>), PeriodRewardPercentageError>
-    {
-        let resolved_period_to = self.resolve_period_to(timestamp);
-        let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
-
-        let mut ongoing_reward_assignments = vec![];
-        for recoverable_reward in self.recoverable_rewards.into_iter() {
-            let recoverable_amount = recoverable_reward.amount.clone()
-                * period_rewards_percentage.clone()
-                / MILLION_BU.clone();
-
-            let (reward, recoverable) = recoverable_reward.final_state();
-
-            if !recoverable.is_zero() {
-                ongoing_reward_assignments.push(OngoingRewardAssignment {
-                    chain_id: self.campaign.chain_id.clone(),
-                    campaign_id: self.campaign.id,
-                    account: Address::zero(),
-                    token_address: reward.token_address,
-                    amount: recoverable_amount,
-                });
-            }
-        }
-
-        self.campaign.updated_at = Some(resolved_period_to);
-
-        Ok((
-            self.campaign,
-            self.earning_positions_by_id
-                .into_values()
-                .map(|position| position.inner)
-                .collect(),
-            ongoing_reward_assignments,
-        ))
+        Ok(update_period_duration * BU_1_000_000.clone() / self.update_period_duration.clone())
     }
 
     fn consolidate_rewards(
@@ -249,24 +157,27 @@ impl<'a> CampaignUpdatesProcessor<'a> {
         let resolved_period_to = self.resolve_period_to(timestamp);
         let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
 
-        for recoverable_reward in self.recoverable_rewards.iter_mut() {
-            let assignable_reward_amount = recoverable_reward.amount.clone()
+        for reward in self.rewards.iter_mut() {
+            let assignable_reward_amount = reward.initial_amount.clone()
                 * period_rewards_percentage.clone()
-                / MILLION_BU.clone();
+                / BU_1_000_000.clone();
 
             if self.total_active_liquidity.is_zero() {
-                recoverable_reward.increase_recoverable(assignable_reward_amount);
+                reward.recoverable += assignable_reward_amount;
             } else {
-                for earning_position in self.earning_positions_by_id.values_mut() {
-                    if earning_position.is_active(&self.current_pool_tick) {
-                        let liquidity_percentage = earning_position.liquidity.clone()
-                            * MILLION_BU.clone()
+                for position in self.positions_by_id.values_mut() {
+                    if position.is_active(&self.current_pool_tick) {
+                        let liquidity_percentage = position.liquidity.clone()
+                            * BU_1_000_000.clone()
                             / self.total_active_liquidity.clone();
-                        let earned_reward = assignable_reward_amount.clone()
+                        let earned = assignable_reward_amount.clone()
                             * liquidity_percentage.clone()
-                            / MILLION_BU.clone();
-                        earning_position
-                            .increase_earning(recoverable_reward.token_address, earned_reward)
+                            / BU_1_000_000.clone();
+                        let distributed = reward
+                            .distributed
+                            .entry(position.owner)
+                            .or_insert_with(|| BU_0.clone());
+                        *distributed += earned;
                     }
                 }
             }
@@ -295,14 +206,14 @@ impl<'a> CampaignUpdatesProcessor<'a> {
     }
 
     fn process_tick_update(&mut self, update: TickUpdate) {
-        for earning_position in self.earning_positions_by_id.values_mut() {
-            let active_pre_update = earning_position.is_active(&self.current_pool_tick);
-            let active_post_update = earning_position.is_active(&update.new_tick);
+        for position in self.positions_by_id.values_mut() {
+            let active_pre_update = position.is_active(&self.current_pool_tick);
+            let active_post_update = position.is_active(&update.new_tick);
 
             if active_pre_update && !active_post_update {
-                self.total_active_liquidity -= earning_position.liquidity.clone();
+                self.total_active_liquidity -= position.liquidity.clone();
             } else if !active_pre_update && active_post_update {
-                self.total_active_liquidity += earning_position.liquidity.clone();
+                self.total_active_liquidity += position.liquidity.clone();
             }
         }
 
@@ -313,22 +224,22 @@ impl<'a> CampaignUpdatesProcessor<'a> {
         &mut self,
         update: PositionUpdate,
     ) -> Result<(), ProcessPositionUpdateError> {
-        if let Some(earning_position) = self.earning_positions_by_id.get_mut(&update.id) {
+        if let Some(position) = self.positions_by_id.get_mut(&update.id) {
             let absolute_delta = BigUint(update.delta.abs().to_biguint().ok_or(
                 ProcessPositionUpdateError::InvalidDelta(update.delta.clone()),
             )?);
             if update.delta.is_negative() {
-                earning_position.liquidity = BigUint(
-                    earning_position
+                position.liquidity = BigUint(
+                    position
                         .liquidity
                         .checked_sub(&absolute_delta)
                         .ok_or(ProcessPositionUpdateError::BurnMoreThanAllowed)?,
                 );
             } else {
-                earning_position.liquidity += absolute_delta.clone();
+                position.liquidity += absolute_delta.clone();
             }
 
-            if earning_position.is_active(&self.current_pool_tick) {
+            if position.is_active(&self.current_pool_tick) {
                 if update.delta.is_negative() {
                     self.total_active_liquidity -= absolute_delta;
                 } else {
@@ -341,7 +252,7 @@ impl<'a> CampaignUpdatesProcessor<'a> {
                 .try_into()
                 .map_err(ProcessPositionUpdateError::NegativeBurn)?;
 
-            let earning_position = EarningPosition::new(Position {
+            let position = Position {
                 chain_id: self.campaign.chain_id.clone(),
                 campaign_id: self.campaign.id,
                 id: update.id.clone(),
@@ -350,14 +261,13 @@ impl<'a> CampaignUpdatesProcessor<'a> {
                 upper_tick: update.upper_tick,
                 liquidity: resolved_delta.clone(),
                 direct: update.direct,
-            });
+            };
 
-            if earning_position.is_active(&self.current_pool_tick) {
+            if position.is_active(&self.current_pool_tick) {
                 self.total_active_liquidity += resolved_delta;
             }
 
-            self.earning_positions_by_id
-                .insert(update.id, earning_position);
+            self.positions_by_id.insert(update.id, position);
         }
 
         Ok(())
@@ -365,52 +275,42 @@ impl<'a> CampaignUpdatesProcessor<'a> {
 
     pub fn finalize(
         mut self,
-        timestamp: NaiveDateTime,
-    ) -> Result<(Campaign, Vec<Position>, Vec<OngoingRewardAssignment>), FinalizeError> {
-        self.consolidate_rewards(timestamp)
-            .map_err(FinalizeError::ConsolidateRewards)?;
+    ) -> Result<(Campaign, Vec<Position>, Vec<OngoingRewardAssignment>), PeriodRewardPercentageError>
+    {
+        self.consolidate_rewards(self.updating_to)?;
 
-        let mut updated_positions = vec![];
-        let mut reward_assignments_by_lp =
+        let mut reward_assignments =
             HashMap::<Address, HashMap<Address, OngoingRewardAssignment>>::new();
 
-        for earning_position in self.earning_positions_by_id.into_values() {
-            let (position, earnings) = earning_position.final_state();
-
-            for (reward_token, earned) in earnings.into_iter() {
-                let assignment = reward_assignments_by_lp
-                    .entry(position.owner)
-                    .or_default()
-                    .entry(reward_token)
-                    .or_insert_with(|| OngoingRewardAssignment {
-                        chain_id: self.campaign.chain_id.clone(),
-                        campaign_id: self.campaign.id,
-                        account: position.owner,
-                        token_address: reward_token,
-                        amount: BigUint::zero(),
-                    });
-                assignment.amount += earned;
-            }
-
-            updated_positions.push(position);
-        }
-
-        for recoverable_reward in self.recoverable_rewards.into_iter() {
-            let (reward, recoverable) = recoverable_reward.final_state();
-
-            if !recoverable.is_zero() {
-                let assignment = reward_assignments_by_lp
+        for reward in self.rewards.into_iter() {
+            if !reward.recoverable.is_zero() {
+                let assignment = reward_assignments
                     .entry(Address::zero())
                     .or_default()
-                    .entry(reward.token_address)
+                    .entry(reward.token)
                     .or_insert_with(|| OngoingRewardAssignment {
                         chain_id: self.campaign.chain_id.clone(),
                         campaign_id: self.campaign.id,
                         account: Address::zero(),
-                        token_address: reward.token_address,
-                        amount: BigUint::zero(),
+                        token_address: reward.token,
+                        amount: BU_0.clone(),
                     });
-                assignment.amount += recoverable;
+                assignment.amount += reward.recoverable;
+            }
+
+            for (account, earned) in reward.distributed.into_iter() {
+                let assignment = reward_assignments
+                    .entry(account)
+                    .or_default()
+                    .entry(reward.token)
+                    .or_insert_with(|| OngoingRewardAssignment {
+                        chain_id: self.campaign.chain_id.clone(),
+                        campaign_id: self.campaign.id,
+                        account,
+                        token_address: reward.token,
+                        amount: BU_0.clone(),
+                    });
+                assignment.amount += earned;
             }
         }
 
@@ -418,8 +318,8 @@ impl<'a> CampaignUpdatesProcessor<'a> {
 
         Ok((
             self.campaign,
-            updated_positions,
-            reward_assignments_by_lp
+            self.positions_by_id.into_values().collect(),
+            reward_assignments
                 .into_values()
                 .flat_map(|reward_assignment_by_lp| reward_assignment_by_lp.into_values())
                 .collect::<Vec<OngoingRewardAssignment>>(),
@@ -455,9 +355,10 @@ mod test {
 
     use super::*;
 
-    #[test]
-    fn test_success_no_liquidity() {
+    #[tokio::test]
+    async fn test_success_no_liquidity() {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = "1".parse::<BigUint>().unwrap();
 
         let campaign = Campaign {
@@ -487,7 +388,9 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions, to)
+                .await
+                .unwrap();
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -509,9 +412,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, mut reward_assignments) = updater
-            .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
-            .unwrap();
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
 
         assert_eq!(reward_assignments.len(), 2);
 
@@ -536,9 +437,10 @@ mod test {
         );
     }
 
-    #[test]
-    fn test_success_multiple() {
+    #[tokio::test]
+    async fn test_success_multiple() {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = "1".parse::<BigUint>().unwrap();
 
         let campaign = Campaign {
@@ -568,7 +470,9 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions, to)
+                .await
+                .unwrap();
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -609,9 +513,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, mut reward_assignments) = updater
-            .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
-            .unwrap();
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
 
         assert_eq!(reward_assignments.len(), 2);
 
@@ -636,9 +538,10 @@ mod test {
         );
     }
 
-    #[test]
-    fn test_success_multiple_rewards() {
+    #[tokio::test]
+    async fn test_success_multiple_rewards() {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = "1".parse::<BigUint>().unwrap();
 
         let campaign = Campaign {
@@ -681,7 +584,9 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions).unwrap();
+            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions, to)
+                .await
+                .unwrap();
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -722,9 +627,7 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, mut reward_assignments) = updater
-            .finalize(DateTime::from_timestamp(10, 0).unwrap().naive_utc())
-            .unwrap();
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
 
         assert_eq!(reward_assignments.len(), 4);
 

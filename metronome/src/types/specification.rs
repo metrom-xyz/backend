@@ -85,7 +85,7 @@ pub enum ValidateKpiError {
 fn validate_kpi(kpi: &Option<KpiSpecification>) -> Result<(), ValidateKpiError> {
     if let Some(kpi) = kpi {
         if let Some(minimum_payout_percentage) = kpi.minimum_payout_percentage {
-            if minimum_payout_percentage >= 100.0 {
+            if minimum_payout_percentage >= 1.0 {
                 Err(ValidateKpiError::MinimumPayoutPercentage(
                     minimum_payout_percentage,
                 ))?;
@@ -155,7 +155,7 @@ mod test {
                 whitelist: None,
                 blacklist: None,
                 kpi: Some(KpiSpecification {
-                    minimum_payout_percentage: Some(100.0),
+                    minimum_payout_percentage: Some(1.0),
                     goal: KpiGoal::RangePoolTvl {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0
@@ -166,7 +166,7 @@ mod test {
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::Kpi(err) = err {
                 if let ValidateKpiError::MinimumPayoutPercentage(value) = err {
-                    return value == 100.0;
+                    return value == 1.0;
                 }
             }
             false
@@ -339,7 +339,7 @@ mod test {
                     whitelist: None,
                     blacklist: None,
                     kpi: Some(KpiSpecification {
-                        minimum_payout_percentage: Some(50.0),
+                        minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0
@@ -355,7 +355,7 @@ mod test {
                     whitelist: None,
                     blacklist: None,
                     kpi: Some(KpiSpecification {
-                        minimum_payout_percentage: Some(50.0),
+                        minimum_payout_percentage: Some(0.5),
                         goal: KpiGoal::RangePoolTvl {
                             lower_usd_target: 0.0,
                             upper_usd_target: 100.0
