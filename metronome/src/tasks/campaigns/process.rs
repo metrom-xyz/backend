@@ -165,6 +165,7 @@ async fn process_campaign(
 
     let campaign_pool_address = campaign.pool_address;
     let mut updates_processor = CampaignUpdatesProcessor::new(
+        db.clone(),
         campaign,
         specification.as_ref(),
         rewards,

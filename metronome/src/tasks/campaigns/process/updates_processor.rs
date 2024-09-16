@@ -4,13 +4,21 @@ use chrono::{NaiveDateTime, TimeDelta};
 use metrom_commons::{
     traits::{CheckedSub, Signed, Zero},
     types::{
-        raw_specification::RawSpecification, Address, BigInt, BigUint, BigUintFromBigIntError,
-        Bytes, Campaign, OngoingRewardAssignment, Position, Reward, BU_0,
+        bigdecimal::BigUintFromBigDecimalError,
+        raw_specification::{KpiGoal, RawSpecification},
+        Address, BigDecimal, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign,
+        OngoingRewardAssignment, Position, Reward, BU_0,
     },
 };
 use thiserror::Error;
 
-use crate::types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate};
+use crate::{
+    db::ReadDbError,
+    types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 
 static BU_1_000_000: LazyLock<BigUint> = LazyLock::new(|| "1000000".parse::<BigUint>().unwrap());
 
@@ -24,6 +32,12 @@ pub enum NewCampaignUpdatesProcessorError {
     GetCampaignDuration(#[source] GetElapsedSecondsError),
     #[error("Could not determine the campaign's update period duration")]
     UpdatePeriodDuration(#[source] GetElapsedSecondsError),
+    #[error("Could not get TVL measurements from the database")]
+    GetTvlMeasurements(#[source] ReadDbError),
+    #[error("Could not convert missing goal percentage to required format")]
+    ConvertMissingGoalPercentage(#[source] BigUintFromBigDecimalError),
+    #[error("Could not convert minimum payout percentage to required format")]
+    ConvertMinimumPayoutPercentage(#[source] BigUintFromBigDecimalError),
 }
 
 #[derive(Error, Debug)]
@@ -71,9 +85,8 @@ pub struct CampaignUpdatesProcessor {
 
 impl CampaignUpdatesProcessor {
     pub async fn new<'a>(
+        db: Db,
         campaign: Campaign,
-        // TODO: use this
-        #[allow(unused_variables)]
         specification: Option<&'a RawSpecification>,
         rewards: Vec<Reward>,
         positions: Vec<Position>,
@@ -105,16 +118,89 @@ impl CampaignUpdatesProcessor {
         let period_rewards_percentage =
             update_period_duration.clone() * BU_1_000_000.clone() / campaign_duration.clone();
 
+        let recoverable_percentage = if let Some(kpi) =
+            specification.and_then(|specification| specification.kpi.as_ref())
+        {
+            let recoverable_percentage = match kpi.goal {
+                KpiGoal::RangePoolTvl {
+                    lower_usd_target,
+                    upper_usd_target,
+                } => {
+                    let measurements = db
+                        .get_pool_tvl_measurements_in_range(
+                            &campaign.chain_id,
+                            campaign.pool_address,
+                            updating_from,
+                            updating_to,
+                        )
+                        .await
+                        .map_err(NewCampaignUpdatesProcessorError::GetTvlMeasurements)?;
+                    let measurements_amount: f64 = measurements.len() as f64;
+                    if measurements_amount == 0.0 {
+                        // if we have no measurements for the period we mark all the rewards
+                        // as recoverable
+                        BU_1_000_000.clone()
+                    } else {
+                        let measurement = measurements
+                            .into_iter()
+                            .fold(0.0, |sum, measurement| sum + measurement)
+                            / measurements_amount;
+
+                        if measurement <= lower_usd_target {
+                            // mark 100% of the rewards as recoverable
+                            BU_1_000_000.clone()
+                        } else if measurement >= upper_usd_target {
+                            // mark 0% of the rewards as recoverable
+                            BU_0.clone()
+                        } else {
+                            let total_range = upper_usd_target - lower_usd_target;
+                            let missing_range = total_range - (measurement - lower_usd_target);
+                            let missing_percentage: BigDecimal =
+                                (missing_range / total_range).into();
+                            let unit_bd: BigDecimal = BU_1_000_000.clone().into();
+                            (missing_percentage.with_scale(2) * unit_bd)
+                                .try_into()
+                                .map_err(
+                                    NewCampaignUpdatesProcessorError::ConvertMissingGoalPercentage,
+                                )?
+                        }
+                    }
+                }
+            };
+
+            let minimum_payout_percentage = if let Some(minimum_payout_percentage) =
+                kpi.minimum_payout_percentage
+            {
+                let minimum_payout_percentage: BigDecimal = minimum_payout_percentage.into();
+                let minimum_payout_percentage =
+                    minimum_payout_percentage.with_scale(2) * BU_1_000_000.clone().into();
+                let minimum_payout_percentage: BigUint = minimum_payout_percentage
+                    .try_into()
+                    .map_err(NewCampaignUpdatesProcessorError::ConvertMinimumPayoutPercentage)?;
+                minimum_payout_percentage
+            } else {
+                BU_0.clone()
+            };
+
+            (BU_1_000_000.clone() - minimum_payout_percentage) * recoverable_percentage
+                / BU_1_000_000.clone()
+        } else {
+            BU_0.clone()
+        };
+
         let rewards = rewards
             .into_iter()
             .map(|reward| {
-                let distributable_reward_amount =
+                let raw_reward_amount =
                     reward.amount * period_rewards_percentage.clone() / BU_1_000_000.clone();
+                let recoverable_amount = raw_reward_amount.clone() * recoverable_percentage.clone()
+                    / BU_1_000_000.clone();
+                let distributable_amount = raw_reward_amount - recoverable_amount.clone();
 
                 DistributableReward {
                     token: reward.token_address,
-                    initial_amount: distributable_reward_amount,
-                    recoverable: BU_0.clone(),
+                    initial_amount: distributable_amount,
+                    recoverable: recoverable_amount,
                     distributed: HashMap::new(),
                 }
             })
@@ -357,6 +443,7 @@ mod test {
 
     #[tokio::test]
     async fn test_success_no_liquidity() {
+        let db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = "1".parse::<BigUint>().unwrap();
@@ -388,7 +475,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions, to)
+            CampaignUpdatesProcessor::new(db, campaign.clone(), None, rewards, positions, to)
                 .await
                 .unwrap();
 
@@ -439,6 +526,7 @@ mod test {
 
     #[tokio::test]
     async fn test_success_multiple() {
+        let db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = "1".parse::<BigUint>().unwrap();
@@ -470,7 +558,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions, to)
+            CampaignUpdatesProcessor::new(db, campaign.clone(), None, rewards, positions, to)
                 .await
                 .unwrap();
 
@@ -540,6 +628,7 @@ mod test {
 
     #[tokio::test]
     async fn test_success_multiple_rewards() {
+        let db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = "1".parse::<BigUint>().unwrap();
@@ -584,7 +673,7 @@ mod test {
         let positions = vec![];
 
         let mut updater =
-            CampaignUpdatesProcessor::new(campaign.clone(), None, rewards, positions, to)
+            CampaignUpdatesProcessor::new(db, campaign.clone(), None, rewards, positions, to)
                 .await
                 .unwrap();
 

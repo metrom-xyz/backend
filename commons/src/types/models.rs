@@ -193,7 +193,7 @@ pub struct TvlMeasurement {
     pub pool_address: Address,
     pub block_number: BigUint,
     pub block_timestamp: NaiveDateTime,
-    pub tvl: BigDecimal,
+    pub tvl: f64,
 }
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]
@@ -205,7 +205,7 @@ pub struct TokenPriceMeasurement {
     pub token_address: Address,
     pub block_number: BigUint,
     pub block_timestamp: NaiveDateTime,
-    pub price: BigDecimal,
+    pub price: f64,
 }
 
 #[derive(Insertable, Identifiable, Queryable, Selectable, Debug, Clone, PartialEq)]

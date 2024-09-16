@@ -18,7 +18,7 @@ use futures::FutureExt;
 use metrom_commons::types::{
     db_schema::{
         campaigns, checkpoints, claims, merkle_trees, ongoing_reward_assignments, pools, positions,
-        rewards, specifications, tokens, transactions,
+        rewards, specifications, tokens, transactions, tvl_measurements,
     },
     raw_specification::RawSpecification,
     Address, BigUint, Bytes32, Campaign, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment,
@@ -689,6 +689,32 @@ impl Db {
 
         Ok(())
     }
+
+    pub async fn get_pool_tvl_measurements_in_range(
+        &self,
+        chain_id: &BigUint,
+        pool_address: Address,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> Result<Vec<f64>, ReadDbError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?;
+        tvl_measurements::table
+            .filter(
+                tvl_measurements::chain_id
+                    .eq(chain_id)
+                    .and(tvl_measurements::pool_address.eq(pool_address))
+                    .and(tvl_measurements::block_timestamp.ge(from))
+                    .and(tvl_measurements::block_timestamp.lt(to)),
+            )
+            .select(tvl_measurements::tvl)
+            .load(&mut connection)
+            .await
+            .map_err(ReadDbError::Fetch)
+    }
 }
 
 #[cfg(test)]
@@ -782,6 +808,14 @@ mockall::mock! {
             &self,
             new_transaction: Transaction,
         ) -> Result<(), WriteDbError>;
+
+        pub async fn get_pool_tvl_measurements_in_range(
+            &self,
+            chain_id: &BigUint,
+            pool_address: Address,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> Result<Vec<f64>, ReadDbError>;
     }
 
     impl Clone for Db {

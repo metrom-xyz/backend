@@ -77,7 +77,7 @@ fn validate_address_list(
 #[derive(Error, Debug)]
 pub enum ValidateKpiError {
     #[error("The given minimum payout percentage is >= 100 ({0})")]
-    MinimumPayoutPercentage(f32),
+    MinimumPayoutPercentage(f64),
     #[error("The given range is inconsistent ({0} <= {1})")]
     InconsistentRange(f64, f64),
 }
