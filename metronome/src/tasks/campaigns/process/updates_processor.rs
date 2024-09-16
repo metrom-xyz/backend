@@ -134,6 +134,7 @@ pub enum FinalizeError {
 pub struct CampaignUpdatesProcessor<'a> {
     campaign: Campaign,
     // TODO: use this specification in the update processor
+    #[allow(dead_code)]
     specification: Option<&'a RawSpecification>,
     recoverable_rewards: Vec<RecoverableReward>,
     campaign_duration: BigUint,
