@@ -5,7 +5,7 @@ use metrom_commons::{
     traits::{CheckedSub, Signed, Zero},
     types::{
         bigdecimal::BigUintFromBigDecimalError,
-        raw_specification::{KpiGoal, RawSpecification},
+        raw_specification::{KpiGoal, KpiSpecification, RawSpecification},
         Address, BigDecimal, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign,
         OngoingRewardAssignment, Position, Reward, BU_0,
     },
@@ -28,12 +28,8 @@ pub enum NewCampaignUpdatesProcessorError {
     NoPoolTick,
     #[error("Could not process the campaign's update period")]
     ProcessPeriod(#[source] ProcessPeriodError),
-    #[error("Could not get TVL measurements from the database")]
-    GetTvlMeasurements(#[source] ReadDbError),
-    #[error("Could not convert missing goal percentage to required format")]
-    ConvertMissingGoalPercentage(#[source] BigUintFromBigDecimalError),
-    #[error("Could not convert minimum payout percentage to required format")]
-    ConvertMinimumPayoutPercentage(#[source] BigUintFromBigDecimalError),
+    #[error("Could not process the campaign's KPI specification")]
+    ProcessKpi(#[source] ProcessKpiError),
 }
 
 #[derive(Error, Debug)]
@@ -98,7 +94,7 @@ pub enum ProcessPeriodError {
 fn process_period(
     campaign: &Campaign,
     updating_to: NaiveDateTime,
-) -> Result<(NaiveDateTime, BigUint, BigUint), ProcessPeriodError> {
+) -> Result<(NaiveDateTime, NaiveDateTime, BigUint, BigUint), ProcessPeriodError> {
     let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
         .map_err(ProcessPeriodError::GetCampaignDuration)?;
 
@@ -112,9 +108,129 @@ fn process_period(
 
     Ok((
         updating_from,
+        updating_to,
         update_period_duration,
         period_rewards_percentage,
     ))
+}
+
+#[derive(Error, Debug)]
+pub enum ProcessKpiError {
+    #[error("Could not determine KPI reached goal percentage for campaign with id")]
+    ReachedGoalPercentage(#[source] ReachedGoalPercentageError),
+    #[error("Could not convert minimum payout percentage from BigDecimal to BigUint")]
+    ConvertMinimumPayoutPercentage(#[source] BigUintFromBigDecimalError),
+}
+
+async fn process_kpi(
+    db: Db,
+    chain_id: &BigUint,
+    pool_address: Address,
+    updating_from: NaiveDateTime,
+    updating_to: NaiveDateTime,
+    kpi: &KpiSpecification,
+) -> Result<BigUint, ProcessKpiError> {
+    let reached_percentage = reached_goal_percentage(
+        db.clone(),
+        &kpi.goal,
+        chain_id,
+        pool_address,
+        updating_from,
+        updating_to,
+    )
+    .await
+    .map_err(ProcessKpiError::ReachedGoalPercentage)?;
+
+    let minimum_payout_percentage =
+        if let Some(minimum_payout_percentage) = kpi.minimum_payout_percentage {
+            let minimum_payout_percentage: BigDecimal = minimum_payout_percentage.into();
+            let minimum_payout_percentage =
+                minimum_payout_percentage.with_scale(2) * BU_1_000_000.clone().into();
+            let minimum_payout_percentage: BigUint = minimum_payout_percentage
+                .try_into()
+                .map_err(ProcessKpiError::ConvertMinimumPayoutPercentage)?;
+            minimum_payout_percentage
+        } else {
+            BU_0.clone()
+        };
+
+    let kpi_bound_percentage = BU_1_000_000.clone() - minimum_payout_percentage.clone();
+    let kpi_reached_percentage = kpi_bound_percentage * reached_percentage / BU_1_000_000.clone();
+
+    Ok(minimum_payout_percentage + kpi_reached_percentage)
+}
+
+#[derive(Error, Debug)]
+pub enum ReachedGoalPercentageError {
+    #[error("Could not measure TVL for pool {0} on chain id {1}")]
+    MeasureTvl(Address, BigUint, #[source] ReadDbError),
+    #[error("Could not convert reached percentage from BigDecimal to BigUint")]
+    ConvertReachedPercentage(#[source] BigUintFromBigDecimalError),
+}
+
+async fn reached_goal_percentage(
+    db: Db,
+    goal: &KpiGoal,
+    chain_id: &BigUint,
+    pool_address: Address,
+    updating_from: NaiveDateTime,
+    updating_to: NaiveDateTime,
+) -> Result<BigUint, ReachedGoalPercentageError> {
+    let percentage = match goal {
+        KpiGoal::RangePoolTvl {
+            lower_usd_target,
+            upper_usd_target,
+        } => {
+            let tvl = measure_tvl(
+                db.clone(),
+                chain_id,
+                pool_address,
+                updating_from,
+                updating_to,
+            )
+            .await
+            .map_err(|err| {
+                ReachedGoalPercentageError::MeasureTvl(pool_address, chain_id.clone(), err)
+            })?;
+
+            if tvl <= *lower_usd_target {
+                BU_0.clone()
+            } else if tvl >= *upper_usd_target {
+                BU_1_000_000.clone()
+            } else {
+                let total_range = upper_usd_target - lower_usd_target;
+                let reached_range = tvl - lower_usd_target;
+                let reached_percentage: BigDecimal = (reached_range / total_range).into();
+                let unit_bd: BigDecimal = BU_1_000_000.clone().into();
+                (reached_percentage.with_scale(2) * unit_bd)
+                    .try_into()
+                    .map_err(ReachedGoalPercentageError::ConvertReachedPercentage)?
+            }
+        }
+    };
+
+    Ok(percentage)
+}
+
+async fn measure_tvl(
+    db: Db,
+    chain_id: &BigUint,
+    pool_address: Address,
+    updating_from: NaiveDateTime,
+    updating_to: NaiveDateTime,
+) -> Result<f64, ReadDbError> {
+    let measurements = db
+        .get_pool_tvl_measurements_in_range(chain_id, pool_address, updating_from, updating_to)
+        .await?;
+    Ok(if measurements.is_empty() {
+        0.0
+    } else {
+        let measurements_amount = measurements.len() as f64;
+        measurements
+            .into_iter()
+            .fold(0.0, |sum, measurement| sum + measurement)
+            / measurements_amount
+    })
 }
 
 pub struct CampaignUpdatesProcessor {
@@ -144,88 +260,36 @@ impl CampaignUpdatesProcessor {
         let (total_active_liquidity, positions_by_id) =
             process_positions(positions, &current_pool_tick);
 
-        let (updating_from, update_period_duration, period_rewards_percentage) =
+        let (updating_from, updating_to, update_period_duration, period_rewards_percentage) =
             process_period(&campaign, updating_to)
                 .map_err(NewCampaignUpdatesProcessorError::ProcessPeriod)?;
 
-        let recoverable_percentage = if let Some(kpi) =
+        let distributable_rewards_percentage = if let Some(kpi_specification) =
             specification.and_then(|specification| specification.kpi.as_ref())
         {
-            let recoverable_percentage = match kpi.goal {
-                KpiGoal::RangePoolTvl {
-                    lower_usd_target,
-                    upper_usd_target,
-                } => {
-                    let measurements = db
-                        .get_pool_tvl_measurements_in_range(
-                            &campaign.chain_id,
-                            campaign.pool_address,
-                            updating_from,
-                            updating_to,
-                        )
-                        .await
-                        .map_err(NewCampaignUpdatesProcessorError::GetTvlMeasurements)?;
-                    let measurements_amount: f64 = measurements.len() as f64;
-                    if measurements_amount == 0.0 {
-                        // if we have no measurements for the period we mark all the rewards
-                        // as recoverable
-                        BU_1_000_000.clone()
-                    } else {
-                        let measurement = measurements
-                            .into_iter()
-                            .fold(0.0, |sum, measurement| sum + measurement)
-                            / measurements_amount;
-
-                        if measurement <= lower_usd_target {
-                            // mark 100% of the rewards as recoverable
-                            BU_1_000_000.clone()
-                        } else if measurement >= upper_usd_target {
-                            // mark 0% of the rewards as recoverable
-                            BU_0.clone()
-                        } else {
-                            let total_range = upper_usd_target - lower_usd_target;
-                            let missing_range = total_range - (measurement - lower_usd_target);
-                            let missing_percentage: BigDecimal =
-                                (missing_range / total_range).into();
-                            let unit_bd: BigDecimal = BU_1_000_000.clone().into();
-                            (missing_percentage.with_scale(2) * unit_bd)
-                                .try_into()
-                                .map_err(
-                                    NewCampaignUpdatesProcessorError::ConvertMissingGoalPercentage,
-                                )?
-                        }
-                    }
-                }
-            };
-
-            let minimum_payout_percentage = if let Some(minimum_payout_percentage) =
-                kpi.minimum_payout_percentage
-            {
-                let minimum_payout_percentage: BigDecimal = minimum_payout_percentage.into();
-                let minimum_payout_percentage =
-                    minimum_payout_percentage.with_scale(2) * BU_1_000_000.clone().into();
-                let minimum_payout_percentage: BigUint = minimum_payout_percentage
-                    .try_into()
-                    .map_err(NewCampaignUpdatesProcessorError::ConvertMinimumPayoutPercentage)?;
-                minimum_payout_percentage
-            } else {
-                BU_0.clone()
-            };
-
-            (BU_1_000_000.clone() - minimum_payout_percentage) * recoverable_percentage
-                / BU_1_000_000.clone()
+            process_kpi(
+                db.clone(),
+                &campaign.chain_id,
+                campaign.pool_address,
+                updating_from,
+                updating_to,
+                kpi_specification,
+            )
+            .await
+            .map_err(NewCampaignUpdatesProcessorError::ProcessKpi)?
         } else {
-            BU_0.clone()
+            BU_1_000_000.clone()
         };
 
         let rewards = rewards
             .into_iter()
             .map(|reward| {
-                let raw_reward_amount =
+                let period_reward_amount =
                     reward.amount * period_rewards_percentage.clone() / BU_1_000_000.clone();
-                let recoverable_amount = raw_reward_amount.clone() * recoverable_percentage.clone()
+                let distributable_amount = period_reward_amount.clone()
+                    * distributable_rewards_percentage.clone()
                     / BU_1_000_000.clone();
-                let distributable_amount = raw_reward_amount - recoverable_amount.clone();
+                let recoverable_amount = period_reward_amount - distributable_amount.clone();
 
                 DistributableReward {
                     token: reward.token_address,
@@ -415,18 +479,20 @@ impl CampaignUpdatesProcessor {
             }
 
             for (account, earned) in reward.distributed.into_iter() {
-                let assignment = reward_assignments
-                    .entry(account)
-                    .or_default()
-                    .entry(reward.token)
-                    .or_insert_with(|| OngoingRewardAssignment {
-                        chain_id: self.campaign.chain_id.clone(),
-                        campaign_id: self.campaign.id,
-                        account,
-                        token_address: reward.token,
-                        amount: BU_0.clone(),
-                    });
-                assignment.amount += earned;
+                if !earned.is_zero() {
+                    let assignment = reward_assignments
+                        .entry(account)
+                        .or_default()
+                        .entry(reward.token)
+                        .or_insert_with(|| OngoingRewardAssignment {
+                            chain_id: self.campaign.chain_id.clone(),
+                            campaign_id: self.campaign.id,
+                            account,
+                            token_address: reward.token,
+                            amount: BU_0.clone(),
+                        });
+                    assignment.amount += earned;
+                }
             }
         }
 
@@ -468,6 +534,7 @@ mod test {
     use std::cmp::Ordering;
 
     use chrono::DateTime;
+    use mockall::predicate::eq;
 
     use super::*;
 
@@ -790,5 +857,1199 @@ mod test {
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_no_measurements() {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 1);
+
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            recoverable_reward_assignment.campaign_id,
+            campaign.id.clone()
+        );
+        assert_eq!(recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(recoverable_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            recoverable_reward_assignment.amount,
+            "10000000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements() {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| {
+                // we expect the final average to be 50
+                Ok(vec![0.0, 100.0])
+            });
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 3);
+
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            recoverable_reward_assignment.campaign_id,
+            campaign.id.clone()
+        );
+        assert_eq!(recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(recoverable_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            recoverable_reward_assignment.amount,
+            "5000000000000000000".parse().unwrap()
+        );
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "3750000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.account, second_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1250000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_no_measurements() {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: Some(0.5),
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 3);
+
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            recoverable_reward_assignment.campaign_id,
+            campaign.id.clone()
+        );
+        assert_eq!(recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(recoverable_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            recoverable_reward_assignment.amount,
+            "5000000000000000000".parse().unwrap()
+        );
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "3750000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.account, second_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1250000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_with_measurements() {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: Some(0.5),
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| {
+                // we expect the final average to be 50
+                Ok(vec![0.0, 100.0])
+            });
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 3);
+
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            recoverable_reward_assignment.campaign_id,
+            campaign.id.clone()
+        );
+        assert_eq!(recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(recoverable_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            recoverable_reward_assignment.amount,
+            "2500000000000000000".parse().unwrap()
+        );
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "5625000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.account, second_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1875000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| {
+                // we expect the final average to be 50
+                Ok(vec![0.0, 100.0])
+            });
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 1);
+
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            recoverable_reward_assignment.campaign_id,
+            campaign.id.clone()
+        );
+        assert_eq!(recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(recoverable_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            recoverable_reward_assignment.amount,
+            "10000000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![100.0]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 1);
+
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            recoverable_reward_assignment.campaign_id,
+            campaign.id.clone()
+        );
+        assert_eq!(recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(recoverable_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            recoverable_reward_assignment.amount,
+            "10000000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![200.0]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 2);
+
+        let first_reward_assignment = reward_assignments.first().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "7500000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments.last().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.account, second_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token.clone());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "2500000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token = Address::random();
+        let reward = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![250.0]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+
+        assert_eq!(reward_assignments.len(), 2);
+
+        let first_reward_assignment = reward_assignments.first().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "7500000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments.last().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.account, second_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token.clone());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "2500000000000000000".parse().unwrap()
+        );
     }
 }
