@@ -1,6 +1,7 @@
 pub mod data_manager;
 pub mod db;
 pub mod s3;
+pub mod specification;
 pub mod subgraph;
 pub mod tasks;
 pub mod tx_manager;

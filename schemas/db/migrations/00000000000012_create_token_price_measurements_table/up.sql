@@ -3,7 +3,7 @@ CREATE TABLE token_price_measurements (
     token_address BYTEA NOT NULL,
     block_number NUMERIC NOT NULL,
     block_timestamp TIMESTAMP(0) NOT NULL,
-    price NUMERIC NOT NULL,
+    price DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (
         chain_id,
         token_address,

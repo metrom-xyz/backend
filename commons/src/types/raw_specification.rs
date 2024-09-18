@@ -22,7 +22,7 @@ pub enum KpiGoal {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiSpecification {
-    pub minimum_payout_percentage: Option<f32>,
+    pub minimum_payout_percentage: Option<f64>,
     pub goal: KpiGoal,
 }
 

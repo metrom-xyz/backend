@@ -3,7 +3,7 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::{ToPrimitive, Zero},
-    types::{BigUint, LightBlock, NaiveDateTimeFromBigUintError},
+    types::{BigUint, LightBlock, NaiveDateTimeFromBigUintError, BU_1},
 };
 use thiserror::Error;
 
@@ -95,7 +95,7 @@ impl BlocksSubgraphClient {
         let skip = if offset.is_zero() {
             offset.clone()
         } else {
-            offset.clone() - BigUint::one()
+            offset.clone() - BU_1.clone()
         };
         let block = self
             .0

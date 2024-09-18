@@ -99,7 +99,7 @@ diesel::table! {
         token_address -> Bytea,
         block_number -> Numeric,
         block_timestamp -> Timestamp,
-        price -> Numeric,
+        price -> Float8,
     }
 }
 
@@ -131,7 +131,7 @@ diesel::table! {
         pool_address -> Bytea,
         block_number -> Numeric,
         block_timestamp -> Timestamp,
-        tvl -> Numeric,
+        tvl -> Float8,
     }
 }
 

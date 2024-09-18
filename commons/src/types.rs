@@ -19,7 +19,7 @@ pub use bigint::{BigInt, BigIntFromSqlError, BI_0, BI_1};
 
 pub use biguint::{
     BigUint, BigUintFromBigIntError, BigUintFromSqlError, BigUintToSqlError,
-    NaiveDateTimeFromBigUintError,
+    NaiveDateTimeFromBigUintError, BU_0, BU_1,
 };
 
 pub use bigdecimal::{BigDecimal, BD_0, BD_1};

@@ -15,6 +15,7 @@ use diesel::{
 };
 use num::{bigint::ToBigInt, pow::Pow};
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use super::{BigInt, BigUint};
 
@@ -106,6 +107,27 @@ impl From<U256> for BigDecimal {
     fn from(value: U256) -> Self {
         let bigint: BigInt = value.into();
         Self(InnerBigDecimal::from(bigint.0))
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum BigUintFromBigDecimalError {
+    #[error("{0} cannot be converted to a BigUint")]
+    Invalid(BigDecimal),
+    #[error("{0} is negative")]
+    Negative(BigDecimal),
+}
+
+impl TryInto<BigUint> for BigDecimal {
+    type Error = BigUintFromBigDecimalError;
+
+    fn try_into(self) -> Result<BigUint, Self::Error> {
+        self.clone()
+            .to_bigint()
+            .ok_or(BigUintFromBigDecimalError::Invalid(self.clone()))?
+            .to_biguint()
+            .map(BigUint)
+            .ok_or(BigUintFromBigDecimalError::Negative(self))
     }
 }
 

@@ -6,7 +6,7 @@ use metrom_commons::{
     traits::ToPrimitive,
     types::{
         raw_specification::RawSpecification, Address, BigInt, BigUint, Bytes, Campaign, LightBlock,
-        NaiveDateTimeFromBigUintError, Position,
+        NaiveDateTimeFromBigUintError, Position, BU_0,
     },
 };
 use thiserror::Error;
@@ -342,8 +342,6 @@ pub enum FetchInitialCampaignPositionsError {
     ),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
-    #[error("Missing token price")]
-    NoTokenPrice,
 }
 
 #[derive(Error, Debug)]
@@ -360,8 +358,6 @@ pub enum FetchPoolUpdatesInRangeError {
     Query(#[source] SubgraphQueryError),
     #[error("Error while converting update timestamp to date")]
     ConvertTimestamp(#[source] NaiveDateTimeFromBigUintError),
-    #[error("Missing token price")]
-    NoTokenPrice,
     #[error("Uknown pool update encountered")]
     UnknownUpdate,
 }
@@ -448,7 +444,7 @@ impl AmmSubgraphClient {
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
-                            liquidity_gt: Some(BigUint::zero()),
+                            liquidity_gt: Some(BU_0.clone()),
                             whitelist: Some(whitelist.clone()),
                         },
                     ))
@@ -465,7 +461,7 @@ impl AmmSubgraphClient {
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
-                            liquidity_gt: Some(BigUint::zero()),
+                            liquidity_gt: Some(BU_0.clone()),
                             blacklist: Some(blacklist.clone()),
                         },
                     ))
@@ -480,7 +476,7 @@ impl AmmSubgraphClient {
                             page_size: SUBGRAPH_PAGE_SIZE,
                             pool: pool.encode_hex_with_prefix(),
                             last_id: Some(last_id),
-                            liquidity_gt: Some(BigUint::zero()),
+                            liquidity_gt: Some(BU_0.clone()),
                         },
                     ))
                     .await
@@ -677,7 +673,7 @@ mod test {
                         .parse::<Bytes>()
                         .unwrap(),
                 ),
-                liquidity_gt: Some(BigUint::zero()),
+                liquidity_gt: Some(BU_0.clone()),
             },
         );
         assert_eq!(
@@ -699,7 +695,7 @@ mod test {
                         .parse::<Bytes>()
                         .unwrap(),
                 ),
-                liquidity_gt: Some(BigUint::zero()),
+                liquidity_gt: Some(BU_0.clone()),
                 whitelist: Some(vec!["0x0000000000000000000000000000000000000002"
                     .parse::<Address>()
                     .unwrap()]),
@@ -724,7 +720,7 @@ mod test {
                         .parse::<Bytes>()
                         .unwrap(),
                 ),
-                liquidity_gt: Some(BigUint::zero()),
+                liquidity_gt: Some(BU_0.clone()),
                 blacklist: Some(vec!["0x0000000000000000000000000000000000000003"
                     .parse::<Address>()
                     .unwrap()]),

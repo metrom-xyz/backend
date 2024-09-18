@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, sync::LazyLock};
 
 use alloy::primitives::U256;
 use bigdecimal::BigDecimal as DieselBigDecimal;
@@ -16,12 +16,15 @@ use diesel::{
 };
 use num::{
     bigint::{BigUint as NumBigUint, ToBigInt},
-    traits::{FromBytes, FromPrimitive, One, ToPrimitive, Zero},
+    traits::{FromBytes, FromPrimitive, ToPrimitive},
 };
 use serde::de;
 use thiserror::Error;
 
 use super::bigint::BigInt;
+
+pub static BU_0: LazyLock<BigUint> = LazyLock::new(|| "0".parse::<BigUint>().unwrap());
+pub static BU_1: LazyLock<BigUint> = LazyLock::new(|| "1".parse::<BigUint>().unwrap());
 
 #[derive(
     FromSqlRow,
@@ -54,14 +57,6 @@ use super::bigint::BigInt;
 pub struct BigUint(pub NumBigUint);
 
 impl BigUint {
-    pub fn zero() -> Self {
-        Self(NumBigUint::zero())
-    }
-
-    pub fn one() -> Self {
-        Self(NumBigUint::one())
-    }
-
     pub fn to_big_endian_bytes(&self) -> Vec<u8> {
         self.0.to_bytes_be()
     }
