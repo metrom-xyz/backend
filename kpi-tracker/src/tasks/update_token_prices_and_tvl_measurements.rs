@@ -105,7 +105,7 @@ pub async fn update_token_prices_and_tvl_measurements(
 
     let mut token_price_measurements = vec![];
     for (token_address, price) in token_prices.into_iter() {
-        if price.is_zero() {
+        if !price.is_zero() {
             let price = price.clone().to_f64().ok_or(
                 UpdateTokenPricesAndTvlMeasurementsError::ConvertPrice(price),
             )?;
