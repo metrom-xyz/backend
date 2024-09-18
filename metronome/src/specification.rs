@@ -164,10 +164,11 @@ mod test {
         }
         .validate(&chain_id, Bytes32::random())
         .is_err_and(|err| {
-            if let ValidateRawCampaignSpecificationError::Kpi(err) = err {
-                if let ValidateKpiError::MinimumPayoutPercentage(value) = err {
-                    return value == 1.0;
-                }
+            if let ValidateRawCampaignSpecificationError::Kpi(
+                ValidateKpiError::MinimumPayoutPercentage(value),
+            ) = err
+            {
+                return value == 1.0;
             }
             false
         }));
@@ -186,10 +187,11 @@ mod test {
         }
         .validate(&chain_id, Bytes32::random())
         .is_err_and(|err| {
-            if let ValidateRawCampaignSpecificationError::Kpi(err) = err {
-                if let ValidateKpiError::InconsistentRange(lower, upper) = err {
-                    return lower == 101.0 && upper == 100.0;
-                }
+            if let ValidateRawCampaignSpecificationError::Kpi(
+                ValidateKpiError::InconsistentRange(lower, upper),
+            ) = err
+            {
+                return lower == 101.0 && upper == 100.0;
             }
             false
         }));

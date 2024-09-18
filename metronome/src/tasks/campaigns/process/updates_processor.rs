@@ -244,10 +244,10 @@ pub struct CampaignUpdatesProcessor {
 }
 
 impl CampaignUpdatesProcessor {
-    pub async fn new<'a>(
+    pub async fn new(
         db: Db,
         campaign: Campaign,
-        specification: Option<&'a RawSpecification>,
+        specification: Option<&RawSpecification>,
         rewards: Vec<Reward>,
         positions: Vec<Position>,
         updating_to: NaiveDateTime,
