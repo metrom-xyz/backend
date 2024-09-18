@@ -26,12 +26,8 @@ static BU_1_000_000: LazyLock<BigUint> = LazyLock::new(|| "1000000".parse::<BigU
 pub enum NewCampaignUpdatesProcessorError {
     #[error("Pool tick is not set: cannot determine the amount of currently active positions")]
     NoPoolTick,
-    #[error("Could not get campaign's last updated at value")]
-    NoUpdatedAt,
-    #[error("Could not get campaign duration in seconds")]
-    GetCampaignDuration(#[source] GetElapsedSecondsError),
-    #[error("Could not determine the campaign's update period duration")]
-    UpdatePeriodDuration(#[source] GetElapsedSecondsError),
+    #[error("Could not process the campaign's update period")]
+    ProcessPeriod(#[source] ProcessPeriodError),
     #[error("Could not get TVL measurements from the database")]
     GetTvlMeasurements(#[source] ReadDbError),
     #[error("Could not convert missing goal percentage to required format")]
@@ -73,6 +69,54 @@ struct DistributableReward {
     pub distributed: HashMap<Address, BigUint>,
 }
 
+fn process_positions(
+    positions: Vec<Position>,
+    current_tick: &BigInt,
+) -> (BigUint, HashMap<Bytes, Position>) {
+    let mut total_active_liquidity = BU_0.clone();
+    let mut positions_by_id = HashMap::new();
+    for position in positions.into_iter() {
+        if position.is_active(current_tick) {
+            total_active_liquidity += position.liquidity.clone();
+        }
+
+        positions_by_id.insert(position.id.clone(), position);
+    }
+    (total_active_liquidity, positions_by_id)
+}
+
+#[derive(Error, Debug)]
+pub enum ProcessPeriodError {
+    #[error("Could not get campaign duration in seconds")]
+    GetCampaignDuration(#[source] GetElapsedSecondsError),
+    #[error("Could not get campaign's last updated at value")]
+    NoUpdatedAt,
+    #[error("Could not determine the campaign's update period duration")]
+    UpdatePeriodDuration(#[source] GetElapsedSecondsError),
+}
+
+fn process_period(
+    campaign: &Campaign,
+    updating_to: NaiveDateTime,
+) -> Result<(NaiveDateTime, BigUint, BigUint), ProcessPeriodError> {
+    let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
+        .map_err(ProcessPeriodError::GetCampaignDuration)?;
+
+    let updating_from = campaign.updated_at.ok_or(ProcessPeriodError::NoUpdatedAt)?;
+    let updating_to = updating_to.min(campaign.to);
+    let update_period_duration = get_elapsed_seconds(updating_from, updating_to)
+        .map_err(ProcessPeriodError::UpdatePeriodDuration)?;
+
+    let period_rewards_percentage =
+        update_period_duration.clone() * BU_1_000_000.clone() / campaign_duration;
+
+    Ok((
+        updating_from,
+        update_period_duration,
+        period_rewards_percentage,
+    ))
+}
+
 pub struct CampaignUpdatesProcessor {
     updating_to: NaiveDateTime,
     update_period_duration: BigUint,
@@ -97,26 +141,12 @@ impl CampaignUpdatesProcessor {
             .clone()
             .ok_or(NewCampaignUpdatesProcessorError::NoPoolTick)?;
 
-        let mut total_active_liquidity = BU_0.clone();
-        let mut positions_by_id = HashMap::new();
-        for position in positions.into_iter() {
-            if position.is_active(&current_pool_tick) {
-                total_active_liquidity += position.liquidity.clone();
-            }
+        let (total_active_liquidity, positions_by_id) =
+            process_positions(positions, &current_pool_tick);
 
-            positions_by_id.insert(position.id.clone(), position);
-        }
-
-        let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
-            .map_err(NewCampaignUpdatesProcessorError::GetCampaignDuration)?;
-        let updating_from = campaign
-            .updated_at
-            .ok_or(NewCampaignUpdatesProcessorError::NoUpdatedAt)?;
-        let updating_to = updating_to.min(campaign.to);
-        let update_period_duration = get_elapsed_seconds(updating_from, updating_to)
-            .map_err(NewCampaignUpdatesProcessorError::UpdatePeriodDuration)?;
-        let period_rewards_percentage =
-            update_period_duration.clone() * BU_1_000_000.clone() / campaign_duration.clone();
+        let (updating_from, update_period_duration, period_rewards_percentage) =
+            process_period(&campaign, updating_to)
+                .map_err(NewCampaignUpdatesProcessorError::ProcessPeriod)?;
 
         let recoverable_percentage = if let Some(kpi) =
             specification.and_then(|specification| specification.kpi.as_ref())

@@ -1,6 +1,5 @@
 mod config;
 mod misc;
-mod specification;
 
 pub use config::Config;
 pub use config::DataManagerConfig;
@@ -21,6 +20,3 @@ pub use misc::PoolUpdate;
 pub use misc::PoolUpdatePayload;
 pub use misc::PositionUpdate;
 pub use misc::TickUpdate;
-
-pub use specification::validate_raw_campaign_specification;
-pub use specification::ValidateRawCampaignSpecificationError;

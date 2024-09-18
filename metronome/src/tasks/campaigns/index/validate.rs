@@ -5,10 +5,8 @@ use thiserror::Error;
 
 use crate::{
     s3::FetchRawSpecificationError,
-    types::{
-        validate_raw_campaign_specification, IndexedCampaign, IndexedSubgraphCampaign,
-        ValidateRawCampaignSpecificationError,
-    },
+    specification::{RawSpecificationExt, ValidateRawCampaignSpecificationError},
+    types::{IndexedCampaign, IndexedSubgraphCampaign},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -54,7 +52,7 @@ pub async fn validate(
     let mut specification = None;
 
     if !indexed_campaign.specification.is_zero() {
-        match resolve_specification(chain_id.clone(), s3, &indexed_campaign).await {
+        match resolve_specification(&chain_id, s3, &indexed_campaign).await {
             Ok(resolved_specification) => specification = Some(resolved_specification),
             Err(err) => {
                 tracing::error!(
@@ -115,7 +113,7 @@ pub enum ResolveSpecificationError {
 }
 
 async fn resolve_specification(
-    chain_id: BigUint,
+    chain_id: &BigUint,
     s3: Arc<S3Client>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<Specification, ResolveSpecificationError> {
@@ -123,7 +121,8 @@ async fn resolve_specification(
         .fetch_raw_specification(indexed_campaign.specification)
         .await
         .map_err(ResolveSpecificationError::Fetch)?;
-    validate_raw_campaign_specification(chain_id.clone(), indexed_campaign.id, raw_specification)
+    raw_specification
+        .validate(chain_id, indexed_campaign.id)
         .map_err(ResolveSpecificationError::Validate)
 }
 

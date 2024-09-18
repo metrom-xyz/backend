@@ -333,7 +333,7 @@ impl Db {
                 AND p.amm = $5
             ORDER BY ltvl.tvl DESC",
         )
-        .bind::<Numeric, _>(chain_id.clone())
+        .bind::<Numeric, _>(&chain_id)
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .bind::<Numeric, _>(min_tvl_usd)
