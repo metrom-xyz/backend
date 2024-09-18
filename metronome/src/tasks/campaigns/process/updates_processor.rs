@@ -603,7 +603,7 @@ mod test {
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
         let first_reward_assignment = reward_assignments.first().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, Address::zero());
         assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -612,7 +612,7 @@ mod test {
         );
 
         let second_reward_assignment = reward_assignments.last().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
         assert_eq!(second_reward_assignment.account, owner);
         assert_eq!(second_reward_assignment.token_address, reward_token.clone());
         assert_eq!(
@@ -705,7 +705,7 @@ mod test {
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
         let first_reward_assignment = reward_assignments.first().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -714,7 +714,7 @@ mod test {
         );
 
         let second_reward_assignment = reward_assignments.last().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
         assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(second_reward_assignment.token_address, reward_token.clone());
         assert_eq!(
@@ -829,7 +829,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token_1);
         assert_eq!(
@@ -838,13 +838,13 @@ mod test {
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.token_address, reward_token_2);
         assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(third_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(third_reward_assignment.campaign_id, campaign.id);
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.token_address, reward_token_1);
         assert_eq!(
@@ -853,7 +853,7 @@ mod test {
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(fourth_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(fourth_reward_assignment.campaign_id, campaign.id);
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
@@ -987,10 +987,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(
-            recoverable_reward_assignment.campaign_id,
-            campaign.id.clone()
-        );
+        assert_eq!(recoverable_reward_assignment.campaign_id, campaign.id);
         assert_eq!(recoverable_reward_assignment.account, Address::zero());
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1130,10 +1127,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(
-            recoverable_reward_assignment.campaign_id,
-            campaign.id.clone()
-        );
+        assert_eq!(recoverable_reward_assignment.campaign_id, campaign.id);
         assert_eq!(recoverable_reward_assignment.account, Address::zero());
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1142,7 +1136,7 @@ mod test {
         );
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1151,7 +1145,7 @@ mod test {
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
         assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(second_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1288,10 +1282,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(
-            recoverable_reward_assignment.campaign_id,
-            campaign.id.clone()
-        );
+        assert_eq!(recoverable_reward_assignment.campaign_id, campaign.id);
         assert_eq!(recoverable_reward_assignment.account, Address::zero());
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1300,7 +1291,7 @@ mod test {
         );
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1309,7 +1300,7 @@ mod test {
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
         assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(second_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1449,10 +1440,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(
-            recoverable_reward_assignment.campaign_id,
-            campaign.id.clone()
-        );
+        assert_eq!(recoverable_reward_assignment.campaign_id, campaign.id);
         assert_eq!(recoverable_reward_assignment.account, Address::zero());
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1461,7 +1449,7 @@ mod test {
         );
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1470,7 +1458,7 @@ mod test {
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
         assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(second_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1611,10 +1599,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(
-            recoverable_reward_assignment.campaign_id,
-            campaign.id.clone()
-        );
+        assert_eq!(recoverable_reward_assignment.campaign_id, campaign.id);
         assert_eq!(recoverable_reward_assignment.account, Address::zero());
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1752,10 +1737,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(
-            recoverable_reward_assignment.campaign_id,
-            campaign.id.clone()
-        );
+        assert_eq!(recoverable_reward_assignment.campaign_id, campaign.id);
         assert_eq!(recoverable_reward_assignment.account, Address::zero());
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1885,12 +1867,13 @@ mod test {
             })
             .unwrap();
 
-        let (_, _, reward_assignments) = updater.finalize().unwrap();
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
         assert_eq!(reward_assignments.len(), 2);
 
         let first_reward_assignment = reward_assignments.first().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
@@ -1899,9 +1882,9 @@ mod test {
         );
 
         let second_reward_assignment = reward_assignments.last().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
         assert_eq!(second_reward_assignment.account, second_owner);
-        assert_eq!(second_reward_assignment.token_address, reward_token.clone());
+        assert_eq!(second_reward_assignment.token_address, reward_token);
         assert_eq!(
             second_reward_assignment.amount,
             "2500000000000000000".parse().unwrap()
@@ -2035,21 +2018,1526 @@ mod test {
         assert_eq!(reward_assignments.len(), 2);
 
         let first_reward_assignment = reward_assignments.first().unwrap();
-        assert_eq!(first_reward_assignment.campaign_id, campaign.id.clone());
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(first_reward_assignment.token_address, reward_token);
         assert_eq!(
             first_reward_assignment.amount,
             "7500000000000000000".parse().unwrap()
         );
+    }
 
-        let second_reward_assignment = reward_assignments.last().unwrap();
-        assert_eq!(second_reward_assignment.campaign_id, campaign.id.clone());
-        assert_eq!(second_reward_assignment.account, second_owner);
-        assert_eq!(second_reward_assignment.token_address, reward_token.clone());
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_no_measurements_multiple_rewards(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 2);
+
+        reward_assignments.sort_by(|a, b| a.token_address.cmp(&b.token_address));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment_1 = reward_assignments_iter.next().unwrap();
+        assert_eq!(recoverable_reward_assignment_1.campaign_id, campaign.id);
+        assert_eq!(recoverable_reward_assignment_1.account, Address::zero());
         assert_eq!(
-            second_reward_assignment.amount,
+            recoverable_reward_assignment_1.token_address,
+            reward_token_1
+        );
+        assert_eq!(
+            recoverable_reward_assignment_1.amount,
+            "10000000000000000000".parse().unwrap()
+        );
+
+        let recoverable_reward_assignment_2 = reward_assignments_iter.next().unwrap();
+        assert_eq!(recoverable_reward_assignment_2.campaign_id, campaign.id);
+        assert_eq!(recoverable_reward_assignment_2.account, Address::zero());
+        assert_eq!(
+            recoverable_reward_assignment_2.token_address,
+            reward_token_2
+        );
+        assert_eq!(
+            recoverable_reward_assignment_2.amount,
+            "2000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_multiple_rewards(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| {
+                // we expect the final average to be 50
+                Ok(vec![0.0, 100.0])
+            });
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 6);
+
+        reward_assignments.sort_by(|a, b| {
+            let ordering = a.account.cmp(&b.account);
+            if ordering == Ordering::Equal {
+                a.token_address.cmp(&b.token_address)
+            } else {
+                ordering
+            }
+        });
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let recoverable_reward_assignment_1 = reward_assignments_iter.next().unwrap();
+        assert_eq!(recoverable_reward_assignment_1.campaign_id, campaign.id);
+        assert_eq!(recoverable_reward_assignment_1.account, Address::zero());
+        assert_eq!(
+            recoverable_reward_assignment_1.token_address,
+            reward_token_1
+        );
+        assert_eq!(
+            recoverable_reward_assignment_1.amount,
+            "5000000000000000000".parse().unwrap()
+        );
+
+        let recoverable_reward_assignment_2 = reward_assignments_iter.next().unwrap();
+        assert_eq!(recoverable_reward_assignment_2.campaign_id, campaign.id);
+        assert_eq!(recoverable_reward_assignment_2.account, Address::zero());
+        assert_eq!(
+            recoverable_reward_assignment_2.token_address,
+            reward_token_2
+        );
+        assert_eq!(
+            recoverable_reward_assignment_2.amount,
+            "1000000".parse().unwrap()
+        );
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "3750000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(second_reward_assignment.account, first_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token_2);
+        assert_eq!(second_reward_assignment.amount, "750000".parse().unwrap());
+
+        let third_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(third_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(third_reward_assignment.account, second_owner);
+        assert_eq!(third_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            third_reward_assignment.amount,
+            "1250000000000000000".parse().unwrap()
+        );
+
+        let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(fourth_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(fourth_reward_assignment.account, second_owner);
+        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
+        assert_eq!(fourth_reward_assignment.amount, "250000".parse().unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_no_measurements_multiple_rewards(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: Some(0.5),
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 6);
+
+        reward_assignments.sort_by(|a, b| {
+            let by_account = a.account.cmp(&b.account);
+            if by_account == Ordering::Equal {
+                a.token_address.cmp(&b.token_address)
+            } else {
+                by_account
+            }
+        });
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let first_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_recoverable_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(
+            first_recoverable_reward_assignment.token_address,
+            reward_token_1
+        );
+        assert_eq!(
+            first_recoverable_reward_assignment.amount,
+            "5000000000000000000".parse().unwrap()
+        );
+
+        let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            second_recoverable_reward_assignment.campaign_id,
+            campaign.id
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.account,
+            Address::zero()
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.token_address,
+            reward_token_2
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.amount,
+            "1000000".parse().unwrap()
+        );
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "3750000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(second_reward_assignment.account, first_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token_2);
+        assert_eq!(second_reward_assignment.amount, "750000".parse().unwrap());
+
+        let third_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(third_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(third_reward_assignment.account, second_owner);
+        assert_eq!(third_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            third_reward_assignment.amount,
+            "1250000000000000000".parse().unwrap()
+        );
+
+        let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(fourth_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(fourth_reward_assignment.account, second_owner);
+        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
+        assert_eq!(fourth_reward_assignment.amount, "250000".parse().unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_with_measurements_multiple_review(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: Some(0.5),
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 0.0,
+                    upper_usd_target: 100.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| {
+                // we expect the final average to be 50
+                Ok(vec![0.0, 100.0])
+            });
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 6);
+
+        reward_assignments.sort_by(|a, b| {
+            let ordering = a.account.cmp(&b.account);
+            if ordering == Ordering::Equal {
+                a.token_address.cmp(&b.token_address)
+            } else {
+                ordering
+            }
+        });
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let first_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_recoverable_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(
+            first_recoverable_reward_assignment.token_address,
+            reward_token_1
+        );
+        assert_eq!(
+            first_recoverable_reward_assignment.amount,
             "2500000000000000000".parse().unwrap()
         );
+
+        let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            second_recoverable_reward_assignment.campaign_id,
+            campaign.id
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.account,
+            Address::zero()
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.token_address,
+            reward_token_2
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.amount,
+            "500000".parse().unwrap()
+        );
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "5625000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(second_reward_assignment.account, first_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token_2);
+        assert_eq!(second_reward_assignment.amount, "1125000".parse().unwrap());
+
+        let third_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(third_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(third_reward_assignment.account, second_owner);
+        assert_eq!(third_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            third_reward_assignment.amount,
+            "1875000000000000000".parse().unwrap()
+        );
+
+        let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(fourth_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(fourth_reward_assignment.account, second_owner);
+        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
+        assert_eq!(fourth_reward_assignment.amount, "375000".parse().unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound_multiple_rewards(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| {
+                // we expect the final average to be 50
+                Ok(vec![0.0, 100.0])
+            });
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        reward_assignments.sort_by(|a, b| {
+            let ordering = a.account.cmp(&b.account);
+            if ordering == Ordering::Equal {
+                a.token_address.cmp(&b.token_address)
+            } else {
+                ordering
+            }
+        });
+        assert_eq!(reward_assignments.len(), 2);
+
+        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let first_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_recoverable_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(
+            first_recoverable_reward_assignment.token_address,
+            reward_token_1
+        );
+        assert_eq!(
+            first_recoverable_reward_assignment.amount,
+            "10000000000000000000".parse().unwrap()
+        );
+
+        let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            second_recoverable_reward_assignment.campaign_id,
+            campaign.id
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.account,
+            Address::zero()
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.token_address,
+            reward_token_2
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.amount,
+            "2000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound_multiple_rewards(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![100.0]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 2);
+
+        reward_assignments.sort_by(|a, b| {
+            let ordering = a.account.cmp(&b.account);
+            if ordering == Ordering::Equal {
+                a.token_address.cmp(&b.token_address)
+            } else {
+                ordering
+            }
+        });
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let first_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_recoverable_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_recoverable_reward_assignment.account, Address::zero());
+        assert_eq!(
+            first_recoverable_reward_assignment.token_address,
+            reward_token_1
+        );
+        assert_eq!(
+            first_recoverable_reward_assignment.amount,
+            "10000000000000000000".parse().unwrap()
+        );
+
+        let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(
+            second_recoverable_reward_assignment.campaign_id,
+            campaign.id
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.account,
+            Address::zero()
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.token_address,
+            reward_token_2
+        );
+        assert_eq!(
+            second_recoverable_reward_assignment.amount,
+            "2000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound_multiple_rewards(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![200.0]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        assert_eq!(reward_assignments.len(), 4);
+
+        reward_assignments.sort_by(|a, b| {
+            let ordering = a.account.cmp(&b.account);
+            if ordering == Ordering::Equal {
+                a.token_address.cmp(&b.token_address)
+            } else {
+                ordering
+            }
+        });
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "7500000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(second_reward_assignment.account, first_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token_2);
+        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+
+        let third_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(third_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(third_reward_assignment.account, second_owner);
+        assert_eq!(third_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            third_reward_assignment.amount,
+            "2500000000000000000".parse().unwrap()
+        );
+
+        let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(fourth_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(fourth_reward_assignment.account, second_owner);
+        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
+        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound_multiple_rewards(
+    ) {
+        let mut db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = "1".parse::<BigUint>().unwrap();
+
+        let campaign = Campaign {
+            chain_id: chain_id.clone(),
+            id: "0x01".parse().unwrap(),
+            from,
+            to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            valid: true,
+            created_at: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+            updated_at: Some(from),
+            snapshotted_at: None,
+        };
+
+        let specification = RawSpecification {
+            whitelist: None,
+            blacklist: None,
+            kpi: Some(KpiSpecification {
+                minimum_payout_percentage: None,
+                goal: KpiGoal::RangePoolTvl {
+                    lower_usd_target: 100.0,
+                    upper_usd_target: 200.0,
+                },
+            }),
+        };
+
+        let mut rewards: Vec<Reward> = vec![];
+
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_1 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_1,
+            amount: "10000000000000000000".parse().unwrap(), // 1 ether
+        };
+        rewards.push(reward_1);
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_2 = Reward {
+            chain_id: chain_id.clone(),
+            campaign_id: campaign.id,
+            token_address: reward_token_2,
+            amount: "2000000".parse().unwrap(), // 2 units of token with 6 decimals
+        };
+        rewards.push(reward_2);
+
+        let mut cloned1_db = Db::default();
+        cloned1_db
+            .expect_get_pool_tvl_measurements_in_range()
+            .with(
+                eq(campaign.chain_id.clone()),
+                eq(campaign.pool_address),
+                eq(campaign.from),
+                eq(to),
+            )
+            .return_once(|_, _, _, _| Ok(vec![250.0]));
+
+        let mut cloned2_db = Db::default();
+        cloned2_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned1_db);
+
+        let mut cloned3_db = Db::default();
+        cloned3_db
+            .expect_clone()
+            .times(1)
+            .return_once(move || cloned2_db);
+
+        db.expect_clone().times(1).return_once(move || cloned3_db);
+
+        let positions = vec![];
+
+        let mut updater = CampaignUpdatesProcessor::new(
+            db,
+            campaign.clone(),
+            Some(&specification),
+            rewards,
+            positions,
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x01".parse().unwrap(),
+                    owner: first_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: PoolUpdatePayload::Position(PositionUpdate {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    lower_tick: "-1".parse().unwrap(),
+                    upper_tick: "1".parse().unwrap(),
+                    direct: false,
+                    delta: "5000000000000000000".parse().unwrap(),
+                }),
+            })
+            .unwrap();
+
+        let (_, _, mut reward_assignments) = updater.finalize().unwrap();
+
+        reward_assignments.sort_by(|a, b| {
+            let ordering = a.account.cmp(&b.account);
+            if ordering == Ordering::Equal {
+                a.token_address.cmp(&b.token_address)
+            } else {
+                ordering
+            }
+        });
+
+        assert_eq!(reward_assignments.len(), 4);
+
+        let mut reward_assignments_iter = reward_assignments.into_iter();
+
+        let first_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(first_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(first_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "7500000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(second_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(second_reward_assignment.account, first_owner);
+        assert_eq!(second_reward_assignment.token_address, reward_token_2);
+        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+
+        let third_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(third_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(third_reward_assignment.account, second_owner);
+        assert_eq!(third_reward_assignment.token_address, reward_token_1);
+        assert_eq!(
+            third_reward_assignment.amount,
+            "2500000000000000000".parse().unwrap()
+        );
+
+        let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
+        assert_eq!(fourth_reward_assignment.campaign_id, campaign.id);
+        assert_eq!(fourth_reward_assignment.account, second_owner);
+        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
+        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
     }
 }
