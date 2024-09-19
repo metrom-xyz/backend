@@ -11,7 +11,6 @@ pub mod raw_specification;
 mod tx;
 
 use chrono::NaiveDateTime;
-use warp::reject::Reject;
 
 pub use address::Address;
 
@@ -49,11 +48,6 @@ pub use models::Transaction;
 pub use models::TvlMeasurement;
 pub use models::CAMPAIGNS_CHECKPOINT_ID;
 pub use models::KPI_TRACKER_CHECKPOINT_ID;
-
-#[derive(Debug)]
-pub struct GenericRejection;
-
-impl Reject for GenericRejection {}
 
 #[derive(Clone, Debug)]
 pub struct LightBlock {

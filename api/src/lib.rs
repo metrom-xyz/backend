@@ -1,4 +1,5 @@
 mod db;
+mod error;
 mod routes;
 mod subgraph;
 mod types;
@@ -6,6 +7,7 @@ mod utils;
 
 use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 
+use error::handle_rejection;
 use metrom_commons::types::BigDecimal;
 use routes::{
     campaigns::{GetCampaignQuery, GetCampaignsQuery},
@@ -152,7 +154,8 @@ pub async fn start() {
             .or(get_pools)
             .or(get_whitelisted_reward_tokens)
             .or(get_activities)
-            .with(cors),
+            .with(cors)
+            .recover(handle_rejection),
     )
     .run((config.api.host, config.api.port))
     .await;

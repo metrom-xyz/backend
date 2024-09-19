@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 
-use metrom_commons::types::{Address, BigUint, GenericRejection};
+use metrom_commons::types::{Address, BigUint};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::types::CallContext;
+use crate::{
+    error::{ApiError, GetWhitelistedRewardTokensError},
+    types::CallContext,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,20 +43,19 @@ pub async fn get_whitelisted_reward_tokens(
     let subgraph_client = call_context
         .metrom_subgraph_clients
         .get(&query.chain_id)
-        .ok_or_else(|| {
-            tracing::error!(
-                "Could not find Metrom subgraph client for chain id {}",
-                query.chain_id
-            );
-            warp::reject::custom(GenericRejection)
-        })?;
+        .ok_or(warp::reject::custom(ApiError::GetWhitelistedRewardTokens(
+            query.chain_id.clone(),
+            GetWhitelistedRewardTokensError::SubgraphClient,
+        )))?;
 
     let mut whitelisted_token_minimum_rates = subgraph_client
         .fetch_whitelisted_reward_tokens()
         .await
         .map_err(|err| {
-            tracing::error!("Could not fetch whitelisted reward tokens: {err:?}");
-            warp::reject::custom(GenericRejection)
+            warp::reject::custom(ApiError::GetWhitelistedRewardTokens(
+                query.chain_id.clone(),
+                GetWhitelistedRewardTokensError::FetchWhitelistedRewardTokens(err),
+            ))
         })?
         .into_iter()
         .fold(HashMap::new(), |mut acc, token| {
@@ -71,23 +73,20 @@ pub async fn get_whitelisted_reward_tokens(
         )
         .await
         .map_err(|err| {
-            tracing::error!(
-                "Could not fetch priced whitelisted reward token infos from the database: {err:?}"
-            );
-            warp::reject::custom(GenericRejection)
+            warp::reject::custom(ApiError::GetWhitelistedRewardTokens(
+                query.chain_id.clone(),
+                GetWhitelistedRewardTokensError::GetPricedTokenInfos(err),
+            ))
         })?;
 
     let mut tokens = vec![];
     for whitelisted_token in whitelisted_tokens.into_iter() {
         let minimum_rate = whitelisted_token_minimum_rates
             .remove(&whitelisted_token.address)
-            .ok_or_else(|| {
-                tracing::error!(
-                    "Could not fetch minimum rate for whitelisted reward token with address {}",
-                    whitelisted_token.address
-                );
-                warp::reject::custom(GenericRejection)
-            })?;
+            .ok_or(warp::reject::custom(ApiError::GetWhitelistedRewardTokens(
+                query.chain_id.clone(),
+                GetWhitelistedRewardTokensError::NoMinimumRate(whitelisted_token.address),
+            )))?;
 
         tokens.push(WhitelistedRewardToken {
             address: whitelisted_token.address,
