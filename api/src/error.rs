@@ -35,6 +35,7 @@ pub enum GetActivityError {
 }
 
 #[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
 pub enum GetCampaignsError {
     #[error("Could not fetch campaign ids owned by address {0}")]
     FetchByOwner(Address, #[source] FetchCampaignIdsByOwnerError),
@@ -57,6 +58,7 @@ pub enum GetWhitelistedRewardTokensError {
 }
 
 #[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
     GetActivity(Address, BigUint, #[source] GetActivityError),
