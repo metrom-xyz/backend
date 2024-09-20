@@ -1,6 +1,13 @@
+use std::sync::LazyLock;
+
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
-use metrom_commons::types::{raw_specification::RawSpecification, Address, BigUint, Bytes32};
+use metrom_commons::{
+    traits::Zero,
+    types::{
+        raw_specification::RawSpecification, Address, BigDecimal, BigUint, Bytes32, BD_0, BU_0,
+    },
+};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -9,7 +16,9 @@ use crate::{
     types::{CallContext, CampaignInfo, Token},
 };
 
-const SECONDS_IN_YEAR: f64 = (60 * 60 * 24 * 365) as f64;
+pub static BD_SECONDS_IN_YEAR: LazyLock<BigDecimal> =
+    LazyLock::new(|| "31536000".parse::<BigDecimal>().unwrap());
+pub static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDecimal>().unwrap());
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -21,12 +30,12 @@ pub struct GetCampaignsQuery {
 #[serde(rename_all = "camelCase")]
 pub struct RewardWithUsdPriceAndRemaining {
     pub address: Address,
-    pub decimals: u32,
+    pub decimals: BigUint,
     pub symbol: String,
     pub name: String,
-    pub amount: f64,
-    pub remaining: f64,
-    pub usd_price: Option<f64>,
+    pub amount: BigUint,
+    pub remaining: BigUint,
+    pub usd_price: Option<BigDecimal>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -36,14 +45,14 @@ pub struct PoolInfoWithAmm {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
-    pub fee: f64,
-    pub tvl: Option<f64>,
+    pub fee: BigDecimal,
+    pub tvl: Option<BigDecimal>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignInfoWithApr {
-    pub chain_id: u32,
+    pub chain_id: BigUint,
     pub id: Bytes32,
     pub from: i64,
     pub to: i64,
@@ -52,7 +61,7 @@ pub struct CampaignInfoWithApr {
     pub pool: PoolInfoWithAmm,
     pub specification: Option<RawSpecification>,
     pub rewards: Vec<RewardWithUsdPriceAndRemaining>,
-    pub apr: Option<f64>,
+    pub apr: Option<BigDecimal>,
 }
 
 #[derive(Serialize)]
@@ -153,30 +162,33 @@ pub async fn get_campaign(
 
 pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr {
     let now = Utc::now().naive_utc().and_utc().timestamp();
-    let full_duration = (campaign_info.to - campaign_info.from) as f64;
-    let remaining_duration = if now < campaign_info.from {
-        campaign_info.to - campaign_info.from
+    let full_duration: BigUint = (campaign_info.to - campaign_info.from).into();
+    let remaining_duration: BigUint = if now < campaign_info.from {
+        (campaign_info.to - campaign_info.from).into()
     } else if campaign_info.from <= now && now < campaign_info.to {
-        campaign_info.to - now
+        (campaign_info.to - now).into()
     } else {
-        0
-    } as f64;
+        BU_0.clone()
+    };
 
-    let mut all_rewards_usd_value = Some(0f64);
-    let mut remaining_rewards_usd_value = Some(0f64);
+    let mut all_rewards_usd_value = Some(BD_0.clone());
+    let mut remaining_rewards_usd_value = Some(BD_0.clone());
     let mut rewards_with_remaning = vec![];
     for reward in campaign_info.rewards.into_iter() {
-        let remaining_amount = reward.amount * remaining_duration / full_duration;
+        let remaining_amount =
+            reward.amount.clone() * remaining_duration.clone() / full_duration.clone();
 
-        if let Some(usd_price) = reward.usd_price {
+        let reward_amount: BigDecimal = reward.amount.clone().into();
+        if let Some(usd_price) = reward.usd_price.clone() {
             if let Some(previous_all_rewards_usd_value) = all_rewards_usd_value {
                 all_rewards_usd_value =
-                    Some(previous_all_rewards_usd_value + (reward.amount * usd_price));
+                    Some(previous_all_rewards_usd_value + (reward_amount * usd_price.clone()));
             } else {
                 all_rewards_usd_value = None;
             }
 
             if let Some(previous_remaining_rewards_usd_value) = remaining_rewards_usd_value {
+                let remaining_amount: BigDecimal = remaining_amount.clone().into();
                 remaining_rewards_usd_value =
                     Some(previous_remaining_rewards_usd_value + (remaining_amount * usd_price));
             } else {
@@ -197,7 +209,10 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
 
     let (pool_tvl, remaining_rewards_tvl_ratio) = if let Some(pool_tvl) = campaign_info.pool.tvl {
         if let Some(remaining_rewards_usd_value) = remaining_rewards_usd_value {
-            (Some(pool_tvl), Some(remaining_rewards_usd_value / pool_tvl))
+            (
+                Some(pool_tvl.clone()),
+                Some(remaining_rewards_usd_value / pool_tvl),
+            )
         } else {
             (Some(pool_tvl), None)
         }
@@ -206,12 +221,13 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
     };
 
     let apr = if let Some(remaining_rewards_tvl_ratio) = remaining_rewards_tvl_ratio {
-        if remaining_duration == 0.0 {
+        if remaining_duration.is_zero() {
             None
         } else {
-            let year_multiplier = SECONDS_IN_YEAR / remaining_duration;
-            let apr = remaining_rewards_tvl_ratio * year_multiplier * 100f64;
-            if apr > 0f64 {
+            let remaining_duration: BigDecimal = remaining_duration.into();
+            let year_multiplier = BD_SECONDS_IN_YEAR.clone() / remaining_duration;
+            let apr = remaining_rewards_tvl_ratio * year_multiplier * BD_100.clone();
+            if !apr.is_zero() {
                 Some(apr)
             } else {
                 None

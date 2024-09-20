@@ -9,7 +9,7 @@ use diesel::{
     pg::Pg,
     prelude::*,
     sql_query,
-    sql_types::{Array, Bytea, Double, Jsonb, Nullable, Numeric, Text, Timestamp},
+    sql_types::{Array, Bytea, Jsonb, Nullable, Numeric, Text, Timestamp},
     SelectableHelper,
 };
 use diesel_async::{
@@ -20,25 +20,19 @@ use diesel_async::{
     AsyncPgConnection, RunQueryDsl,
 };
 use futures::FutureExt;
-use metrom_commons::{
-    traits::ToPrimitive,
-    types::{
-        db_schema::{claims, merkle_trees, tokens},
-        raw_specification::RawSpecification,
-        Address, BigDecimal, BigUint, Bytes32, Claim, GetMerkleProofError, MerkleTree,
-        Token as DbToken,
-    },
+use metrom_commons::types::{
+    db_schema::{claims, merkle_trees, tokens},
+    raw_specification::RawSpecification,
+    Address, BigDecimal, BigUint, Bytes32, Claim, GetMerkleProofError, MerkleTree,
+    Token as DbToken,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::{
-    types::{
-        CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, PricedTokenInfo,
-        RewardWithUsdPrice, Token,
-    },
-    utils::{humanize_token_amount, HumanizeTokenAmountError},
+use crate::types::{
+    CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, PricedTokenInfo,
+    RewardWithUsdPrice, Token,
 };
 
 #[derive(Error, Debug)]
@@ -47,10 +41,6 @@ pub enum GetPoolInfosError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-    #[error("Could not convert pool fee {0} to f64")]
-    ConvertPoolFee(BigDecimal),
-    #[error("Could not convert token decimals {0} to u32")]
-    ConvertTokenDecimals(BigUint),
 }
 
 #[derive(Error, Debug)]
@@ -59,8 +49,6 @@ pub enum GetCampaignInfosError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-    #[error("Could not process raw campaign info")]
-    ProcessRawCampaign(#[source] ProcessRawCampaignError),
 }
 
 #[derive(Error, Debug)]
@@ -69,8 +57,6 @@ pub enum GetCampaignInfoError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-    #[error("Could not process raw campaign info")]
-    ProcessRawCampaign(#[source] ProcessRawCampaignError),
     #[error("Could not find campaign with id {0} in chain with id {1}")]
     NotFound(Bytes32, BigUint),
 }
@@ -81,12 +67,6 @@ pub enum GetClaimInfosError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-    #[error("Could not convert token decimals {0} to u32")]
-    ConvertTokenDecimals(BigUint),
-    #[error("Could not humanize claim amount")]
-    HumanizeRewardAmount(#[source] HumanizeTokenAmountError),
-    #[error("Could not convert chain id {0} to u32")]
-    ConvertChainId(BigUint),
     #[error("Could not find Merkle tree for campaign with id {0}")]
     NoMerkleTree(Bytes32),
     #[error("Could not get Merkle tree inclusion proof for claim on campaign with id {0}")]
@@ -99,8 +79,6 @@ pub enum GetPricedTokenInfosError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-    #[error("Could not convert token decimals {0} to u32")]
-    ConvertTokenDecimals(BigUint),
 }
 
 #[derive(Error, Debug)]
@@ -109,8 +87,6 @@ pub enum GetUnpricedTokenInfosError {
     Connect(#[source] PoolError),
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] diesel::result::Error),
-    #[error("Could not convert token decimals {0} to u32")]
-    ConvertTokenDecimals(BigUint),
 }
 
 #[derive(Error, Debug)]
@@ -178,10 +154,10 @@ pub struct RawCampaignInfo {
     pub reward_name: String,
     #[diesel(sql_type = Numeric)]
     pub reward_decimals: BigUint,
-    #[diesel(sql_type = Nullable<Double>)]
-    pub reward_usd_price: Option<f64>,
-    #[diesel(sql_type = Nullable<Double>)]
-    pub pool_usd_tvl: Option<f64>,
+    #[diesel(sql_type = Nullable<Numeric>)]
+    pub reward_usd_price: Option<BigDecimal>,
+    #[diesel(sql_type = Nullable<Numeric>)]
+    pub pool_usd_tvl: Option<BigDecimal>,
 
     #[diesel(sql_type = Nullable<Jsonb>)]
     pub specification: Option<RawSpecification>,
@@ -194,8 +170,8 @@ pub struct RawPoolInfo {
     pub address: Address,
     #[diesel(sql_type = Numeric)]
     pub fee: BigDecimal,
-    #[diesel(sql_type = Double)]
-    pub tvl: f64,
+    #[diesel(sql_type = Numeric)]
+    pub tvl: BigDecimal,
 
     #[diesel(sql_type = Bytea)]
     pub token0_address: Address,
@@ -227,8 +203,8 @@ pub struct RawPricedTokenInfo {
     pub name: String,
     #[diesel(sql_type = Numeric)]
     pub decimals: BigUint,
-    #[diesel(sql_type = Double)]
-    pub price: f64,
+    #[diesel(sql_type = Numeric)]
+    pub price: BigDecimal,
 }
 
 #[derive(Clone)]
@@ -286,7 +262,7 @@ impl Db {
         chain_id: BigUint,
         amm: String,
         stale_measurements_limit: Duration,
-        min_tvl_usd: f64,
+        min_tvl_usd: BigDecimal,
     ) -> Result<Vec<PoolInfo>, GetPoolInfosError> {
         let mut connection = self
             .connection_pool
@@ -332,7 +308,7 @@ impl Db {
         .bind::<Numeric, _>(&chain_id)
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
-        .bind::<Double, _>(min_tvl_usd)
+        .bind::<Numeric, _>(min_tvl_usd)
         .bind::<Text, _>(amm)
         .load::<RawPoolInfo>(&mut connection)
         .await
@@ -340,35 +316,21 @@ impl Db {
 
         let mut pool_infos = vec![];
         for raw_pool_info in raw_pool_infos.into_iter() {
-            let fee = raw_pool_info
-                .fee
-                .clone()
-                .to_f64()
-                .ok_or(GetPoolInfosError::ConvertPoolFee(raw_pool_info.fee))?;
-
-            let token0_decimals = raw_pool_info.token0_decimals.clone().to_u32().ok_or(
-                GetPoolInfosError::ConvertTokenDecimals(raw_pool_info.token0_decimals),
-            )?;
-
-            let token1_decimals = raw_pool_info.token1_decimals.clone().to_u32().ok_or(
-                GetPoolInfosError::ConvertTokenDecimals(raw_pool_info.token1_decimals),
-            )?;
-
             pool_infos.push(PoolInfo {
                 address: raw_pool_info.address,
-                fee,
+                fee: raw_pool_info.fee,
                 tvl: raw_pool_info.tvl,
                 token0: Token {
                     address: raw_pool_info.token0_address,
                     symbol: raw_pool_info.token0_symbol,
                     name: raw_pool_info.token0_name,
-                    decimals: token0_decimals,
+                    decimals: raw_pool_info.token0_decimals,
                 },
                 token1: Token {
                     address: raw_pool_info.token1_address,
                     symbol: raw_pool_info.token1_symbol,
                     name: raw_pool_info.token1_name,
-                    decimals: token1_decimals,
+                    decimals: raw_pool_info.token1_decimals,
                 },
             })
         }
@@ -486,8 +448,7 @@ impl Db {
             .await
             .map_err(GetCampaignInfosError::Fetch)?;
 
-        let campaigns = process_raw_campaigns(raw_campaign_infos)
-            .map_err(GetCampaignInfosError::ProcessRawCampaign)?;
+        let campaigns = process_raw_campaigns(raw_campaign_infos);
 
         Ok(campaigns.into_values().collect::<Vec<CampaignInfo>>())
     }
@@ -584,8 +545,7 @@ impl Db {
         .await
         .map_err(GetCampaignInfoError::Fetch)?;
 
-        let mut campaigns = process_raw_campaigns(raw_campaign_infos)
-            .map_err(GetCampaignInfoError::ProcessRawCampaign)?;
+        let mut campaigns = process_raw_campaigns(raw_campaign_infos);
         let campaign = campaigns
             .remove(id)
             .ok_or(GetCampaignInfoError::NotFound(*id, chain_id.clone()))?;
@@ -637,21 +597,6 @@ impl Db {
 
         let mut claim_infos = vec![];
         for (claim, token) in claims_and_tokens.into_iter() {
-            let decimals = token
-                .decimals
-                .clone()
-                .to_u32()
-                .ok_or(GetClaimInfosError::ConvertTokenDecimals(token.decimals))?;
-
-            let amount = humanize_token_amount(claim.amount.clone(), decimals)
-                .map_err(GetClaimInfosError::HumanizeRewardAmount)?;
-
-            let chain_id = claim
-                .chain_id
-                .clone()
-                .to_u32()
-                .ok_or(GetClaimInfosError::ConvertChainId(claim.chain_id.clone()))?;
-
             let merkle_tree = merkle_trees_by_campaign_id
                 .get(&claim.campaign_id)
                 .ok_or(GetClaimInfosError::NoMerkleTree(claim.campaign_id))?;
@@ -661,16 +606,16 @@ impl Db {
                 .map_err(|err| GetClaimInfosError::Proof(claim.campaign_id, err))?;
 
             claim_infos.push(ClaimInfo {
-                chain_id,
+                chain_id: claim.chain_id,
                 campaign_id: claim.campaign_id,
                 account: claim.account,
                 token: Token {
                     address: token.address,
                     symbol: token.symbol,
                     name: token.name,
-                    decimals,
+                    decimals: token.decimals,
                 },
-                amount,
+                amount: claim.amount,
                 proof,
             });
         }
@@ -719,15 +664,11 @@ impl Db {
 
         let mut priced_token_infos = vec![];
         for raw_priced_token_info in raw_priced_token_infos.into_iter() {
-            let decimals = raw_priced_token_info.decimals.clone().to_u32().ok_or(
-                GetPricedTokenInfosError::ConvertTokenDecimals(raw_priced_token_info.decimals),
-            )?;
-
             priced_token_infos.push(PricedTokenInfo {
                 address: raw_priced_token_info.address,
                 symbol: raw_priced_token_info.symbol,
                 name: raw_priced_token_info.name,
-                decimals,
+                decimals: raw_priced_token_info.decimals,
                 price: raw_priced_token_info.price,
             });
         }
@@ -759,17 +700,13 @@ impl Db {
 
         let mut unpriced_token_infos = HashMap::new();
         for raw_unpriced_token_info in raw_unpriced_token_infos.into_iter() {
-            let decimals = raw_unpriced_token_info.decimals.clone().to_u32().ok_or(
-                GetUnpricedTokenInfosError::ConvertTokenDecimals(raw_unpriced_token_info.decimals),
-            )?;
-
             unpriced_token_infos.insert(
                 raw_unpriced_token_info.address,
                 Token {
                     address: raw_unpriced_token_info.address,
                     symbol: raw_unpriced_token_info.symbol,
                     name: raw_unpriced_token_info.name,
-                    decimals,
+                    decimals: raw_unpriced_token_info.decimals,
                 },
             );
         }
@@ -778,50 +715,15 @@ impl Db {
     }
 }
 
-#[derive(Error, Debug)]
-pub enum ProcessRawCampaignError {
-    #[error("Could not convert chain id {0} to u32")]
-    ConvertChainId(BigUint),
-    #[error("Could not convert pool fee {0} to f64")]
-    ConvertPoolFee(BigDecimal),
-    #[error("Could not convert token decimals {0} to u32")]
-    ConvertTokenDecimals(BigUint),
-    #[error("Could not humanize reward amount")]
-    HumanizeRewardAmount(#[source] HumanizeTokenAmountError),
-}
-
 pub fn process_raw_campaigns(
     raw_campaign_infos: Vec<RawCampaignInfo>,
-) -> Result<HashMap<Bytes32, CampaignInfo>, ProcessRawCampaignError> {
+) -> HashMap<Bytes32, CampaignInfo> {
     let mut campaigns = HashMap::new();
     for raw_campaign_info in raw_campaign_infos.into_iter() {
-        let chain_id = raw_campaign_info.chain_id.clone().to_u32().ok_or(
-            ProcessRawCampaignError::ConvertChainId(raw_campaign_info.chain_id.clone()),
-        )?;
-
-        let pool_fee = raw_campaign_info.pool_fee.clone().to_f64().ok_or(
-            ProcessRawCampaignError::ConvertPoolFee(raw_campaign_info.pool_fee),
-        )?;
-
-        let token0_decimals = raw_campaign_info.token0_decimals.clone().to_u32().ok_or(
-            ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.token0_decimals),
-        )?;
-
-        let token1_decimals = raw_campaign_info.token1_decimals.clone().to_u32().ok_or(
-            ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.token1_decimals),
-        )?;
-
-        let reward_decimals = raw_campaign_info.reward_decimals.clone().to_u32().ok_or(
-            ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.reward_decimals),
-        )?;
-
-        let reward_amount = humanize_token_amount(raw_campaign_info.reward_amount, reward_decimals)
-            .map_err(ProcessRawCampaignError::HumanizeRewardAmount)?;
-
         let entry = campaigns
             .entry(raw_campaign_info.id)
             .or_insert_with(|| CampaignInfo {
-                chain_id,
+                chain_id: raw_campaign_info.chain_id,
                 id: raw_campaign_info.id,
                 from: raw_campaign_info.from.and_utc().timestamp(),
                 to: raw_campaign_info.to.and_utc().timestamp(),
@@ -836,15 +738,15 @@ pub fn process_raw_campaigns(
                         address: raw_campaign_info.token0_address,
                         symbol: raw_campaign_info.token0_symbol,
                         name: raw_campaign_info.token0_name,
-                        decimals: token0_decimals,
+                        decimals: raw_campaign_info.token0_decimals,
                     },
                     token1: Token {
                         address: raw_campaign_info.token1_address,
                         symbol: raw_campaign_info.token1_symbol,
                         name: raw_campaign_info.token1_name,
-                        decimals: token1_decimals,
+                        decimals: raw_campaign_info.token1_decimals,
                     },
-                    fee: pool_fee,
+                    fee: raw_campaign_info.pool_fee,
                     tvl: raw_campaign_info.pool_usd_tvl,
                 },
                 specification: raw_campaign_info.specification,
@@ -855,11 +757,11 @@ pub fn process_raw_campaigns(
             address: raw_campaign_info.reward_address,
             symbol: raw_campaign_info.reward_symbol,
             name: raw_campaign_info.reward_name,
-            decimals: reward_decimals,
-            amount: reward_amount,
+            decimals: raw_campaign_info.reward_decimals,
+            amount: raw_campaign_info.reward_amount,
             usd_price: raw_campaign_info.reward_usd_price,
         });
     }
 
-    Ok(campaigns)
+    campaigns
 }

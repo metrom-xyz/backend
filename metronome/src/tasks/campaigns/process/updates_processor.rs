@@ -7,7 +7,7 @@ use metrom_commons::{
         bigdecimal::BigUintFromBigDecimalError,
         raw_specification::{KpiGoal, KpiSpecification, RawSpecification},
         Address, BigDecimal, BigInt, BigUint, BigUintFromBigIntError, Bytes, Campaign,
-        OngoingRewardAssignment, Position, Reward, BU_0,
+        OngoingRewardAssignment, Position, Reward, BD_0, BU_0,
     },
 };
 use thiserror::Error;
@@ -193,14 +193,17 @@ async fn reached_goal_percentage(
                 ReachedGoalPercentageError::MeasureTvl(pool_address, chain_id.clone(), err)
             })?;
 
-            if tvl <= *lower_usd_target {
+            let lower_usd_target: BigDecimal = (*lower_usd_target).into();
+            let upper_usd_target: BigDecimal = (*upper_usd_target).into();
+
+            if tvl <= lower_usd_target {
                 BU_0.clone()
-            } else if tvl >= *upper_usd_target {
+            } else if tvl >= upper_usd_target {
                 BU_1_000_000.clone()
             } else {
-                let total_range = upper_usd_target - lower_usd_target;
+                let total_range = upper_usd_target - lower_usd_target.clone();
                 let reached_range = tvl - lower_usd_target;
-                let reached_percentage: BigDecimal = (reached_range / total_range).into();
+                let reached_percentage = reached_range / total_range;
                 let unit_bd: BigDecimal = BU_1_000_000.clone().into();
                 (reached_percentage.with_scale(2) * unit_bd)
                     .try_into()
@@ -218,17 +221,17 @@ async fn measure_tvl(
     pool_address: Address,
     updating_from: NaiveDateTime,
     updating_to: NaiveDateTime,
-) -> Result<f64, ReadDbError> {
+) -> Result<BigDecimal, ReadDbError> {
     let measurements = db
         .get_pool_tvl_measurements_in_range(chain_id, pool_address, updating_from, updating_to)
         .await?;
     Ok(if measurements.is_empty() {
-        0.0
+        BD_0.clone()
     } else {
-        let measurements_amount = measurements.len() as f64;
+        let measurements_amount: BigDecimal = (measurements.len() as f64).into();
         measurements
             .into_iter()
-            .fold(0.0, |sum, measurement| sum + measurement)
+            .fold(BD_0.clone(), |sum, measurement| sum + measurement)
             / measurements_amount
     })
 }
@@ -1050,7 +1053,7 @@ mod test {
             )
             .return_once(|_, _, _, _| {
                 // we expect the final average to be 50
-                Ok(vec![0.0, 100.0])
+                Ok(vec![BD_0.clone(), "100".parse::<BigDecimal>().unwrap()])
             });
 
         let mut cloned2_db = Db::default();
@@ -1363,7 +1366,7 @@ mod test {
             )
             .return_once(|_, _, _, _| {
                 // we expect the final average to be 50
-                Ok(vec![0.0, 100.0])
+                Ok(vec![BD_0.clone(), "100".parse::<BigDecimal>().unwrap()])
             });
 
         let mut cloned2_db = Db::default();
@@ -1522,7 +1525,7 @@ mod test {
             )
             .return_once(|_, _, _, _| {
                 // we expect the final average to be 50
-                Ok(vec![0.0, 100.0])
+                Ok(vec![BD_0.clone(), "100".parse::<BigDecimal>().unwrap()])
             });
 
         let mut cloned2_db = Db::default();
@@ -1661,7 +1664,7 @@ mod test {
                 eq(campaign.from),
                 eq(to),
             )
-            .return_once(|_, _, _, _| Ok(vec![100.0]));
+            .return_once(|_, _, _, _| Ok(vec!["100".parse::<BigDecimal>().unwrap()]));
 
         let mut cloned2_db = Db::default();
         cloned2_db
@@ -1799,7 +1802,7 @@ mod test {
                 eq(campaign.from),
                 eq(to),
             )
-            .return_once(|_, _, _, _| Ok(vec![200.0]));
+            .return_once(|_, _, _, _| Ok(vec!["200".parse::<BigDecimal>().unwrap()]));
 
         let mut cloned2_db = Db::default();
         cloned2_db
@@ -1944,7 +1947,7 @@ mod test {
                 eq(campaign.from),
                 eq(to),
             )
-            .return_once(|_, _, _, _| Ok(vec![250.0]));
+            .return_once(|_, _, _, _| Ok(vec!["250".parse::<BigDecimal>().unwrap()]));
 
         let mut cloned2_db = Db::default();
         cloned2_db
@@ -2261,7 +2264,7 @@ mod test {
             )
             .return_once(|_, _, _, _| {
                 // we expect the final average to be 50
-                Ok(vec![0.0, 100.0])
+                Ok(vec![BD_0.clone(), "100".parse::<BigDecimal>().unwrap()])
             });
 
         let mut cloned2_db = Db::default();
@@ -2676,7 +2679,7 @@ mod test {
             )
             .return_once(|_, _, _, _| {
                 // we expect the final average to be 50
-                Ok(vec![0.0, 100.0])
+                Ok(vec![BD_0.clone(), "100".parse::<BigDecimal>().unwrap()])
             });
 
         let mut cloned2_db = Db::default();
@@ -2888,7 +2891,7 @@ mod test {
             )
             .return_once(|_, _, _, _| {
                 // we expect the final average to be 50
-                Ok(vec![0.0, 100.0])
+                Ok(vec![BD_0.clone(), "100".parse::<BigDecimal>().unwrap()])
             });
 
         let mut cloned2_db = Db::default();
@@ -3069,7 +3072,7 @@ mod test {
                 eq(campaign.from),
                 eq(to),
             )
-            .return_once(|_, _, _, _| Ok(vec![100.0]));
+            .return_once(|_, _, _, _| Ok(vec!["100".parse::<BigDecimal>().unwrap()]));
 
         let mut cloned2_db = Db::default();
         cloned2_db
@@ -3248,7 +3251,7 @@ mod test {
                 eq(campaign.from),
                 eq(to),
             )
-            .return_once(|_, _, _, _| Ok(vec![200.0]));
+            .return_once(|_, _, _, _| Ok(vec!["200".parse::<BigDecimal>().unwrap()]));
 
         let mut cloned2_db = Db::default();
         cloned2_db
@@ -3427,7 +3430,7 @@ mod test {
                 eq(campaign.from),
                 eq(to),
             )
-            .return_once(|_, _, _, _| Ok(vec![250.0]));
+            .return_once(|_, _, _, _| Ok(vec!["250".parse::<BigDecimal>().unwrap()]));
 
         let mut cloned2_db = Db::default();
         cloned2_db

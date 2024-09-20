@@ -1,6 +1,6 @@
 use std::{collections::HashMap, net::IpAddr};
 
-use metrom_commons::types::BigUint;
+use metrom_commons::types::{BigDecimal, BigUint};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -19,7 +19,7 @@ pub struct ApiConfig {
     pub host: IpAddr,
     pub port: u16,
     pub stale_measurements_seconds: u64,
-    pub min_tvl_usd: f64,
+    pub min_tvl_usd: BigDecimal,
     pub subgraphs: SubgraphsConfig,
 }
 

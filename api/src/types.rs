@@ -10,6 +10,7 @@ use metrom_commons::types::Address;
 
 pub use config::Config;
 pub use config::DbConfig;
+use metrom_commons::types::BigDecimal;
 use metrom_commons::types::BigUint;
 use metrom_commons::types::Bytes32;
 use serde::Serialize;
@@ -28,7 +29,7 @@ pub struct CallContext {
 #[serde(rename_all = "camelCase")]
 pub struct Token {
     pub address: Address,
-    pub decimals: u32,
+    pub decimals: BigUint,
     pub symbol: String,
     pub name: String,
 }
@@ -39,8 +40,8 @@ pub struct PoolInfo {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
-    pub fee: f64,
-    pub tvl: f64,
+    pub fee: BigDecimal,
+    pub tvl: BigDecimal,
 }
 
 #[derive(Serialize, Clone, Debug, Queryable, PartialEq)]
@@ -50,25 +51,25 @@ pub struct PoolInfoWithAmm {
     pub address: Address,
     pub token0: Token,
     pub token1: Token,
-    pub fee: f64,
-    pub tvl: Option<f64>,
+    pub fee: BigDecimal,
+    pub tvl: Option<BigDecimal>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RewardWithUsdPrice {
     pub address: Address,
-    pub decimals: u32,
+    pub decimals: BigUint,
     pub symbol: String,
     pub name: String,
-    pub amount: f64,
-    pub usd_price: Option<f64>,
+    pub amount: BigUint,
+    pub usd_price: Option<BigDecimal>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignInfo {
-    pub chain_id: u32,
+    pub chain_id: BigUint,
     pub id: Bytes32,
     pub from: i64,
     pub to: i64,
@@ -82,11 +83,11 @@ pub struct CampaignInfo {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimInfo {
-    pub chain_id: u32,
+    pub chain_id: BigUint,
     pub campaign_id: Bytes32,
     pub account: Address,
     pub token: Token,
-    pub amount: f64,
+    pub amount: BigUint,
     pub proof: Vec<Bytes32>,
 }
 
@@ -94,8 +95,8 @@ pub struct ClaimInfo {
 #[serde(rename_all = "camelCase")]
 pub struct PricedTokenInfo {
     pub address: Address,
-    pub decimals: u32,
+    pub decimals: BigUint,
     pub symbol: String,
     pub name: String,
-    pub price: f64,
+    pub price: BigDecimal,
 }

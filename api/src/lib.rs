@@ -3,7 +3,6 @@ mod error;
 mod routes;
 mod subgraph;
 mod types;
-mod utils;
 
 use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 
@@ -106,7 +105,7 @@ pub async fn start() {
     let get_pools = warp::get()
         .and(warp::path("pools"))
         .and(warp::path::end())
-        .and(warp::any().map(move || config.api.min_tvl_usd))
+        .and(warp::any().map(move || config.api.min_tvl_usd.clone()))
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetPoolsQuery>())
         .and_then(routes::pools::get_pools);

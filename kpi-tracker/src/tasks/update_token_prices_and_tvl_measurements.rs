@@ -27,10 +27,6 @@ pub enum UpdateTokenPricesAndTvlMeasurementsError {
     FetchBaseTokenUsdPrices(#[source] FetchPricesError),
     #[error("Could not resolve token")]
     ResolveTokenPrices(#[source] UpdateTokenPriceError),
-    #[error("Could not convert {0} to f64")]
-    ConvertTvl(BigDecimal),
-    #[error("Could not convert {0} to f64")]
-    ConvertPrice(BigDecimal),
     #[error("Could not update TVL measurements in the database")]
     Db(#[source] WriteDbError),
 }
@@ -86,10 +82,6 @@ pub async fn update_token_prices_and_tvl_measurements(
                 (pool.token1.tvl * token1_usd_price) * BD_2.clone()
             }
         };
-        let tvl = tvl
-            .clone()
-            .to_f64()
-            .ok_or(UpdateTokenPricesAndTvlMeasurementsError::ConvertTvl(tvl))?;
 
         if !tvl.is_zero() {
             tvl_measurements.push(TvlMeasurement {
@@ -106,9 +98,6 @@ pub async fn update_token_prices_and_tvl_measurements(
     let mut token_price_measurements = vec![];
     for (token_address, price) in token_prices.into_iter() {
         if !price.is_zero() {
-            let price = price.clone().to_f64().ok_or(
-                UpdateTokenPricesAndTvlMeasurementsError::ConvertPrice(price),
-            )?;
             token_price_measurements.push(TokenPriceMeasurement {
                 chain_id: chain_id.clone(),
                 token_address,

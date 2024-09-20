@@ -21,8 +21,9 @@ use metrom_commons::types::{
         rewards, specifications, tokens, transactions, tvl_measurements,
     },
     raw_specification::RawSpecification,
-    Address, BigUint, Bytes32, Campaign, Checkpoint, Claim, MerkleTree, OngoingRewardAssignment,
-    Position, Reward, Specification, Token, Transaction, Tx, CAMPAIGNS_CHECKPOINT_ID,
+    Address, BigDecimal, BigUint, Bytes32, Campaign, Checkpoint, Claim, MerkleTree,
+    OngoingRewardAssignment, Position, Reward, Specification, Token, Transaction, Tx,
+    CAMPAIGNS_CHECKPOINT_ID,
 };
 use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
@@ -696,7 +697,7 @@ impl Db {
         pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<f64>, ReadDbError> {
+    ) -> Result<Vec<BigDecimal>, ReadDbError> {
         let mut connection = self
             .connection_pool
             .get()
@@ -815,7 +816,7 @@ mockall::mock! {
             pool_address: Address,
             from: NaiveDateTime,
             to: NaiveDateTime,
-        ) -> Result<Vec<f64>, ReadDbError>;
+        ) -> Result<Vec<BigDecimal>, ReadDbError>;
     }
 
     impl Clone for Db {

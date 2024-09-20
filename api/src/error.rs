@@ -17,7 +17,6 @@ use crate::{
     subgraph::{
         FetchActivityError, FetchCampaignIdsByOwnerError, FetchWhitelistedRewardTokensError,
     },
-    utils::HumanizeTokenAmountError,
 };
 
 #[derive(Error, Debug)]
@@ -30,8 +29,6 @@ pub enum GetActivityError {
     GetUnpricedTokenInfo(#[source] GetUnpricedTokenInfosError),
     #[error("Could not find unpriced token info in map")]
     NoUnpricedTokenInfo,
-    #[error("Could not humanize token amount")]
-    HumanizeTokenAmount(#[source] HumanizeTokenAmountError),
 }
 
 #[derive(Error, Debug)]
