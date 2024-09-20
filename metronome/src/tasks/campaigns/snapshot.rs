@@ -141,12 +141,13 @@ async fn snapshot_campaign(
     data_manager_client: Arc<DataManagerClient>,
     campaign: Campaign,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
-    let snapshot_timestamp = campaign
-        .updated_at
-        .ok_or(SnapshotCampaignError::NoUpdateTime(campaign.id))?
-        .and_utc()
-        .timestamp();
-    let claims = if campaign.valid {
+    let (snapshot_timestamp, claims) = if campaign.valid {
+        let snapshot_timestamp = campaign
+            .updated_at
+            .ok_or(SnapshotCampaignError::NoUpdateTime(campaign.id))?
+            .and_utc()
+            .timestamp();
+
         let reward_assignments = db
             .get_campaign_ongoing_reward_assignments(&campaign)
             .await
@@ -159,19 +160,25 @@ async fn snapshot_campaign(
             return Ok(None);
         }
 
-        reward_assignments
-            .into_iter()
-            .map(|assignment| assignment.into())
-            .collect::<Vec<Claim>>()
+        (
+            snapshot_timestamp,
+            reward_assignments
+                .into_iter()
+                .map(|assignment| assignment.into())
+                .collect::<Vec<Claim>>(),
+        )
     } else {
         // in case the campaign is invalid we reimbourse its creator for
         // safety reasons
-        db.get_campaign_rewards(&campaign)
-            .await
-            .map_err(SnapshotCampaignError::GetRewards)?
-            .into_iter()
-            .map(|reward| reward.into())
-            .collect::<Vec<Claim>>()
+        (
+            campaign.created_at.and_utc().timestamp(),
+            db.get_campaign_rewards(&campaign)
+                .await
+                .map_err(SnapshotCampaignError::GetRewards)?
+                .into_iter()
+                .map(|reward| reward.into())
+                .collect::<Vec<Claim>>(),
+        )
     };
 
     let merkle_tree = MerkleTree {

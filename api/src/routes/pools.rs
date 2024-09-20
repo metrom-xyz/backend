@@ -1,4 +1,4 @@
-use metrom_commons::types::{BigDecimal, BigUint};
+use metrom_commons::types::BigUint;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -21,7 +21,7 @@ struct Response {
 }
 
 pub async fn get_pools(
-    min_tvl_usd: BigDecimal,
+    min_tvl_usd: f64,
     call_context: CallContext,
     query: GetPoolsQuery,
 ) -> Result<impl Reply, Rejection> {
