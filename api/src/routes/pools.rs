@@ -1,8 +1,11 @@
-use metrom_commons::types::{BigDecimal, BigUint, GenericRejection};
+use metrom_commons::types::{BigDecimal, BigUint};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, PoolInfo};
+use crate::{
+    error::ApiError,
+    types::{CallContext, PoolInfo},
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,15 +28,14 @@ pub async fn get_pools(
     let pools = call_context
         .db
         .get_pool_infos(
-            query.chain_id,
-            query.amm,
+            query.chain_id.clone(),
+            query.amm.clone(),
             call_context.stale_measurements_limit,
             min_tvl_usd,
         )
         .await
         .map_err(|err| {
-            tracing::error!("Could not fetch pool infos from the database: {err:?}");
-            warp::reject::custom(GenericRejection)
+            warp::reject::custom(ApiError::GetPools(query.amm, query.chain_id.clone(), err))
         })?;
 
     Ok(warp::reply::json(&Response { pools }))

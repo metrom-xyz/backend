@@ -1,12 +1,13 @@
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
-use metrom_commons::types::{
-    raw_specification::RawSpecification, Address, BigUint, Bytes32, GenericRejection,
-};
+use metrom_commons::types::{raw_specification::RawSpecification, Address, BigUint, Bytes32};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, CampaignInfo, Token};
+use crate::{
+    error::{ApiError, GetCampaignsError},
+    types::{CallContext, CampaignInfo, Token},
+};
 
 const SECONDS_IN_YEAR: f64 = (60 * 60 * 24 * 365) as f64;
 
@@ -80,12 +81,9 @@ pub async fn get_campaigns(
         let mut filters = vec![];
         while let Some(res) = futures.next().await {
             let subfilters = res.map_err(|err| {
-                tracing::error!(
-                    "Could not fetch campaign ids owned by address {}: {:?}",
-                    owner,
-                    err
-                );
-                warp::reject::custom(GenericRejection)
+                warp::reject::custom(ApiError::GetCampaigns(GetCampaignsError::FetchByOwner(
+                    owner, err,
+                )))
             })?;
             filters.extend(subfilters.into_iter());
         }
@@ -98,8 +96,9 @@ pub async fn get_campaigns(
                 .get_campaign_infos(Some(filters), call_context.stale_measurements_limit)
                 .await
                 .map_err(|err| {
-                    tracing::error!("Could not fetch campaign infos from the database: {err:?}");
-                    warp::reject::custom(GenericRejection)
+                    warp::reject::custom(ApiError::GetCampaigns(
+                        GetCampaignsError::FetchCampaignInfosByAddress(owner, err),
+                    ))
                 })?
         }
     } else {
@@ -108,8 +107,9 @@ pub async fn get_campaigns(
             .get_campaign_infos(None, call_context.stale_measurements_limit)
             .await
             .map_err(|err| {
-                tracing::error!("Could not fetch campaign infos from the database: {err:?}");
-                warp::reject::custom(GenericRejection)
+                warp::reject::custom(ApiError::GetCampaigns(
+                    GetCampaignsError::FetchCampaignInfos(err),
+                ))
             })?
     };
 
@@ -143,7 +143,7 @@ pub async fn get_campaign(
         .await
         .map_err(|err| {
             tracing::error!("Could not fetch info for campaign with id {} in chain id {} from the database: {:?}", query.id, query.chain_id, err);
-            warp::reject::custom(GenericRejection)
+            warp::reject::custom(ApiError::GetCampaign(query.id, query.chain_id, err))
         })?;
 
     let campaign = process_raw_campaign(campaign_info);

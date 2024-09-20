@@ -1,8 +1,11 @@
-use metrom_commons::types::{Address, GenericRejection};
+use metrom_commons::types::Address;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, ClaimInfo};
+use crate::{
+    error::ApiError,
+    types::{CallContext, ClaimInfo},
+};
 
 #[derive(Deserialize)]
 pub struct GetClaimsQuery {
@@ -23,10 +26,7 @@ pub async fn get_claims(
         .db
         .get_claim_infos(&query.address)
         .await
-        .map_err(|err| {
-            tracing::error!("Could not fetch claims data from the database: {err:?}");
-            warp::reject::custom(GenericRejection)
-        })?;
+        .map_err(|err| warp::reject::custom(ApiError::GetClaims(query.address, err)))?;
 
     Ok(warp::reply::json(&Response { claims }))
 }

@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 
-use metrom_commons::types::{Address, BigUint, Bytes32, GenericRejection};
+use metrom_commons::types::{Address, BigUint, Bytes32};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
+    error::{ApiError, GetActivityError},
     subgraph::ActivityPayload as SubgraphActivityPayload,
     types::{CallContext, Token},
     utils::humanize_token_amount,
@@ -54,25 +55,21 @@ pub async fn get_activity(
     let subgraph_client = call_context
         .metrom_subgraph_clients
         .get(&query.chain_id)
-        .ok_or_else(|| {
-            tracing::error!(
-                "Could not find Metrom subgraph client for chain id {}",
-                query.chain_id
-            );
-            warp::reject::custom(GenericRejection)
-        })?;
+        .ok_or(warp::reject::custom(ApiError::GetActivity(
+            query.address,
+            query.chain_id.clone(),
+            GetActivityError::SubgraphClient,
+        )))?;
 
     let mut raw_activities = subgraph_client
         .fetch_activity(query.address)
         .await
         .map_err(|err| {
-            tracing::error!(
-                "Could not fetch activity from subgraph for address {} in chain id {}: {:?}",
+            ApiError::GetActivity(
                 query.address,
-                query.chain_id,
-                err
-            );
-            warp::reject::custom(GenericRejection)
+                query.chain_id.clone(),
+                GetActivityError::FetchActivity(err),
+            )
         })?;
 
     // reduce vec to unique token addresses and campaign ids so that
@@ -92,12 +89,11 @@ pub async fn get_activity(
         .get_unpriced_token_infos(&query.chain_id, token_addresses)
         .await
         .map_err(|err| {
-            tracing::error!(
-                "Could not fetch unpriced token infos from database in chain id {}: {:?}",
-                query.chain_id,
-                err
-            );
-            warp::reject::custom(GenericRejection)
+            ApiError::GetActivity(
+                query.address,
+                query.chain_id.clone(),
+                GetActivityError::GetUnpricedTokenInfo(err),
+            )
         })?;
 
     // sort activities by timestamp + log index desc
@@ -115,19 +111,20 @@ pub async fn get_activity(
                 SubgraphActivityPayload::ClaimReward(claim_reward) => {
                     let token = unpriced_token_infos
                         .get(&claim_reward.token_address)
-                        .ok_or_else(|| {
-                            tracing::error!(
-                                "Could not find unpriced token info by address {} in map",
-                                claim_reward.token_address,
-                            );
-                            warp::reject::custom(GenericRejection)
-                        })?
+                        .ok_or(ApiError::GetActivity(
+                            query.address,
+                            query.chain_id.clone(),
+                            GetActivityError::NoUnpricedTokenInfo,
+                        ))?
                         .clone();
 
                     let amount = humanize_token_amount(claim_reward.amount, token.decimals)
                         .map_err(|err| {
-                            tracing::error!("Could not humanize claimed reward amount: {:?}", err);
-                            warp::reject::custom(GenericRejection)
+                            ApiError::GetActivity(
+                                query.address,
+                                query.chain_id.clone(),
+                                GetActivityError::HumanizeTokenAmount(err),
+                            )
                         })?;
 
                     ActivityPayload::ClaimReward(ClaimReward {
