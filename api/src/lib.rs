@@ -8,7 +8,6 @@ mod utils;
 use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::Duration};
 
 use error::handle_rejection;
-use metrom_commons::types::BigDecimal;
 use routes::{
     campaigns::{GetCampaignQuery, GetCampaignsQuery},
     whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery,
@@ -107,10 +106,7 @@ pub async fn start() {
     let get_pools = warp::get()
         .and(warp::path("pools"))
         .and(warp::path::end())
-        .and(warp::any().map(move || {
-            let min_tvl_usd: BigDecimal = config.api.min_tvl_usd.into();
-            min_tvl_usd
-        }))
+        .and(warp::any().map(move || config.api.min_tvl_usd))
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetPoolsQuery>())
         .and_then(routes::pools::get_pools);
@@ -154,8 +150,8 @@ pub async fn start() {
             .or(get_pools)
             .or(get_whitelisted_reward_tokens)
             .or(get_activities)
-            .with(cors)
-            .recover(handle_rejection),
+            .recover(handle_rejection)
+            .with(cors),
     )
     .run((config.api.host, config.api.port))
     .await;
