@@ -9,7 +9,7 @@ use diesel::{
     pg::Pg,
     prelude::*,
     sql_query,
-    sql_types::{Array, Bytea, Jsonb, Nullable, Numeric, Text, Timestamp},
+    sql_types::{Array, Bytea, Double, Jsonb, Nullable, Numeric, Text, Timestamp},
     SelectableHelper,
 };
 use diesel_async::{
@@ -49,8 +49,6 @@ pub enum GetPoolInfosError {
     Fetch(#[source] diesel::result::Error),
     #[error("Could not convert pool fee {0} to f64")]
     ConvertPoolFee(BigDecimal),
-    #[error("Could not convert pool TVL {0} to f64")]
-    ConvertPoolTvl(BigDecimal),
     #[error("Could not convert token decimals {0} to u32")]
     ConvertTokenDecimals(BigUint),
 }
@@ -103,8 +101,6 @@ pub enum GetPricedTokenInfosError {
     Fetch(#[source] diesel::result::Error),
     #[error("Could not convert token decimals {0} to u32")]
     ConvertTokenDecimals(BigUint),
-    #[error("Could not convert price {0} to f64")]
-    ConvertPrice(BigDecimal),
 }
 
 #[derive(Error, Debug)]
@@ -182,10 +178,10 @@ pub struct RawCampaignInfo {
     pub reward_name: String,
     #[diesel(sql_type = Numeric)]
     pub reward_decimals: BigUint,
-    #[diesel(sql_type = Nullable<Numeric>)]
-    pub reward_usd_price: Option<BigDecimal>,
-    #[diesel(sql_type = Nullable<Numeric>)]
-    pub pool_usd_tvl: Option<BigDecimal>,
+    #[diesel(sql_type = Nullable<Double>)]
+    pub reward_usd_price: Option<f64>,
+    #[diesel(sql_type = Nullable<Double>)]
+    pub pool_usd_tvl: Option<f64>,
 
     #[diesel(sql_type = Nullable<Jsonb>)]
     pub specification: Option<RawSpecification>,
@@ -198,8 +194,8 @@ pub struct RawPoolInfo {
     pub address: Address,
     #[diesel(sql_type = Numeric)]
     pub fee: BigDecimal,
-    #[diesel(sql_type = Numeric)]
-    pub tvl: BigDecimal,
+    #[diesel(sql_type = Double)]
+    pub tvl: f64,
 
     #[diesel(sql_type = Bytea)]
     pub token0_address: Address,
@@ -231,8 +227,8 @@ pub struct RawPricedTokenInfo {
     pub name: String,
     #[diesel(sql_type = Numeric)]
     pub decimals: BigUint,
-    #[diesel(sql_type = Numeric)]
-    pub price: BigDecimal,
+    #[diesel(sql_type = Double)]
+    pub price: f64,
 }
 
 #[derive(Clone)]
@@ -290,7 +286,7 @@ impl Db {
         chain_id: BigUint,
         amm: String,
         stale_measurements_limit: Duration,
-        min_tvl_usd: BigDecimal,
+        min_tvl_usd: f64,
     ) -> Result<Vec<PoolInfo>, GetPoolInfosError> {
         let mut connection = self
             .connection_pool
@@ -336,7 +332,7 @@ impl Db {
         .bind::<Numeric, _>(&chain_id)
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
-        .bind::<Numeric, _>(min_tvl_usd)
+        .bind::<Double, _>(min_tvl_usd)
         .bind::<Text, _>(amm)
         .load::<RawPoolInfo>(&mut connection)
         .await
@@ -350,12 +346,6 @@ impl Db {
                 .to_f64()
                 .ok_or(GetPoolInfosError::ConvertPoolFee(raw_pool_info.fee))?;
 
-            let tvl = raw_pool_info
-                .tvl
-                .clone()
-                .to_f64()
-                .ok_or(GetPoolInfosError::ConvertPoolTvl(raw_pool_info.tvl))?;
-
             let token0_decimals = raw_pool_info.token0_decimals.clone().to_u32().ok_or(
                 GetPoolInfosError::ConvertTokenDecimals(raw_pool_info.token0_decimals),
             )?;
@@ -367,7 +357,7 @@ impl Db {
             pool_infos.push(PoolInfo {
                 address: raw_pool_info.address,
                 fee,
-                tvl,
+                tvl: raw_pool_info.tvl,
                 token0: Token {
                     address: raw_pool_info.token0_address,
                     symbol: raw_pool_info.token0_symbol,
@@ -733,16 +723,12 @@ impl Db {
                 GetPricedTokenInfosError::ConvertTokenDecimals(raw_priced_token_info.decimals),
             )?;
 
-            let price = raw_priced_token_info.price.clone().to_f64().ok_or(
-                GetPricedTokenInfosError::ConvertPrice(raw_priced_token_info.price),
-            )?;
-
             priced_token_infos.push(PricedTokenInfo {
                 address: raw_priced_token_info.address,
                 symbol: raw_priced_token_info.symbol,
                 name: raw_priced_token_info.name,
                 decimals,
-                price,
+                price: raw_priced_token_info.price,
             });
         }
 
@@ -798,12 +784,8 @@ pub enum ProcessRawCampaignError {
     ConvertChainId(BigUint),
     #[error("Could not convert pool fee {0} to f64")]
     ConvertPoolFee(BigDecimal),
-    #[error("Could not convert pool TVL {0} to f64")]
-    ConvertPoolTvl(BigDecimal),
     #[error("Could not convert token decimals {0} to u32")]
     ConvertTokenDecimals(BigUint),
-    #[error("Could not convert USD price {0} to f64")]
-    ConvertUsdPrice(BigDecimal),
     #[error("Could not humanize reward amount")]
     HumanizeRewardAmount(#[source] HumanizeTokenAmountError),
 }
@@ -821,17 +803,6 @@ pub fn process_raw_campaigns(
             ProcessRawCampaignError::ConvertPoolFee(raw_campaign_info.pool_fee),
         )?;
 
-        let pool_usd_tvl = if let Some(pool_usd_tvl) = raw_campaign_info.pool_usd_tvl {
-            Some(
-                pool_usd_tvl
-                    .clone()
-                    .to_f64()
-                    .ok_or(ProcessRawCampaignError::ConvertPoolTvl(pool_usd_tvl))?,
-            )
-        } else {
-            None
-        };
-
         let token0_decimals = raw_campaign_info.token0_decimals.clone().to_u32().ok_or(
             ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.token0_decimals),
         )?;
@@ -843,17 +814,6 @@ pub fn process_raw_campaigns(
         let reward_decimals = raw_campaign_info.reward_decimals.clone().to_u32().ok_or(
             ProcessRawCampaignError::ConvertTokenDecimals(raw_campaign_info.reward_decimals),
         )?;
-
-        let reward_usd_price = if let Some(reward_usd_price) = raw_campaign_info.reward_usd_price {
-            Some(
-                reward_usd_price
-                    .clone()
-                    .to_f64()
-                    .ok_or(ProcessRawCampaignError::ConvertUsdPrice(reward_usd_price))?,
-            )
-        } else {
-            None
-        };
 
         let reward_amount = humanize_token_amount(raw_campaign_info.reward_amount, reward_decimals)
             .map_err(ProcessRawCampaignError::HumanizeRewardAmount)?;
@@ -885,7 +845,7 @@ pub fn process_raw_campaigns(
                         decimals: token1_decimals,
                     },
                     fee: pool_fee,
-                    tvl: pool_usd_tvl,
+                    tvl: raw_campaign_info.pool_usd_tvl,
                 },
                 specification: raw_campaign_info.specification,
                 rewards: vec![],
@@ -897,7 +857,7 @@ pub fn process_raw_campaigns(
             name: raw_campaign_info.reward_name,
             decimals: reward_decimals,
             amount: reward_amount,
-            usd_price: reward_usd_price,
+            usd_price: raw_campaign_info.reward_usd_price,
         });
     }
 
