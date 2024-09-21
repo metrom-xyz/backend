@@ -57,6 +57,11 @@ pub struct UpdateWhitelistedRewardTokenRatesParams {
 pub async fn update_whitelisted_reward_token_rates(
     params: Arc<UpdateWhitelistedRewardTokenRatesParams>,
 ) -> Result<(), UpdateError> {
+    if params.whitelisted_reward_tokens.is_empty() {
+        tracing::info!("No whitelisted reward tokens specified, returning");
+        return Ok(());
+    }
+
     let raw_current_rates = params
         .multicall_contract
         .aggregate3(

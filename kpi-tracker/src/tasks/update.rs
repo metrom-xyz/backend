@@ -47,7 +47,10 @@ pub struct UpdateParams {
 
 #[tracing::instrument(skip_all)]
 pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
-    tracing::info!("Updating");
+    if params.amm_subgraph_clients.is_empty() {
+        tracing::info!("No AMM subgraph clients are available, returning");
+        return Ok(());
+    }
 
     let latest_common_block =
         fetch_latest_common_indexed_block_across_amms(params.amm_subgraph_clients.clone())
