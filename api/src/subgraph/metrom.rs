@@ -2,12 +2,9 @@ use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    traits::ToPrimitive,
     types::{Address, BigUint, Bytes, Bytes32, NaiveDateTimeFromBigUintError},
 };
 use thiserror::Error;
-
-use crate::utils::{humanize_token_amount, HumanizeTokenAmountError};
 
 use super::{metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
@@ -17,7 +14,6 @@ use super::{metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT
 #[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
 pub struct SubgraphToken {
     pub id: Address,
-    pub decimals: BigUint,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -35,7 +31,7 @@ struct WhitelistedRewardTokenQuery {
 
 pub struct SubgraphWhitelistedRewardToken {
     pub token_address: Address,
-    pub minimum_rate: f64,
+    pub minimum_rate: BigUint,
 }
 
 // activity query structs
@@ -139,10 +135,6 @@ struct CampaignIdsByOwnerQuery {
 pub enum FetchWhitelistedRewardTokensError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
-    #[error("An error occurred when converting decimals {0} to u32")]
-    ConvertDecimals(BigUint),
-    #[error("An error occurred when humanizing a whitelisted reward token rate")]
-    HumanizeRate(#[source] HumanizeTokenAmountError),
 }
 
 #[derive(Error, Debug)]
@@ -183,16 +175,9 @@ impl MetromSubgraphClient {
 
         let mut whitelisted_reward_tokens = vec![];
         for data in response.into_iter() {
-            let decimals = data.token.decimals.clone().to_u32().ok_or(
-                FetchWhitelistedRewardTokensError::ConvertDecimals(data.token.decimals),
-            )?;
-
-            let minimum_rate = humanize_token_amount(data.minimum_rate, decimals)
-                .map_err(FetchWhitelistedRewardTokensError::HumanizeRate)?;
-
             whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
                 token_address: data.token.id,
-                minimum_rate,
+                minimum_rate: data.minimum_rate,
             });
         }
 

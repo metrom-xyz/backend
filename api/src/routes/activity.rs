@@ -8,7 +8,6 @@ use crate::{
     error::{ApiError, GetActivityError},
     subgraph::ActivityPayload as SubgraphActivityPayload,
     types::{CallContext, Token},
-    utils::humanize_token_amount,
 };
 
 #[derive(Deserialize)]
@@ -29,7 +28,7 @@ pub struct Transaction {
 #[serde(rename_all = "camelCase")]
 pub struct ClaimReward {
     pub token: Token,
-    pub amount: f64,
+    pub amount: BigUint,
     pub receiver: Address,
 }
 
@@ -118,18 +117,9 @@ pub async fn get_activity(
                         ))?
                         .clone();
 
-                    let amount = humanize_token_amount(claim_reward.amount, token.decimals)
-                        .map_err(|err| {
-                            ApiError::GetActivity(
-                                query.address,
-                                query.chain_id.clone(),
-                                GetActivityError::HumanizeTokenAmount(err),
-                            )
-                        })?;
-
                     ActivityPayload::ClaimReward(ClaimReward {
                         token,
-                        amount,
+                        amount: claim_reward.amount,
                         receiver: claim_reward.receiver,
                     })
                 }

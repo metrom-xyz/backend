@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use metrom_commons::types::{Address, BigUint};
+use metrom_commons::types::{Address, BigDecimal, BigUint};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -21,9 +21,9 @@ pub struct WhitelistedRewardToken {
     pub address: Address,
     pub symbol: String,
     pub name: String,
-    pub decimals: u32,
-    pub price: f64,
-    pub minimum_rate: f64,
+    pub decimals: BigUint,
+    pub price: BigDecimal,
+    pub minimum_rate: BigUint,
 }
 
 #[derive(Serialize)]
