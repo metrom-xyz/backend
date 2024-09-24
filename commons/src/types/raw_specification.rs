@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use super::Address;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "kebab-case")]
 #[serde(tag = "metric")]
 pub enum KpiGoal {
+    #[serde(rename_all = "camelCase")]
     RangePoolTvl {
         lower_usd_target: f64,
         upper_usd_target: f64,
