@@ -1,3 +1,4 @@
+mod commons;
 mod db;
 mod error;
 mod routes;
