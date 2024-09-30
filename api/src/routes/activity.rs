@@ -10,7 +10,7 @@ use crate::{
     types::{CallContext, Token},
 };
 
-const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 60 * 24 * 7; // 1 week
+const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
