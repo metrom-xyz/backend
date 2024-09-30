@@ -5,16 +5,20 @@ use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
-    error::{ApiError, GetActivityError},
-    subgraph::ActivityPayload as SubgraphActivityPayload,
+    error::{ApiError, GetActivitiesError},
+    subgraph::ActivitiesPayload as SubgraphActivitiesPayload,
     types::{CallContext, Token},
 };
 
+const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GetActivityQuery {
+pub struct GetActivitiesQuery {
     pub chain_id: BigUint,
     pub address: Address,
+    pub from: i32,
+    pub to: i32,
 }
 
 #[derive(Serialize)]
@@ -33,41 +37,75 @@ pub struct ClaimReward {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
-pub enum ActivityPayload {
+pub enum ActivitiesPayload {
+    #[serde(rename_all = "camelCase")]
     ClaimReward(ClaimReward),
+    #[serde(rename_all = "camelCase")]
     CreateCampaign { id: Bytes32 },
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Activity {
+pub struct Activities {
     pub transaction: Transaction,
-    pub payload: ActivityPayload,
+    pub payload: ActivitiesPayload,
 }
 
-pub async fn get_activity(
+pub async fn get_activities(
     call_context: CallContext,
-    query: GetActivityQuery,
+    query: GetActivitiesQuery,
 ) -> Result<impl Reply, Rejection> {
     let subgraph_client = call_context
         .metrom_subgraph_clients
         .get(&query.chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetActivity(
+        .ok_or(warp::reject::custom(ApiError::GetActivities(
             query.address,
             query.chain_id.clone(),
-            GetActivityError::SubgraphClient,
+            GetActivitiesError::SubgraphClient,
         )))?;
 
+    if query.to <= query.from {
+        return Err(warp::reject::custom(ApiError::GetActivities(
+            query.address,
+            query.chain_id.clone(),
+            GetActivitiesError::InvalidTimeRange(query.to, query.from),
+        )));
+    }
+
+    let range = query.to - query.from;
+    if range > MAX_TIME_RANGE_SECONDS {
+        return Err(warp::reject::custom(ApiError::GetActivities(
+            query.address,
+            query.chain_id.clone(),
+            GetActivitiesError::TimeRangeTooLarge(range, MAX_TIME_RANGE_SECONDS),
+        )));
+    }
+
+    let from: BigUint = query.from.try_into().map_err(|err| {
+        warp::reject::custom(ApiError::GetActivities(
+            query.address,
+            query.chain_id.clone(),
+            GetActivitiesError::ConvertTimestamp(err),
+        ))
+    })?;
+    let to: BigUint = query.to.try_into().map_err(|err| {
+        warp::reject::custom(ApiError::GetActivities(
+            query.address,
+            query.chain_id.clone(),
+            GetActivitiesError::ConvertTimestamp(err),
+        ))
+    })?;
+
     let mut raw_activities = subgraph_client
-        .fetch_activity(query.address)
+        .fetch_activities(query.address, from, to)
         .await
         .map_err(|err| {
-            ApiError::GetActivity(
+            ApiError::GetActivities(
                 query.address,
                 query.chain_id.clone(),
-                GetActivityError::FetchActivity(err),
+                GetActivitiesError::FetchActivities(err),
             )
         })?;
 
@@ -76,8 +114,10 @@ pub async fn get_activity(
     let token_addresses =
         raw_activities
             .iter()
-            .fold(HashSet::new(), |mut token_addresses, raw_activity| {
-                if let SubgraphActivityPayload::ClaimReward(claim_reward) = &raw_activity.payload {
+            .fold(HashSet::new(), |mut token_addresses, raw_activities| {
+                if let SubgraphActivitiesPayload::ClaimReward(claim_reward) =
+                    &raw_activities.payload
+                {
                     token_addresses.insert(claim_reward.token_address);
                 }
                 token_addresses
@@ -88,47 +128,47 @@ pub async fn get_activity(
         .get_unpriced_token_infos(&query.chain_id, token_addresses)
         .await
         .map_err(|err| {
-            ApiError::GetActivity(
+            ApiError::GetActivities(
                 query.address,
                 query.chain_id.clone(),
-                GetActivityError::GetUnpricedTokenInfo(err),
+                GetActivitiesError::GetUnpricedTokenInfo(err),
             )
         })?;
 
     // sort activities by timestamp + log index desc
-    // (this info is encoded in the activity's id)
+    // (this info is encoded in the activities's id)
     raw_activities.sort_by(|a, b| b.id.cmp(&a.id));
 
-    let mut activity = vec![];
-    for raw_activity in raw_activities.into_iter() {
-        activity.push(Activity {
+    let mut activities = vec![];
+    for raw_activities in raw_activities.into_iter() {
+        activities.push(Activities {
             transaction: Transaction {
-                hash: raw_activity.transaction.hash,
-                timestamp: raw_activity.transaction.timestamp.and_utc().timestamp() as u32,
+                hash: raw_activities.transaction.hash,
+                timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as u32,
             },
-            payload: match raw_activity.payload {
-                SubgraphActivityPayload::ClaimReward(claim_reward) => {
+            payload: match raw_activities.payload {
+                SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
                     let token = unpriced_token_infos
                         .get(&claim_reward.token_address)
-                        .ok_or(ApiError::GetActivity(
+                        .ok_or(ApiError::GetActivities(
                             query.address,
                             query.chain_id.clone(),
-                            GetActivityError::NoUnpricedTokenInfo,
+                            GetActivitiesError::NoUnpricedTokenInfo,
                         ))?
                         .clone();
 
-                    ActivityPayload::ClaimReward(ClaimReward {
+                    ActivitiesPayload::ClaimReward(ClaimReward {
                         token,
                         amount: claim_reward.amount,
                         receiver: claim_reward.receiver,
                     })
                 }
-                SubgraphActivityPayload::CreateCampaign(campaign_id) => {
-                    ActivityPayload::CreateCampaign { id: campaign_id }
+                SubgraphActivitiesPayload::CreateCampaign(campaign_id) => {
+                    ActivitiesPayload::CreateCampaign { id: campaign_id }
                 }
             },
         })
     }
 
-    Ok(warp::reply::json(&activity))
+    Ok(warp::reply::json(&activities))
 }

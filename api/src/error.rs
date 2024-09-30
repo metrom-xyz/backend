@@ -1,6 +1,6 @@
 use std::convert::Infallible;
 
-use metrom_commons::types::{Address, BigUint, Bytes32};
+use metrom_commons::types::{Address, BigUint, BigUintFromI32Error, Bytes32};
 use serde::Serialize;
 use thiserror::Error;
 use warp::{
@@ -15,16 +15,22 @@ use crate::{
         GetPricedTokenInfosError, GetUnpricedTokenInfosError,
     },
     subgraph::{
-        FetchActivityError, FetchCampaignIdsByOwnerError, FetchWhitelistedRewardTokensError,
+        FetchActivitiesError, FetchCampaignIdsByOwnerError, FetchWhitelistedRewardTokensError,
     },
 };
 
 #[derive(Error, Debug)]
-pub enum GetActivityError {
+pub enum GetActivitiesError {
     #[error("Could not find Metrom subgraph client")]
     SubgraphClient,
+    #[error("Invalid time range passed: to ({0}) is less than or equal to from ({1})")]
+    InvalidTimeRange(i32, i32),
+    #[error("The passed time range is too large: {0} > {1}")]
+    TimeRangeTooLarge(i32, i32),
+    #[error("Could not convert timestamp to BigUint")]
+    ConvertTimestamp(#[source] BigUintFromI32Error),
     #[error("Could not fetch activity from subgraph")]
-    FetchActivity(#[source] FetchActivityError),
+    FetchActivities(#[source] FetchActivitiesError),
     #[error("Could not fetch unpriced token info from database")]
     GetUnpricedTokenInfo(#[source] GetUnpricedTokenInfosError),
     #[error("Could not find unpriced token info in map")]
@@ -58,7 +64,7 @@ pub enum GetWhitelistedRewardTokensError {
 #[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
-    GetActivity(Address, BigUint, #[source] GetActivityError),
+    GetActivities(Address, BigUint, #[source] GetActivitiesError),
     #[error("Could not get campaigns")]
     GetCampaigns(#[source] GetCampaignsError),
     #[error("Could not get campaign with id {0} in chain with id {1}")]

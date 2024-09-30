@@ -17,7 +17,7 @@ pub use address::Address;
 pub use bigint::{BigInt, BigIntFromSqlError, BI_0, BI_1};
 
 pub use biguint::{
-    BigUint, BigUintFromBigIntError, BigUintFromSqlError, BigUintToSqlError,
+    BigUint, BigUintFromBigIntError, BigUintFromI32Error, BigUintFromSqlError, BigUintToSqlError,
     NaiveDateTimeFromBigUintError, BU_0, BU_1,
 };
 

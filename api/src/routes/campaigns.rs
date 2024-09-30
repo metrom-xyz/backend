@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
+    commons::SCALE_2,
     error::{ApiError, GetCampaignsError},
     types::{CallContext, CampaignInfo, Token},
 };
@@ -171,22 +172,13 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
         BU_0.clone()
     };
 
-    let mut all_rewards_usd_value = Some(BD_0.clone());
     let mut remaining_rewards_usd_value = Some(BD_0.clone());
     let mut rewards_with_remaning = vec![];
     for reward in campaign_info.rewards.into_iter() {
         let remaining_amount =
             reward.amount.clone() * remaining_duration.clone() / full_duration.clone();
 
-        let reward_amount: BigDecimal = reward.amount.clone().into();
         if let Some(usd_price) = reward.usd_price.clone() {
-            if let Some(previous_all_rewards_usd_value) = all_rewards_usd_value {
-                all_rewards_usd_value =
-                    Some(previous_all_rewards_usd_value + (reward_amount * usd_price.clone()));
-            } else {
-                all_rewards_usd_value = None;
-            }
-
             if let Some(previous_remaining_rewards_usd_value) = remaining_rewards_usd_value {
                 let remaining_amount: BigDecimal = remaining_amount.clone().into();
                 remaining_rewards_usd_value =
@@ -207,17 +199,11 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
         });
     }
 
-    let (pool_tvl, remaining_rewards_tvl_ratio) = if let Some(pool_tvl) = campaign_info.pool.tvl {
-        if let Some(remaining_rewards_usd_value) = remaining_rewards_usd_value {
-            (
-                Some(pool_tvl.clone()),
-                Some(remaining_rewards_usd_value / pool_tvl),
-            )
-        } else {
-            (Some(pool_tvl), None)
-        }
+    let remaining_rewards_tvl_ratio = if let Some(pool_tvl) = &campaign_info.pool.tvl {
+        remaining_rewards_usd_value
+            .map(|remaining_rewards_usd_value| remaining_rewards_usd_value / pool_tvl.clone())
     } else {
-        (None, None)
+        None
     };
 
     let apr = if let Some(remaining_rewards_tvl_ratio) = remaining_rewards_tvl_ratio {
@@ -228,7 +214,7 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
             let year_multiplier = BD_SECONDS_IN_YEAR.clone() / remaining_duration;
             let apr = remaining_rewards_tvl_ratio * year_multiplier * BD_100.clone();
             if !apr.is_zero() {
-                Some(apr)
+                Some(apr.with_scale(SCALE_2))
             } else {
                 None
             }
@@ -260,7 +246,7 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
                 decimals: campaign_info.pool.token1.decimals,
             },
             fee: campaign_info.pool.fee,
-            tvl: pool_tvl,
+            tvl: campaign_info.pool.tvl,
         },
         specification: campaign_info.specification,
         rewards: rewards_with_remaning,

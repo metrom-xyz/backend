@@ -85,7 +85,6 @@ pub struct CampaignInfo {
 pub struct ClaimInfo {
     pub chain_id: BigUint,
     pub campaign_id: Bytes32,
-    pub account: Address,
     pub token: Token,
     pub amount: BigUint,
     pub proof: Vec<Bytes32>,

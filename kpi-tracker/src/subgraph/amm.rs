@@ -1,11 +1,11 @@
 use std::sync::LazyLock;
 
-use chrono::NaiveDateTime;
+use chrono::DateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
     traits::ToPrimitive,
-    types::{Address, BigDecimal, BigUint, LightBlock, NaiveDateTimeFromBigUintError},
+    types::{Address, BigDecimal, BigUint, BigUintFromI32Error, LightBlock},
 };
 use thiserror::Error;
 
@@ -20,26 +20,22 @@ static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDecimal>
 // get currently indexed block query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "IndexedBlock")]
+#[cynic(schema = "amm-subgraph", graphql_type = "_Block_")]
 pub struct IndexedBlock {
-    pub number: BigUint,
-    pub timestamp: BigUint,
-}
-
-#[derive(QueryVariables, Debug)]
-struct IndexedBlockVariables {
-    id: cynic::Id,
+    pub number: i32,
+    pub timestamp: Option<i32>,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "amm-subgraph",
-    graphql_type = "Query",
-    variables = "IndexedBlockVariables"
-)]
+#[cynic(schema = "amm-subgraph", graphql_type = "_Meta_")]
+pub struct Meta {
+    pub block: IndexedBlock,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "amm-subgraph", graphql_type = "Query")]
 struct IndexedBlockQuery {
-    #[arguments(id: $id)]
-    indexed_block: Option<IndexedBlock>,
+    _meta: Option<Meta>,
 }
 
 // get pools at block query structs
@@ -95,11 +91,13 @@ pub enum FetchLatestIndexedBlockError {
     #[error("Cannot fetch subgraph indexing block")]
     Query(#[source] SubgraphQueryError),
     #[error("No indexed block object found")]
-    NoIndexedBlock,
+    NoMeta,
     #[error("No block timestamp is present in indexed block response")]
     NoBlockTimestamp,
-    #[error("Could not convert timestamp {0} to NaiveDateTime")]
-    ConvertTimestamp(BigUint, #[source] NaiveDateTimeFromBigUintError),
+    #[error("Could not convert indexed block timestamp {0} to NaiveDateTime")]
+    ConvertTimestamp(i32),
+    #[error("Could not convert indexed block number")]
+    ConvertNumber(#[source] BigUintFromI32Error),
 }
 
 #[derive(Error, Debug)]
@@ -134,20 +132,24 @@ impl AmmSubgraphClient {
     ) -> Result<LightBlock, FetchLatestIndexedBlockError> {
         let block = self
             .inner
-            .query(IndexedBlockQuery::build(IndexedBlockVariables {
-                id: "0x01".into(),
-            }))
+            .query(IndexedBlockQuery::build(()))
             .await
             .map_err(FetchLatestIndexedBlockError::Query)?
-            .indexed_block
-            .ok_or(FetchLatestIndexedBlockError::NoIndexedBlock)?;
+            ._meta
+            .ok_or(FetchLatestIndexedBlockError::NoMeta)?
+            .block;
 
-        let timestamp: NaiveDateTime =
-            block.timestamp.clone().try_into().map_err(|err| {
-                FetchLatestIndexedBlockError::ConvertTimestamp(block.timestamp, err)
-            })?;
+        let timestamp = block
+            .timestamp
+            .ok_or(FetchLatestIndexedBlockError::NoBlockTimestamp)?;
+        let timestamp = DateTime::from_timestamp(timestamp as i64, 0)
+            .ok_or(FetchLatestIndexedBlockError::ConvertTimestamp(timestamp))?
+            .naive_utc();
         Ok(LightBlock {
-            number: block.number,
+            number: block
+                .number
+                .try_into()
+                .map_err(FetchLatestIndexedBlockError::ConvertNumber)?,
             timestamp,
         })
     }

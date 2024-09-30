@@ -30,9 +30,12 @@ use native_tls::{Certificate, TlsConnector};
 use postgres_native_tls::MakeTlsConnector;
 use thiserror::Error;
 
-use crate::types::{
-    CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, PricedTokenInfo,
-    RewardWithUsdPrice, Token,
+use crate::{
+    commons::{SCALE_2, SCALE_4},
+    types::{
+        CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, PricedTokenInfo,
+        RewardWithUsdPrice, Token,
+    },
 };
 
 #[derive(Error, Debug)]
@@ -318,8 +321,8 @@ impl Db {
         for raw_pool_info in raw_pool_infos.into_iter() {
             pool_infos.push(PoolInfo {
                 address: raw_pool_info.address,
-                fee: raw_pool_info.fee,
-                tvl: raw_pool_info.tvl,
+                fee: raw_pool_info.fee.with_scale(SCALE_4),
+                tvl: raw_pool_info.tvl.with_scale(SCALE_2),
                 token0: Token {
                     address: raw_pool_info.token0_address,
                     symbol: raw_pool_info.token0_symbol,
@@ -608,7 +611,6 @@ impl Db {
             claim_infos.push(ClaimInfo {
                 chain_id: claim.chain_id,
                 campaign_id: claim.campaign_id,
-                account: claim.account,
                 token: Token {
                     address: token.address,
                     symbol: token.symbol,
@@ -746,8 +748,10 @@ pub fn process_raw_campaigns(
                         name: raw_campaign_info.token1_name,
                         decimals: raw_campaign_info.token1_decimals,
                     },
-                    fee: raw_campaign_info.pool_fee,
-                    tvl: raw_campaign_info.pool_usd_tvl,
+                    fee: raw_campaign_info.pool_fee.with_scale(SCALE_4),
+                    tvl: raw_campaign_info
+                        .pool_usd_tvl
+                        .map(|tvl| tvl.with_scale(SCALE_2)),
                 },
                 specification: raw_campaign_info.specification,
                 rewards: vec![],
@@ -759,7 +763,9 @@ pub fn process_raw_campaigns(
             name: raw_campaign_info.reward_name,
             decimals: raw_campaign_info.reward_decimals,
             amount: raw_campaign_info.reward_amount,
-            usd_price: raw_campaign_info.reward_usd_price,
+            usd_price: raw_campaign_info
+                .reward_usd_price
+                .map(|tvl| tvl.with_scale(SCALE_2)),
         });
     }
 

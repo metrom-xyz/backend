@@ -123,6 +123,22 @@ impl From<U256> for BigUint {
 }
 
 #[derive(Error, Debug)]
+pub enum BigUintFromI32Error {
+    #[error("The number {0} is negative")]
+    Negative(i32),
+}
+
+impl TryFrom<i32> for BigUint {
+    type Error = BigUintFromI32Error;
+
+    fn try_from(value: i32) -> Result<Self, Self::Error> {
+        Ok(Self(
+            NumBigUint::from_i32(value).ok_or(BigUintFromI32Error::Negative(value))?,
+        ))
+    }
+}
+
+#[derive(Error, Debug)]
 pub enum U256FromBigUntError {
     #[error("The number is too large")]
     TooLarge,
