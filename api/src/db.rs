@@ -608,7 +608,6 @@ impl Db {
             claim_infos.push(ClaimInfo {
                 chain_id: claim.chain_id,
                 campaign_id: claim.campaign_id,
-                account: claim.account,
                 token: Token {
                     address: token.address,
                     symbol: token.symbol,
