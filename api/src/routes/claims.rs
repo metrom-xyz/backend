@@ -1,21 +1,12 @@
 use metrom_commons::types::Address;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use warp::{Rejection, Reply};
 
-use crate::{
-    error::ApiError,
-    types::{CallContext, ClaimInfo},
-};
+use crate::{error::ApiError, types::CallContext};
 
 #[derive(Deserialize)]
 pub struct GetClaimsQuery {
     pub address: Address,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Response {
-    pub claims: Vec<ClaimInfo>,
 }
 
 pub async fn get_claims(
@@ -28,5 +19,5 @@ pub async fn get_claims(
         .await
         .map_err(|err| warp::reject::custom(ApiError::GetClaims(query.address, err)))?;
 
-    Ok(warp::reply::json(&Response { claims }))
+    Ok(warp::reply::json(&claims))
 }
