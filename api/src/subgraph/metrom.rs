@@ -6,7 +6,7 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use super::{metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
+use super::{metrom_subgraph_schema::{self as schema}, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 // whitelisted reward tokens query structs
 
@@ -74,20 +74,46 @@ struct SubgraphCreateCampaignEvent {
 }
 
 #[derive(QueryVariables, Debug)]
-pub struct ActivityVariables {
+pub struct ActivitiesVariables {
     address: Option<Address>,
+    from: Option<BigUint>,
+    to: Option<BigUint>,
+    last_id: Option<Bytes>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "metrom-subgraph",
     graphql_type = "Query",
-    variables = "ActivityVariables"
+    variables = "ActivitiesVariables"
 )]
-struct ActivityQuery {
-    #[arguments(first: 50, where: { transaction_: { from: $address } })]
+struct ClaimRewardActivitiesQuery {
+    #[arguments(where: { 
+        id_gt: $last_id,
+        transaction_: {
+            from: $address,
+            timestamp_gte: $from,
+            timestamp_lt: $to
+        }
+    })]
     claim_reward_events: Vec<SubgraphClaimRewardEvent>,
-    #[arguments(first: 50, where: { transaction_: { from: $address } })]
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "ActivitiesVariables"
+)]
+struct CreateCampaignActivitiesQuery {
+    #[arguments(where: { 
+        id_gt: $last_id,
+        transaction_: {
+            from: $address,
+            timestamp_gte: $from,
+            timestamp_lt: $to
+        }
+    })]
     create_campaign_events: Vec<SubgraphCreateCampaignEvent>,
 }
 
@@ -102,15 +128,15 @@ pub struct ClaimReward {
     pub receiver: Address,
 }
 
-pub enum ActivityPayload {
+pub enum ActivitiesPayload {
     ClaimReward(ClaimReward),
     CreateCampaign(Bytes32),
 }
 
-pub struct Activity {
+pub struct Activities {
     pub id: Bytes,
     pub transaction: Transaction,
-    pub payload: ActivityPayload,
+    pub payload: ActivitiesPayload,
 }
 
 // campaigns owned by address
@@ -138,7 +164,7 @@ pub enum FetchWhitelistedRewardTokensError {
 }
 
 #[derive(Error, Debug)]
-pub enum FetchActivityError {
+pub enum FetchActivitiesError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("An error occurred when converting timestamp to NaiveDateTime")]
@@ -185,62 +211,105 @@ impl MetromSubgraphClient {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn fetch_activity(
+    pub async fn fetch_activities(
         &self,
         address: Address,
-    ) -> Result<Vec<Activity>, FetchActivityError> {
-        let response = self
-            .0
-            .query(ActivityQuery::build(ActivityVariables {
-                address: Some(address),
-            }))
-            .await
-            .map_err(FetchActivityError::Query)?;
-
+        from: BigUint,
+        to: BigUint,
+    ) -> Result<Vec<Activities>, FetchActivitiesError> {
+        let mut last_id = Bytes::empty();
         let mut activities = vec![];
 
-        for claim_reward_event in response.claim_reward_events.into_iter() {
-            let timestamp: NaiveDateTime = claim_reward_event
-                .transaction
-                .timestamp
-                .try_into()
-                .map_err(FetchActivityError::ConvertTimestamp)?;
+        loop {
+            let claim_reward_events = self
+                .0
+                .query(ClaimRewardActivitiesQuery::build(ActivitiesVariables {
+                    address: Some(address),
+                    from: Some(from.clone()),
+                    to: Some(to.clone()),
+                    last_id: Some(last_id),
+                }))
+                .await
+                .map_err(FetchActivitiesError::Query)?.claim_reward_events;
 
-            let transaction = Transaction {
-                hash: claim_reward_event.transaction.id,
-                timestamp,
+            last_id = if claim_reward_events.len() < SUBGRAPH_PAGE_SIZE as usize {
+                Bytes::empty()
+            } else {
+                claim_reward_events.last().unwrap().id.clone()
             };
 
-            activities.push(Activity {
-                id: claim_reward_event.id,
-                transaction,
-                payload: ActivityPayload::ClaimReward(ClaimReward {
-                    token_address: claim_reward_event.token.id,
-                    amount: claim_reward_event.amount,
-                    receiver: claim_reward_event.receiver,
-                }),
-            });
+            for claim_reward_event in claim_reward_events.into_iter() {
+                let timestamp: NaiveDateTime = claim_reward_event
+                    .transaction
+                    .timestamp
+                    .try_into()
+                    .map_err(FetchActivitiesError::ConvertTimestamp)?;
+
+                let transaction = Transaction {
+                    hash: claim_reward_event.transaction.id,
+                    timestamp,
+                };
+
+                activities.push(Activities {
+                    id: claim_reward_event.id,
+                    transaction,
+                    payload: ActivitiesPayload::ClaimReward(ClaimReward {
+                        token_address: claim_reward_event.token.id,
+                        amount: claim_reward_event.amount,
+                        receiver: claim_reward_event.receiver,
+                    }),
+                });
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
         }
 
-        for create_campaign_event in response.create_campaign_events.into_iter() {
-            let timestamp: NaiveDateTime = create_campaign_event
-                .transaction
-                .timestamp
-                .try_into()
-                .map_err(FetchActivityError::ConvertTimestamp)?;
+        let mut last_id = Bytes::empty();
+        
+        loop {
+            let create_campaign_events = self
+                .0
+                .query(CreateCampaignActivitiesQuery::build(ActivitiesVariables {
+                    address: Some(address),
+                    from: Some(from.clone()),
+                    to: Some(to.clone()),
+                    last_id: Some(last_id),
+                }))
+                .await
+                .map_err(FetchActivitiesError::Query)?.create_campaign_events;
 
-            let transaction = Transaction {
-                hash: create_campaign_event.transaction.id,
-                timestamp,
+            last_id = if create_campaign_events.len() < SUBGRAPH_PAGE_SIZE as usize {
+                Bytes::empty()
+            } else {
+                create_campaign_events.last().unwrap().id.clone()
             };
 
-            activities.push(Activity {
-                id: create_campaign_event.id,
-                transaction,
-                payload: ActivityPayload::CreateCampaign(create_campaign_event.campaign.id),
-            });
-        }
+            for create_campaign_event in create_campaign_events.into_iter() {
+                let timestamp: NaiveDateTime = create_campaign_event
+                    .transaction
+                    .timestamp
+                    .try_into()
+                    .map_err(FetchActivitiesError::ConvertTimestamp)?;
+    
+                let transaction = Transaction {
+                    hash: create_campaign_event.transaction.id,
+                    timestamp,
+                };
+    
+                activities.push(Activities {
+                    id: create_campaign_event.id,
+                    transaction,
+                    payload: ActivitiesPayload::CreateCampaign(create_campaign_event.campaign.id),
+                });
+            }
 
+            if last_id.is_empty() {
+                break;
+            }
+        }
+        
         Ok(activities)
     }
 
