@@ -200,11 +200,8 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
     }
 
     let remaining_rewards_tvl_ratio = if let Some(pool_tvl) = &campaign_info.pool.tvl {
-        if let Some(remaining_rewards_usd_value) = remaining_rewards_usd_value {
-            Some(remaining_rewards_usd_value / pool_tvl.clone())
-        } else {
-            None
-        }
+        remaining_rewards_usd_value
+            .map(|remaining_rewards_usd_value| remaining_rewards_usd_value / pool_tvl.clone())
     } else {
         None
     };
