@@ -562,7 +562,7 @@ checksum = "10f00e1f6e58a40e807377c75c6a7f97bf9044fab57816f2414e6f5f4499d7b8"
 
 [[package]]
 name = "api"
-version = "1.0.0-rc.13"
+version = "1.0.0-rc.14"
 dependencies = [
  "chrono",
  "cynic",
@@ -2921,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "kpi-tracker"
-version = "1.0.0-rc.11"
+version = "1.0.0-rc.12"
 dependencies = [
  "chrono",
  "cron",
