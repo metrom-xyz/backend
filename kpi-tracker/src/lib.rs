@@ -6,6 +6,7 @@ mod tasks;
 use std::sync::Arc;
 use std::{env, fs::File, path::PathBuf};
 
+use alloy::providers::ProviderBuilder;
 use db::Db;
 use futures::FutureExt;
 use metrom_commons::clients::defillama::DefiLlamaClient;
@@ -69,6 +70,13 @@ pub async fn start() {
 
     let defillama_client = DefiLlamaClient::new().expect("Could not build DefiLlama client");
 
+    let rpc_url: reqwest::Url = config
+        .rpc_url
+        .clone()
+        .parse()
+        .unwrap_or_else(|err| panic!("Could not parse RPC URL: {err:?}"));
+    let rpc_provider = Arc::new(ProviderBuilder::new().on_http(rpc_url.clone()));
+
     let mut amm_subgraph_clients = vec![];
     for (slug, config) in config.amms.into_iter() {
         amm_subgraph_clients.push(
@@ -88,6 +96,7 @@ pub async fn start() {
         UpdateParams {
             chain_id: config.chain_id.clone(),
             db,
+            rpc_provider,
             min_base_token_liquidity_usd: config.min_base_token_liquidity_usd,
             max_measurements_range_seconds: config.max_measurements_range_seconds as i32,
             base_tokens: Arc::new(config.base_tokens),

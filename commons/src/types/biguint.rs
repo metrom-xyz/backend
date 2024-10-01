@@ -77,6 +77,12 @@ impl From<i64> for BigUint {
     }
 }
 
+impl From<u64> for BigUint {
+    fn from(value: u64) -> Self {
+        Self(NumBigUint::from_u64(value).unwrap())
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum NaiveDateTimeFromBigUintError {
     #[error("Could not convert timestamp {0} to i64")]

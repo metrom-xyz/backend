@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use alloy::providers::ReqwestProvider;
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::{
     clients::defillama::DefiLlamaClient,
@@ -38,6 +39,7 @@ pub enum UpdateError {
 pub struct UpdateParams {
     pub chain_id: BigUint,
     pub db: Db,
+    pub rpc_provider: Arc<ReqwestProvider>,
     pub base_tokens: Arc<BaseTokens>,
     pub min_base_token_liquidity_usd: f64,
     pub max_measurements_range_seconds: i32,
@@ -52,10 +54,12 @@ pub async fn update(params: Arc<UpdateParams>) -> Result<(), UpdateError> {
         return Ok(());
     }
 
-    let latest_common_block =
-        fetch_latest_common_indexed_block_across_amms(params.amm_subgraph_clients.clone())
-            .await
-            .map_err(UpdateError::FetchLatestCommonBlockAcrossAmms)?;
+    let latest_common_block = fetch_latest_common_indexed_block_across_amms(
+        params.amm_subgraph_clients.clone(),
+        params.rpc_provider.clone(),
+    )
+    .await
+    .map_err(UpdateError::FetchLatestCommonBlockAcrossAmms)?;
 
     let checkpoint = params
         .db
@@ -110,10 +114,11 @@ pub enum FetchLatestCommonIndexedBlockAcrossAmmsError {
 
 async fn fetch_latest_common_indexed_block_across_amms(
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    rpc_provider: Arc<ReqwestProvider>,
 ) -> Result<LightBlock, FetchLatestCommonIndexedBlockAcrossAmmsError> {
     let mut futures = amm_subgraph_clients
         .iter()
-        .map(|client| client.fetch_latest_indexed_block())
+        .map(|client| client.fetch_latest_indexed_block(rpc_provider.clone()))
         .collect::<FuturesUnordered<_>>();
 
     let mut latest_common_indexed_block: Option<LightBlock> = None;

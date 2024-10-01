@@ -1,5 +1,11 @@
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
+use alloy::{
+    eips::{BlockId, BlockNumberOrTag},
+    providers::{Provider, ReqwestProvider},
+    rpc::types::BlockTransactionsKind,
+    transports::{RpcError, TransportErrorKind},
+};
 use chrono::DateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -23,7 +29,6 @@ static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDecimal>
 #[cynic(schema = "amm-subgraph", graphql_type = "_Block_")]
 pub struct IndexedBlock {
     pub number: i32,
-    pub timestamp: Option<i32>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -92,10 +97,12 @@ pub enum FetchLatestIndexedBlockError {
     Query(#[source] SubgraphQueryError),
     #[error("No indexed block object found")]
     NoMeta,
-    #[error("No block timestamp is present in indexed block response")]
-    NoBlockTimestamp,
+    #[error("Error while fetching block with number {0}")]
+    FetchBlock(u64, #[source] RpcError<TransportErrorKind>),
+    #[error("No block with number {0} returned")]
+    NoBlock(u64),
     #[error("Could not convert indexed block timestamp {0} to NaiveDateTime")]
-    ConvertTimestamp(i32),
+    ConvertTimestamp(u64),
     #[error("Could not convert indexed block number")]
     ConvertNumber(#[source] BigUintFromI32Error),
 }
@@ -129,27 +136,35 @@ impl AmmSubgraphClient {
 
     pub async fn fetch_latest_indexed_block(
         &self,
+        rpc_provider: Arc<ReqwestProvider>,
     ) -> Result<LightBlock, FetchLatestIndexedBlockError> {
-        let block = self
+        let indexed_block_number = self
             .inner
             .query(IndexedBlockQuery::build(()))
             .await
             .map_err(FetchLatestIndexedBlockError::Query)?
             ._meta
             .ok_or(FetchLatestIndexedBlockError::NoMeta)?
-            .block;
+            .block
+            .number as u64;
 
-        let timestamp = block
-            .timestamp
-            .ok_or(FetchLatestIndexedBlockError::NoBlockTimestamp)?;
-        let timestamp = DateTime::from_timestamp(timestamp as i64, 0)
-            .ok_or(FetchLatestIndexedBlockError::ConvertTimestamp(timestamp))?
+        let block = rpc_provider
+            .get_block(
+                BlockId::Number(BlockNumberOrTag::Number(indexed_block_number)),
+                BlockTransactionsKind::Hashes,
+            )
+            .await
+            .map_err(|err| FetchLatestIndexedBlockError::FetchBlock(indexed_block_number, err))?
+            .ok_or(FetchLatestIndexedBlockError::NoBlock(indexed_block_number))?;
+
+        let timestamp = DateTime::from_timestamp(block.header.timestamp as i64, 0)
+            .ok_or(FetchLatestIndexedBlockError::ConvertTimestamp(
+                block.header.timestamp,
+            ))?
             .naive_utc();
+
         Ok(LightBlock {
-            number: block
-                .number
-                .try_into()
-                .map_err(FetchLatestIndexedBlockError::ConvertNumber)?,
+            number: indexed_block_number.into(),
             timestamp,
         })
     }
