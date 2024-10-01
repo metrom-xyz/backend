@@ -5,6 +5,7 @@ use warp::{Rejection, Reply};
 use crate::{error::ApiError, types::CallContext};
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GetClaimsQuery {
     pub user: Address,
     pub chain_id: Option<BigUint>,
