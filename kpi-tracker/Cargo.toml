@@ -4,6 +4,13 @@ version = "1.0.0-rc.12"
 edition = "2021"
 
 [dependencies]
+alloy = { version = "0.3.2", features = [
+    "rpc",
+    "rpc-types",
+    "eips",
+    "providers",
+    "transports",
+] }
 chrono = "0.4.38"
 cron = "0.12.1"
 cynic = "3.7.3"

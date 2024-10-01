@@ -32,6 +32,7 @@ pub struct Config {
     pub update_schedule: String,
     pub min_base_token_liquidity_usd: f64,
     pub max_measurements_range_seconds: u32,
+    pub rpc_url: String,
     pub amms: HashMap<String, AmmConfig>,
     pub base_tokens: BaseTokens,
 }

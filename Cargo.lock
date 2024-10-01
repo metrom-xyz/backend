@@ -2923,6 +2923,7 @@ dependencies = [
 name = "kpi-tracker"
 version = "1.0.0-rc.12"
 dependencies = [
+ "alloy",
  "chrono",
  "cron",
  "cynic",
