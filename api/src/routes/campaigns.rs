@@ -81,10 +81,11 @@ pub async fn get_campaigns(
             .metrom_subgraph_clients
             .iter()
             .filter(|(chain_id, _)| {
-                query
-                    .chain_id
-                    .clone()
-                    .is_none_or(|query_chain_id| query_chain_id == **chain_id)
+                if let Some(query_chain_id) = query.chain_id.clone() {
+                    query_chain_id == **chain_id
+                } else {
+                    true
+                }
             })
             .map(|(chain_id, subgraph)| {
                 subgraph.fetch_campaign_ids_by_owner(owner).map_ok(|ids| {
