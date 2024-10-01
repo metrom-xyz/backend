@@ -346,8 +346,8 @@ pub enum FetchInitialCampaignPositionsError {
 
 #[derive(Error, Debug)]
 pub enum FetchPoolUpdatesInRangeError {
-    #[error("Invalid time range given: to comes before from")]
-    InvalidRange,
+    #[error("Invalid time range given: {0} comes before or is the same as {1}")]
+    InvalidRange(NaiveDateTime, NaiveDateTime),
     #[error("Could not get pool token prices from {0} to {1} from the database")]
     GetPoolTokenPricesInRange(
         NaiveDateTime,
@@ -520,7 +520,7 @@ impl AmmSubgraphClient {
         specification: Option<&'a RawSpecification>,
     ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError> {
         if to <= from {
-            return Err(FetchPoolUpdatesInRangeError::InvalidRange);
+            return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
         }
 
         let pool = pool.encode_hex_with_prefix();
