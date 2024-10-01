@@ -25,6 +25,7 @@ pub static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDeci
 #[serde(rename_all = "camelCase")]
 pub struct GetCampaignsQuery {
     pub owner: Option<Address>,
+    pub chain_id: Option<BigUint>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -79,6 +80,12 @@ pub async fn get_campaigns(
         let mut futures = call_context
             .metrom_subgraph_clients
             .iter()
+            .filter(|(chain_id, _)| {
+                query
+                    .chain_id
+                    .clone()
+                    .is_none_or(|query_chain_id| query_chain_id == **chain_id)
+            })
             .map(|(chain_id, subgraph)| {
                 subgraph.fetch_campaign_ids_by_owner(owner).map_ok(|ids| {
                     ids.into_iter()
@@ -103,7 +110,7 @@ pub async fn get_campaigns(
         } else {
             call_context
                 .db
-                .get_campaign_infos(Some(filters), call_context.stale_measurements_limit)
+                .get_specific_campaign_infos(filters, call_context.stale_measurements_limit)
                 .await
                 .map_err(|err| {
                     warp::reject::custom(ApiError::GetCampaigns(
@@ -114,7 +121,7 @@ pub async fn get_campaigns(
     } else {
         call_context
             .db
-            .get_campaign_infos(None, call_context.stale_measurements_limit)
+            .get_campaign_infos(query.chain_id, call_context.stale_measurements_limit)
             .await
             .map_err(|err| {
                 warp::reject::custom(ApiError::GetCampaigns(

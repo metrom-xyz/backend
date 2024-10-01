@@ -343,7 +343,7 @@ impl Db {
 
     pub async fn get_campaign_infos(
         &self,
-        filters: Option<Vec<(BigUint, Bytes32)>>,
+        chain_id: Option<BigUint>,
         stale_measurements_limit: Duration,
     ) -> Result<Vec<CampaignInfo>, GetCampaignInfosError> {
         let mut connection = self
@@ -421,8 +421,8 @@ impl Db {
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                 AND c.id = s.campaign_id
             WHERE c.valid = true{}",
-            if filters.is_some() {
-                " AND (c.chain_id, c.id)     IN (SELECT UNNEST($3::numeric[]), UNNEST($4::bytea[]))"
+            if chain_id.is_some() {
+                " AND c.chain_id = $3"
             } else {
                 ""
             }
@@ -431,20 +431,116 @@ impl Db {
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
         .into_boxed();
 
-        if let Some(filters) = filters {
-            let (chain_ids, campaign_ids) = filters.into_iter().fold(
-                (vec![], vec![]),
-                |(mut chain_ids, mut campaign_ids), (chain_id, campaign_id)| {
-                    chain_ids.push(chain_id);
-                    campaign_ids.push(campaign_id);
-
-                    (chain_ids, campaign_ids)
-                },
-            );
-            query = query
-                .bind::<Array<Numeric>, _>(chain_ids)
-                .bind::<Array<Bytea>, _>(campaign_ids);
+        if let Some(chain_id) = chain_id {
+            query = query.bind::<Numeric, _>(chain_id);
         }
+
+        let raw_campaign_infos = query
+            .load::<RawCampaignInfo>(&mut connection)
+            .await
+            .map_err(GetCampaignInfosError::Fetch)?;
+
+        let campaigns = process_raw_campaigns(raw_campaign_infos);
+
+        Ok(campaigns.into_values().collect::<Vec<CampaignInfo>>())
+    }
+
+    pub async fn get_specific_campaign_infos(
+        &self,
+        filters: Vec<(BigUint, Bytes32)>,
+        stale_measurements_limit: Duration,
+    ) -> Result<Vec<CampaignInfo>, GetCampaignInfosError> {
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(GetCampaignInfosError::Connect)?;
+
+        let upper_timestamp_limit = Utc::now();
+        let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
+
+        let (chain_ids, campaign_ids) = filters.into_iter().fold(
+            (vec![], vec![]),
+            |(mut chain_ids, mut campaign_ids), (chain_id, campaign_id)| {
+                chain_ids.push(chain_id);
+                campaign_ids.push(campaign_id);
+
+                (chain_ids, campaign_ids)
+            },
+        );
+
+        let query = sql_query(
+            "WITH timed_price_measurements AS (
+                SELECT DISTINCT ON (chain_id, token_address) chain_id,
+                    token_address,
+                    price
+                FROM token_price_measurements
+                WHERE block_timestamp > $1
+                    AND block_timestamp <= $2
+                ORDER BY chain_id,
+                    token_address,
+                    block_timestamp DESC
+            ),
+            timed_tvl_measurements AS (
+                SELECT DISTINCT ON (chain_id, pool_address) chain_id,
+                    pool_address,
+                    tvl
+                FROM tvl_measurements
+                WHERE block_timestamp > $1
+                    AND block_timestamp <= $2
+                ORDER BY chain_id,
+                    pool_address,
+                    block_timestamp DESC
+            )
+            SELECT c.chain_id,
+                c.id,
+                c.from,
+                c.to,
+                c.created_at,
+                c.snapshotted_at,
+                p.address AS pool_address,
+                p.fee as pool_fee,
+                p.amm AS amm,
+                t0.address AS token0_address,
+                t0.symbol AS token0_symbol,
+                t0.name AS token0_name,
+                t0.decimals AS token0_decimals,
+                t1.address AS token1_address,
+                t1.symbol AS token1_symbol,
+                t1.name AS token1_name,
+                t1.decimals AS token1_decimals,
+                r.amount AS reward_amount,
+                rt.address AS reward_address,
+                rt.symbol AS reward_symbol,
+                rt.name AS reward_name,
+                rt.decimals AS reward_decimals,
+                tpm.price AS reward_usd_price,
+                ttm.tvl AS pool_usd_tvl,
+                s.body as specification
+            FROM campaigns c
+                JOIN pools p ON c.chain_id = p.chain_id
+                AND c.pool_address = p.address
+                JOIN tokens t0 ON p.chain_id = t0.chain_id
+                AND p.token0_address = t0.address
+                JOIN tokens t1 ON p.chain_id = t1.chain_id
+                AND p.token1_address = t1.address
+                JOIN rewards r ON r.chain_id = c.chain_id
+                AND c.id = r.campaign_id
+                JOIN tokens rt ON r.chain_id = rt.chain_id
+                AND r.token_address = rt.address
+                LEFT JOIN timed_price_measurements tpm ON r.chain_id = tpm.chain_id
+                AND r.token_address = tpm.token_address
+                LEFT JOIN timed_tvl_measurements ttm ON p.chain_id = ttm.chain_id
+                AND p.address = ttm.pool_address
+                LEFT JOIN specifications s ON c.chain_id = s.chain_id
+                AND c.id = s.campaign_id
+            WHERE c.valid = true
+                AND (c.chain_id, c.id) IN (SELECT UNNEST($3::numeric[]), UNNEST($4::bytea[]))",
+        )
+        .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
+        .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
+        .bind::<Array<Numeric>, _>(chain_ids)
+        .bind::<Array<Bytea>, _>(campaign_ids);
 
         let raw_campaign_infos = query
             .load::<RawCampaignInfo>(&mut connection)
