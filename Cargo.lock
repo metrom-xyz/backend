@@ -2921,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "kpi-tracker"
-version = "1.0.0-rc.12"
+version = "1.0.0-rc.13"
 dependencies = [
  "alloy",
  "chrono",
