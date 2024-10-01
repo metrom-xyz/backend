@@ -26,6 +26,7 @@ pub static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDeci
 pub struct GetCampaignsQuery {
     pub owner: Option<Address>,
     pub chain_id: Option<BigUint>,
+    pub amm: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -122,7 +123,11 @@ pub async fn get_campaigns(
     } else {
         call_context
             .db
-            .get_campaign_infos(query.chain_id, call_context.stale_measurements_limit)
+            .get_campaign_infos(
+                query.chain_id,
+                query.amm,
+                call_context.stale_measurements_limit,
+            )
             .await
             .map_err(|err| {
                 warp::reject::custom(ApiError::GetCampaigns(

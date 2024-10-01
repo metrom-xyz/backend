@@ -344,6 +344,7 @@ impl Db {
     pub async fn get_campaign_infos(
         &self,
         chain_id: Option<BigUint>,
+        amm: Option<String>,
         stale_measurements_limit: Duration,
     ) -> Result<Vec<CampaignInfo>, GetCampaignInfosError> {
         let mut connection = self
@@ -420,12 +421,13 @@ impl Db {
                 AND p.address = ttm.pool_address
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                 AND c.id = s.campaign_id
-            WHERE c.valid = true{}",
+            WHERE c.valid = true{}{}",
             if chain_id.is_some() {
                 " AND c.chain_id = $3"
             } else {
                 ""
-            }
+            },
+            if amm.is_some() { " AND p.amm = $4" } else { "" }
         ))
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
@@ -433,6 +435,10 @@ impl Db {
 
         if let Some(chain_id) = chain_id {
             query = query.bind::<Numeric, _>(chain_id);
+        }
+
+        if let Some(amm) = amm {
+            query = query.bind::<Text, _>(amm);
         }
 
         let raw_campaign_infos = query
