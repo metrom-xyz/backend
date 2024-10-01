@@ -21,7 +21,7 @@ use diesel_async::{
 };
 use futures::FutureExt;
 use metrom_commons::types::{
-    db_schema::{claims, merkle_trees, tokens},
+    db_schema::{campaigns, claims, merkle_trees, pools, tokens},
     raw_specification::RawSpecification,
     Address, BigDecimal, BigUint, Bytes32, Claim, GetMerkleProofError, MerkleTree,
     Token as DbToken,
@@ -344,6 +344,7 @@ impl Db {
     pub async fn get_campaign_infos(
         &self,
         chain_id: Option<BigUint>,
+        amm: Option<String>,
         stale_measurements_limit: Duration,
     ) -> Result<Vec<CampaignInfo>, GetCampaignInfosError> {
         let mut connection = self
@@ -420,12 +421,13 @@ impl Db {
                 AND p.address = ttm.pool_address
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                 AND c.id = s.campaign_id
-            WHERE c.valid = true{}",
+            WHERE c.valid = true{}{}",
             if chain_id.is_some() {
                 " AND c.chain_id = $3"
             } else {
                 ""
-            }
+            },
+            if amm.is_some() { " AND p.amm = $4" } else { "" }
         ))
         .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
         .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
@@ -433,6 +435,10 @@ impl Db {
 
         if let Some(chain_id) = chain_id {
             query = query.bind::<Numeric, _>(chain_id);
+        }
+
+        if let Some(amm) = amm {
+            query = query.bind::<Text, _>(amm);
         }
 
         let raw_campaign_infos = query
@@ -654,7 +660,9 @@ impl Db {
 
     pub async fn get_claim_infos(
         &self,
-        address: &Address,
+        user: Address,
+        chain_id: Option<&BigUint>,
+        amm: Option<&String>,
     ) -> Result<Vec<ClaimInfo>, GetClaimInfosError> {
         let mut connection = self
             .connection_pool
@@ -662,13 +670,34 @@ impl Db {
             .await
             .map_err(GetClaimInfosError::Connect)?;
 
-        let claims_and_tokens: Vec<(Claim, DbToken)> = claims::table
+        let mut query = claims::table
             .inner_join(
                 tokens::table.on(claims::chain_id
                     .eq(tokens::chain_id)
                     .and(claims::token_address.eq(tokens::address))),
             )
-            .filter(claims::account.eq(address))
+            .inner_join(
+                campaigns::table.on(claims::chain_id
+                    .eq(campaigns::chain_id)
+                    .and(claims::campaign_id.eq(campaigns::id))),
+            )
+            .inner_join(
+                pools::table.on(campaigns::chain_id
+                    .eq(pools::chain_id)
+                    .and(campaigns::pool_address.eq(pools::address))),
+            )
+            .filter(claims::account.eq(user))
+            .into_boxed();
+
+        if let Some(chain_id) = chain_id {
+            query = query.filter(claims::chain_id.eq(chain_id));
+        }
+
+        if let Some(amm) = amm {
+            query = query.filter(pools::amm.eq(amm));
+        }
+
+        let claims_and_tokens: Vec<(Claim, DbToken)> = query
             .select((Claim::as_select(), DbToken::as_select()))
             .load(&mut connection)
             .await

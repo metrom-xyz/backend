@@ -1,4 +1,4 @@
-use metrom_commons::types::Address;
+use metrom_commons::types::{Address, BigUint};
 use serde::Deserialize;
 use warp::{Rejection, Reply};
 
@@ -6,7 +6,9 @@ use crate::{error::ApiError, types::CallContext};
 
 #[derive(Deserialize)]
 pub struct GetClaimsQuery {
-    pub address: Address,
+    pub user: Address,
+    pub chain_id: Option<BigUint>,
+    pub amm: Option<String>,
 }
 
 pub async fn get_claims(
@@ -15,9 +17,16 @@ pub async fn get_claims(
 ) -> Result<impl Reply, Rejection> {
     let claims = call_context
         .db
-        .get_claim_infos(&query.address)
+        .get_claim_infos(query.user, query.chain_id.as_ref(), query.amm.as_ref())
         .await
-        .map_err(|err| warp::reject::custom(ApiError::GetClaims(query.address, err)))?;
+        .map_err(|err| {
+            warp::reject::custom(ApiError::GetClaims(
+                query.user,
+                query.chain_id,
+                query.amm,
+                err,
+            ))
+        })?;
 
     Ok(warp::reply::json(&claims))
 }
