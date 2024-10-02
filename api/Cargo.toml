@@ -5,6 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
+alloy = "0.3.2"
 chrono = "0.4.38"
 cynic = "3.7.3"
 diesel = { version = "2.1.6", features = [

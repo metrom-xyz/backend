@@ -1,19 +1,25 @@
 use std::sync::LazyLock;
 
+use alloy::primitives::{
+    utils::{format_units, UnitsError},
+    U256,
+};
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
 use metrom_commons::{
-    traits::Zero,
+    traits::{ToPrimitive, Zero},
     types::{
-        raw_specification::RawSpecification, Address, BigDecimal, BigUint, Bytes32, BD_0, BU_0,
+        raw_specification::RawSpecification, Address, BigDecimal, BigUint, Bytes32,
+        ParseBigDecimalError, U256FromBigUntError, BD_0, BU_0,
     },
 };
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use warp::{Rejection, Reply};
 
 use crate::{
     commons::SCALE_2,
-    error::{ApiError, GetCampaignsError},
+    error::{ApiError, GetCampaignError, GetCampaignsError},
     types::{CallContext, CampaignInfo, Token},
 };
 
@@ -138,7 +144,20 @@ pub async fn get_campaigns(
 
     let mut campaigns = vec![];
     for campaign_info in campaign_infos.into_iter() {
-        let processed_campaign = process_raw_campaign(campaign_info);
+        let campaign_chain_id = campaign_info.chain_id.clone();
+        let campaign_id = campaign_info.id;
+
+        let processed_campaign = process_raw_campaign(campaign_info).map_err(|err| {
+            tracing::error!(
+                "Could not process raw campaign with id {} in chain id {} from the database: {:?}",
+                campaign_id,
+                campaign_chain_id.clone(),
+                err
+            );
+            warp::reject::custom(ApiError::GetCampaigns(
+                GetCampaignsError::ProcessRawCampaign(err),
+            ))
+        })?;
         campaigns.push(processed_campaign);
     }
 
@@ -166,15 +185,41 @@ pub async fn get_campaign(
         .await
         .map_err(|err| {
             tracing::error!("Could not fetch info for campaign with id {} in chain id {} from the database: {:?}", query.id, query.chain_id, err);
-            warp::reject::custom(ApiError::GetCampaign(query.id, query.chain_id, err))
+            warp::reject::custom(ApiError::GetCampaign(query.id, query.chain_id.clone(), GetCampaignError::FetchCampaignInfo(err)))
         })?;
 
-    let campaign = process_raw_campaign(campaign_info);
+    let campaign = process_raw_campaign(campaign_info).map_err(|err| {
+        tracing::error!(
+            "Could not process raw campaign with id {} in chain id {} from the database: {:?}",
+            query.id,
+            query.chain_id,
+            err
+        );
+        warp::reject::custom(ApiError::GetCampaign(
+            query.id,
+            query.chain_id,
+            GetCampaignError::ProcessRawCampaign(err),
+        ))
+    })?;
 
     Ok(warp::reply::json(&campaign))
 }
 
-pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr {
+#[derive(Error, Debug)]
+pub enum ProcessRawCampaignError {
+    #[error("Could not convert reward decimals {0} to u8")]
+    ConvertRewardDecimals(BigUint),
+    #[error("Could not convert reward amount from BigUint to U256")]
+    ConvertRewardAmount(#[source] U256FromBigUntError),
+    #[error("Could not humanize reward amount")]
+    HumanizeRewardAmount(#[source] UnitsError),
+    #[error("Could not parse humanized reward amount to BigDecimal")]
+    ParseHumanizedRewardAmount(#[source] ParseBigDecimalError),
+}
+
+pub fn process_raw_campaign(
+    campaign_info: CampaignInfo,
+) -> Result<CampaignInfoWithApr, ProcessRawCampaignError> {
     let now = Utc::now().naive_utc().and_utc().timestamp();
     let full_duration: BigUint = (campaign_info.to - campaign_info.from).into();
     let remaining_duration: BigUint = if now < campaign_info.from {
@@ -185,19 +230,31 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
         BU_0.clone()
     };
 
-    let mut remaining_rewards_usd_value = Some(BD_0.clone());
+    let mut rewards_usd_value = Some(BD_0.clone());
     let mut rewards_with_remaning = vec![];
     for reward in campaign_info.rewards.into_iter() {
         let remaining_amount =
             reward.amount.clone() * remaining_duration.clone() / full_duration.clone();
 
         if let Some(usd_price) = reward.usd_price.clone() {
-            if let Some(previous_remaining_rewards_usd_value) = remaining_rewards_usd_value {
-                let remaining_amount: BigDecimal = remaining_amount.clone().into();
-                remaining_rewards_usd_value =
-                    Some(previous_remaining_rewards_usd_value + (remaining_amount * usd_price));
+            if let Some(previous_rewards_usd_value) = rewards_usd_value {
+                let amount: U256 = reward
+                    .amount
+                    .clone()
+                    .try_into()
+                    .map_err(ProcessRawCampaignError::ConvertRewardAmount)?;
+                let decimals = reward.decimals.0.to_u8().ok_or(
+                    ProcessRawCampaignError::ConvertRewardDecimals(reward.decimals.clone()),
+                )?;
+                let humanized_amount: BigDecimal = format_units(amount, decimals)
+                    .map_err(|err: UnitsError| ProcessRawCampaignError::HumanizeRewardAmount(err))?
+                    .parse()
+                    .map_err(ProcessRawCampaignError::ParseHumanizedRewardAmount)?;
+
+                rewards_usd_value =
+                    Some(previous_rewards_usd_value + (humanized_amount * usd_price));
             } else {
-                remaining_rewards_usd_value = None;
+                rewards_usd_value = None;
             }
         }
 
@@ -212,20 +269,19 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
         });
     }
 
-    let remaining_rewards_tvl_ratio = if let Some(pool_tvl) = &campaign_info.pool.tvl {
-        remaining_rewards_usd_value
-            .map(|remaining_rewards_usd_value| remaining_rewards_usd_value / pool_tvl.clone())
+    let rewards_tvl_ratio = if let Some(pool_tvl) = &campaign_info.pool.tvl {
+        rewards_usd_value.map(|rewards_usd_value| rewards_usd_value / pool_tvl.clone())
     } else {
         None
     };
 
-    let apr = if let Some(remaining_rewards_tvl_ratio) = remaining_rewards_tvl_ratio {
+    let apr = if let Some(rewards_tvl_ratio) = rewards_tvl_ratio {
         if remaining_duration.is_zero() {
             None
         } else {
-            let remaining_duration: BigDecimal = remaining_duration.into();
-            let year_multiplier = BD_SECONDS_IN_YEAR.clone() / remaining_duration;
-            let apr = remaining_rewards_tvl_ratio * year_multiplier * BD_100.clone();
+            let full_duration: BigDecimal = full_duration.into();
+            let year_multiplier = BD_SECONDS_IN_YEAR.clone() / full_duration;
+            let apr = rewards_tvl_ratio * year_multiplier * BD_100.clone();
             if !apr.is_zero() {
                 Some(apr.with_scale(SCALE_2))
             } else {
@@ -236,7 +292,7 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
         None
     };
 
-    CampaignInfoWithApr {
+    Ok(CampaignInfoWithApr {
         chain_id: campaign_info.chain_id,
         id: campaign_info.id,
         from: campaign_info.from,
@@ -264,5 +320,5 @@ pub fn process_raw_campaign(campaign_info: CampaignInfo) -> CampaignInfoWithApr 
         specification: campaign_info.specification,
         rewards: rewards_with_remaning,
         apr,
-    }
+    })
 }
