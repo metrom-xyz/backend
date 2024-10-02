@@ -19,6 +19,8 @@ use thiserror::Error;
 
 use super::{BigInt, BigUint};
 
+pub use bigdecimal::ParseBigDecimalError;
+
 pub static BD_0: LazyLock<BigDecimal> = LazyLock::new(|| "0".parse::<BigDecimal>().unwrap());
 pub static BD_1: LazyLock<BigDecimal> = LazyLock::new(|| "1".parse::<BigDecimal>().unwrap());
 

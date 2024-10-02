@@ -18,10 +18,10 @@ pub use bigint::{BigInt, BigIntFromSqlError, BI_0, BI_1};
 
 pub use biguint::{
     BigUint, BigUintFromBigIntError, BigUintFromI32Error, BigUintFromSqlError, BigUintToSqlError,
-    NaiveDateTimeFromBigUintError, BU_0, BU_1,
+    NaiveDateTimeFromBigUintError, U256FromBigUntError, BU_0, BU_1,
 };
 
-pub use bigdecimal::{BigDecimal, BD_0, BD_1};
+pub use bigdecimal::{BigDecimal, BD_0, BD_1, ParseBigDecimalError};
 
 pub use bytes::Bytes;
 pub use bytes32::{Bytes32, Bytes32FromSqlError, Bytes32FromStringError};

@@ -14,6 +14,7 @@ use crate::{
         GetCampaignInfoError, GetCampaignInfosError, GetClaimInfosError, GetPoolInfosError,
         GetPricedTokenInfosError, GetUnpricedTokenInfosError,
     },
+    routes::campaigns::ProcessRawCampaignError,
     subgraph::{
         FetchActivitiesError, FetchCampaignIdsByOwnerError, FetchWhitelistedRewardTokensError,
     },
@@ -46,6 +47,17 @@ pub enum GetCampaignsError {
     FetchCampaignInfosByAddress(Address, #[source] GetCampaignInfosError),
     #[error("Could not fetch campaign infos from the database")]
     FetchCampaignInfos(#[source] GetCampaignInfosError),
+    #[error("Could not process raw campaign")]
+    ProcessRawCampaign(#[source] ProcessRawCampaignError),
+}
+
+#[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
+pub enum GetCampaignError {
+    #[error("Could not fetch campaign info from the database")]
+    FetchCampaignInfo(#[source] GetCampaignInfoError),
+    #[error("Could not process raw campaign")]
+    ProcessRawCampaign(#[source] ProcessRawCampaignError),
 }
 
 #[derive(Error, Debug)]
@@ -68,7 +80,7 @@ pub enum ApiError {
     #[error("Could not get campaigns")]
     GetCampaigns(#[source] GetCampaignsError),
     #[error("Could not get campaign with id {0} in chain with id {1}")]
-    GetCampaign(Bytes32, BigUint, #[source] GetCampaignInfoError),
+    GetCampaign(Bytes32, BigUint, #[source] GetCampaignError),
     #[error("Could not get claims for address {0}")]
     GetClaims(
         Address,
