@@ -175,7 +175,7 @@ pub async fn start() {
         .expect("Could not build DefiLlama client");
 
     let rpc_client = get_retryable_http_rpc_client(config.metronome.rpc_url.clone())
-        .unwrap_or_else(|err| panic!("Could not build retryable RPC HTTP client: {err:?}"));
+        .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
     let rpc_provider = ProviderBuilder::new().on_client(rpc_client);
 
     let metrom_contract = Arc::new(Metrom::new(
