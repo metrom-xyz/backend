@@ -14,7 +14,7 @@ use governor::{
     Quota, RateLimiter,
 };
 use metrom_commons::{
-    clients::{RETRY_POLICY_MAX_RETRY_BOUND, RETRY_POLICY_MIN_RETRY_BOUND},
+    clients::{RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MIN_RETRY_BOUND_SECONDS},
     types::{raw_specification::RawSpecification, Bytes32},
 };
 use thiserror::Error;
@@ -65,8 +65,8 @@ impl S3Client {
                     ))
                     .retry_config(
                         RetryConfig::standard()
-                            .with_initial_backoff(RETRY_POLICY_MIN_RETRY_BOUND)
-                            .with_max_backoff(RETRY_POLICY_MAX_RETRY_BOUND)
+                            .with_initial_backoff(RETRY_POLICY_MIN_RETRY_BOUND_SECONDS)
+                            .with_max_backoff(RETRY_POLICY_MAX_RETRY_BOUND_SECONDS)
                             .with_max_attempts(3),
                     )
                     .build(),
