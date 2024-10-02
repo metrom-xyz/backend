@@ -64,7 +64,7 @@ use alloy::{
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
 use metrom_commons::{
-    clients::defillama::DefiLlamaClient,
+    clients::{defillama::DefiLlamaClient, get_retryable_http_rpc_client},
     cron_scheduler::CronScheduler,
     traits::ToPrimitive,
     types::{BigUint, Token},
@@ -174,13 +174,9 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not build DefiLlama client");
 
-    let rpc_url: reqwest::Url = config
-        .metronome
-        .rpc_url
-        .clone()
-        .parse()
-        .unwrap_or_else(|err| panic!("Could not parse RPC URL: {err:?}"));
-    let rpc_provider = ProviderBuilder::new().on_http(rpc_url.clone());
+    let rpc_client = get_retryable_http_rpc_client(config.metronome.rpc_url.clone())
+        .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
+    let rpc_provider = ProviderBuilder::new().on_client(rpc_client);
 
     let metrom_contract = Arc::new(Metrom::new(
         config.metronome.metrom_contract_address.unwrap(),
@@ -196,6 +192,8 @@ pub async fn start() {
         rpc_provider.clone(),
     ));
 
+    let rpc_client = get_retryable_http_rpc_client(config.metronome.rpc_url)
+        .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
     let updater_provider = ProviderBuilder::new()
         .filler(GasFiller)
         .filler(ChainIdFiller::new(Some(
@@ -206,7 +204,7 @@ pub async fn start() {
                 )
             }),
         )))
-        .on_http(rpc_url);
+        .on_client(rpc_client);
 
     let updater_wallet = config
         .metronome

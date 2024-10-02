@@ -2,25 +2,27 @@ use alloy::{
     network::Ethereum,
     providers::{
         fillers::{ChainIdFiller, FillProvider, GasFiller, JoinFill},
-        Identity, ReqwestProvider,
+        Identity,
     },
-    transports::http::ReqwestTransport,
 };
 use chrono::NaiveDateTime;
-use metrom_commons::types::{
-    Address, BigInt, BigUint, Bytes, Bytes32, Campaign, Reward, Specification,
+use metrom_commons::{
+    clients::{RetryableReqwestProvider, RetryableReqwestTransport},
+    types::{Address, BigInt, BigUint, Bytes, Bytes32, Campaign, Reward, Specification},
 };
 
 use crate::contract::{Metrom::MetromInstance, Multicall3::Multicall3Instance};
 
 pub type MetromUpdaterProvider = FillProvider<
     JoinFill<JoinFill<Identity, GasFiller>, ChainIdFiller>,
-    ReqwestProvider,
-    ReqwestTransport,
+    RetryableReqwestProvider,
+    RetryableReqwestTransport,
     Ethereum,
 >;
-pub type MetromContract = MetromInstance<ReqwestTransport, ReqwestProvider, Ethereum>;
-pub type Multicall3Contract = Multicall3Instance<ReqwestTransport, ReqwestProvider, Ethereum>;
+pub type MetromContract =
+    MetromInstance<RetryableReqwestTransport, RetryableReqwestProvider, Ethereum>;
+pub type Multicall3Contract =
+    Multicall3Instance<RetryableReqwestTransport, RetryableReqwestProvider, Ethereum>;
 
 #[derive(Clone, Debug)]
 pub struct IndexedSubgraphReward {

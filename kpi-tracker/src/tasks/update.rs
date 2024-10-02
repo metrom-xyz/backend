@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use alloy::providers::ReqwestProvider;
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::{
-    clients::defillama::DefiLlamaClient,
+    clients::{defillama::DefiLlamaClient, RetryableReqwestProvider},
     types::{BigUint, LightBlock},
 };
 use thiserror::Error;
@@ -39,7 +38,7 @@ pub enum UpdateError {
 pub struct UpdateParams {
     pub chain_id: BigUint,
     pub db: Db,
-    pub rpc_provider: Arc<ReqwestProvider>,
+    pub rpc_provider: Arc<RetryableReqwestProvider>,
     pub base_tokens: Arc<BaseTokens>,
     pub min_base_token_liquidity_usd: f64,
     pub max_measurements_range_seconds: i32,
@@ -114,7 +113,7 @@ pub enum FetchLatestCommonIndexedBlockAcrossAmmsError {
 
 async fn fetch_latest_common_indexed_block_across_amms(
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
-    rpc_provider: Arc<ReqwestProvider>,
+    rpc_provider: Arc<RetryableReqwestProvider          >,
 ) -> Result<LightBlock, FetchLatestCommonIndexedBlockAcrossAmmsError> {
     let mut futures = amm_subgraph_clients
         .iter()

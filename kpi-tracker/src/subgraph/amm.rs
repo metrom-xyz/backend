@@ -2,14 +2,17 @@ use std::sync::{Arc, LazyLock};
 
 use alloy::{
     eips::{BlockId, BlockNumberOrTag},
-    providers::{Provider, ReqwestProvider},
+    providers::Provider,
     rpc::types::BlockTransactionsKind,
     transports::{RpcError, TransportErrorKind},
 };
 use chrono::DateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
+    clients::{
+        subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
+        RetryableReqwestProvider,
+    },
     traits::ToPrimitive,
     types::{Address, BigDecimal, BigUint, BigUintFromI32Error, LightBlock},
 };
@@ -136,7 +139,7 @@ impl AmmSubgraphClient {
 
     pub async fn fetch_latest_indexed_block(
         &self,
-        rpc_provider: Arc<ReqwestProvider>,
+        rpc_provider: Arc<RetryableReqwestProvider>,
     ) -> Result<LightBlock, FetchLatestIndexedBlockError> {
         let indexed_block_number = self
             .inner

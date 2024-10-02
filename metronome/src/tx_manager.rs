@@ -374,11 +374,12 @@ mod test {
         primitives::{Address, TxKind, B256},
         providers::{
             fillers::{ChainIdFiller, GasFiller},
-            ProviderBuilder, ReqwestProvider,
+            ProviderBuilder,
         },
         rpc::types::{Block, FeeHistory, Header},
         signers::local::PrivateKeySigner,
     };
+    use metrom_commons::clients::{get_retryable_http_rpc_client, RetryableReqwestProvider};
     use wiremock::MockServer;
 
     use crate::contract::Metrom;
@@ -477,13 +478,19 @@ mod test {
 
     fn get_providers_and_signer(
         mock_server: &MockServer,
-    ) -> (ReqwestProvider, MetromUpdaterProvider, EthereumWallet) {
-        let provider = ProviderBuilder::new().on_http(mock_server.uri().parse().unwrap());
+    ) -> (
+        RetryableReqwestProvider,
+        MetromUpdaterProvider,
+        EthereumWallet,
+    ) {
+        let rpc_client = get_retryable_http_rpc_client(mock_server.uri()).unwrap();
+        let provider = ProviderBuilder::new().on_client(rpc_client);
 
+        let rpc_client = get_retryable_http_rpc_client(mock_server.uri()).unwrap();
         let updater_provider = ProviderBuilder::new()
             .filler(GasFiller)
             .filler(ChainIdFiller::new(Some(1)))
-            .on_http(mock_server.uri().parse().unwrap());
+            .on_client(rpc_client);
 
         let updater_wallet = EthereumWallet::new(PrivateKeySigner::random());
 

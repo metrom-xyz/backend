@@ -10,6 +10,7 @@ use alloy::providers::ProviderBuilder;
 use db::Db;
 use futures::FutureExt;
 use metrom_commons::clients::defillama::DefiLlamaClient;
+use metrom_commons::clients::get_retryable_http_rpc_client;
 use metrom_commons::cron_scheduler::CronScheduler;
 use subgraph::AmmSubgraphClient;
 use tasks::UpdateParams;
@@ -70,12 +71,9 @@ pub async fn start() {
 
     let defillama_client = DefiLlamaClient::new().expect("Could not build DefiLlama client");
 
-    let rpc_url: reqwest::Url = config
-        .rpc_url
-        .clone()
-        .parse()
-        .unwrap_or_else(|err| panic!("Could not parse RPC URL: {err:?}"));
-    let rpc_provider = Arc::new(ProviderBuilder::new().on_http(rpc_url.clone()));
+    let rpc_client = get_retryable_http_rpc_client(config.rpc_url)
+        .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
+    let rpc_provider = Arc::new(ProviderBuilder::new().on_client(rpc_client));
 
     let mut amm_subgraph_clients = vec![];
     for (slug, config) in config.amms.into_iter() {
