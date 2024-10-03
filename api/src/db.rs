@@ -663,6 +663,7 @@ impl Db {
         user: Address,
         chain_id: Option<&BigUint>,
         amm: Option<&String>,
+        pool: Option<&Address>,
     ) -> Result<Vec<ClaimInfo>, GetClaimInfosError> {
         let mut connection = self
             .connection_pool
@@ -695,6 +696,10 @@ impl Db {
 
         if let Some(amm) = amm {
             query = query.filter(pools::amm.eq(amm));
+        }
+
+        if let Some(pool) = pool {
+            query = query.filter(pools::address.eq(pool));
         }
 
         let claims_and_tokens: Vec<(Claim, DbToken)> = query

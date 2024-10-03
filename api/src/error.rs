@@ -81,11 +81,14 @@ pub enum ApiError {
     GetCampaigns(#[source] GetCampaignsError),
     #[error("Could not get campaign with id {0} in chain with id {1}")]
     GetCampaign(Bytes32, BigUint, #[source] GetCampaignError),
-    #[error("Could not get claims for address {0}")]
+    #[error(
+        "Could not get claims for address {0} in chain with id {1:?} with AMM {2:?} and in pool {3:?}"
+    )]
     GetClaims(
         Address,
         Option<BigUint>,
         Option<String>,
+        Option<Address>,
         #[source] GetClaimInfosError,
     ),
     #[error("Could not get pools for AMM {0} in chain with id {1}")]
