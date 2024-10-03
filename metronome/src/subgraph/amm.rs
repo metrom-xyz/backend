@@ -196,6 +196,7 @@ struct PoolEventBlock {
 struct PoolEventPosition {
     id: Bytes,
     owner: Address,
+    direct: bool,
     lower_tick: BigInt,
     upper_tick: BigInt,
 }
@@ -234,9 +235,6 @@ struct UnrestrictedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            // FIXME: for now direct positions are ignored, address this once direct
-            // positions are supported
-            position_: { direct: false },
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -269,12 +267,7 @@ struct WhitelistedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            position_: {
-                owner_in: $whitelist,
-                // FIXME: for now direct positions are ignored, address this once direct
-                // positions are supported
-                direct: false
-            }
+            position_: { owner_in: $whitelist }
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -307,12 +300,7 @@ struct BlacklistedPoolEventsInRangeQuery {
             id_gt: $last_id,
             pool: $pool,
             block_: { timestamp_gt: $from, timestamp_lte: $to },
-            position_: {
-                owner_not_in: $blacklist,
-                // FIXME: for now direct positions are ignored, address this once direct
-                // positions are supported
-                direct: false
-            }
+            position_: { owner_not_in: $blacklist }
         }
     )]
     events: Vec<PoolEventInRange>,
@@ -601,17 +589,21 @@ impl AmmSubgraphClient {
                 } else if let (Some(liquidity_delta), Some(updated_position)) =
                     (update_in_range.liquidity_delta, update_in_range.position)
                 {
-                    updates.push(PoolUpdate {
-                        timestamp,
-                        payload: PoolUpdatePayload::Position(PositionUpdate {
-                            id: updated_position.id,
-                            owner: updated_position.owner,
-                            lower_tick: updated_position.lower_tick,
-                            upper_tick: updated_position.upper_tick,
-                            direct: false,
-                            delta: liquidity_delta,
-                        }),
-                    });
+                    // FIXME: for now direct positions are ignored, address this once direct
+                    // positions are supported
+                    if !updated_position.direct {
+                        updates.push(PoolUpdate {
+                            timestamp,
+                            payload: PoolUpdatePayload::Position(PositionUpdate {
+                                id: updated_position.id,
+                                owner: updated_position.owner,
+                                lower_tick: updated_position.lower_tick,
+                                upper_tick: updated_position.upper_tick,
+                                direct: false,
+                                delta: liquidity_delta,
+                            }),
+                        });
+                    }
                 } else {
                     Err(FetchPoolUpdatesInRangeError::UnknownUpdate)?;
                 }
@@ -752,7 +744,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to}, position_: {direct: false}}) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n"
+            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to}}) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -776,7 +768,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to}, position_: {owner_in: $whitelist, direct: false}}) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n"
+            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to}, position_: {owner_in: $whitelist}}) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -800,7 +792,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to}, position_: {owner_not_in: $blacklist, direct: false}}) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n"
+            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  events(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, pool: $pool, block_: {timestamp_gt: $from, timestamp_lte: $to}, position_: {owner_not_in: $blacklist}}) {\n    id\n    block {\n      timestamp\n    }\n    liquidityDelta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
