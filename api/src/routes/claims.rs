@@ -10,6 +10,7 @@ pub struct GetClaimsQuery {
     pub user: Address,
     pub chain_id: Option<BigUint>,
     pub amm: Option<String>,
+    pub pool: Option<Address>,
 }
 
 pub async fn get_claims(
@@ -18,13 +19,19 @@ pub async fn get_claims(
 ) -> Result<impl Reply, Rejection> {
     let claims = call_context
         .db
-        .get_claim_infos(query.user, query.chain_id.as_ref(), query.amm.as_ref())
+        .get_claim_infos(
+            query.user,
+            query.chain_id.as_ref(),
+            query.amm.as_ref(),
+            query.pool.as_ref(),
+        )
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetClaims(
                 query.user,
                 query.chain_id,
                 query.amm,
+                query.pool,
                 err,
             ))
         })?;
