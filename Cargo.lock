@@ -3130,7 +3130,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.0.0-rc.15"
+version = "1.0.0-rc.16"
 dependencies = [
  "alloy",
  "aws-config",
