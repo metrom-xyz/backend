@@ -151,7 +151,8 @@ pub async fn start() {
             .or(get_whitelisted_reward_tokens)
             .or(get_activities)
             .recover(handle_rejection)
-            .with(cors),
+            .with(cors)
+            .with(warp::trace::request()),
     )
     .run((config.api.host, config.api.port))
     .await;
