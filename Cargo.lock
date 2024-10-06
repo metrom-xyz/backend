@@ -562,7 +562,7 @@ checksum = "10f00e1f6e58a40e807377c75c6a7f97bf9044fab57816f2414e6f5f4499d7b8"
 
 [[package]]
 name = "api"
-version = "1.0.0-rc.22"
+version = "1.0.0-rc.23"
 dependencies = [
  "alloy",
  "chrono",
@@ -2936,7 +2936,7 @@ dependencies = [
 
 [[package]]
 name = "kpi-tracker"
-version = "1.0.0-rc.14"
+version = "1.0.0-rc.15"
 dependencies = [
  "alloy",
  "chrono",
@@ -3146,7 +3146,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.0.0-rc.16"
+version = "1.0.0-rc.17"
 dependencies = [
  "alloy",
  "aws-config",
