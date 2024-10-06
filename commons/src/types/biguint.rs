@@ -145,18 +145,18 @@ impl TryFrom<i32> for BigUint {
 }
 
 #[derive(Error, Debug)]
-pub enum U256FromBigUntError {
+pub enum U256FromBigUintError {
     #[error("The number is too large")]
     TooLarge,
 }
 
 impl TryFrom<BigUint> for U256 {
-    type Error = U256FromBigUntError;
+    type Error = U256FromBigUintError;
 
     fn try_from(val: BigUint) -> Result<Self, Self::Error> {
         let bytes = val.to_big_endian_bytes();
         if bytes.len() > 32 {
-            Err(U256FromBigUntError::TooLarge)
+            Err(U256FromBigUintError::TooLarge)
         } else {
             Ok(U256::from_be_slice(&bytes))
         }

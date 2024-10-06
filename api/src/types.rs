@@ -13,6 +13,7 @@ pub use config::DbConfig;
 use metrom_commons::types::BigDecimal;
 use metrom_commons::types::BigUint;
 use metrom_commons::types::Bytes32;
+use serde::Deserialize;
 use serde::Serialize;
 
 use crate::db::Db;
@@ -64,6 +65,14 @@ pub struct RewardWithUsdPrice {
     pub name: String,
     pub amount: BigUint,
     pub usd_price: Option<BigDecimal>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum CampaignStatus {
+    Upcoming,
+    Active,
+    Expired,
 }
 
 #[derive(Serialize, Clone, Debug)]

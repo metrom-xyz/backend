@@ -13,7 +13,7 @@ use thiserror::Error;
 
 use crate::types::{Address, BigUint, Bytes32, Claim};
 
-use super::biguint::U256FromBigUntError;
+use super::biguint::U256FromBigUintError;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,7 +37,7 @@ pub fn claims_to_leaves(claims: &[Claim]) -> Vec<Leaf> {
 #[derive(Error, Debug)]
 pub enum HashClaimError {
     #[error("The claim amount is too large")]
-    AmountTooLarge(#[source] U256FromBigUntError),
+    AmountTooLarge(#[source] U256FromBigUintError),
 }
 
 fn hash_claim(claim: &Claim) -> Result<Bytes32, HashClaimError> {

@@ -33,8 +33,8 @@ use thiserror::Error;
 use crate::{
     commons::{SCALE_2, SCALE_4},
     types::{
-        CampaignInfo, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm, PricedTokenInfo,
-        RewardWithUsdPrice, Token,
+        CampaignInfo, CampaignStatus, ClaimInfo, DbConfig, PoolInfo, PoolInfoWithAmm,
+        PricedTokenInfo, RewardWithUsdPrice, Token,
     },
 };
 
@@ -345,6 +345,7 @@ impl Db {
         &self,
         chain_id: Option<BigUint>,
         amm: Option<String>,
+        status: Option<CampaignStatus>,
         stale_measurements_limit: Duration,
     ) -> Result<Vec<CampaignInfo>, GetCampaignInfosError> {
         let mut connection = self
@@ -353,8 +354,11 @@ impl Db {
             .await
             .map_err(GetCampaignInfosError::Connect)?;
 
-        let upper_timestamp_limit = Utc::now();
+        let now = Utc::now().naive_utc();
+        let upper_timestamp_limit = now;
         let lower_timestamp_limit = upper_timestamp_limit - stale_measurements_limit;
+
+        let mut dynamic_params_index = 2;
 
         let mut query = sql_query(format!(
             "WITH timed_price_measurements AS (
@@ -421,16 +425,32 @@ impl Db {
                 AND p.address = ttm.pool_address
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                 AND c.id = s.campaign_id
-            WHERE c.valid = true{}{}",
+            WHERE c.valid = true{}{}{}",
             if chain_id.is_some() {
-                " AND c.chain_id = $3"
+                dynamic_params_index += 1;
+                format!(" AND c.chain_id = ${dynamic_params_index}")
             } else {
-                ""
+                "".into()
             },
-            if amm.is_some() { " AND p.amm = $4" } else { "" }
+            if amm.is_some() {
+                dynamic_params_index += 1;
+                format!(" AND p.amm = ${dynamic_params_index}")
+            } else {
+                "".into()
+            },
+            if let Some(status) = &status {
+                dynamic_params_index += 1;
+                match status {
+                    CampaignStatus::Upcoming => format!(" AND c.from > ${dynamic_params_index}"),
+                    CampaignStatus::Active => format!(" AND c.from <= ${dynamic_params_index} AND c.to >= ${dynamic_params_index}"),
+                    CampaignStatus::Expired => format!(" AND c.to < ${dynamic_params_index}"),
+                }
+            } else {
+                "".into()
+            }
         ))
-        .bind::<Timestamp, _>(lower_timestamp_limit.naive_utc())
-        .bind::<Timestamp, _>(upper_timestamp_limit.naive_utc())
+        .bind::<Timestamp, _>(lower_timestamp_limit)
+        .bind::<Timestamp, _>(upper_timestamp_limit)
         .into_boxed();
 
         if let Some(chain_id) = chain_id {
@@ -439,6 +459,10 @@ impl Db {
 
         if let Some(amm) = amm {
             query = query.bind::<Text, _>(amm);
+        }
+
+        if status.is_some() {
+            query = query.bind::<Timestamp, _>(now)
         }
 
         let raw_campaign_infos = query

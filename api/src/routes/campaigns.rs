@@ -10,7 +10,7 @@ use metrom_commons::{
     traits::{ToPrimitive, Zero},
     types::{
         raw_specification::RawSpecification, Address, BigDecimal, BigUint, Bytes32,
-        ParseBigDecimalError, U256FromBigUntError, BD_0, BU_0,
+        ParseBigDecimalError, U256FromBigUintError, BD_0, BU_0,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use warp::{Rejection, Reply};
 use crate::{
     commons::SCALE_2,
     error::{ApiError, GetCampaignError, GetCampaignsError},
-    types::{CallContext, CampaignInfo, Token},
+    types::{CallContext, CampaignInfo, CampaignStatus, Token},
 };
 
 pub static BD_SECONDS_IN_YEAR: LazyLock<BigDecimal> =
@@ -30,6 +30,7 @@ pub static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDeci
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct GetCampaignsQuery {
+    pub status: Option<CampaignStatus>,
     pub owner: Option<Address>,
     pub chain_id: Option<BigUint>,
     pub amm: Option<String>,
@@ -132,6 +133,7 @@ pub async fn get_campaigns(
             .get_campaign_infos(
                 query.chain_id,
                 query.amm,
+                query.status,
                 call_context.stale_measurements_limit,
             )
             .await
@@ -210,7 +212,7 @@ pub enum ProcessRawCampaignError {
     #[error("Could not convert reward decimals {0} to u8")]
     ConvertRewardDecimals(BigUint),
     #[error("Could not convert reward amount from BigUint to U256")]
-    ConvertRewardAmount(#[source] U256FromBigUntError),
+    ConvertRewardAmount(#[source] U256FromBigUintError),
     #[error("Could not humanize reward amount")]
     HumanizeRewardAmount(#[source] UnitsError),
     #[error("Could not parse humanized reward amount to BigDecimal")]
