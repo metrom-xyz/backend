@@ -105,8 +105,6 @@ pub enum ProcessCampaignError {
     GetPositions(#[source] ReadDbError),
     #[error("Could not fetch campaign rewards from the database")]
     FetchRewards(#[source] ReadDbError),
-    #[error("Could not get current updated at value for campaign")]
-    UndefinedUpdatedAt,
     #[error("Could not fetch campaign rewards from the database")]
     FetchUpdates(#[source] FetchPoolUpdatesInRangeError),
     #[error("Could not process position update event")]
@@ -134,7 +132,14 @@ async fn process_campaign(
         .get(&amm)
         .ok_or(ProcessCampaignError::InvalidAmm(amm))?;
 
-    let (pool_updates_from_timestamp, positions) = if campaign.updated_at.is_none() {
+    let (pool_updates_from_timestamp, positions) = if let Some(updated_at) = campaign.updated_at {
+        (
+            updated_at,
+            db.get_campaign_positions(&campaign)
+                .await
+                .map_err(ProcessCampaignError::GetPositions)?,
+        )
+    } else {
         activate_campaign(
             &mut campaign,
             specification.as_ref(),
@@ -143,25 +148,19 @@ async fn process_campaign(
         )
         .await
         .map_err(ProcessCampaignError::ActivateCampaign)?
-    } else {
-        let positions = db
-            .get_campaign_positions(&campaign)
-            .await
-            .map_err(ProcessCampaignError::GetPositions)?;
-
-        let pool_updates_from_timestamp = campaign
-            .updated_at
-            .ok_or(ProcessCampaignError::UndefinedUpdatedAt)?;
-
-        (pool_updates_from_timestamp, positions)
     };
+
+    let update_to = to_timestamp.min(campaign.to);
+
+    if pool_updates_from_timestamp == update_to {
+        tracing::info!("Empty range for campaign, skipping processing cycle");
+        return Ok(());
+    }
 
     let rewards = db
         .get_campaign_rewards(&campaign)
         .await
         .map_err(ProcessCampaignError::FetchRewards)?;
-
-    let update_to = to_timestamp.min(campaign.to);
 
     let campaign_pool_address = campaign.pool_address;
     let mut updates_processor = CampaignUpdatesProcessor::new(
