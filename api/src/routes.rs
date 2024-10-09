@@ -1,4 +1,4 @@
-pub mod activity;
+pub mod activities;
 pub mod campaigns;
 pub mod claims;
 pub mod pools;

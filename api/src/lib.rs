@@ -19,7 +19,7 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    routes::{activity::GetActivitiesQuery, claims::GetClaimsQuery, pools::GetPoolsQuery},
+    routes::{activities::GetActivitiesQuery, claims::GetClaimsQuery, pools::GetPoolsQuery},
     types::CallContext,
 };
 
@@ -141,7 +141,7 @@ pub async fn start() {
         .and(warp::path::end())
         .and(warp::any().map(move || cloned_call_context.clone()))
         .and(warp::query::<GetActivitiesQuery>())
-        .and_then(routes::activity::get_activities);
+        .and_then(routes::activities::get_activities);
 
     warp::serve(
         get_claims
