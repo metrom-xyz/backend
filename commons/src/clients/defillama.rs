@@ -18,7 +18,7 @@ use crate::types::BigDecimal;
 
 use super::get_retryable_http_client;
 
-const TIMEOUT: Duration = Duration::from_secs(5);
+const TIMEOUT: Duration = Duration::from_secs(10);
 const COINS_API_URL: &str = "https://coins.llama.fi";
 const REQUESTS_PER_SECOND: u32 = 5;
 
