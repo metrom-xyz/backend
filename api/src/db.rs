@@ -886,21 +886,21 @@ impl Db {
 
     pub async fn get_reimboursement_infos(
         &self,
-        campaign_chain_ids_and_id: Vec<(BigUint, Bytes32)>,
+        chain_id_campaign_id_tuples: Vec<(BigUint, Bytes32)>,
     ) -> Result<Vec<ClaimInfo>, GetReimboursementInfosError> {
-        if campaign_chain_ids_and_id.is_empty() {
+        if chain_id_campaign_id_tuples.is_empty() {
             return Ok(vec![]);
         }
 
-        let mut campaign_chain_ids_and_id_iter = campaign_chain_ids_and_id.into_iter();
-        let (chain_id, campaign_id) = campaign_chain_ids_and_id_iter.next().unwrap();
+        let mut chain_id_campaign_id_tuples_iter = chain_id_campaign_id_tuples.into_iter();
+        let (chain_id, campaign_id) = chain_id_campaign_id_tuples_iter.next().unwrap();
         let mut condition: Box<dyn BoxableExpression<_, _, SqlType = diesel::sql_types::Bool>> =
             Box::new(
                 claims::chain_id
                     .eq(chain_id)
                     .and(claims::campaign_id.eq(campaign_id)),
             );
-        for (chain_id, campaign_id) in campaign_chain_ids_and_id_iter {
+        for (chain_id, campaign_id) in chain_id_campaign_id_tuples_iter {
             condition = Box::new(
                 condition.or(claims::chain_id
                     .eq(chain_id)

@@ -32,7 +32,7 @@ pub async fn get_reimboursements(
         })
         .collect::<FuturesUnordered<_>>();
 
-    let mut campaign_chain_ids_and_ids = vec![];
+    let mut chain_id_campaign_id_tuples = vec![];
     while let Some(res) = futures.next().await {
         let subfilters = res.map_err(|err| {
             warp::reject::custom(ApiError::GetReimboursements(
@@ -40,12 +40,12 @@ pub async fn get_reimboursements(
                 GetReimboursementsError::FetchCampaignsByOwner(err),
             ))
         })?;
-        campaign_chain_ids_and_ids.extend(subfilters.into_iter());
+        chain_id_campaign_id_tuples.extend(subfilters.into_iter());
     }
 
     let reimboursements = call_context
         .db
-        .get_reimboursement_infos(campaign_chain_ids_and_ids)
+        .get_reimboursement_infos(chain_id_campaign_id_tuples)
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetReimboursements(
