@@ -12,7 +12,7 @@ use warp::{
 use crate::{
     db::{
         GetCampaignInfoError, GetCampaignInfosError, GetClaimInfosError, GetPoolInfosError,
-        GetPricedTokenInfosError, GetUnpricedTokenInfosError,
+        GetPricedTokenInfosError, GetReimboursementInfosError, GetUnpricedTokenInfosError,
     },
     routes::campaigns::ProcessRawCampaignError,
     subgraph::{
@@ -74,6 +74,15 @@ pub enum GetWhitelistedRewardTokensError {
 
 #[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
+pub enum GetReimboursementsError {
+    #[error("Could not fetch campaign ids for owner")]
+    FetchCampaignsByOwner(#[source] FetchCampaignIdsByOwnerError),
+    #[error("Could not fetch reimboursements info from the database")]
+    FetchReimboursementInfos(#[source] GetReimboursementInfosError),
+}
+
+#[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
     GetActivities(Address, BigUint, #[source] GetActivitiesError),
@@ -91,6 +100,8 @@ pub enum ApiError {
         Option<Address>,
         #[source] GetClaimInfosError,
     ),
+    #[error("Could not get reimboursements for address {0}")]
+    GetReimboursements(Address, #[source] GetReimboursementsError),
     #[error("Could not get pools for AMM {0} in chain with id {1}")]
     GetPools(String, BigUint, #[source] GetPoolInfosError),
     #[error("Could not get whitelisted reward tokens in chain with id {0}")]

@@ -93,6 +93,20 @@ pub enum GetUnpricedTokenInfosError {
 }
 
 #[derive(Error, Debug)]
+pub enum GetReimboursementInfosError {
+    #[error("Could not get database connection")]
+    Connect(#[source] PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] diesel::result::Error),
+    #[error("Could not find Merkle tree for campaign with id {0}")]
+    NoMerkleTree(Bytes32),
+    #[error(
+        "Could not get Merkle tree inclusion proof for reimboursement on campaign with id {0}"
+    )]
+    Proof(Bytes32, #[source] GetMerkleProofError),
+}
+
+#[derive(Error, Debug)]
 pub enum ConnectError {
     #[error("Could not read certificate file at the provided path")]
     ReadCertificateFile(#[source] io::Error),
@@ -868,6 +882,96 @@ impl Db {
         }
 
         Ok(unpriced_token_infos)
+    }
+
+    pub async fn get_reimboursement_infos(
+        &self,
+        campaign_chain_ids_and_id: Vec<(BigUint, Bytes32)>,
+    ) -> Result<Vec<ClaimInfo>, GetReimboursementInfosError> {
+        if campaign_chain_ids_and_id.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let mut campaign_chain_ids_and_id_iter = campaign_chain_ids_and_id.into_iter();
+        let (chain_id, campaign_id) = campaign_chain_ids_and_id_iter.next().unwrap();
+        let mut condition: Box<dyn BoxableExpression<_, _, SqlType = diesel::sql_types::Bool>> =
+            Box::new(
+                claims::chain_id
+                    .eq(chain_id)
+                    .and(claims::campaign_id.eq(campaign_id)),
+            );
+        for (chain_id, campaign_id) in campaign_chain_ids_and_id_iter {
+            condition = Box::new(
+                condition.or(claims::chain_id
+                    .eq(chain_id)
+                    .and(claims::campaign_id.eq(campaign_id))),
+            );
+        }
+
+        let mut connection = self
+            .connection_pool
+            .get()
+            .await
+            .map_err(GetReimboursementInfosError::Connect)?;
+
+        let reimboursements_and_tokens = claims::table
+            .inner_join(
+                tokens::table.on(claims::chain_id
+                    .eq(tokens::chain_id)
+                    .and(claims::token_address.eq(tokens::address))),
+            )
+            .filter(claims::account.eq(Address::zero()).and(condition))
+            .select((Claim::as_select(), DbToken::as_select()))
+            .load(&mut connection)
+            .await
+            .map_err(GetReimboursementInfosError::Fetch)?;
+
+        let campaign_ids = reimboursements_and_tokens
+            .iter()
+            .map(|(reimboursement, _)| reimboursement.campaign_id)
+            .collect::<HashSet<Bytes32>>();
+
+        let merkle_trees: Vec<MerkleTree> = merkle_trees::table
+            .filter(merkle_trees::campaign_id.eq_any(campaign_ids))
+            .select(MerkleTree::as_select())
+            .load(&mut connection)
+            .await
+            .map_err(GetReimboursementInfosError::Fetch)?;
+
+        let merkle_trees_by_campaign_id = merkle_trees.into_iter().fold(
+            HashMap::<Bytes32, MerkleTree>::new(),
+            |mut map, merkle_tree| {
+                map.insert(merkle_tree.campaign_id, merkle_tree);
+                map
+            },
+        );
+
+        let mut reimboursement_infos = vec![];
+        for (reimboursement, token) in reimboursements_and_tokens.into_iter() {
+            let merkle_tree = merkle_trees_by_campaign_id
+                .get(&reimboursement.campaign_id)
+                .ok_or(GetReimboursementInfosError::NoMerkleTree(
+                    reimboursement.campaign_id,
+                ))?;
+            let proof = merkle_tree.data.proof(&reimboursement).map_err(|err| {
+                GetReimboursementInfosError::Proof(reimboursement.campaign_id, err)
+            })?;
+
+            reimboursement_infos.push(ClaimInfo {
+                chain_id: reimboursement.chain_id,
+                campaign_id: reimboursement.campaign_id,
+                token: Token {
+                    address: token.address,
+                    symbol: token.symbol,
+                    name: token.name,
+                    decimals: token.decimals,
+                },
+                amount: reimboursement.amount,
+                proof,
+            });
+        }
+
+        Ok(reimboursement_infos)
     }
 }
 

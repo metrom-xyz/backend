@@ -10,6 +10,7 @@ use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::D
 use error::handle_rejection;
 use routes::{
     campaigns::{GetCampaignQuery, GetCampaignsQuery},
+    reimboursements::GetReimboursementsQuery,
     whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery,
 };
 use subgraph::MetromSubgraphClient;
@@ -143,6 +144,14 @@ pub async fn start() {
         .and(warp::query::<GetActivitiesQuery>())
         .and_then(routes::activities::get_activities);
 
+    let cloned_call_context = call_context.clone();
+    let get_reimboursements = warp::get()
+        .and(warp::path("reimboursements"))
+        .and(warp::path::end())
+        .and(warp::any().map(move || cloned_call_context.clone()))
+        .and(warp::query::<GetReimboursementsQuery>())
+        .and_then(routes::reimboursements::get_reimboursements);
+
     warp::serve(
         get_claims
             .or(get_campaigns)
@@ -150,6 +159,7 @@ pub async fn start() {
             .or(get_pools)
             .or(get_whitelisted_reward_tokens)
             .or(get_activities)
+            .or(get_reimboursements)
             .recover(handle_rejection)
             .with(cors)
             .with(warp::trace::request()),
