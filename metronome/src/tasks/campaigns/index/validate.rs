@@ -31,7 +31,8 @@ pub async fn validate(
         Ok(resolved_pool) => {
             if resolved_pool
                 .usd_tvl
-                .is_none_or(|usd_tvl| usd_tvl < minimum_usd_tvl)
+                .map(|usd_tvl| usd_tvl < minimum_usd_tvl)
+                .unwrap_or(true)
             {
                 tracing::error!(
                     "The pool for campaign with id {} is invalid due to a no or too low USD TVL of {:?}, marking the whole campaign as invalid",

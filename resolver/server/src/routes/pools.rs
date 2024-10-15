@@ -66,7 +66,8 @@ pub async fn resolve_pools(
 
     if query
         .with_usd_tvls
-        .is_none_or(|with_usd_tvls| !with_usd_tvls)
+        .map(|with_usd_tvls| !with_usd_tvls)
+        .unwrap_or(true)
     {
         Ok(warp::reply::json(&pools))
     } else {

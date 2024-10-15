@@ -90,7 +90,8 @@ pub async fn get_pools(
     for (address, resolved_pool) in resolved_pools.into_iter() {
         if resolved_pool
             .usd_tvl
-            .is_none_or(|tvl| tvl < minimum_usd_tvl)
+            .map(|tvl| tvl < minimum_usd_tvl)
+            .unwrap_or(true)
         {
             continue;
         }

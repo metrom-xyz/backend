@@ -82,7 +82,8 @@ pub async fn get_campaigns(
             .filter(|client| {
                 query
                     .chain_id
-                    .is_none_or(|query_chain_id| query_chain_id == client.chain_id)
+                    .map(|query_chain_id| query_chain_id == client.chain_id)
+                    .unwrap_or(true)
             })
             .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(owner))
             .collect::<FuturesUnordered<_>>();
