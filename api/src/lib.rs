@@ -94,11 +94,11 @@ pub async fn start() {
         .and(warp::query::<routes::claims::GetClaimsQuery>())
         .and_then(routes::claims::get_claims);
 
-    let get_reimboursements = v1_filter
+    let get_reimbursements = v1_filter
         .clone()
-        .and(warp::path!("reimboursements"))
-        .and(warp::query::<routes::claims::GetReimboursementsQuery>())
-        .and_then(routes::claims::get_reimboursements);
+        .and(warp::path!("reimbursements"))
+        .and(warp::query::<routes::claims::GetReimbursementsQuery>())
+        .and_then(routes::claims::get_reimbursements);
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -113,7 +113,7 @@ pub async fn start() {
             .or(get_whitelisted_reward_tokens)
             .or(get_activities)
             .or(get_claims)
-            .or(get_reimboursements)
+            .or(get_reimbursements)
             .recover(handle_rejection)
             .with(cors)
             .with(warp::trace::request()),

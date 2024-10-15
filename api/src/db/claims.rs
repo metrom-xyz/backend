@@ -101,7 +101,7 @@ impl Db {
             .map_err(GetClaimsError::BuildFullClaims)
     }
 
-    pub async fn get_reimboursements(
+    pub async fn get_reimbursements(
         &self,
         chain_id_campaign_id_tuples: Vec<(i32, B256)>,
     ) -> Result<Vec<Claim>, GetClaimsError> {

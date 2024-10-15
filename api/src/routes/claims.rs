@@ -13,7 +13,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::claims::Claim,
-    error::{ApiError, GetClaimsError, GetReimboursementsError},
+    error::{ApiError, GetClaimsError, GetReimbursementsError},
     types::CallContext,
 };
 
@@ -68,13 +68,13 @@ pub async fn get_claims(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GetReimboursementsQuery {
+pub struct GetReimbursementsQuery {
     pub user: Address,
 }
 
-pub async fn get_reimboursements(
+pub async fn get_reimbursements(
     call_context: Arc<CallContext>,
-    query: GetReimboursementsQuery,
+    query: GetReimbursementsQuery,
 ) -> Result<impl Reply, Rejection> {
     let mut futures = call_context
         .metrom_subgraph_clients
@@ -85,9 +85,9 @@ pub async fn get_reimboursements(
     let mut chain_id_campaign_id_tuples = vec![];
     while let Some(result) = futures.next().await {
         let (chain_id, campaign_ids) = result.map_err(|err| {
-            warp::reject::custom(ApiError::GetReimboursements(
+            warp::reject::custom(ApiError::GetReimbursements(
                 query.user,
-                GetReimboursementsError::FetchCampaignIdsByOwner(err),
+                GetReimbursementsError::FetchCampaignIdsByOwner(err),
             ))
         })?;
         chain_id_campaign_id_tuples.extend(
@@ -97,24 +97,24 @@ pub async fn get_reimboursements(
         );
     }
 
-    let reimboursements = call_context
+    let reimbursements = call_context
         .db
-        .get_reimboursements(chain_id_campaign_id_tuples)
+        .get_reimbursements(chain_id_campaign_id_tuples)
         .await
         .map_err(|err| {
-            warp::reject::custom(ApiError::GetReimboursements(
+            warp::reject::custom(ApiError::GetReimbursements(
                 query.user,
-                GetReimboursementsError::ReadClaims(err),
+                GetReimbursementsError::ReadClaims(err),
             ))
         })?;
 
     Ok(warp::reply::json(
-        &process_claims(reimboursements, call_context.resolver.clone())
+        &process_claims(reimbursements, call_context.resolver.clone())
             .await
             .map_err(|err| {
-                warp::reject::custom(ApiError::GetReimboursements(
+                warp::reject::custom(ApiError::GetReimbursements(
                     query.user,
-                    GetReimboursementsError::ProcessClaims(err),
+                    GetReimbursementsError::ProcessClaims(err),
                 ))
             })?,
     ))
@@ -136,10 +136,10 @@ async fn process_claims(
 ) -> Result<Vec<ProcessedClaim>, ProcessClaimsError> {
     let reward_token_addresses_by_chain: HashMap<i32, HashSet<Address>> = claims.iter().fold(
         HashMap::new(),
-        |mut acc: HashMap<i32, HashSet<Address>>, reimboursement| {
-            acc.entry(reimboursement.chain_id)
+        |mut acc: HashMap<i32, HashSet<Address>>, reimbursement| {
+            acc.entry(reimbursement.chain_id)
                 .or_default()
-                .insert(reimboursement.token_address);
+                .insert(reimbursement.token_address);
             acc
         },
     );

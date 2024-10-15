@@ -100,7 +100,7 @@ pub enum GetPoolsError {
 
 #[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
-pub enum GetReimboursementsError {
+pub enum GetReimbursementsError {
     #[error("Could not fetch campaigns by owner from the subgraphs")]
     FetchCampaignIdsByOwner(#[source] FetchCampaignIdsByOwnerError),
     #[error("Could not fetch claims from the database")]
@@ -120,8 +120,8 @@ pub enum ApiError {
     GetCampaign(B256, i32, #[source] GetCampaignError),
     #[error("Could not get claims")]
     GetClaims(#[source] GetClaimsError),
-    #[error("Could not get reimboursements for address {0}")]
-    GetReimboursements(Address, #[source] GetReimboursementsError),
+    #[error("Could not get reimbursements for address {0}")]
+    GetReimbursements(Address, #[source] GetReimbursementsError),
     #[error("Could not get pools for AMM {1} in chain with id {0}")]
     GetPools(i32, String, #[source] GetPoolsError),
     #[error("Could not get whitelisted reward tokens in chain with id {0}")]
