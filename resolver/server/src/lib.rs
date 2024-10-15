@@ -55,10 +55,12 @@ pub async fn start() {
         for (amm, amm_config) in chain_config.amms.into_iter() {
             amm_subgraph_clients.push(
                 AmmSubgraphClient::new(amm.clone(), amm_config.fee_unit, amm_config.subgraph_url)
-                    .expect(&format!(
-                        "Could not get AMM subgraph client for {} on chain with id {}",
-                        amm, chain_id
-                    )),
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "Could not get AMM subgraph client for {} on chain with id {}: {:?}",
+                            amm, chain_id, err
+                        )
+                    }),
             );
         }
         let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
@@ -66,10 +68,12 @@ pub async fn start() {
         let (precached_tokens, precached_pools) =
             precache_tokens_and_pools(chain_id, amm_subgraph_clients.clone(), db.clone())
                 .await
-                .expect(&format!(
-                    "Could not precache tokens and pools on chain with id {}",
-                    chain_id
-                ));
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "Could not precache tokens and pools on chain with id {}: {:?}",
+                        chain_id, err
+                    )
+                });
         tracing::info!("Precached {precached_tokens} tokens and {precached_pools} pools in chain with id {chain_id}");
 
         let token_resolver = TokensResolver::new(
@@ -78,16 +82,20 @@ pub async fn start() {
             chain_config.rpc_url,
             chain_config.multicall3_address,
         )
-        .expect(&format!(
-            "Could not initialize tokens resolver for chain with id {}",
-            chain_id
-        ));
+        .unwrap_or_else(|err| {
+            panic!(
+                "Could not initialize tokens resolver for chain with id {}: {:?}",
+                chain_id, err
+            )
+        });
 
         let pools_resolver = PoolsResolver::new(chain_id, db.clone(), amm_subgraph_clients.clone())
-            .expect(&format!(
-                "Could not initialize pools resolver for chain with id {}",
-                chain_id
-            ));
+            .unwrap_or_else(|err| {
+                panic!(
+                    "Could not initialize pools resolver for chain with id {}: {:?}",
+                    chain_id, err
+                )
+            });
 
         let prices_resolver = PricesResolver::new(
             chain_id,
@@ -97,10 +105,12 @@ pub async fn start() {
             amm_subgraph_clients.clone(),
             config.pricing.minimum_base_token_usd_liquidity,
         )
-        .expect(&format!(
-            "Could not initialize prices resolver for chain with id {}",
-            chain_id
-        ));
+        .unwrap_or_else(|err| {
+            panic!(
+                "Could not initialize prices resolver for chain with id {}: {:?}",
+                chain_id, err
+            )
+        });
 
         let tvls_resolver = TvlsResolver::new(
             chain_id,
@@ -108,10 +118,12 @@ pub async fn start() {
             chain_config.base_tokens,
             amm_subgraph_clients.clone(),
         )
-        .expect(&format!(
-            "Could not initialize TVLs resolver for chain with id {}",
-            chain_id
-        ));
+        .unwrap_or_else(|err| {
+            panic!(
+                "Could not initialize TVLs resolver for chain with id {}: {:?}",
+                chain_id, err
+            )
+        });
 
         call_context.insert(
             chain_id,

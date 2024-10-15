@@ -194,11 +194,11 @@ impl Db {
                 .await
                 .map_err(GetCampaignByIdError::Fetch)?;
 
-        Ok(campaigns_from_rows(rows)
+        campaigns_from_rows(rows)
             .map_err(GetCampaignByIdError::Deserialize)?
             .into_iter()
             .next()
-            .ok_or(GetCampaignByIdError::NotFound(id, chain_id))?)
+            .ok_or(GetCampaignByIdError::NotFound(id, chain_id))
     }
 }
 

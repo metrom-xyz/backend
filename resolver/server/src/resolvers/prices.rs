@@ -198,11 +198,7 @@ impl PricesResolver {
             return Ok((self.chain_id, resolved));
         }
 
-        let base_token_addresses: Vec<Address> = self
-            .base_tokens
-            .iter()
-            .map(|(address, _)| *address)
-            .collect();
+        let base_token_addresses: Vec<Address> = self.base_tokens.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
             .amm_subgraph_clients
             .iter()

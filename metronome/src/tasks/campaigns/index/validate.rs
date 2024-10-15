@@ -143,7 +143,7 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
             .into_iter()
             .map(|reward| IndexedReward {
                 token_address: reward.token,
-                amount: reward.amount.clone(),
+                amount: reward.amount,
             })
             .collect(),
         specification: None,

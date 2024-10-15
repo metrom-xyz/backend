@@ -87,12 +87,7 @@ impl TvlsResolver {
         }
 
         let (_, base_token_usd_prices) = prices_resolver
-            .resolve(
-                self.base_tokens
-                    .iter()
-                    .map(|(address, _)| *address)
-                    .collect(),
-            )
+            .resolve(self.base_tokens.keys().copied().collect())
             .await
             .map_err(|err| ResolveTvlsError::ResolvePrices(self.chain_id, err))?;
 

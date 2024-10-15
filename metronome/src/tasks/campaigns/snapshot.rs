@@ -192,9 +192,9 @@ async fn snapshot_campaign(
         .map_err(SnapshotCampaignError::PersistLeaves)?;
 
     let on_chain_update = DistributeRewardsBundle {
-        campaignId: campaign.id.into(),
-        root: merkle_tree.root().into(),
-        data: snapshot_data_hash.into(),
+        campaignId: campaign.id,
+        root: merkle_tree.root(),
+        data: snapshot_data_hash,
     };
 
     db.update_snapshot(

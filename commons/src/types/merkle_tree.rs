@@ -27,7 +27,7 @@ pub fn reward_assignments_to_leaves(reward_assignments: &[RewardAssignment]) -> 
         .map(|reward_assignment| Leaf {
             account: reward_assignment.account,
             token_address: reward_assignment.token_address,
-            amount: reward_assignment.amount.clone(),
+            amount: reward_assignment.amount,
         })
         .collect::<Vec<Leaf>>()
 }

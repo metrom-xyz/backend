@@ -26,6 +26,7 @@ pub enum IndexCampaignsError {
 }
 
 #[tracing::instrument(skip_all)]
+#[allow(clippy::too_many_arguments)]
 pub async fn index_campaigns(
     chain_id: i32,
     minimum_usd_tvl: f64,

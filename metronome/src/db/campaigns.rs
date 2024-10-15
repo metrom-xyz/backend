@@ -322,7 +322,7 @@ impl Db {
             .map_err(SaveProcessedCampaignsError::Transaction)?;
 
         for updates in updated_reward_assignments.chunks(RECORDS_CHUNK_SIZE) {
-            let params = updates.into_iter().fold(
+            let params = updates.iter().fold(
                 UpdateRewardAssignmentsParams {
                     token_addresses: vec![],
                     accounts: vec![],
@@ -382,7 +382,7 @@ impl Db {
         }
 
         for updates in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
-            let params = updates.into_iter().fold(
+            let params = updates.iter().fold(
                 UpdatePositionsParams {
                     ids: vec![],
                     owners: vec![],
@@ -497,7 +497,7 @@ impl Db {
             .map_err(UpdateSnapshotError::Transaction)?;
 
         for updates in reward_assignments.chunks(RECORDS_CHUNK_SIZE) {
-            let params = updates.into_iter().fold(
+            let params = updates.iter().fold(
                 UpdateClaimsParams {
                     accounts: vec![],
                     token_addresses: vec![],

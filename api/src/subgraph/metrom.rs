@@ -90,7 +90,7 @@ pub struct ActivitiesVariables {
     variables = "ActivitiesVariables"
 )]
 struct ClaimRewardActivitiesQuery {
-    #[arguments(where: { 
+    #[arguments(where: {
         id_gt: $last_id,
         transaction_: {
             from: $address,
@@ -108,7 +108,7 @@ struct ClaimRewardActivitiesQuery {
     variables = "ActivitiesVariables"
 )]
 struct CreateCampaignActivitiesQuery {
-    #[arguments(where: { 
+    #[arguments(where: {
         id_gt: $last_id,
         transaction_: {
             from: $address,

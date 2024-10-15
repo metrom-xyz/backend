@@ -43,7 +43,7 @@ impl Db {
             .0
             .get()
             .await
-            .map_err(|err| ReadDbError::Connect(err))?
+            .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT
                     hash,
@@ -56,7 +56,7 @@ impl Db {
                 &[(&chain_id, Type::INT4)],
             )
             .await
-            .map_err(|err| ReadDbError::Fetch(err))?;
+            .map_err(ReadDbError::Fetch)?;
 
         let mut transactions = vec![];
         for row in rows.into_iter() {
@@ -81,17 +81,16 @@ impl Db {
             .0
             .get()
             .await
-            .map_err(|err| ReadDbError::Connect(err))?
+            .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT MAX(nonce) AS nonce FROM transactions WHERE chain_id = $1",
                 &[(&chain_id, Type::INT4)],
             )
             .await
-            .map_err(|err| ReadDbError::Fetch(err))?;
+            .map_err(ReadDbError::Fetch)?;
 
         Ok(if let Some(row) = rows.first() {
-            row.try_get("nonce")
-                .map_err(|err| ReadDbError::Extract(err))?
+            row.try_get("nonce").map_err(ReadDbError::Extract)?
         } else {
             None
         })

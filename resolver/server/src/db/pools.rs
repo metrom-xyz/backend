@@ -64,7 +64,7 @@ impl Db {
                     (&chain_id, Type::INT4),
                     (
                         &addresses
-                            .into_iter()
+                            .iter()
                             .map(|address| address.0)
                             .collect::<Vec<FixedBytes<20>>>(),
                         Type::BYTEA_ARRAY,

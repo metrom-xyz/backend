@@ -117,17 +117,17 @@ struct PricedPoolsByTokensQueryVariables {
 )]
 struct PricedPoolsByTokensQuery {
     #[arguments(
-        first: $page_size, 
+        first: $page_size,
         where: {
             id_gt: $last_id,
             or: [
-                { 
+                {
                     and: [
                         { token0_in: $base_token_addresses },
                         { token1_in: $quote_token_addresses }
                     ]
                 },
-                { 
+                {
                     and: [
                         { token0_in: $quote_token_addresses },
                         { token1_in: $base_token_addresses  }

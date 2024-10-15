@@ -184,7 +184,6 @@ impl CampaignUpdatesProcessor {
     ) -> Result<Self, NewCampaignUpdatesProcessorError> {
         let current_pool_tick = campaign
             .tick
-            .clone()
             .ok_or(NewCampaignUpdatesProcessorError::NoPoolTick)?;
 
         let (total_active_liquidity, positions_by_id) =

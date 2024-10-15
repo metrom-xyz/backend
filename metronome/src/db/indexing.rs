@@ -89,7 +89,7 @@ impl Db {
             .0
             .get()
             .await
-            .map_err(|err| ReadDbError::Connect(err))?
+            .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT block_number FROM checkpoints WHERE chain_id = $1 AND id = $2",
                 &[
@@ -98,12 +98,10 @@ impl Db {
                 ],
             )
             .await
-            .map_err(|err| ReadDbError::Fetch(err))?;
+            .map_err(ReadDbError::Fetch)?;
 
         Ok(if let Some(row) = rows.first() {
-            let block_number: i64 = row
-                .try_get("block_number")
-                .map_err(|err| ReadDbError::Extract(err))?;
+            let block_number: i64 = row.try_get("block_number").map_err(ReadDbError::Extract)?;
             Some(block_number)
         } else {
             None

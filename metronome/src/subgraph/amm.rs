@@ -392,13 +392,13 @@ impl AmmSubgraphClient {
 
         let whitelist: Option<Vec<SerdeAddress>> = whitelist.map(|whitelist| {
             whitelist
-                .into_iter()
+                .iter()
                 .map(|address| SerdeAddress(*address))
                 .collect()
         });
         let blacklist: Option<Vec<SerdeAddress>> = blacklist.map(|blacklist| {
             blacklist
-                .into_iter()
+                .iter()
                 .map(|address| SerdeAddress(*address))
                 .collect()
         });

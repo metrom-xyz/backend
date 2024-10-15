@@ -147,7 +147,7 @@ impl TransactionsManager {
         for transaction in transactions.into_iter() {
             let receipt = match self
                 .updater_provider
-                .get_transaction_receipt(transaction.hash.into())
+                .get_transaction_receipt(transaction.hash)
                 .await
             {
                 Ok(receipt) => receipt,
@@ -216,7 +216,7 @@ impl TransactionsManager {
 
                 match self.updater_provider.send_tx_envelope(envelope).await {
                     Ok(sent_transaction) => {
-                        let new_hash: B256 = sent_transaction.tx_hash().clone();
+                        let new_hash: B256 = *sent_transaction.tx_hash();
                         tracing::info!(
                             "Replacement transaction with hash {} successfully submitted",
                             new_hash
@@ -328,7 +328,7 @@ impl TransactionsManager {
                 .insert_transaction(
                     self.chain_id,
                     Transaction {
-                        hash: sent_transaction.tx_hash().clone(),
+                        hash: *sent_transaction.tx_hash(),
                         nonce: nonce as i32,
                         body: Tx(filled_transaction.clone()),
                         broadcasted_at: Utc::now().naive_utc(),

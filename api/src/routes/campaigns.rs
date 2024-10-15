@@ -332,8 +332,8 @@ pub fn process_campaign(
             None
         } else {
             let full_duration: f64 = full_duration.into();
-            let year_multiplier = SECONDS_IN_YEAR.clone() / full_duration;
-            let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED.clone();
+            let year_multiplier = SECONDS_IN_YEAR / full_duration;
+            let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED;
             if apr > 0.0 {
                 Some(apr)
             } else {
