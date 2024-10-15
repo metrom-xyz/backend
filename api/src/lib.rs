@@ -1,93 +1,104 @@
-mod commons;
 mod db;
 mod error;
 mod routes;
 mod subgraph;
 mod types;
 
-use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
+use alloy::primitives::B256;
 use error::handle_rejection;
-use routes::{
-    campaigns::{GetCampaignQuery, GetCampaignsQuery},
-    reimboursements::GetReimboursementsQuery,
-    whitelisted_reward_tokens::GetWhitelistedRewardTokensQuery,
-};
-use subgraph::MetromSubgraphClient;
-use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
+use metrom_resolver_client::ResolverClient;
+use routes::campaigns::GetCampaignsQuery;
+use subgraph::{amm::AmmSubgraphClient, metrom::MetromSubgraphClient};
 use types::Config;
 use warp::Filter;
 
-use crate::{
-    db::Db,
-    routes::{activities::GetActivitiesQuery, claims::GetClaimsQuery, pools::GetPoolsQuery},
-    types::CallContext,
-};
+use crate::{db::Db, types::CallContext};
 
-fn setup_tracing() {
-    let tracing_env_filter = EnvFilter::builder()
-        .with_default_directive(LevelFilter::INFO.into())
-        .from_env()
-        .expect("Could not setup tracing env filter");
-
-    let subscriber = FmtSubscriber::builder()
-        .json()
-        .with_target(false)
-        .with_span_list(true)
-        .with_current_span(false)
-        .with_env_filter(tracing_env_filter)
-        .with_ansi(true)
-        .finish();
-
-    tracing::subscriber::set_global_default(subscriber)
-        .expect("Could not setup global subscriber for tracing purposes")
-}
-
-async fn get_config() -> Config {
-    let path = if let Ok(alt_config_path) = env::var("CONFIG_PATH") {
-        let mut path = PathBuf::new();
-        path.push(alt_config_path);
-        path
-    } else {
-        directories::ProjectDirs::from("xyz", "metrom", "backend")
-            .map(|dirs| PathBuf::from(dirs.config_dir()))
-            .expect("Could not get base project directory")
-    };
-
-    let path = path
-        .to_str()
-        .expect("Could not convert config path to string");
-
-    tracing::info!("Reading config at path {}", path);
-    let file =
-        File::open(path).unwrap_or_else(|_| panic!("Could not open config file at path {}", path));
-
-    serde_yaml::from_reader(file)
-        .unwrap_or_else(|_| panic!("Could not deserialize config file at path {path}"))
-}
+const RESOLVER_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub async fn start() {
-    setup_tracing();
+    metrom_commons::tracing::setup().expect("Could not setup tracing");
+    let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
-    let config = get_config().await;
-
-    let db = Db::connect(&config.db)
+    let db = Db::connect(config.db.connection_string, config.db.ca_certificate_path)
         .await
+        .map(Arc::new)
         .expect("Could not get database connection pool");
 
-    let mut metrom_subgraph_clients = HashMap::new();
-    for (chain_id, subgraph_url) in config.api.subgraphs.metrom.into_iter() {
-        let subgraph_client = MetromSubgraphClient::new(subgraph_url)
-            .map(Arc::new)
-            .expect("Could not instantiate Metrom subgraph client");
-        metrom_subgraph_clients.insert(chain_id, subgraph_client);
-    }
+    let mut metrom_subgraph_clients = vec![];
+    let mut amm_subgraph_clients = vec![];
+    for (chain_id, chain_config) in config.chains.into_iter() {
+        metrom_subgraph_clients.push(
+            MetromSubgraphClient::new(chain_id, chain_config.metrom_subgraph_url)
+                .expect("Could not instantiate Metrom subgraph client"),
+        );
 
-    let call_context = CallContext {
+        for (_, url) in chain_config.amm_subgraph_urls.into_iter() {
+            amm_subgraph_clients.push(
+                AmmSubgraphClient::new(chain_id, url)
+                    .expect("Could not instantiate AMM subgraph client"),
+            );
+        }
+    }
+    let metrom_subgraph_clients = Arc::new(metrom_subgraph_clients);
+    let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
+
+    let call_context = Arc::new(CallContext {
         db,
-        metrom_subgraph_clients: Arc::new(metrom_subgraph_clients),
-        stale_measurements_limit: Duration::from_secs(config.api.stale_measurements_seconds),
-    };
+        metrom_subgraph_clients,
+        amm_subgraph_clients,
+        resolver: ResolverClient::new(config.resolver.endpoint, RESOLVER_TIMEOUT)
+            .map(Arc::new)
+            .expect("Could not get resolver client"),
+    });
+
+    let global_filter = warp::any().map(move || call_context.clone());
+
+    let v1_filter = global_filter.and(warp::get()).and(warp::path("v1"));
+
+    let get_pools = v1_filter
+        .clone()
+        .and(warp::path!("pools"))
+        .and(warp::any().map(move || config.pools_mininum_usd_tvl))
+        .and(warp::query::<routes::pools::Query>())
+        .and_then(routes::pools::get_pools);
+
+    let get_campaigns = v1_filter
+        .clone()
+        .and(warp::path!("campaigns"))
+        .and(warp::query::<GetCampaignsQuery>())
+        .and_then(routes::campaigns::get_campaigns);
+
+    let get_campaign = v1_filter
+        .clone()
+        .and(warp::path!("campaign" / i32 / B256))
+        .and_then(routes::campaigns::get_campaign);
+
+    let get_whitelisted_reward_tokens = v1_filter
+        .clone()
+        .and(warp::path!("whitelisted-reward-tokens"))
+        .and(warp::query::<routes::whitelisted_reward_tokens::Query>())
+        .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
+
+    let get_activities = v1_filter
+        .clone()
+        .and(warp::path!("activities"))
+        .and(warp::query::<routes::activities::Query>())
+        .and_then(routes::activities::get_activities);
+
+    let get_claims = v1_filter
+        .clone()
+        .and(warp::path!("claims"))
+        .and(warp::query::<routes::claims::GetClaimsQuery>())
+        .and_then(routes::claims::get_claims);
+
+    let get_reimboursements = v1_filter
+        .clone()
+        .and(warp::path!("reimboursements"))
+        .and(warp::query::<routes::claims::GetReimboursementsQuery>())
+        .and_then(routes::claims::get_reimboursements);
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -95,70 +106,13 @@ pub async fn start() {
         .allow_header("Content-Type")
         .max_age(600);
 
-    let cloned_call_context = call_context.clone();
-    let get_claims = warp::get()
-        .and(warp::path("claims"))
-        .and(warp::path::end())
-        .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetClaimsQuery>())
-        .and_then(routes::claims::get_claims);
-
-    let cloned_call_context = call_context.clone();
-    let get_pools = warp::get()
-        .and(warp::path("pools"))
-        .and(warp::path::end())
-        .and(warp::any().map(move || config.api.min_tvl_usd.clone()))
-        .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetPoolsQuery>())
-        .and_then(routes::pools::get_pools);
-
-    let cloned_call_context = call_context.clone();
-    let get_campaigns = warp::get()
-        .and(warp::path("campaigns"))
-        .and(warp::path::end())
-        .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetCampaignsQuery>())
-        .and_then(routes::campaigns::get_campaigns);
-
-    let cloned_call_context = call_context.clone();
-    let get_campaign = warp::get()
-        .and(warp::path("campaign"))
-        .and(warp::path::end())
-        .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetCampaignQuery>())
-        .and_then(routes::campaigns::get_campaign);
-
-    let cloned_call_context = call_context.clone();
-    let get_whitelisted_reward_tokens = warp::get()
-        .and(warp::path("whitelisted-reward-tokens"))
-        .and(warp::path::end())
-        .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetWhitelistedRewardTokensQuery>())
-        .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
-
-    let cloned_call_context = call_context.clone();
-    let get_activities = warp::get()
-        .and(warp::path("activities"))
-        .and(warp::path::end())
-        .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetActivitiesQuery>())
-        .and_then(routes::activities::get_activities);
-
-    let cloned_call_context = call_context.clone();
-    let get_reimboursements = warp::get()
-        .and(warp::path("reimboursements"))
-        .and(warp::path::end())
-        .and(warp::any().map(move || cloned_call_context.clone()))
-        .and(warp::query::<GetReimboursementsQuery>())
-        .and_then(routes::reimboursements::get_reimboursements);
-
     warp::serve(
-        get_claims
-            .or(get_campaigns)
+        get_campaigns
             .or(get_campaign)
             .or(get_pools)
             .or(get_whitelisted_reward_tokens)
             .or(get_activities)
+            .or(get_claims)
             .or(get_reimboursements)
             .recover(handle_rejection)
             .with(cors)

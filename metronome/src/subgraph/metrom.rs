@@ -1,22 +1,23 @@
+use alloy::primitives::{ruint::FromUintError, B256, U256};
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    types::{Address, BigUint, Bytes32, LightBlock, NaiveDateTimeFromBigUintError},
+    subgraphs::{metrom_subgraph_schema as schema, SerdeAddress, SerdeB256, SerdeU256},
+    types::LightBlock,
+    utils::{u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use thiserror::Error;
 
-use super::{
-    metrom_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
-};
-use crate::types::{IndexedSubgraphCampaign, IndexedSubgraphReward};
+use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
+use crate::types::misc::{IndexedSubgraphCampaign, IndexedSubgraphReward};
 
 // metrom deployment tx query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
 struct Transaction {
-    block_number: BigUint,
-    timestamp: BigUint,
+    block_number: SerdeU256,
+    timestamp: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -37,46 +38,46 @@ struct MetromDeploymentTxQuery {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
 struct NewCampaignRewardToken {
-    id: Address,
+    id: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
 struct NewCampaignCreateTransaction {
-    timestamp: BigUint,
+    timestamp: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "CreatedCampaignReward")]
 struct NewCampaignReward {
     token: NewCampaignRewardToken,
-    amount: BigUint,
+    amount: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "CreateCampaignEvent")]
 struct NewCampaignCreateEvent {
     transaction: NewCampaignCreateTransaction,
-    from: BigUint,
-    to: BigUint,
-    pool: Address,
-    specification: Bytes32,
+    from: SerdeU256,
+    to: SerdeU256,
+    pool: SerdeAddress,
+    specification: SerdeB256,
     rewards: Vec<NewCampaignReward>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Campaign")]
 struct NewCampaign {
-    id: Bytes32,
+    id: SerdeB256,
     create_event: NewCampaignCreateEvent,
 }
 
 #[derive(QueryVariables, Debug)]
 struct NewCampaignsInRangeVariables {
-    from_block: Option<BigUint>,
-    to_block: Option<BigUint>,
+    from_block: Option<SerdeU256>,
+    to_block: Option<SerdeU256>,
     page_size: i32,
-    last_id: Option<Bytes32>,
+    last_id: Option<SerdeB256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -105,8 +106,10 @@ pub enum FetchMetromDeploymentBlockError {
     Query(#[source] SubgraphQueryError),
     #[error("Expected 1 Metrom to be returned, but 0 were received")]
     InconsistentMetromsAmount,
-    #[error("Error while converting block timestamp to date")]
-    ConvertTimestamp(NaiveDateTimeFromBigUintError),
+    #[error("Error while converting block number to i64")]
+    ConvertBlocknumber(FromUintError<i64>),
+    #[error("Error while converting block timestamp to i64")]
+    ConvertTimestamp(NaiveDateTimeFromU256Error),
 }
 
 #[derive(Error, Debug)]
@@ -115,8 +118,10 @@ pub enum FetchNewCampaignsInRangeError {
     Query(#[source] SubgraphQueryError),
     #[error("No rewards for campaign")]
     NoRewards,
-    #[error("Error while converting timestamp to date")]
-    ConvertTimestamp(NaiveDateTimeFromBigUintError),
+    #[error("Error while converting block number to i64")]
+    ConvertBlocknumber(FromUintError<i64>),
+    #[error("Error while converting timestamp to i64")]
+    ConvertTimestamp(NaiveDateTimeFromU256Error),
 }
 
 pub struct MetromSubgraphClient(SubgraphClient);
@@ -144,32 +149,34 @@ impl MetromSubgraphClient {
             .ok_or(FetchMetromDeploymentBlockError::InconsistentMetromsAmount)?
             .transaction;
 
-        Ok(LightBlock {
-            number: deployment_tx.block_number,
-            timestamp: deployment_tx
-                .timestamp
-                .try_into()
-                .map_err(FetchMetromDeploymentBlockError::ConvertTimestamp)?,
-        })
+        let number: i64 = deployment_tx
+            .block_number
+            .0
+            .try_into()
+            .map_err(FetchMetromDeploymentBlockError::ConvertBlocknumber)?;
+        let timestamp = u256_to_naive_date_time(deployment_tx.timestamp.0)
+            .map_err(FetchMetromDeploymentBlockError::ConvertTimestamp)?;
+
+        Ok(LightBlock { number, timestamp })
     }
 
     pub async fn fetch_new_campaigns_in_blocks_range(
         &self,
-        from_block: &BigUint,
-        to_block: &BigUint,
+        from_block: i64,
+        to_block: i64,
     ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaignsInRangeError> {
         let mut indexed_subgraph_campaigns = vec![];
-        let mut last_id = Bytes32::zero();
+        let mut last_id = B256::ZERO;
 
         loop {
             let new_campaigns = self
                 .0
                 .query(NewCampaignsInRangeQuery::build(
                     NewCampaignsInRangeVariables {
-                        from_block: Some(from_block.clone()),
-                        to_block: Some(to_block.clone()),
+                        from_block: Some(SerdeU256(U256::from(from_block))),
+                        to_block: Some(SerdeU256(U256::from(to_block))),
                         page_size: SUBGRAPH_PAGE_SIZE,
-                        last_id: Some(last_id),
+                        last_id: Some(SerdeB256(last_id)),
                     },
                 ))
                 .await
@@ -177,9 +184,9 @@ impl MetromSubgraphClient {
                 .campaigns;
 
             last_id = if new_campaigns.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Bytes32::zero()
+                B256::ZERO
             } else {
-                new_campaigns.last().unwrap().id
+                new_campaigns.last().unwrap().id.0
             };
 
             for new_campaign in new_campaigns.into_iter() {
@@ -188,32 +195,24 @@ impl MetromSubgraphClient {
                 }
 
                 indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
-                    id: new_campaign.id,
-                    created_at: new_campaign
-                        .create_event
-                        .transaction
-                        .timestamp
-                        .try_into()
+                    id: new_campaign.id.0,
+                    created_at: u256_to_naive_date_time(
+                        new_campaign.create_event.transaction.timestamp.0,
+                    )
+                    .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
+                    from: u256_to_naive_date_time(new_campaign.create_event.from.0)
                         .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
-                    from: new_campaign
-                        .create_event
-                        .from
-                        .try_into()
+                    to: u256_to_naive_date_time(new_campaign.create_event.to.0)
                         .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
-                    to: new_campaign
-                        .create_event
-                        .to
-                        .try_into()
-                        .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
-                    specification: new_campaign.create_event.specification,
-                    pool_address: new_campaign.create_event.pool,
+                    specification: new_campaign.create_event.specification.0,
+                    pool_address: new_campaign.create_event.pool.0,
                     rewards: new_campaign
                         .create_event
                         .rewards
                         .into_iter()
                         .map(|reward| IndexedSubgraphReward {
-                            token: reward.token.id,
-                            amount: reward.amount,
+                            token: reward.token.id.0,
+                            amount: reward.amount.0,
                         })
                         .collect(),
                 });
@@ -244,13 +243,13 @@ mod test {
     #[test]
     fn test_block_at_timestamp_query() {
         let operation = NewCampaignsInRangeQuery::build(NewCampaignsInRangeVariables {
-            from_block: Some("100".parse::<BigUint>().unwrap()),
-            to_block: Some("200".parse::<BigUint>().unwrap()),
-            last_id: Some(
+            from_block: Some(SerdeU256(U256::from(100))),
+            to_block: Some(SerdeU256(U256::from(200))),
+            last_id: Some(SerdeB256(
                 "0x0000000000000000000000000000000000000000000000000000000000000000"
-                    .parse::<Bytes32>()
+                    .parse::<B256>()
                     .unwrap(),
-            ),
+            )),
             page_size: 10,
         });
         assert_eq!(

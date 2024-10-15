@@ -1,9 +1,7 @@
 use std::collections::HashSet;
 
-use metrom_commons::types::{
-    raw_specification::{KpiGoal, KpiSpecification, RawSpecification},
-    Address, BigUint, Bytes32, Specification,
-};
+use alloy::primitives::Address;
+use metrom_commons::types::specification::{KpiGoal, KpiSpecification, Specification};
 use thiserror::Error;
 
 const MAX_WHITELIST_LENGTH: usize = 20;
@@ -21,20 +19,12 @@ pub enum ValidateRawCampaignSpecificationError {
     Empty,
 }
 
-pub trait RawSpecificationExt {
-    fn validate(
-        self,
-        chain_id: &BigUint,
-        campaign_id: Bytes32,
-    ) -> Result<Specification, ValidateRawCampaignSpecificationError>;
+pub trait SpecificationExt {
+    fn validate(self) -> Result<Specification, ValidateRawCampaignSpecificationError>;
 }
 
-impl RawSpecificationExt for RawSpecification {
-    fn validate(
-        mut self,
-        chain_id: &BigUint,
-        campaign_id: Bytes32,
-    ) -> Result<Specification, ValidateRawCampaignSpecificationError> {
+impl SpecificationExt for Specification {
+    fn validate(mut self) -> Result<Self, ValidateRawCampaignSpecificationError> {
         self.whitelist = validate_address_list(self.whitelist, MAX_WHITELIST_LENGTH)
             .map_err(ValidateRawCampaignSpecificationError::Whitelist)?;
 
@@ -47,11 +37,7 @@ impl RawSpecificationExt for RawSpecification {
             Err(ValidateRawCampaignSpecificationError::Empty)?;
         }
 
-        Ok(Specification {
-            chain_id: chain_id.clone(),
-            campaign_id,
-            body: self,
-        })
+        Ok(self)
     }
 }
 
@@ -123,25 +109,23 @@ mod test {
 
     #[test]
     fn test_validate() {
-        let chain_id = "1".parse::<BigUint>().unwrap();
-
         // no fields
-        assert!(RawSpecification {
+        assert!(Specification {
             whitelist: None,
             blacklist: None,
             kpi: None
         }
-        .validate(&chain_id, Bytes32::zero())
+        .validate()
         .is_err_and(|err| matches!(err, ValidateRawCampaignSpecificationError::Empty)));
 
         // whitelist too long
         let whitelist_len = MAX_WHITELIST_LENGTH + 1;
-        assert!(RawSpecification {
+        assert!(Specification {
             whitelist: Some(vec![Address::random(); whitelist_len]),
             blacklist: None,
             kpi: None
         }
-        .validate(&chain_id, Bytes32::zero())
+        .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::Whitelist(err) = err {
                 let ValidateAddressListError::TooLong(size, limit) = err;
@@ -151,7 +135,7 @@ mod test {
         }));
 
         // kpi with invalid minimum payout percentage
-        assert!(RawSpecification {
+        assert!(Specification {
             whitelist: None,
             blacklist: None,
             kpi: Some(KpiSpecification {
@@ -162,7 +146,7 @@ mod test {
                 }
             })
         }
-        .validate(&chain_id, Bytes32::random())
+        .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::Kpi(
                 ValidateKpiError::MinimumPayoutPercentage(value),
@@ -174,7 +158,7 @@ mod test {
         }));
 
         // range pool tvl kpi with invalid interval
-        assert!(RawSpecification {
+        assert!(Specification {
             whitelist: None,
             blacklist: None,
             kpi: Some(KpiSpecification {
@@ -185,7 +169,7 @@ mod test {
                 }
             })
         }
-        .validate(&chain_id, Bytes32::random())
+        .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::Kpi(
                 ValidateKpiError::InconsistentRange(lower, upper),
@@ -198,12 +182,12 @@ mod test {
 
         // blacklist too long
         let blacklist_len = MAX_BLACKLIST_LENGTH + 1;
-        assert!(RawSpecification {
+        assert!(Specification {
             whitelist: None,
             blacklist: Some(vec![Address::random(); blacklist_len]),
             kpi: None
         }
-        .validate(&chain_id, Bytes32::zero(),)
+        .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::Blacklist(err) = err {
                 let ValidateAddressListError::TooLong(size, limit) = err;
@@ -216,24 +200,18 @@ mod test {
         let address = Address::random();
         let expected_whitelist = vec![address];
 
-        let chain_id = "1".parse::<BigUint>().unwrap();
-        let campaign_id = Bytes32::random();
         assert_eq!(
-            RawSpecification {
+            Specification {
                 whitelist: Some(vec![address, address]),
                 blacklist: None,
                 kpi: None
             }
-            .validate(&chain_id, campaign_id)
+            .validate()
             .unwrap(),
             Specification {
-                chain_id,
-                campaign_id,
-                body: RawSpecification {
-                    whitelist: Some(expected_whitelist),
-                    blacklist: None,
-                    kpi: None
-                }
+                whitelist: Some(expected_whitelist),
+                blacklist: None,
+                kpi: None
             }
         );
 
@@ -241,24 +219,18 @@ mod test {
         let address = Address::random();
         let expected_blacklist = vec![address];
 
-        let chain_id = "1".parse::<BigUint>().unwrap();
-        let campaign_id = Bytes32::random();
         assert_eq!(
-            RawSpecification {
+            Specification {
                 whitelist: None,
                 blacklist: Some(vec![address, address]),
                 kpi: None
             }
-            .validate(&chain_id, campaign_id)
+            .validate()
             .unwrap(),
             Specification {
-                chain_id,
-                campaign_id,
-                body: RawSpecification {
-                    whitelist: None,
-                    blacklist: Some(expected_blacklist),
-                    kpi: None
-                }
+                whitelist: None,
+                blacklist: Some(expected_blacklist),
+                kpi: None
             }
         );
 
@@ -266,24 +238,18 @@ mod test {
         let address = Address::random();
         let expected_whitelist = vec![address];
 
-        let chain_id = "1".parse::<BigUint>().unwrap();
-        let campaign_id = Bytes32::random();
         assert_eq!(
-            RawSpecification {
+            Specification {
                 whitelist: Some(vec![address]),
                 blacklist: None,
                 kpi: None
             }
-            .validate(&chain_id, campaign_id,)
+            .validate()
             .unwrap(),
             Specification {
-                chain_id,
-                campaign_id,
-                body: RawSpecification {
-                    whitelist: Some(expected_whitelist),
-                    blacklist: None,
-                    kpi: None
-                }
+                whitelist: Some(expected_whitelist),
+                blacklist: None,
+                kpi: None
             }
         );
 
@@ -291,32 +257,24 @@ mod test {
         let address = Address::random();
         let expected_blacklist = vec![address];
 
-        let chain_id = "1".parse::<BigUint>().unwrap();
-        let campaign_id = Bytes32::random();
         assert_eq!(
-            RawSpecification {
+            Specification {
                 whitelist: None,
                 blacklist: Some(vec![address]),
                 kpi: None
             }
-            .validate(&chain_id, campaign_id)
+            .validate()
             .unwrap(),
             Specification {
-                chain_id,
-                campaign_id,
-                body: RawSpecification {
-                    whitelist: None,
-                    blacklist: Some(expected_blacklist),
-                    kpi: None
-                }
+                whitelist: None,
+                blacklist: Some(expected_blacklist),
+                kpi: None
             }
         );
 
         // valid kpi
-        let chain_id = "1".parse::<BigUint>().unwrap();
-        let campaign_id = Bytes32::random();
         assert_eq!(
-            RawSpecification {
+            Specification {
                 whitelist: None,
                 blacklist: None,
                 kpi: Some(KpiSpecification {
@@ -327,22 +285,18 @@ mod test {
                     }
                 })
             }
-            .validate(&chain_id, campaign_id)
+            .validate()
             .unwrap(),
             Specification {
-                chain_id,
-                campaign_id,
-                body: RawSpecification {
-                    whitelist: None,
-                    blacklist: None,
-                    kpi: Some(KpiSpecification {
-                        minimum_payout_percentage: Some(0.5),
-                        goal: KpiGoal::RangePoolTvl {
-                            lower_usd_target: 0.0,
-                            upper_usd_target: 100.0
-                        }
-                    })
-                }
+                whitelist: None,
+                blacklist: None,
+                kpi: Some(KpiSpecification {
+                    minimum_payout_percentage: Some(0.5),
+                    goal: KpiGoal::RangePoolTvl {
+                        lower_usd_target: 0.0,
+                        upper_usd_target: 100.0
+                    }
+                })
             }
         );
     }

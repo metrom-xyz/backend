@@ -1,42 +1,109 @@
-use metrom_commons::types::{BigDecimal, BigUint};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+use alloy::primitives::Address;
+use futures::stream::{FuturesUnordered, StreamExt};
+use metrom_resolver_client::PoolToken;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
-    error::ApiError,
-    types::{CallContext, PoolInfo},
+    error::{ApiError, GetPoolsError},
+    types::CallContext,
 };
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GetPoolsQuery {
-    pub chain_id: BigUint,
+pub struct Query {
+    pub chain_id: i32,
     pub amm: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-struct Response {
-    pub pools: Vec<PoolInfo>,
+pub struct PoolWithAddress {
+    pub address: Address,
+    pub amm: String,
+    pub token0: PoolToken,
+    pub token1: PoolToken,
+    pub fee: Option<f64>,
+    pub usd_tvl: Option<f64>,
 }
 
+// FIXME: consider moving at least part of this to the
+// resolver server, as right now we make potentially 3 calls
+// on all pools to resolve everything:
+// 1. (here) get all pool addresses
+// 2. (in the resolver server) resolve all pools
+// 3. (in the resolver server) resolve pool tvl
 pub async fn get_pools(
-    min_tvl_usd: BigDecimal,
-    call_context: CallContext,
-    query: GetPoolsQuery,
+    call_context: Arc<CallContext>,
+    minimum_usd_tvl: f64,
+    query: Query,
 ) -> Result<impl Reply, Rejection> {
-    let pools = call_context
-        .db
-        .get_pool_infos(
-            query.chain_id.clone(),
-            query.amm.clone(),
-            call_context.stale_measurements_limit,
-            min_tvl_usd,
-        )
+    let mut futures = call_context
+        .amm_subgraph_clients
+        .iter()
+        .filter(|client| query.chain_id == client.chain_id)
+        .map(|subgraph| subgraph.fetch_all_pool_addresses())
+        .collect::<FuturesUnordered<_>>();
+
+    let mut addresses = HashSet::new();
+    while let Some(result) = futures.next().await {
+        addresses.extend(
+            result
+                .map_err(|err| {
+                    warp::reject::custom(ApiError::GetPools(
+                        query.chain_id,
+                        query.amm.clone(),
+                        GetPoolsError::FetchAddresses(err),
+                    ))
+                })?
+                .into_iter(),
+        );
+    }
+
+    let mut addresses_by_chain_id = HashMap::new();
+    addresses_by_chain_id.insert(query.chain_id, addresses);
+
+    let resolved_pools = call_context
+        .resolver
+        .resolve_pools(addresses_by_chain_id, true)
         .await
         .map_err(|err| {
-            warp::reject::custom(ApiError::GetPools(query.amm, query.chain_id.clone(), err))
-        })?;
+            warp::reject::custom(ApiError::GetPools(
+                query.chain_id,
+                query.amm.clone(),
+                GetPoolsError::Resolve(err),
+            ))
+        })?
+        .remove(&query.chain_id)
+        .ok_or(warp::reject::custom(ApiError::GetPools(
+            query.chain_id,
+            query.amm.clone(),
+            GetPoolsError::MissingResolvedPools,
+        )))?;
 
-    Ok(warp::reply::json(&Response { pools }))
+    let mut pools = vec![];
+    for (address, resolved_pool) in resolved_pools.into_iter() {
+        if resolved_pool
+            .usd_tvl
+            .is_none_or(|tvl| tvl < minimum_usd_tvl)
+        {
+            continue;
+        }
+
+        pools.push(PoolWithAddress {
+            address,
+            amm: resolved_pool.amm,
+            token0: resolved_pool.token0,
+            token1: resolved_pool.token1,
+            fee: resolved_pool.fee,
+            usd_tvl: resolved_pool.usd_tvl,
+        })
+    }
+
+    Ok(warp::reply::json(&pools))
 }

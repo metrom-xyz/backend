@@ -1,0 +1,3 @@
+[main]
+db_type = "Postgres"
+trust_cert = false

@@ -5,7 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "0.3.2", features = [
+alloy = { version = "0.4.2", features = [
     "rpc",
     "rpc-client",
     "rpc-types",
@@ -14,36 +14,39 @@ alloy = { version = "0.3.2", features = [
     "serde",
     "transports",
     "rand",
+    "contract",
+    "postgres",
 ] }
 backoff = { version = "0.4.0", features = ["tokio"] }
-bigdecimal = { version = "0.4.5", features = ["serde-json"] }
 chrono = "0.4.38"
 cron = "0.12.1"
 cynic = "3.7.3"
-derive_more = "0.99.18"
-diesel = { version = "2.1.6", features = [
-    "postgres",
-    "chrono",
-    "numeric",
-    "serde_json",
-] }
+deadpool-postgres = "0.14.0"
 futures = "0.3.30"
 governor = "0.6.3"
-num = "0.4.3"
+native-tls = "0.2.12"
+postgres-native-tls = "0.5.0"
+postgres-types = { version = "0.2.8", features = ["derive"] }
 reqwest = { version = "0.12.8", features = ["json"] }
 reqwest-middleware = { version = "0.3.3", features = ["json"] }
 reqwest-retry = "0.6.1"
-rustc-hex = "2.1.0"
 serde = { version = "1.0.203", features = ["derive"] }
 serde_json = "1.0.117"
+serde_yaml = "0.9.34"
 thiserror = "1.0.61"
 tokio = "1.38.0"
+tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
 tracing = "0.1.40"
+tracing-subscriber = { version = "0.3.18", features = [
+    "fmt",
+    "env-filter",
+    "json",
+] }
 url = "2.5.1"
-warp = "0.3.7"
+
+[build-dependencies]
+cynic-codegen = "3.7.3"
 
 [dev-dependencies]
-diesel = { version = "2.1.6", features = ["chrono", "postgres"] }
-diesel_migrations = "2.1.0"
 testcontainers = "0.18.0"
 testcontainers-modules = { version = "0.6.1", features = ["postgres"] }

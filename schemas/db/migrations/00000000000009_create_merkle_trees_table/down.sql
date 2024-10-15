@@ -1,1 +1,0 @@
-DROP TABLE merkle_trees;

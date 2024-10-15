@@ -1,223 +1,143 @@
 use alloy::{
-    primitives::{Address as AlloyAddress, TxKind, U256},
+    primitives::{Address, TxKind, B256, U256},
     rpc::types::TransactionRequest,
 };
-use diesel::{
-    sql_types::{Bytea, Jsonb, Numeric},
-    Connection, IntoSql, PgConnection, RunQueryDsl,
-};
-use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 use metrom_commons::types::{
-    raw_specification::{KpiGoal, KpiSpecification, RawSpecification},
-    Address, BigInt, BigUint, Bytes32, RawMerkleTree, Tx,
+    merkle_tree::MerkleTree,
+    specification::{KpiGoal, KpiSpecification, Specification},
+    tx::Tx,
 };
 
 use testcontainers::runners::AsyncRunner;
 use testcontainers_modules::postgres::Postgres;
-
-const MIGRATIONS: EmbeddedMigrations = embed_migrations!("../schemas/db/migrations");
+use tokio_postgres::NoTls;
 
 #[tokio::test]
 async fn test_types_sql_serde() {
     let pg = Postgres::default().start().await.unwrap();
-    let mut connection = PgConnection::establish(&format!(
-        "postgres://postgres:postgres@{}:{}/postgres",
-        pg.get_host().await.unwrap(),
-        pg.get_host_port_ipv4(5432).await.unwrap()
-    ))
+
+    let (client, connection) = tokio_postgres::connect(
+        &format!(
+            "postgres://postgres:postgres@{}:{}/postgres",
+            pg.get_host().await.unwrap(),
+            pg.get_host_port_ipv4(5432).await.unwrap(),
+        ),
+        NoTls,
+    )
+    .await
     .unwrap();
 
-    connection.run_pending_migrations(MIGRATIONS).unwrap();
+    tokio::spawn(async move {
+        if let Err(e) = connection.await {
+            eprintln!("connection error: {}", e);
+        }
+    });
 
-    test_address(&mut connection);
-    test_bigint(&mut connection);
-    test_biguint(&mut connection);
-    test_raw_merkle_tree(&mut connection);
-    test_tx(&mut connection);
-    test_raw_specification(&mut connection);
+    test_merkle_tree(&client).await;
+    test_tx(&client).await;
+    test_specification(&client).await;
 }
 
-fn test_address(connection: &mut PgConnection) {
-    // zero address
-    let value = "0x0000000000000000000000000000000000000000"
-        .parse::<Address>()
-        .unwrap();
-    assert_eq!(
-        diesel::select(value.into_sql::<Bytea>())
-            .get_result::<Address>(connection)
-            .unwrap(),
-        value
-    );
-
-    // non-zero address
-    let value = "0x0000000000000000000000000000000000000001"
-        .parse::<Address>()
-        .unwrap();
-    assert_eq!(
-        diesel::select(value.into_sql::<Bytea>())
-            .get_result::<Address>(connection)
-            .unwrap(),
-        value
-    );
-
-    // no prefix address
-    let value = "0000000000000000000000000000000000000000"
-        .parse::<Address>()
-        .unwrap();
-    assert_eq!(
-        diesel::select(value.into_sql::<Bytea>())
-            .get_result::<Address>(connection)
-            .unwrap(),
-        value
-    );
-}
-
-fn test_bigint(connection: &mut PgConnection) {
-    // zero
-    let value = "0".parse::<BigInt>().unwrap();
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Numeric>())
-            .get_result::<BigInt>(connection)
-            .unwrap(),
-        value
-    );
-
-    // positive
-    let value = "100000000000123".parse::<BigInt>().unwrap();
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Numeric>())
-            .get_result::<BigInt>(connection)
-            .unwrap(),
-        value
-    );
-
-    // negative
-    let value = "-100000000000123".parse::<BigInt>().unwrap();
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Numeric>())
-            .get_result::<BigInt>(connection)
-            .unwrap(),
-        value
-    );
-}
-
-fn test_biguint(connection: &mut PgConnection) {
-    // zero
-    let value = "0".parse::<BigUint>().unwrap();
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Numeric>())
-            .get_result::<BigUint>(connection)
-            .unwrap(),
-        value
-    );
-
-    // non-zero
-    let value = "100000000000123".parse::<BigUint>().unwrap();
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Numeric>())
-            .get_result::<BigUint>(connection)
-            .unwrap(),
-        value
-    );
-}
-
-fn test_raw_merkle_tree(connection: &mut PgConnection) {
+async fn test_merkle_tree(client: &tokio_postgres::Client) {
     // no nodes
-    let value = RawMerkleTree::from_nodes(vec![]);
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Bytea>())
-            .get_result::<RawMerkleTree>(connection)
-            .unwrap(),
-        value
-    );
+    let value = MerkleTree::from_nodes(vec![]);
+    let from_db: MerkleTree = client
+        .query_one("SELECT $1::BYTEA[] as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 
     // non-zero
-    let node0 = "0x0000000000000000000000000000000000000000000000000000000000000001"
-        .parse::<Bytes32>()
-        .unwrap();
-    let node1 = "0x0000000000000000000000000000000000000000000000000000000000000002"
-        .parse::<Bytes32>()
-        .unwrap();
-    let nodes = vec![node0, node1];
-    let value = RawMerkleTree::from_nodes(nodes);
-    let from_db = diesel::select(value.clone().into_sql::<Bytea>())
-        .get_result::<RawMerkleTree>(connection)
+    let nodes = vec![B256::random(), B256::random()];
+    let value = MerkleTree::from_nodes(nodes);
+    let from_db: MerkleTree = client
+        .query_one("SELECT $1::BYTEA[] as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
         .unwrap();
     assert_eq!(from_db, value);
 }
 
-fn test_tx(connection: &mut PgConnection) {
+async fn test_tx(client: &tokio_postgres::Client) {
     let tx = TransactionRequest {
-        from: Some(AlloyAddress(Address::random().0)),
-        to: Some(TxKind::Call(AlloyAddress(Address::random().0))),
-        value: Some("1000000".parse::<U256>().unwrap()),
+        from: Some(Address::random()),
+        to: Some(TxKind::Call(Address::random())),
+        value: Some(U256::from(1_000_000)),
         ..Default::default()
     };
 
     let value = Tx(tx);
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Jsonb>())
-            .get_result::<Tx>(connection)
-            .unwrap(),
-        value
-    );
+    let from_db: Tx = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 }
 
-fn test_raw_specification(connection: &mut PgConnection) {
+async fn test_specification(client: &tokio_postgres::Client) {
     // empty
-    let value = RawSpecification {
+    let value = Specification {
         whitelist: None,
         blacklist: None,
         kpi: None,
     };
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Jsonb>())
-            .get_result::<RawSpecification>(connection)
-            .unwrap(),
-        value
-    );
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 
     // whitelist
-    let value = RawSpecification {
+    let value = Specification {
         whitelist: Some(vec![Address::random()]),
         blacklist: None,
         kpi: None,
     };
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Jsonb>())
-            .get_result::<RawSpecification>(connection)
-            .unwrap(),
-        value
-    );
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 
     // blacklist
-    let value = RawSpecification {
+    let value = Specification {
         whitelist: None,
         blacklist: Some(vec![Address::random()]),
         kpi: None,
     };
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Jsonb>())
-            .get_result::<RawSpecification>(connection)
-            .unwrap(),
-        value
-    );
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 
     // both lists
-    let value = RawSpecification {
+    let value = Specification {
         whitelist: Some(vec![Address::random()]),
         blacklist: Some(vec![Address::random()]),
         kpi: None,
     };
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Jsonb>())
-            .get_result::<RawSpecification>(connection)
-            .unwrap(),
-        value
-    );
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 
     // kpi, no minimum payout
-    let value = RawSpecification {
+    let value = Specification {
         whitelist: Some(vec![Address::random()]),
         blacklist: Some(vec![Address::random()]),
         kpi: Some(KpiSpecification {
@@ -228,15 +148,16 @@ fn test_raw_specification(connection: &mut PgConnection) {
             },
         }),
     };
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Jsonb>())
-            .get_result::<RawSpecification>(connection)
-            .unwrap(),
-        value
-    );
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 
     // kpi, with minimum payout
-    let value = RawSpecification {
+    let value = Specification {
         whitelist: Some(vec![Address::random()]),
         blacklist: Some(vec![Address::random()]),
         kpi: Some(KpiSpecification {
@@ -247,10 +168,11 @@ fn test_raw_specification(connection: &mut PgConnection) {
             },
         }),
     };
-    assert_eq!(
-        diesel::select(value.clone().into_sql::<Jsonb>())
-            .get_result::<RawSpecification>(connection)
-            .unwrap(),
-        value
-    );
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
 }

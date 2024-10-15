@@ -1,41 +1,32 @@
-use std::{
-    collections::HashSet,
-    sync::{Arc, LazyLock},
-};
+use std::{collections::HashMap, sync::Arc};
 
 use alloy::{
     contract,
-    primitives::{
-        utils::{parse_units, UnitsError},
-        U256,
-    },
+    primitives::U256,
     sol_types::{Error as SolError, SolCall},
 };
-use metrom_commons::{
-    clients::defillama::{DefiLlamaClient, FetchPricesError},
-    types::BigDecimal,
+use metrom_commons::contracts::{
+    Metrom::{minimumRewardTokenRateCall, SetMinimumRewardTokenRateBundle},
+    MetromClient,
+    Multicall3::Call3,
+    Multicall3Client,
 };
+use metrom_resolver_client::{ResolveError, ResolverClient};
 use thiserror::Error;
 
 use crate::{
-    contract::{
-        Metrom::{minimumRewardTokenRateCall, SetMinimumRewardTokenRateBundle},
-        Multicall3::Call3,
-    },
     tx_manager::{SendTransactionsError, TransactionsManager},
-    types::{MetromContract, Multicall3Contract, WhitelistedRewardToken},
+    types::config::WhitelistedRewardToken,
 };
-
-static BD_2: LazyLock<BigDecimal> = LazyLock::new(|| "2".parse::<BigDecimal>().unwrap());
 
 #[derive(Error, Debug)]
 pub enum UpdateError {
     #[error("Could not fetch current whitelisted reward token prices from DefiLlama")]
     FetchCurrentRates(#[source] contract::Error),
-    #[error("Could not fetch current on-chain whitelisted reward token rates")]
-    FetchPrices(#[source] FetchPricesError),
-    #[error("Could not convert human readable rate to on-chain rate")]
-    ParseUnits(#[source] UnitsError),
+    #[error("Could not resolve current whitelisted reward token prices")]
+    ResolvePrices(#[source] ResolveError),
+    #[error("Could not get whitelisted reward token prices on out of resolved map")]
+    GetResolvedPrices,
     #[error("Could not get current on-chain rate at index {0}")]
     GetCurrentRateAtIndex(usize),
     #[error("Could not decode fetch current rate call at index {0}")]
@@ -46,11 +37,12 @@ pub enum UpdateError {
 
 #[derive(Clone)]
 pub struct UpdateWhitelistedRewardTokenRatesParams {
-    pub multicall_contract: Arc<Multicall3Contract>,
-    pub metrom_contract: Arc<MetromContract>,
+    pub chain_id: i32,
+    pub multicall_contract: Arc<Multicall3Client>,
+    pub metrom_contract: Arc<MetromClient>,
     pub tx_manager: Arc<TransactionsManager>,
     pub whitelisted_reward_tokens: Arc<Vec<WhitelistedRewardToken>>,
-    pub defillama_client: Arc<DefiLlamaClient>,
+    pub resolver: Arc<ResolverClient>,
 }
 
 #[tracing::instrument(skip_all)]
@@ -70,7 +62,7 @@ pub async fn update_whitelisted_reward_token_rates(
                 .iter()
                 .map(|token| Call3 {
                     target: *params.metrom_contract.address(),
-                    callData: minimumRewardTokenRateCall::new((*token.address,))
+                    callData: minimumRewardTokenRateCall::new((token.address,))
                         .abi_encode()
                         .into(),
                     allowFailure: false,
@@ -93,29 +85,30 @@ pub async fn update_whitelisted_reward_token_rates(
     }
 
     let updated_prices = params
-        .defillama_client
-        .fetch_prices(
-            params
-                .whitelisted_reward_tokens
-                .iter()
-                .map(|token| token.defillama_id.clone())
-                .collect::<HashSet<String>>(),
-        )
+        .resolver
+        .resolve_prices(params.whitelisted_reward_tokens.iter().fold(
+            HashMap::new(),
+            |mut acc, token| {
+                acc.entry(params.chain_id)
+                    .or_default()
+                    .insert(token.address);
+                acc
+            },
+        ))
         .await
-        .map_err(UpdateError::FetchPrices)?;
+        .map_err(UpdateError::ResolvePrices)?
+        .remove(&params.chain_id)
+        .ok_or(UpdateError::GetResolvedPrices)?;
 
     // determine which prices have to be updated on-chain based on the new prices
     // and the set thresholds
     let mut current_rates_iter = current_rates.into_iter();
     let mut updates = vec![];
     for (i, token) in params.whitelisted_reward_tokens.iter().enumerate() {
-        if let Some(updated_price) = updated_prices.get(&token.defillama_id) {
-            let updated_rate: U256 = parse_units(
-                &(token.desired_usd_hourly_rate.clone() / updated_price.clone()).to_string(),
-                token.decimals as u8,
-            )
-            .map_err(UpdateError::ParseUnits)?
-            .into();
+        if let Some(updated_price) = updated_prices.get(&token.address) {
+            let updated_rate = U256::from(f64::trunc(
+                token.desired_usd_hourly_rate / updated_price * 10f64.powi(token.decimals as i32),
+            ) as u64);
 
             let current_rate = current_rates_iter
                 .next()
@@ -127,7 +120,7 @@ pub async fn update_whitelisted_reward_token_rates(
                     token.address
                 );
                 updates.push(SetMinimumRewardTokenRateBundle {
-                    token: *token.address,
+                    token: token.address,
                     minimumRate: updated_rate,
                 });
             } else {
@@ -136,10 +129,10 @@ pub async fn update_whitelisted_reward_token_rates(
                     tracing::info!(
                         "Updating rate for token {} as the %age difference is {}",
                         token.address,
-                        difference.with_scale(2)
+                        difference
                     );
                     updates.push(SetMinimumRewardTokenRateBundle {
-                        token: *token.address,
+                        token: token.address,
                         minimumRate: updated_rate,
                     });
                 } else {
@@ -171,11 +164,10 @@ pub async fn update_whitelisted_reward_token_rates(
     Ok(())
 }
 
-fn absolute_percentage_difference(a: U256, b: U256) -> BigDecimal {
-    let a: BigDecimal = a.into();
-    let b: BigDecimal = b.into();
-    let num = BigDecimal((a.clone() - b.clone()).abs());
-    num / ((a + b) / BD_2.clone())
+fn absolute_percentage_difference(a: U256, b: U256) -> f64 {
+    let a: f64 = a.into();
+    let b: f64 = b.into();
+    (a - b).abs() / ((a + b) / 2.0)
 }
 
 #[cfg(test)]
@@ -188,18 +180,16 @@ mod test {
             absolute_percentage_difference(
                 "80".parse::<U256>().unwrap(),
                 "81".parse::<U256>().unwrap()
-            )
-            .with_scale(6),
-            "0.012422".parse::<BigDecimal>().unwrap()
+            ),
+            0.012422360248447204
         );
 
         assert_eq!(
             absolute_percentage_difference(
                 "1".parse::<U256>().unwrap(),
                 "200".parse::<U256>().unwrap()
-            )
-            .with_scale(4),
-            "1.9800".parse::<BigDecimal>().unwrap()
+            ),
+            1.9800995024875623
         );
     }
 }

@@ -1,0 +1,19 @@
+db:
+  connection_string: postgresql://user:password@localhost:5432/metrom
+  ca_certificate_path: /foo/bar
+api:
+  host: 0.0.0.0
+  port: 10000
+pricing:
+  cache_duration_seconds: 30
+  minimum_base_token_usd_liquidity: 10
+chains:
+  17000:
+    rpc_url: http://foo.bar
+    multicall3_address: 0x0000000000000000000000000000000000000001
+    amms:
+      test-integral:
+        subgraph_url: http://foo.bar
+        fee_unit: 1000000
+    base_tokens:
+      0x0000000000000000000000000000000000000002: defillama-id

@@ -1,30 +1,36 @@
 use alloy::rpc::types::TransactionRequest;
-use derive_more::{Deref, DerefMut};
-use diesel::{
-    deserialize::{self, FromSql, FromSqlRow},
-    expression::AsExpression,
-    pg::{Pg, PgValue},
-    serialize::{self, ToSql},
-    sql_types::Jsonb,
-};
+use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
 
-#[derive(
-    FromSqlRow, AsExpression, Deref, DerefMut, Debug, Clone, PartialEq, Serialize, Deserialize,
-)]
-#[diesel(sql_type = Jsonb)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tx(pub TransactionRequest);
 
-impl FromSql<Jsonb, Pg> for Tx {
-    fn from_sql(value: PgValue) -> deserialize::Result<Self> {
-        let value = <serde_json::Value as FromSql<Jsonb, Pg>>::from_sql(value)?;
-        Ok(serde_json::from_value(value)?)
+impl<'a> FromSql<'a> for Tx {
+    fn from_sql(
+        ty: &postgres_types::Type,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        Ok(serde_json::from_value::<Self>(
+            <serde_json::Value as FromSql>::from_sql(ty, raw)?,
+        )?)
     }
+
+    postgres_types::accepts!(JSONB);
 }
 
-impl ToSql<Jsonb, Pg> for Tx {
-    fn to_sql<'b>(&'b self, out: &mut serialize::Output<'b, '_, Pg>) -> serialize::Result {
-        let value = serde_json::to_value(self)?;
-        <serde_json::Value as ToSql<Jsonb, Pg>>::to_sql(&value, &mut out.reborrow())
+impl ToSql for Tx {
+    fn to_sql(
+        &self,
+        ty: &postgres_types::Type,
+        out: &mut alloy::primitives::bytes::BytesMut,
+    ) -> Result<postgres_types::IsNull, Box<dyn std::error::Error + Sync + Send>>
+    where
+        Self: Sized,
+    {
+        serde_json::to_value(self)?.to_sql(ty, out)
     }
+
+    postgres_types::accepts!(JSONB);
+
+    postgres_types::to_sql_checked!();
 }

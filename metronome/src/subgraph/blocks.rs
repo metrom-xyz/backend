@@ -1,21 +1,23 @@
+use alloy::primitives::ruint::FromUintError;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    traits::{ToPrimitive, Zero},
-    types::{BigUint, LightBlock, NaiveDateTimeFromBigUintError, BU_1},
+    subgraphs::{blocks_subgraph_schema as schema, SerdeU256},
+    types::LightBlock,
+    utils::{naive_date_time_to_u256, u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use thiserror::Error;
 
-use super::{blocks_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
+use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
 // latest block with offset query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "blocks-subgraph", graphql_type = "Block")]
 struct Block {
-    number: BigUint,
-    timestamp: BigUint,
+    number: SerdeU256,
+    timestamp: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -38,7 +40,7 @@ struct LatestBlockWithOffsetQuery {
 
 #[derive(QueryVariables, Debug)]
 struct BlockAtTimestampVariables {
-    timestamp: Option<BigUint>,
+    timestamp: Option<SerdeU256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -55,15 +57,15 @@ struct BlockAtTimestampQuery {
 #[derive(Error, Debug)]
 pub enum FetchLatestBlockError {
     #[error("Invalid offset {0} given")]
-    InvalidOffset(BigUint),
-    #[error("Cannot convert given skip value {0} to i32")]
-    ConvertSkip(BigUint),
+    InvalidOffset(i32),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Expected 1 block to be returned, but 0 were received")]
     InconsistentBlocksAmount,
+    #[error("Error while converting block number to i64")]
+    ConvertBlockNumber(FromUintError<i64>),
     #[error("Error while converting block timestamp to date")]
-    ConvertTimestamp(NaiveDateTimeFromBigUintError),
+    ConvertTimestamp(NaiveDateTimeFromU256Error),
 }
 
 #[derive(Error, Debug)]
@@ -72,8 +74,10 @@ pub enum FetchBlockAtError {
     Query(#[source] SubgraphQueryError),
     #[error("Expected 1 block to be returned, but 0 were received")]
     InconsistentBlocksAmount,
+    #[error("Error while converting block number to i64")]
+    ConvertBlockNumber(FromUintError<i64>),
     #[error("Error while converting block timestamp to date")]
-    ConvertTimestamp(NaiveDateTimeFromBigUintError),
+    ConvertTimestamp(NaiveDateTimeFromU256Error),
 }
 
 pub struct BlocksSubgraphClient(SubgraphClient);
@@ -90,22 +94,13 @@ impl BlocksSubgraphClient {
 
     pub async fn fetch_latest_block(
         &self,
-        offset: &BigUint,
+        offset: i32,
     ) -> Result<LightBlock, FetchLatestBlockError> {
-        let skip = if offset.is_zero() {
-            offset.clone()
-        } else {
-            offset.clone() - BU_1.clone()
-        };
+        let skip = if offset == 0 { offset } else { offset - 1 };
         let block = self
             .0
             .query(LatestBlockWithOffsetQuery::build(
-                LatestBlockWithOffsetVariables {
-                    skip: skip
-                        .clone()
-                        .to_i32()
-                        .ok_or(FetchLatestBlockError::ConvertSkip(skip))?,
-                },
+                LatestBlockWithOffsetVariables { skip },
             ))
             .await
             .map_err(FetchLatestBlockError::Query)?
@@ -113,11 +108,15 @@ impl BlocksSubgraphClient {
             .pop()
             .ok_or(FetchLatestBlockError::InconsistentBlocksAmount)?;
 
+        let number: i64 = block
+            .number
+            .0
+            .try_into()
+            .map_err(FetchLatestBlockError::ConvertBlockNumber)?;
+
         Ok(LightBlock {
-            number: block.number,
-            timestamp: block
-                .timestamp
-                .try_into()
+            number,
+            timestamp: u256_to_naive_date_time(block.timestamp.0)
                 .map_err(FetchLatestBlockError::ConvertTimestamp)?,
         })
     }
@@ -126,12 +125,10 @@ impl BlocksSubgraphClient {
         &self,
         timestamp: NaiveDateTime,
     ) -> Result<LightBlock, FetchBlockAtError> {
-        let timestamp = timestamp.and_utc().timestamp();
-
         let block = self
             .0
             .query(BlockAtTimestampQuery::build(BlockAtTimestampVariables {
-                timestamp: Some(timestamp.into()),
+                timestamp: Some(SerdeU256(naive_date_time_to_u256(timestamp))),
             }))
             .await
             .map_err(FetchBlockAtError::Query)?
@@ -139,11 +136,15 @@ impl BlocksSubgraphClient {
             .pop()
             .ok_or(FetchBlockAtError::InconsistentBlocksAmount)?;
 
+        let number: i64 = block
+            .number
+            .0
+            .try_into()
+            .map_err(FetchBlockAtError::ConvertBlockNumber)?;
+
         Ok(LightBlock {
-            number: block.number,
-            timestamp: block
-                .timestamp
-                .try_into()
+            number,
+            timestamp: u256_to_naive_date_time(block.timestamp.0)
                 .map_err(FetchBlockAtError::ConvertTimestamp)?,
         })
     }
@@ -151,6 +152,8 @@ impl BlocksSubgraphClient {
 
 #[cfg(test)]
 mod test {
+    use alloy::primitives::U256;
+
     use super::*;
 
     #[test]
@@ -170,7 +173,7 @@ mod test {
     #[test]
     fn test_block_at_timestamp_query() {
         let operation = BlockAtTimestampQuery::build(BlockAtTimestampVariables {
-            timestamp: Some("100".parse::<BigUint>().unwrap()),
+            timestamp: Some(SerdeU256(U256::from(100))),
         });
         assert_eq!(
             operation.query,

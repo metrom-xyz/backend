@@ -1,0 +1,124 @@
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+use alloy::primitives::Address;
+use futures::stream::{FuturesUnordered, StreamExt};
+use serde::{Deserialize, Serialize};
+use warp::{Rejection, Reply};
+
+use crate::{
+    errors::{PostResolvePoolsError, ResolveApiError},
+    resolvers::pools::PoolToken,
+    types::CallContext,
+    utils::convert_map_keys_to_i32,
+};
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolWithTvl {
+    pub amm: String,
+    pub token0: PoolToken,
+    pub token1: PoolToken,
+    pub usd_tvl: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Query {
+    with_usd_tvls: Option<bool>,
+}
+
+pub async fn resolve_pools(
+    call_context: Arc<CallContext>,
+    query: Query,
+    body: HashMap<String, Vec<Address>>,
+) -> Result<impl Reply, Rejection> {
+    let body = convert_map_keys_to_i32(body).map_err(|err| {
+        tracing::error!("Could not convert body keys to i32: {:?}", err);
+        warp::reject::reject()
+    })?;
+
+    let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+    for (chain_id, addresses) in body.into_iter() {
+        let chain_resolvers = &call_context
+            .get(&chain_id)
+            .ok_or(warp::reject::custom(ResolveApiError::Pools(
+                PostResolvePoolsError::UnsupportedChain(chain_id),
+            )))?
+            .resolvers;
+
+        futures.push(
+            chain_resolvers
+                .pools
+                .resolve(addresses.into_iter().collect(), &chain_resolvers.tokens),
+        );
+    }
+
+    let mut pools = HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_id, resolved_pools) = result.map_err(|err| {
+            warp::reject::custom(ResolveApiError::Pools(PostResolvePoolsError::Resolve(err)))
+        })?;
+        pools.insert(chain_id, resolved_pools);
+    }
+
+    if query
+        .with_usd_tvls
+        .is_none_or(|with_usd_tvls| !with_usd_tvls)
+    {
+        Ok(warp::reply::json(&pools))
+    } else {
+        let pool_addresses = pools.iter().fold(
+            HashMap::new(),
+            |mut acc: HashMap<i32, HashSet<Address>>, (chain_id, pools)| {
+                acc.entry(*chain_id).or_default().extend(pools.keys());
+                acc
+            },
+        );
+
+        let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+        for (chain_id, addresses) in pool_addresses.into_iter() {
+            let chain_resolvers = &call_context
+                .get(&chain_id)
+                .ok_or(warp::reject::custom(ResolveApiError::Pools(
+                    PostResolvePoolsError::UnsupportedChain(chain_id),
+                )))?
+                .resolvers;
+
+            futures.push(
+                chain_resolvers
+                    .tvls
+                    .resolve(addresses, &chain_resolvers.prices),
+            );
+        }
+
+        let mut pools_with_tvl: HashMap<i32, HashMap<Address, PoolWithTvl>> = HashMap::new();
+        while let Some(result) = futures.next().await {
+            let (chain_id, resolved_tvls) = result.map_err(|err| {
+                warp::reject::custom(ResolveApiError::Pools(PostResolvePoolsError::ResolveTvls(
+                    err,
+                )))
+            })?;
+
+            let pools_in_chain = pools.remove(&chain_id).ok_or(ResolveApiError::Pools(
+                PostResolvePoolsError::MissingChainId(chain_id),
+            ))?;
+
+            for (address, pool) in pools_in_chain.into_iter() {
+                pools_with_tvl.entry(chain_id).or_default().insert(
+                    address,
+                    PoolWithTvl {
+                        amm: pool.amm,
+                        token0: pool.token0,
+                        token1: pool.token1,
+                        usd_tvl: resolved_tvls.get(&address).copied(),
+                    },
+                );
+            }
+        }
+
+        Ok(warp::reply::json(&pools_with_tvl))
+    }
+}

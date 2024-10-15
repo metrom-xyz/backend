@@ -1,1 +1,0 @@
-DROP TABLE ongoing_reward_assignments;

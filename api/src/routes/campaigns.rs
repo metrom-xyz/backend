@@ -1,257 +1,307 @@
-use std::sync::LazyLock;
+use std::{num::ParseFloatError, sync::Arc};
 
 use alloy::primitives::{
+    map::{HashMap, HashSet},
+    ruint::ToUintError,
     utils::{format_units, UnitsError},
-    U256,
+    Address, B256, U256,
 };
-use chrono::Utc;
-use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
-use metrom_commons::{
-    traits::{ToPrimitive, Zero},
-    types::{
-        raw_specification::RawSpecification, Address, BigDecimal, BigUint, Bytes32,
-        ParseBigDecimalError, U256FromBigUintError, BD_0, BU_0,
-    },
-};
+use chrono::{NaiveDateTime, Utc};
+use futures::{stream::FuturesUnordered, StreamExt};
+use metrom_commons::{subgraphs::SerdeU256, types::specification::Specification};
+use metrom_resolver_client::{Pool, PoolToken, ResolveError, ResolverClient, Token};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::try_join;
 use warp::{Rejection, Reply};
 
 use crate::{
-    commons::SCALE_2,
+    db::campaigns::{Campaign, CampaignStatus},
     error::{ApiError, GetCampaignError, GetCampaignsError},
-    types::{CallContext, CampaignInfo, CampaignStatus, Token},
+    types::CallContext,
 };
 
-pub static BD_SECONDS_IN_YEAR: LazyLock<BigDecimal> =
-    LazyLock::new(|| "31536000".parse::<BigDecimal>().unwrap());
-pub static BD_100: LazyLock<BigDecimal> = LazyLock::new(|| "100".parse::<BigDecimal>().unwrap());
+const SECONDS_IN_YEAR: f64 = 31536000.0;
+const ONE_HUNDRED: f64 = 100.0;
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct GetCampaignsQuery {
     pub status: Option<CampaignStatus>,
     pub owner: Option<Address>,
-    pub chain_id: Option<BigUint>,
+    pub chain_id: Option<i32>,
     pub amm: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct RewardWithUsdPriceAndRemaining {
+pub struct ProcessedReward {
     pub address: Address,
-    pub decimals: BigUint,
+    pub decimals: i32,
     pub symbol: String,
     pub name: String,
-    pub amount: BigUint,
-    pub remaining: BigUint,
-    pub usd_price: Option<BigDecimal>,
+    pub amount: SerdeU256,
+    pub remaining: SerdeU256,
+    pub usd_price: Option<f64>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct PoolInfoWithAmm {
-    pub amm: String,
+pub struct ProcessedPool {
     pub address: Address,
-    pub token0: Token,
-    pub token1: Token,
-    pub fee: BigDecimal,
-    pub tvl: Option<BigDecimal>,
+    pub amm: String,
+    pub token0: PoolToken,
+    pub token1: PoolToken,
+    pub fee: Option<f64>,
+    pub usd_tvl: Option<f64>,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct CampaignInfoWithApr {
-    pub chain_id: BigUint,
-    pub id: Bytes32,
-    pub from: i64,
-    pub to: i64,
-    pub created_at: i64,
-    pub snapshotted_at: Option<i64>,
-    pub pool: PoolInfoWithAmm,
-    pub specification: Option<RawSpecification>,
-    pub rewards: Vec<RewardWithUsdPriceAndRemaining>,
-    pub apr: Option<BigDecimal>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GetCampaignsResponse {
-    pub campaigns: Vec<CampaignInfoWithApr>,
+pub struct ProcessedCampaign {
+    pub chain_id: i32,
+    pub id: B256,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub created_at: NaiveDateTime,
+    pub snapshotted_at: Option<NaiveDateTime>,
+    pub pool: ProcessedPool,
+    pub specification: Option<Specification>,
+    pub rewards: Vec<ProcessedReward>,
+    pub apr: Option<f64>,
 }
 
 pub async fn get_campaigns(
-    call_context: CallContext,
+    call_context: Arc<CallContext>,
     query: GetCampaignsQuery,
 ) -> Result<impl Reply, Rejection> {
-    let campaign_infos = if let Some(owner) = query.owner {
+    let campaigns = if let Some(owner) = query.owner {
         let mut futures = call_context
             .metrom_subgraph_clients
             .iter()
-            .filter(|(chain_id, _)| {
-                if let Some(query_chain_id) = query.chain_id.clone() {
-                    query_chain_id == **chain_id
-                } else {
-                    true
-                }
+            .filter(|client| {
+                query
+                    .chain_id
+                    .is_none_or(|query_chain_id| query_chain_id == client.chain_id)
             })
-            .map(|(chain_id, subgraph)| {
-                subgraph.fetch_campaign_ids_by_owner(owner).map_ok(|ids| {
-                    ids.into_iter()
-                        .map(|id| (chain_id.clone(), id))
-                        .collect::<Vec<(BigUint, Bytes32)>>()
-                })
-            })
+            .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(owner))
             .collect::<FuturesUnordered<_>>();
 
-        let mut filters = vec![];
-        while let Some(res) = futures.next().await {
-            let subfilters = res.map_err(|err| {
+        let mut chain_id_campaign_id_tuples = vec![];
+        while let Some(result) = futures.next().await {
+            let (chain_id, campaign_ids) = result.map_err(|err| {
                 warp::reject::custom(ApiError::GetCampaigns(GetCampaignsError::FetchByOwner(
                     owner, err,
                 )))
             })?;
-            filters.extend(subfilters.into_iter());
+            chain_id_campaign_id_tuples.extend(
+                campaign_ids
+                    .into_iter()
+                    .map(|campaign_id| (chain_id, campaign_id)),
+            );
         }
 
-        if filters.is_empty() {
+        if chain_id_campaign_id_tuples.is_empty() {
             vec![]
         } else {
             call_context
                 .db
-                .get_specific_campaign_infos(filters, call_context.stale_measurements_limit)
+                .get_campaigns_by_chain_id_and_id(chain_id_campaign_id_tuples)
                 .await
                 .map_err(|err| {
                     warp::reject::custom(ApiError::GetCampaigns(
-                        GetCampaignsError::FetchCampaignInfosByAddress(owner, err),
+                        GetCampaignsError::ReadCampaignsByAddress(owner, err),
                     ))
                 })?
         }
     } else {
         call_context
             .db
-            .get_campaign_infos(
-                query.chain_id,
-                query.amm,
-                query.status,
-                call_context.stale_measurements_limit,
-            )
+            .get_campaigns(query.chain_id, query.amm, query.status)
             .await
             .map_err(|err| {
-                warp::reject::custom(ApiError::GetCampaigns(
-                    GetCampaignsError::FetchCampaignInfos(err),
-                ))
+                warp::reject::custom(ApiError::GetCampaigns(GetCampaignsError::ReadCampaigns(
+                    err,
+                )))
             })?
     };
 
-    let mut campaigns = vec![];
-    for campaign_info in campaign_infos.into_iter() {
-        let campaign_chain_id = campaign_info.chain_id.clone();
-        let campaign_id = campaign_info.id;
-
-        let processed_campaign = process_raw_campaign(campaign_info).map_err(|err| {
-            tracing::error!(
-                "Could not process raw campaign with id {} in chain id {} from the database: {:?}",
-                campaign_id,
-                campaign_chain_id.clone(),
-                err
-            );
-            warp::reject::custom(ApiError::GetCampaigns(
-                GetCampaignsError::ProcessRawCampaign(err),
-            ))
-        })?;
-        campaigns.push(processed_campaign);
+    if campaigns.is_empty() {
+        return Ok(warp::reply::json::<Vec<()>>(&vec![]));
     }
 
-    Ok(warp::reply::json(&GetCampaignsResponse { campaigns }))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetCampaignQuery {
-    pub chain_id: BigUint,
-    pub id: Bytes32,
+    Ok(warp::reply::json(
+        &process_campaigns(campaigns, call_context.resolver.clone())
+            .await
+            .map_err(|err| {
+                warp::reject::custom(ApiError::GetCampaigns(GetCampaignsError::ProcessCampaigns(
+                    err,
+                )))
+            })?,
+    ))
 }
 
 pub async fn get_campaign(
-    call_context: CallContext,
-    query: GetCampaignQuery,
+    call_context: Arc<CallContext>,
+    chain_id: i32,
+    id: B256,
 ) -> Result<impl Reply, Rejection> {
-    let campaign_info = call_context
+    let campaign = call_context
         .db
-        .get_campaign_info(
-            &query.chain_id,
-            &query.id,
-            call_context.stale_measurements_limit,
+        .get_campaign_by_id(
+            chain_id,
+            id
         )
         .await
         .map_err(|err| {
-            tracing::error!("Could not fetch info for campaign with id {} in chain id {} from the database: {:?}", query.id, query.chain_id, err);
-            warp::reject::custom(ApiError::GetCampaign(query.id, query.chain_id.clone(), GetCampaignError::FetchCampaignInfo(err)))
+            tracing::error!("Could not fetch info for campaign with id {} in chain id {} from the database: {:?}", id, chain_id, err);
+            warp::reject::custom(ApiError::GetCampaign(id, chain_id, GetCampaignError::ReadCampaign(err)))
         })?;
 
-    let campaign = process_raw_campaign(campaign_info).map_err(|err| {
-        tracing::error!(
-            "Could not process raw campaign with id {} in chain id {} from the database: {:?}",
-            query.id,
-            query.chain_id,
-            err
-        );
-        warp::reject::custom(ApiError::GetCampaign(
-            query.id,
-            query.chain_id,
-            GetCampaignError::ProcessRawCampaign(err),
-        ))
-    })?;
+    let campaign = process_campaigns(vec![campaign], call_context.resolver.clone())
+        .await
+        .map_err(|err| {
+            warp::reject::custom(ApiError::GetCampaign(
+                id,
+                chain_id,
+                GetCampaignError::ProcessCampaigns(err),
+            ))
+        })?
+        .into_iter()
+        .next()
+        .ok_or(warp::reject::custom(ApiError::GetCampaign(
+            id,
+            chain_id,
+            GetCampaignError::NoCampaign,
+        )))?;
 
     Ok(warp::reply::json(&campaign))
 }
 
 #[derive(Error, Debug)]
-pub enum ProcessRawCampaignError {
-    #[error("Could not convert reward decimals {0} to u8")]
-    ConvertRewardDecimals(BigUint),
-    #[error("Could not convert reward amount from BigUint to U256")]
-    ConvertRewardAmount(#[source] U256FromBigUintError),
-    #[error("Could not humanize reward amount")]
-    HumanizeRewardAmount(#[source] UnitsError),
-    #[error("Could not parse humanized reward amount to BigDecimal")]
-    ParseHumanizedRewardAmount(#[source] ParseBigDecimalError),
+pub enum ProcessCampaignsError {
+    #[error("Could not resolve reward tokens and targeted pools")]
+    Resolve(#[source] ResolveError),
+    #[error("Could not find resolved reward tokens for chain with id {0}")]
+    NoResolvedRewardTokens(i32),
+    #[error("Could not find resolved pools for chain with id {0}")]
+    NoResolvedPools(i32),
+    #[error("Could not process campaign")]
+    ProcessCampaign(#[source] ProcessCampaignError),
 }
 
-pub fn process_raw_campaign(
-    campaign_info: CampaignInfo,
-) -> Result<CampaignInfoWithApr, ProcessRawCampaignError> {
-    let now = Utc::now().naive_utc().and_utc().timestamp();
-    let full_duration: BigUint = (campaign_info.to - campaign_info.from).into();
-    let remaining_duration: BigUint = if now < campaign_info.from {
-        (campaign_info.to - campaign_info.from).into()
-    } else if campaign_info.from <= now && now < campaign_info.to {
-        (campaign_info.to - now).into()
+pub async fn process_campaigns(
+    campaigns: Vec<Campaign>,
+    resolver: Arc<ResolverClient>,
+) -> Result<Vec<ProcessedCampaign>, ProcessCampaignsError> {
+    let (reward_token_addresses_by_chain, pool_addresses_by_chain) = campaigns.iter().fold(
+        (HashMap::new(), HashMap::new()),
+        |mut acc: (
+            HashMap<i32, HashSet<Address>>,
+            HashMap<i32, HashSet<Address>>,
+        ),
+         campaign| {
+            for reward in campaign.rewards.iter() {
+                acc.0
+                    .entry(campaign.chain_id)
+                    .or_default()
+                    .insert(reward.address);
+            }
+            acc.1
+                .entry(campaign.chain_id)
+                .or_default()
+                .insert(campaign.pool_address);
+
+            acc
+        },
+    );
+
+    let (resolved_reward_tokens_by_chain, resolved_pools_by_chain) = try_join!(
+        resolver.resolve_tokens(reward_token_addresses_by_chain, true),
+        resolver.resolve_pools(pool_addresses_by_chain, true)
+    )
+    .map_err(ProcessCampaignsError::Resolve)?;
+
+    let mut processed_campaigns = vec![];
+    for campaign in campaigns.into_iter() {
+        let chain_id = campaign.chain_id;
+        processed_campaigns.push(
+            process_campaign(
+                campaign,
+                resolved_reward_tokens_by_chain
+                    .get(&chain_id)
+                    .ok_or(ProcessCampaignsError::NoResolvedRewardTokens(chain_id))?,
+                resolved_pools_by_chain
+                    .get(&chain_id)
+                    .ok_or(ProcessCampaignsError::NoResolvedPools(chain_id))?,
+            )
+            .map_err(ProcessCampaignsError::ProcessCampaign)?,
+        );
+    }
+
+    Ok(processed_campaigns)
+}
+
+#[derive(Error, Debug)]
+pub enum ProcessCampaignError {
+    #[error("Could not find resolved pool with address {0}")]
+    NoResolvedPool(Address),
+    #[error("Could not convert full duration {0} to U256")]
+    ConvertFullDuration(i64, #[source] ToUintError<U256>),
+    #[error("Could not convert full duration {0} to U256")]
+    ConvertRemainingDuration(i64, #[source] ToUintError<U256>),
+    #[error("Could not find resolved reward token with address {0}")]
+    NoResolvedReward(Address),
+    #[error("Could not humanize reward amount")]
+    HumanizeRewardAmount(#[source] UnitsError),
+    #[error("Could not parse humanized reward amount to f64")]
+    ParseHumanizedRewardAmount(#[source] ParseFloatError),
+}
+
+pub fn process_campaign(
+    campaign: Campaign,
+    resolved_reward_tokens: &HashMap<Address, Token>,
+    resolved_pools: &HashMap<Address, Pool>,
+) -> Result<ProcessedCampaign, ProcessCampaignError> {
+    let resolved_pool = resolved_pools
+        .get(&campaign.pool_address)
+        .ok_or(ProcessCampaignError::NoResolvedPool(campaign.pool_address))?;
+
+    let now = Utc::now().naive_utc();
+    let full_duration = (campaign.to - campaign.from).num_seconds();
+    let full_duration: U256 = full_duration
+        .try_into()
+        .map_err(|err| ProcessCampaignError::ConvertFullDuration(full_duration, err))?;
+    let remaining_duration = if now < campaign.from {
+        let remaining_duration = (campaign.to - campaign.from).num_seconds();
+        remaining_duration.try_into().map_err(|err| {
+            ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
+        })?
+    } else if campaign.from <= now && now < campaign.to {
+        let remaining_duration = (campaign.to - now).num_seconds();
+        remaining_duration.try_into().map_err(|err| {
+            ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
+        })?
     } else {
-        BU_0.clone()
+        U256::ZERO
     };
 
-    let mut rewards_usd_value = Some(BD_0.clone());
-    let mut rewards_with_remaning = vec![];
-    for reward in campaign_info.rewards.into_iter() {
-        let remaining_amount =
-            reward.amount.clone() * remaining_duration.clone() / full_duration.clone();
+    let mut rewards_usd_value = Some(0.0);
+    let mut processed_rewards = vec![];
+    for reward in campaign.rewards.into_iter() {
+        let resolved_reward = resolved_reward_tokens
+            .get(&reward.address)
+            .ok_or(ProcessCampaignError::NoResolvedReward(reward.address))?;
 
-        if let Some(usd_price) = reward.usd_price.clone() {
+        let remaining_amount = reward.amount * remaining_duration / full_duration;
+
+        if let Some(usd_price) = resolved_reward.usd_price {
             if let Some(previous_rewards_usd_value) = rewards_usd_value {
-                let amount: U256 = reward
-                    .amount
-                    .clone()
-                    .try_into()
-                    .map_err(ProcessRawCampaignError::ConvertRewardAmount)?;
-                let decimals = reward.decimals.0.to_u8().ok_or(
-                    ProcessRawCampaignError::ConvertRewardDecimals(reward.decimals.clone()),
-                )?;
-                let humanized_amount: BigDecimal = format_units(amount, decimals)
-                    .map_err(|err: UnitsError| ProcessRawCampaignError::HumanizeRewardAmount(err))?
+                let amount = reward.amount;
+                let humanized_amount: f64 = format_units(amount, resolved_reward.decimals as u8)
+                    .map_err(ProcessCampaignError::HumanizeRewardAmount)?
                     .parse()
-                    .map_err(ProcessRawCampaignError::ParseHumanizedRewardAmount)?;
+                    .map_err(ProcessCampaignError::ParseHumanizedRewardAmount)?;
 
                 rewards_usd_value =
                     Some(previous_rewards_usd_value + (humanized_amount * usd_price));
@@ -260,19 +310,19 @@ pub fn process_raw_campaign(
             }
         }
 
-        rewards_with_remaning.push(RewardWithUsdPriceAndRemaining {
+        processed_rewards.push(ProcessedReward {
             address: reward.address,
-            decimals: reward.decimals,
-            symbol: reward.symbol,
-            name: reward.name,
-            amount: reward.amount,
-            remaining: remaining_amount,
-            usd_price: reward.usd_price,
+            decimals: resolved_reward.decimals,
+            symbol: resolved_reward.symbol.clone(),
+            name: resolved_reward.name.clone(),
+            amount: reward.amount.into(),
+            remaining: remaining_amount.into(),
+            usd_price: resolved_reward.usd_price,
         });
     }
 
-    let rewards_tvl_ratio = if let Some(pool_tvl) = &campaign_info.pool.tvl {
-        rewards_usd_value.map(|rewards_usd_value| rewards_usd_value / pool_tvl.clone())
+    let rewards_tvl_ratio = if let Some(usd_tvl) = &resolved_pool.usd_tvl {
+        rewards_usd_value.map(|rewards_usd_value| rewards_usd_value / usd_tvl)
     } else {
         None
     };
@@ -281,11 +331,11 @@ pub fn process_raw_campaign(
         if remaining_duration.is_zero() {
             None
         } else {
-            let full_duration: BigDecimal = full_duration.into();
-            let year_multiplier = BD_SECONDS_IN_YEAR.clone() / full_duration;
-            let apr = rewards_tvl_ratio * year_multiplier * BD_100.clone();
-            if !apr.is_zero() {
-                Some(apr.with_scale(SCALE_2))
+            let full_duration: f64 = full_duration.into();
+            let year_multiplier = SECONDS_IN_YEAR.clone() / full_duration;
+            let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED.clone();
+            if apr > 0.0 {
+                Some(apr)
             } else {
                 None
             }
@@ -294,33 +344,23 @@ pub fn process_raw_campaign(
         None
     };
 
-    Ok(CampaignInfoWithApr {
-        chain_id: campaign_info.chain_id,
-        id: campaign_info.id,
-        from: campaign_info.from,
-        to: campaign_info.to,
-        created_at: campaign_info.created_at,
-        snapshotted_at: campaign_info.snapshotted_at,
-        pool: PoolInfoWithAmm {
-            address: campaign_info.pool.address,
-            amm: campaign_info.pool.amm,
-            token0: Token {
-                address: campaign_info.pool.token0.address,
-                symbol: campaign_info.pool.token0.symbol,
-                name: campaign_info.pool.token0.name,
-                decimals: campaign_info.pool.token0.decimals,
-            },
-            token1: Token {
-                address: campaign_info.pool.token1.address,
-                symbol: campaign_info.pool.token1.symbol,
-                name: campaign_info.pool.token1.name,
-                decimals: campaign_info.pool.token1.decimals,
-            },
-            fee: campaign_info.pool.fee,
-            tvl: campaign_info.pool.tvl,
+    Ok(ProcessedCampaign {
+        chain_id: campaign.chain_id,
+        id: campaign.id,
+        from: campaign.from,
+        to: campaign.to,
+        created_at: campaign.created_at,
+        snapshotted_at: campaign.snapshotted_at,
+        pool: ProcessedPool {
+            address: campaign.pool_address,
+            amm: resolved_pool.amm.clone(),
+            token0: resolved_pool.token0.clone(),
+            token1: resolved_pool.token1.clone(),
+            fee: resolved_pool.fee,
+            usd_tvl: resolved_pool.usd_tvl,
         },
-        specification: campaign_info.specification,
-        rewards: rewards_with_remaning,
+        specification: campaign.specification,
+        rewards: processed_rewards,
         apr,
     })
 }
