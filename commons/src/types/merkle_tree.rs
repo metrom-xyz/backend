@@ -221,8 +221,7 @@ mod test {
         };
 
         let tree =
-            MerkleTree::from_reward_assignments(&vec![reward_assignment1, reward_assignment2])
-                .unwrap();
+            MerkleTree::from_reward_assignments(&[reward_assignment1, reward_assignment2]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 3);
         assert_eq!(
@@ -321,7 +320,7 @@ mod test {
             amount: U256::from(1000),
         };
 
-        let tree = MerkleTree::from_reward_assignments(&vec![
+        let tree = MerkleTree::from_reward_assignments(&[
             reward_assignment1.clone(),
             reward_assignment2.clone(),
         ])
