@@ -73,7 +73,7 @@ impl Db {
                     AND c.id = r.campaign_id
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
-                WHERE c.valid = true
+                WHERE c.valid = TRUE
         "
         .into();
 
@@ -148,7 +148,7 @@ impl Db {
                 FROM campaigns c
                     JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                     LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
-                WHERE c.valid = true
+                WHERE c.valid = TRUE
                     AND (c.chain_id, c.id) IN (SELECT UNNEST($1::INTEGER[]), UNNEST($2::BYTEA[]))",
                 &[
                     (&chain_ids, Type::INT4_ARRAY),
@@ -186,7 +186,7 @@ impl Db {
                     FROM campaigns c
                         JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                         LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
-                    WHERE c.valid = true 
+                    WHERE c.valid = TRUE 
                         AND c.chain_id = $1
                         AND c.id = $2",
                     &[(&chain_id, Type::INT4), (&id, Type::BYTEA)],

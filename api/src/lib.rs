@@ -51,7 +51,7 @@ pub async fn start() {
         amm_subgraph_clients,
         resolver: ResolverClient::new(config.resolver.endpoint, RESOLVER_TIMEOUT)
             .map(Arc::new)
-            .expect("Could not get resolver client"),
+            .expect("Could not instantiate resolver client"),
     });
 
     let global_filter = warp::any().map(move || call_context.clone());

@@ -59,7 +59,7 @@ impl Db {
                     JOIN tokens t0 ON p.token0_address = t0.address
                     JOIN tokens t1 ON p.token1_address = t1.address
                 WHERE p.chain_id = $1
-                    AND p.address IN (SELECT UNNEST($2::bytea[]))",
+                    AND p.address IN (SELECT UNNEST($2::BYTEA[]))",
                 &[
                     (&chain_id, Type::INT4),
                     (

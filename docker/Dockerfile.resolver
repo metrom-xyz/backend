@@ -1,0 +1,28 @@
+# This must be run from the root of the workspace as the context
+
+FROM rust:latest AS builder
+
+WORKDIR /metrom
+COPY . .
+WORKDIR /metrom/resolver
+
+RUN cargo fetch
+RUN cargo build --release --offline
+
+FROM alpine:latest AS runner
+
+RUN apk add --no-cache musl-dev
+
+COPY --from=builder /metrom/target/release/resolver-server /resolver
+
+ARG CONFIG_PATH
+ENV CONFIG_PATH=$CONFIG_PATH
+
+ARG LOG_LEVEL
+ENV LOG_LEVEL=$LOG_LEVEL
+
+RUN addgroup -S metrom-resolver-runners && \
+    adduser -S metrom-resolver-runner -G metrom-resolver-runners
+USER metrom-resolver-runner
+
+CMD ["/resolver"]

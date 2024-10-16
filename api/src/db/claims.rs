@@ -127,11 +127,9 @@ impl Db {
                     token_address,
                     amount
                 FROM claims
-                WHERE (chain_id, campaign_id)
-                IN (
-                    SELECT UNNEST($1::INTEGER[]),
-                    UNNEST($2::BYTEA[])
-                )",
+                WHERE
+                    account = '\x0000000000000000000000000000000000000000'::BYTEA
+                    AND (chain_id, campaign_id) IN (SELECT UNNEST($1::INTEGER[]), UNNEST($2::BYTEA[]))",
                 &[
                     (&chain_ids, Type::INT4_ARRAY),
                     (&campaign_ids, Type::BYTEA_ARRAY),

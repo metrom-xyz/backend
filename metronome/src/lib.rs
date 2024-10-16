@@ -74,7 +74,7 @@ pub async fn start() {
 
     let resolver_client = ResolverClient::new(config.resolver.endpoint, RESOLVER_TIMEOUT)
         .map(Arc::new)
-        .expect("Could not get resolver client");
+        .expect("Could not instantiate resolver client");
 
     let db = Db::connect(config.db.connection_string, config.db.ca_certificate_path)
         .await

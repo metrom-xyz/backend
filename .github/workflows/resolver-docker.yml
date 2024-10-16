@@ -1,12 +1,12 @@
-name: KPI tracker Docker
+name: Resolver Docker
 on:
   push:
     tags:
-      - kpi-tracker/v*
+      - resolver/v*
 env:
   REGISTRY: ghcr.io
   ORG_NAME: metrom-xyz
-  IMAGE_NAME: kpi-tracker
+  IMAGE_NAME: resolver
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
@@ -29,14 +29,14 @@ jobs:
         uses: docker/metadata-action@v3
         with:
           tags: |
-            type=match,pattern=kpi-tracker-(.*),group=1
+            type=match,pattern=resolver-(.*),group=1
             type=sha,prefix=
           images: ${{ env.REGISTRY }}/${{ env.ORG_NAME }}/${{ env.IMAGE_NAME }}
       - name: Build and push Docker image
         id: push
         uses: docker/build-push-action@v6
         with:
-          file: docker/Dockerfile.kpi-tracker
+          file: docker/Dockerfile.resolver
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}

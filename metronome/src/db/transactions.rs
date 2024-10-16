@@ -134,7 +134,7 @@ impl Db {
 
         transaction
             .execute(
-                "DELETE FROM transactions WHERE chain_id = $1 AND hash IN (SELECT UNNEST($2::bytea[]))",
+                "DELETE FROM transactions WHERE chain_id = $1 AND hash IN (SELECT UNNEST($2::BYTEA[]))",
                 &[
                     &chain_id,
                     &deletable_transaction_hashes

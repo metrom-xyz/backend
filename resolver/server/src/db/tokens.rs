@@ -35,7 +35,7 @@ impl Db {
                 "SELECT address, decimals, symbol, name
                 FROM tokens
                 WHERE chain_id = $1
-                    AND address IN (SELECT * FROM UNNEST($2::bytea[]))",
+                    AND address IN (SELECT * FROM UNNEST($2::BYTEA[]))",
                 &[
                     (&chain_id, Type::INT4),
                     (

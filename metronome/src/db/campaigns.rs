@@ -179,11 +179,7 @@ impl Db {
                 FROM campaigns c
                 WHERE c.chain_id = $1
                     AND (
-                        (
-                            c.valid = TRUE  
-                            AND c.updated_at IS NOT NULL
-                            AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to)
-                        ) 
+                           (c.valid = TRUE AND c.updated_at IS NOT NULL AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to))
                         OR (c.valid = FALSE AND c.snapshotted_at IS NULL)
                     )",
                 &[(&chain_id, Type::INT4)],
@@ -463,7 +459,7 @@ impl Db {
 
         transaction
             .execute(
-                "UPDATE campaigns SET updated_at = $1, tick = $2 WHERE chain_id = $3  AND id = $4",
+                "UPDATE campaigns SET updated_at = $1, tick = $2 WHERE chain_id = $3 AND id = $4",
                 &[
                     &updated_campaign.updated_at,
                     &updated_campaign.tick,
