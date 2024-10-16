@@ -119,18 +119,22 @@ struct PricedPoolsByTokensQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_id,
-            or: [
+            and: [
+                { id_gt: $last_id },
                 {
-                    and: [
-                        { token0_in: $base_token_addresses },
-                        { token1_in: $quote_token_addresses }
-                    ]
-                },
-                {
-                    and: [
-                        { token0_in: $quote_token_addresses },
-                        { token1_in: $base_token_addresses  }
+                    or: [
+                        {
+                            and: [
+                                { token0_in: $base_token_addresses },
+                                { token1_in: $quote_token_addresses }
+                            ]
+                        },
+                        {
+                            and: [
+                                { token0_in: $quote_token_addresses },
+                                { token1_in: $base_token_addresses  }
+                            ]
+                        }
                     ]
                 }
             ]
@@ -425,12 +429,12 @@ fn convert_subgraph_priced_pool(subgraph_priced_pool: SubgraphPricedPool) -> Pri
         token0: PricedToken {
             address: subgraph_priced_pool.token0.id.0,
             tvl: subgraph_priced_pool.token0_tvl.0,
-            price: subgraph_priced_pool.token1_price.0,
+            price: subgraph_priced_pool.token0_price.0,
         },
         token1: PricedToken {
             address: subgraph_priced_pool.token1.id.0,
             tvl: subgraph_priced_pool.token1_tvl.0,
-            price: subgraph_priced_pool.token0_price.0,
+            price: subgraph_priced_pool.token1_price.0,
         },
     }
 }

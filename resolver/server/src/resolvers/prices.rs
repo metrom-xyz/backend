@@ -135,7 +135,7 @@ impl PricesResolver {
                 continue;
             }
 
-            let quote_token_usd_price = base_token_usd_price * quote_token.price;
+            let quote_token_usd_price = base_token_usd_price * base_token.price;
 
             quote_token_usd_prices.insert(
                 quote_token.address,
