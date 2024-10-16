@@ -7,51 +7,7 @@ pub mod tasks;
 pub mod tx_manager;
 pub mod types;
 
-pub mod contract {
-    use alloy::sol;
-
-    sol! {
-        #[sol(rpc)]
-        contract Multicall3 {
-            struct Call3 {
-                address target;
-                bool allowFailure;
-                bytes callData;
-            }
-
-            struct Result {
-                bool success;
-                bytes returnData;
-            }
-
-            function aggregate3(Call3[] calldata calls) external view returns (Result[] memory returnData);
-        }
-    }
-
-    sol! {
-        #[sol(rpc)]
-        contract Metrom {
-            struct DistributeRewardsBundle {
-                bytes32 campaignId;
-                bytes32 root;
-                bytes32 data;
-            }
-
-            struct SetMinimumRewardTokenRateBundle {
-                address token;
-                uint256 minimumRate;
-            }
-
-            function minimumRewardTokenRate(address token) external view returns (uint256 minimumRate);
-
-            function distributeRewards(DistributeRewardsBundle[] calldata bundles) external;
-
-            function setMinimumRewardTokenRates(SetMinimumRewardTokenRateBundle[] calldata bundles) external;
-        }
-    }
-}
-
-use std::{collections::HashMap, env, fs::File, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use alloy::{
     network::{Ethereum, EthereumWallet, NetworkWallet},
@@ -64,80 +20,36 @@ use alloy::{
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
 use metrom_commons::{
-    clients::{defillama::DefiLlamaClient, get_retryable_http_rpc_client},
+    clients::get_retryable_http_rpc_client,
+    contracts::{Metrom, Multicall3},
     cron_scheduler::CronScheduler,
-    traits::ToPrimitive,
-    types::{BigUint, Token},
 };
+use metrom_resolver_client::ResolverClient;
 use tasks::{
     SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
 };
 use tokio::sync::Mutex;
-use tracing_subscriber::{filter::LevelFilter, EnvFilter, FmtSubscriber};
 use tx_manager::TransactionsManager;
 
 use crate::{
-    contract::{Metrom, Multicall3},
-    types::Config,
+    subgraph::{AmmSubgraphClient, BlocksSubgraphClient},
+    types::config::Config,
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{
-    data_manager::DataManagerClient,
-    db::Db,
-    s3::S3Client,
-    subgraph::{AmmSubgraphClient, BlocksSubgraphClient, MetromSubgraphClient},
+    data_manager::DataManagerClient, db::Db, s3::S3Client, subgraph::MetromSubgraphClient,
 };
 
-fn setup_tracing() {
-    let tracing_env_filter = EnvFilter::builder()
-        .with_default_directive(LevelFilter::INFO.into())
-        .from_env()
-        .expect("Could not setup tracing env filter: {err:?}");
-
-    let subscriber = FmtSubscriber::builder()
-        .json()
-        .with_target(false)
-        .with_span_list(true)
-        .with_current_span(false)
-        .with_env_filter(tracing_env_filter)
-        .with_ansi(true)
-        .finish();
-
-    tracing::subscriber::set_global_default(subscriber)
-        .expect("Could not setup global subscriber for tracing purposes");
-}
-
-async fn get_config() -> Config {
-    let path = if let Ok(alt_config_path) = env::var("CONFIG_PATH") {
-        let mut path = PathBuf::new();
-        path.push(alt_config_path);
-        path
-    } else {
-        directories::ProjectDirs::from("xyz", "metrom", "backend")
-            .map(|dirs| PathBuf::from(dirs.config_dir()))
-            .expect("Could not get base project directory")
-    };
-
-    let path = path
-        .to_str()
-        .expect("Could not convert config path to string");
-
-    let file =
-        File::open(path).unwrap_or_else(|_| panic!("Could not open config file at path {path}"));
-
-    serde_yaml::from_reader(file)
-        .unwrap_or_else(|err| panic!("Could not deserialize config file at path {path}: {err:?}",))
-}
+const RESOLVER_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn get_amm_subgraph_clients(
-    chain_id: BigUint,
     config: HashMap<String, String>,
 ) -> HashMap<String, Arc<AmmSubgraphClient>> {
     let mut amm_subgraph_clients = HashMap::with_capacity(config.len());
 
     for (amm, url) in config.into_iter() {
-        let client = AmmSubgraphClient::new(chain_id.clone(), url.clone())
+        let client = AmmSubgraphClient::new(url.clone())
             .map(Arc::new)
             .unwrap_or_else(|_| {
                 panic!("Could not build AMM subgraph client for {amm} with URL {url}")
@@ -149,14 +61,10 @@ fn get_amm_subgraph_clients(
 }
 
 pub async fn start() {
-    setup_tracing();
+    metrom_commons::tracing::setup().expect("Could not setup tracing");
+    let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
-    let config = get_config().await;
-
-    let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(
-        config.metronome.chain_id.clone(),
-        config.metronome.subgraphs.amms,
-    ));
+    let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(config.metronome.subgraphs.amms));
 
     let data_manager_client =
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
@@ -164,31 +72,28 @@ pub async fn start() {
             .map(Arc::new)
             .expect("Could not get data manager client");
 
-    let db = Db::connect(&config.db)
+    let resolver_client = ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
+        .map(Arc::new)
+        .expect("Could not instantiate resolver client");
+
+    let db = Db::connect(config.db.connection_string, config.db.ca_certificate_path)
         .await
-        .expect("Could not get database connection pool");
+        .map(Arc::new)
+        .expect("Could not connect to the database");
 
     let s3 = Arc::new(S3Client::new(config.s3));
-
-    let defillama_client = DefiLlamaClient::new()
-        .map(Arc::new)
-        .expect("Could not build DefiLlama client");
 
     let rpc_client = get_retryable_http_rpc_client(config.metronome.rpc_url.clone())
         .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
     let rpc_provider = ProviderBuilder::new().on_client(rpc_client);
 
     let metrom_contract = Arc::new(Metrom::new(
-        config.metronome.metrom_contract_address.unwrap(),
+        config.metronome.metrom_contract_address,
         rpc_provider.clone(),
     ));
 
     let multicall_contract = Arc::new(Multicall3::new(
-        config
-            .metronome
-            .whitelisted_rewards
-            .multicall_address
-            .unwrap(),
+        config.metronome.whitelisted_rewards.multicall_address,
         rpc_provider.clone(),
     ));
 
@@ -196,14 +101,7 @@ pub async fn start() {
         .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
     let updater_provider = ProviderBuilder::new()
         .filler(GasFiller)
-        .filler(ChainIdFiller::new(Some(
-            config.metronome.chain_id.to_u64().unwrap_or_else(|| {
-                panic!(
-                    "Could not convert chain id {} to u64",
-                    config.metronome.chain_id
-                )
-            }),
-        )))
+        .filler(ChainIdFiller::new(Some(config.metronome.chain_id as u64)))
         .on_client(rpc_client);
 
     let updater_wallet = config
@@ -226,28 +124,10 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not build Metrom subgraph client");
 
-    db.save_whitelisted_reward_tokens(
-        config
-            .metronome
-            .whitelisted_rewards
-            .tokens
-            .iter()
-            .map(|token| Token {
-                chain_id: config.metronome.chain_id.clone(),
-                address: token.address,
-                symbol: token.symbol.clone(),
-                name: token.name.clone(),
-                decimals: BigUint::from(token.decimals as i64),
-            })
-            .collect(),
-    )
-    .await
-    .expect("Could not save whitelisted reward tokens to database");
-
     let mut tasks = FuturesUnordered::new();
 
     let tx_manager = Arc::new(TransactionsManager::new(
-        config.metronome.chain_id.clone(),
+        config.metronome.chain_id,
         db.clone(),
         updater_provider,
         updater_wallet,
@@ -277,7 +157,7 @@ pub async fn start() {
     let snapshot_campaigns_task = CronScheduler::new(
         config.metronome.snapshot_schedule,
         Arc::new(SnapshotCampaignsParams {
-            chain_id: config.metronome.chain_id.clone(),
+            chain_id: config.metronome.chain_id,
             db: db.clone(),
             data_manager_client: data_manager_client.clone(),
             tx_manager: tx_manager.clone(),
@@ -303,7 +183,8 @@ pub async fn start() {
         CronScheduler::start(
             config.metronome.update_schedule,
             UpdateCampaignsParams {
-                chain_id: config.metronome.chain_id.clone(),
+                chain_id: config.metronome.chain_id,
+                minimum_usd_tvl: config.metronome.minimum_usd_tvl,
                 db: db.clone(),
                 s3: s3.clone(),
                 data_manager_client: data_manager_client.clone(),
@@ -311,6 +192,7 @@ pub async fn start() {
                 blocks_subgraph_client: blocks_subgraph_client.clone(),
                 metrom_subgraph_client: metrom_subgraph_client.clone(),
                 amm_subgraph_clients: amm_subgraph_clients.clone(),
+                resolver: resolver_client.clone(),
             },
             move |_, params| {
                 let snapshot_campaigns_task = snapshot_campaigns_task.clone();
@@ -331,11 +213,12 @@ pub async fn start() {
         CronScheduler::start(
             config.metronome.whitelisted_rewards.update_schedule,
             UpdateWhitelistedRewardTokenRatesParams {
+                chain_id: config.metronome.chain_id,
                 multicall_contract,
                 metrom_contract: metrom_contract.clone(),
                 tx_manager: tx_manager.clone(),
                 whitelisted_reward_tokens: Arc::new(config.metronome.whitelisted_rewards.tokens),
-                defillama_client,
+                resolver: resolver_client,
             },
             |_, params| {
             async move {

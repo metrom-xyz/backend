@@ -1,6 +1,7 @@
 use std::convert::Infallible;
 
-use metrom_commons::types::{Address, BigUint, BigUintFromI32Error, Bytes32};
+use alloy::primitives::{Address, B256};
+use metrom_resolver_client::ResolveError;
 use serde::Serialize;
 use thiserror::Error;
 use warp::{
@@ -10,12 +11,9 @@ use warp::{
 };
 
 use crate::{
-    db::{
-        GetCampaignInfoError, GetCampaignInfosError, GetClaimInfosError, GetPoolInfosError,
-        GetPricedTokenInfosError, GetReimboursementInfosError, GetUnpricedTokenInfosError,
-    },
-    routes::campaigns::ProcessRawCampaignError,
-    subgraph::{
+    db::{campaigns::GetCampaignByIdError, ReadDbError},
+    routes::{campaigns::ProcessCampaignsError, claims::ProcessClaimsError},
+    subgraph::metrom::{
         FetchActivitiesError, FetchCampaignIdsByOwnerError, FetchWhitelistedRewardTokensError,
     },
 };
@@ -28,14 +26,16 @@ pub enum GetActivitiesError {
     InvalidTimeRange(i32, i32),
     #[error("The passed time range is too large: {0} > {1}")]
     TimeRangeTooLarge(i32, i32),
-    #[error("Could not convert timestamp to BigUint")]
-    ConvertTimestamp(#[source] BigUintFromI32Error),
+    #[error("Could not convert timestamp {0} to NaiveDateTime")]
+    ConvertTimestamp(i32),
     #[error("Could not fetch activity from subgraph")]
     FetchActivities(#[source] FetchActivitiesError),
-    #[error("Could not fetch unpriced token info from database")]
-    GetUnpricedTokenInfo(#[source] GetUnpricedTokenInfosError),
-    #[error("Could not find unpriced token info in map")]
-    NoUnpricedTokenInfo,
+    #[error("Could not resolve tokens")]
+    ResolveTokens(#[source] ResolveError),
+    #[error("Missing resolved tokens")]
+    MissingResolvedTokens,
+    #[error("Could not find the resolved token with address {0} in map")]
+    NoUnpricedToken(Address),
 }
 
 #[derive(Error, Debug)]
@@ -44,20 +44,31 @@ pub enum GetCampaignsError {
     #[error("Could not fetch campaign ids owned by address {0}")]
     FetchByOwner(Address, #[source] FetchCampaignIdsByOwnerError),
     #[error("Could not fetch campaign infos for address {0} from the database")]
-    FetchCampaignInfosByAddress(Address, #[source] GetCampaignInfosError),
+    ReadCampaignsByAddress(Address, #[source] ReadDbError),
     #[error("Could not fetch campaign infos from the database")]
-    FetchCampaignInfos(#[source] GetCampaignInfosError),
-    #[error("Could not process raw campaign")]
-    ProcessRawCampaign(#[source] ProcessRawCampaignError),
+    ReadCampaigns(#[source] ReadDbError),
+    #[error("Could not process campaigns")]
+    ProcessCampaigns(#[source] ProcessCampaignsError),
 }
 
 #[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum GetCampaignError {
-    #[error("Could not fetch campaign info from the database")]
-    FetchCampaignInfo(#[source] GetCampaignInfoError),
-    #[error("Could not process raw campaign")]
-    ProcessRawCampaign(#[source] ProcessRawCampaignError),
+    #[error("Could not fetch campaign from the database")]
+    ReadCampaign(#[source] GetCampaignByIdError),
+    #[error("Could not process campaign")]
+    ProcessCampaigns(#[source] ProcessCampaignsError),
+    #[error("Could not extract single campaign from processed vector")]
+    NoCampaign,
+}
+
+#[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
+pub enum GetClaimsError {
+    #[error("Could not fetch claims from the database")]
+    ReadClaims(#[source] crate::db::claims::GetClaimsError),
+    #[error("Could not process claims")]
+    ProcessClaims(#[source] ProcessClaimsError),
 }
 
 #[derive(Error, Debug)]
@@ -66,46 +77,44 @@ pub enum GetWhitelistedRewardTokensError {
     SubgraphClient,
     #[error("Could not fetch the whitelisted reward tokens from the subgraph")]
     FetchWhitelistedRewardTokens(#[source] FetchWhitelistedRewardTokensError),
-    #[error("Could not fetch priced token infos from the database")]
-    GetPricedTokenInfos(#[source] GetPricedTokenInfosError),
+    #[error("Could not resolve the whitelisted reward tokens")]
+    ResolveTokens(#[source] ResolveError),
+    #[error("Missing resolved tokens")]
+    MissingResolvedTokens,
+    #[error("Missing USD price for resolved token at address {0}")]
+    NoUsdPrice(Address),
     #[error("Could not fetch minimum rate for whitelisted reward token with address {0}")]
     NoMinimumRate(Address),
 }
 
 #[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
-pub enum GetReimboursementsError {
-    #[error("Could not fetch campaign ids for owner")]
-    FetchCampaignsByOwner(#[source] FetchCampaignIdsByOwnerError),
-    #[error("Could not fetch reimboursements info from the database")]
-    FetchReimboursementInfos(#[source] GetReimboursementInfosError),
+pub enum GetReimbursementsError {
+    #[error("Could not fetch campaigns by owner from the subgraphs")]
+    FetchCampaignIdsByOwner(#[source] FetchCampaignIdsByOwnerError),
+    #[error("Could not fetch claims from the database")]
+    ReadClaims(#[source] crate::db::claims::GetClaimsError),
+    #[error("Could not process claims")]
+    ProcessClaims(#[source] ProcessClaimsError),
 }
 
 #[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
-    GetActivities(Address, BigUint, #[source] GetActivitiesError),
+    GetActivities(Address, i32, #[source] GetActivitiesError),
     #[error("Could not get campaigns")]
     GetCampaigns(#[source] GetCampaignsError),
     #[error("Could not get campaign with id {0} in chain with id {1}")]
-    GetCampaign(Bytes32, BigUint, #[source] GetCampaignError),
-    #[error(
-        "Could not get claims for address {0} in chain with id {1:?} with AMM {2:?} and in pool {3:?}"
-    )]
-    GetClaims(
-        Address,
-        Option<BigUint>,
-        Option<String>,
-        Option<Address>,
-        #[source] GetClaimInfosError,
-    ),
-    #[error("Could not get reimboursements for address {0}")]
-    GetReimboursements(Address, #[source] GetReimboursementsError),
-    #[error("Could not get pools for AMM {0} in chain with id {1}")]
-    GetPools(String, BigUint, #[source] GetPoolInfosError),
+    GetCampaign(B256, i32, #[source] GetCampaignError),
+    #[error("Could not get claims")]
+    GetClaims(#[source] GetClaimsError),
+    #[error("Could not get reimbursements for address {0}")]
+    GetReimbursements(Address, #[source] GetReimbursementsError),
+    #[error("Could not get pools for AMM {1} in chain with id {0}")]
+    GetPools(i32, String, #[source] ResolveError),
     #[error("Could not get whitelisted reward tokens in chain with id {0}")]
-    GetWhitelistedRewardTokens(BigUint, #[source] GetWhitelistedRewardTokensError),
+    GetWhitelistedRewardTokens(i32, #[source] GetWhitelistedRewardTokensError),
 }
 
 impl Reject for ApiError {}

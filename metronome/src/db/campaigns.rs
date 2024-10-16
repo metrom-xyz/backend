@@ -1,0 +1,616 @@
+use alloy::primitives::{Address, Bytes, FixedBytes, B256, I256, U256};
+use chrono::NaiveDateTime;
+use metrom_commons::types::{
+    merkle_tree::{MerkleTree, RewardAssignment},
+    specification::Specification,
+};
+use thiserror::Error;
+use tokio_postgres::types::Type;
+
+use super::{Db, ReadDbError, RECORDS_CHUNK_SIZE};
+
+#[derive(Clone, Debug)]
+pub struct ProcessableCampaign {
+    pub id: B256,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub amm: String,
+    pub pool_address: Address,
+    pub tick: Option<I256>,
+    pub specification: Option<Specification>,
+    pub updated_at: Option<NaiveDateTime>,
+}
+
+#[derive(Debug)]
+pub struct SnapshottableCampaign {
+    pub id: B256,
+    pub valid: bool,
+    pub to: NaiveDateTime,
+    pub created_at: NaiveDateTime,
+    pub updated_at: Option<NaiveDateTime>,
+}
+
+#[derive(Debug)]
+pub struct Reward {
+    pub token_address: Address,
+    pub amount: U256,
+}
+
+#[derive(Debug)]
+pub struct Position {
+    pub id: Bytes,
+    pub owner: Address,
+    pub direct: bool,
+    pub lower_tick: I256,
+    pub upper_tick: I256,
+    pub liquidity: U256,
+}
+
+impl Position {
+    pub fn is_active(&self, tick: I256) -> bool {
+        !self.liquidity.is_zero() && self.lower_tick <= tick && self.upper_tick >= tick
+    }
+}
+
+#[derive(Debug)]
+pub struct UpdateRewardAssignmentsParams {
+    pub token_addresses: Vec<FixedBytes<20>>,
+    pub accounts: Vec<FixedBytes<20>>,
+    pub amounts: Vec<U256>,
+}
+
+#[derive(Debug)]
+pub struct UpdatePositionsParams<'a> {
+    pub ids: Vec<&'a [u8]>,
+    pub owners: Vec<FixedBytes<20>>,
+    pub directs: Vec<bool>,
+    pub lower_ticks: Vec<I256>,
+    pub upper_ticks: Vec<I256>,
+    pub liquidities: Vec<U256>,
+}
+
+#[derive(Debug)]
+pub struct UpdateClaimsParams {
+    pub accounts: Vec<FixedBytes<20>>,
+    pub token_addresses: Vec<FixedBytes<20>>,
+    pub amounts: Vec<U256>,
+}
+
+#[derive(Error, Debug)]
+pub enum SaveProcessedCampaignsError {
+    #[error("Could not get database connection")]
+    Connect(#[source] deadpool_postgres::PoolError),
+    #[error("Could not initiate database transaction")]
+    Transaction(#[source] tokio_postgres::Error),
+    #[error("Could not update reward assignments into the database")]
+    UpdateRewardAssignments(#[source] tokio_postgres::Error),
+    #[error("Could not update positions into the database")]
+    UpdatePositions(#[source] tokio_postgres::Error),
+    #[error("Could not update the campaign into the database")]
+    UpdateCampaign(#[source] tokio_postgres::Error),
+    #[error("Could not commit the update transaction to the database")]
+    Commit(#[source] tokio_postgres::Error),
+}
+
+#[derive(Error, Debug)]
+pub enum UpdateSnapshotError {
+    #[error("Could not get database connection")]
+    Connect(#[source] deadpool_postgres::PoolError),
+    #[error("Could not initiate database transaction")]
+    Transaction(#[source] tokio_postgres::Error),
+    #[error("Could not update claims into the database")]
+    UpdateClaims(#[source] tokio_postgres::Error),
+    #[error("Could not update Merkle tree into the database")]
+    UpdateMerkleTree(#[source] tokio_postgres::Error),
+    #[error("Could not update the campaign into the database")]
+    UpdateCampaign(#[source] tokio_postgres::Error),
+    #[error("Could not delete the reward assignments from the database")]
+    DeleteRewardAssignments(#[source] tokio_postgres::Error),
+    #[error("Could not commit the update transaction to the database")]
+    Commit(#[source] tokio_postgres::Error),
+}
+
+impl Db {
+    pub async fn get_processable_campaigns(
+        &self,
+        chain_id: i32,
+        update_time: &NaiveDateTime,
+    ) -> Result<Vec<ProcessableCampaign>, ReadDbError> {
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query_typed(
+                "SELECT 
+                    c.id,
+                    c.from,
+                    c.to,
+                    c.amm,
+                    c.pool_address,
+                    c.tick,
+                    c.updated_at,
+                    s.body AS specification
+                FROM campaigns c
+                    LEFT JOIN specifications s ON c.chain_id = s.chain_id
+                        AND c.id = s.campaign_id
+                WHERE c.chain_id = $1
+                    AND c.valid = TRUE
+                    AND c.from <= $2
+                    AND (c.updated_at IS NULL OR c.updated_at < c.to)",
+                &[(&chain_id, Type::INT4), (&update_time, Type::TIMESTAMP)],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut campaigns = vec![];
+        for row in rows.into_iter() {
+            campaigns.push(ProcessableCampaign {
+                id: row.try_get("id").map_err(ReadDbError::Extract)?,
+                from: row.try_get("from").map_err(ReadDbError::Extract)?,
+                to: row.try_get("to").map_err(ReadDbError::Extract)?,
+                amm: row.try_get("amm").map_err(ReadDbError::Extract)?,
+                pool_address: Address(row.try_get("pool_address").map_err(ReadDbError::Extract)?),
+                tick: row.try_get("tick").map_err(ReadDbError::Extract)?,
+                updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
+                specification: row.try_get("specification").map_err(ReadDbError::Extract)?,
+            })
+        }
+
+        Ok(campaigns)
+    }
+
+    pub async fn get_snapshottable_campaigns(
+        &self,
+        chain_id: i32,
+    ) -> Result<Vec<SnapshottableCampaign>, ReadDbError> {
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query_typed(
+                "SELECT 
+                    c.id,
+                    c.valid,
+                    c.to,
+                    c.updated_at,
+                    c.created_at
+                FROM campaigns c
+                WHERE c.chain_id = $1
+                    AND (
+                           (c.valid = TRUE AND c.updated_at IS NOT NULL AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to))
+                        OR (c.valid = FALSE AND c.snapshotted_at IS NULL)
+                    )",
+                &[(&chain_id, Type::INT4)],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut campaigns = vec![];
+        for row in rows.into_iter() {
+            campaigns.push(SnapshottableCampaign {
+                id: row.try_get("id").map_err(ReadDbError::Extract)?,
+                valid: row.try_get("valid").map_err(ReadDbError::Extract)?,
+                to: row.try_get("to").map_err(ReadDbError::Extract)?,
+                updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
+                created_at: row.try_get("created_at").map_err(ReadDbError::Extract)?,
+            })
+        }
+
+        Ok(campaigns)
+    }
+
+    pub async fn get_campaign_rewards(
+        &self,
+        chain_id: i32,
+        campaign_id: B256,
+    ) -> Result<Vec<Reward>, ReadDbError> {
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query_typed(
+                "SELECT token_address, amount FROM rewards WHERE chain_id = $1 AND campaign_id = $2",
+                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut rewards = vec![];
+        for row in rows.into_iter() {
+            rewards.push(Reward {
+                token_address: Address(row.try_get("token_address").map_err(ReadDbError::Extract)?),
+                amount: row.try_get("amount").map_err(ReadDbError::Extract)?,
+            })
+        }
+
+        Ok(rewards)
+    }
+
+    pub async fn get_campaign_positions(
+        &self,
+        chain_id: i32,
+        campaign_id: B256,
+    ) -> Result<Vec<Position>, ReadDbError> {
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query_typed(
+                "SELECT
+                    id,
+                    owner,
+                    direct,
+                    liquidity,
+                    lower_tick,
+                    upper_tick
+                FROM positions
+                WHERE chain_id = $1
+                    AND campaign_id = $2",
+                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut positions = vec![];
+        for row in rows.into_iter() {
+            let id: Vec<u8> = row.try_get("id").map_err(ReadDbError::Extract)?;
+            positions.push(Position {
+                id: id.into(),
+                owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
+                direct: row.try_get("direct").map_err(ReadDbError::Extract)?,
+                liquidity: row.try_get("liquidity").map_err(ReadDbError::Extract)?,
+                lower_tick: row.try_get("lower_tick").map_err(ReadDbError::Extract)?,
+                upper_tick: row.try_get("upper_tick").map_err(ReadDbError::Extract)?,
+            })
+        }
+
+        Ok(positions)
+    }
+
+    pub async fn get_campaign_reward_assignments(
+        &self,
+        chain_id: i32,
+        campaign_id: B256,
+    ) -> Result<Vec<RewardAssignment>, ReadDbError> {
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query_typed(
+                "SELECT token_address, account, amount FROM reward_assignments WHERE chain_id = $1 AND campaign_id = $2",
+                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut reward_assignments = vec![];
+        for row in rows.into_iter() {
+            reward_assignments.push(RewardAssignment {
+                token_address: Address(row.try_get("token_address").map_err(ReadDbError::Extract)?),
+                account: Address(row.try_get("account").map_err(ReadDbError::Extract)?),
+                amount: row.try_get("amount").map_err(ReadDbError::Extract)?,
+            })
+        }
+
+        Ok(reward_assignments)
+    }
+
+    pub async fn save_processed_campaign(
+        &self,
+        chain_id: i32,
+        updated_campaign: ProcessableCampaign,
+        updated_reward_assignments: Vec<RewardAssignment>,
+        updated_positions: Vec<Position>,
+    ) -> Result<(), SaveProcessedCampaignsError> {
+        let mut client = self
+            .0
+            .get()
+            .await
+            .map_err(SaveProcessedCampaignsError::Connect)?;
+        let transaction = client
+            .transaction()
+            .await
+            .map_err(SaveProcessedCampaignsError::Transaction)?;
+
+        for updates in updated_reward_assignments.chunks(RECORDS_CHUNK_SIZE) {
+            let params = updates.iter().fold(
+                UpdateRewardAssignmentsParams {
+                    token_addresses: vec![],
+                    accounts: vec![],
+                    amounts: vec![],
+                },
+                |mut acc, update| {
+                    acc.token_addresses.push(update.token_address.0);
+                    acc.accounts.push(update.account.0);
+                    acc.amounts.push(update.amount);
+
+                    acc
+                },
+            );
+
+            transaction
+                .execute(
+                    "INSERT INTO reward_assignments(
+                        chain_id,
+                        campaign_id,
+                        token_address,
+                        account,
+                        amount
+                    )
+                    SELECT 
+                        $1,
+                        $2,
+                        t.token_address,
+                        t.account,
+                        t.amount
+                    FROM UNNEST(
+                        $3::BYTEA[],
+                        $4::BYTEA[],
+                        $5::NUMERIC[]   
+                    ) AS t(
+                        token_address,
+                        account,
+                        amount
+                    )
+                    ON CONFLICT (
+                        chain_id,
+                        campaign_id,
+                        account,
+                        token_address
+                    )
+                    DO UPDATE
+                    SET amount = reward_assignments.amount + EXCLUDED.amount",
+                    &[
+                        &chain_id,
+                        &updated_campaign.id,
+                        &params.token_addresses,
+                        &params.accounts,
+                        &params.amounts,
+                    ],
+                )
+                .await
+                .map_err(SaveProcessedCampaignsError::UpdateRewardAssignments)?;
+        }
+
+        for updates in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
+            let params = updates.iter().fold(
+                UpdatePositionsParams {
+                    ids: vec![],
+                    owners: vec![],
+                    directs: vec![],
+                    lower_ticks: vec![],
+                    upper_ticks: vec![],
+                    liquidities: vec![],
+                },
+                |mut acc, update| {
+                    acc.ids.push(&update.id);
+                    acc.owners.push(update.owner.0);
+                    acc.directs.push(update.direct);
+                    acc.lower_ticks.push(update.lower_tick);
+                    acc.upper_ticks.push(update.upper_tick);
+                    acc.liquidities.push(update.liquidity);
+
+                    acc
+                },
+            );
+
+            transaction
+                .execute(
+                    "INSERT INTO positions(
+                        chain_id,
+                        campaign_id,
+                        id,
+                        owner,
+                        direct,
+                        lower_tick,
+                        upper_tick,
+                        liquidity
+                    )
+                    SELECT 
+                        $1,
+                        $2,
+                        id,
+                        owner,
+                        direct,
+                        lower_tick,
+                        upper_tick,
+                        liquidity
+                    FROM UNNEST (
+                        $3::BYTEA[],
+                        $4::BYTEA[],
+                        $5::BOOLEAN[],
+                        $6::NUMERIC[],
+                        $7::NUMERIC[],
+                        $8::NUMERIC[]
+                    ) AS t(
+                        id,
+                        owner,
+                        direct,
+                        lower_tick,
+                        upper_tick,
+                        liquidity
+                    )
+                    ON CONFLICT (
+                        chain_id,
+                        campaign_id,
+                        id
+                    )
+                    DO UPDATE
+                    SET liquidity = EXCLUDED.liquidity",
+                    &[
+                        &chain_id,
+                        &updated_campaign.id,
+                        &params.ids,
+                        &params.owners,
+                        &params.directs,
+                        &params.lower_ticks,
+                        &params.upper_ticks,
+                        &params.liquidities,
+                    ],
+                )
+                .await
+                .map_err(SaveProcessedCampaignsError::UpdatePositions)?;
+        }
+
+        transaction
+            .execute(
+                "UPDATE campaigns SET updated_at = $1, tick = $2 WHERE chain_id = $3 AND id = $4",
+                &[
+                    &updated_campaign.updated_at,
+                    &updated_campaign.tick,
+                    &chain_id,
+                    &updated_campaign.id,
+                ],
+            )
+            .await
+            .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
+
+        transaction
+            .commit()
+            .await
+            .map_err(SaveProcessedCampaignsError::Commit)?;
+
+        Ok(())
+    }
+
+    pub async fn update_snapshot(
+        &self,
+        chain_id: i32,
+        snapshot_time: NaiveDateTime,
+        updated_campaign: SnapshottableCampaign,
+        reward_assignments: Vec<RewardAssignment>,
+        merkle_tree: Option<MerkleTree>,
+    ) -> Result<(), UpdateSnapshotError> {
+        let mut client = self.0.get().await.map_err(UpdateSnapshotError::Connect)?;
+        let transaction = client
+            .transaction()
+            .await
+            .map_err(UpdateSnapshotError::Transaction)?;
+
+        for updates in reward_assignments.chunks(RECORDS_CHUNK_SIZE) {
+            let params = updates.iter().fold(
+                UpdateClaimsParams {
+                    accounts: vec![],
+                    token_addresses: vec![],
+                    amounts: vec![],
+                },
+                |mut acc, update| {
+                    acc.token_addresses.push(update.token_address.0);
+                    acc.accounts.push(update.account.0);
+                    acc.amounts.push(update.amount);
+
+                    acc
+                },
+            );
+
+            transaction
+                .execute(
+                    "INSERT INTO claims(
+                        chain_id,
+                        campaign_id,
+                        token_address,
+                        account,
+                        amount
+                    )
+                    SELECT 
+                        $1,
+                        $2,
+                        token_address,
+                        account,
+                        amount
+                    FROM UNNEST(
+                        $3::BYTEA[],
+                        $4::BYTEA[],
+                        $5::NUMERIC[]
+                    ) AS t(
+                        token_address,
+                        account,
+                        amount
+                    )
+                    ON CONFLICT (
+                        chain_id,
+                        campaign_id,
+                        token_address,
+                        account
+                    )
+                    DO UPDATE
+                    SET amount = EXCLUDED.amount",
+                    &[
+                        &chain_id,
+                        &updated_campaign.id,
+                        &params.token_addresses,
+                        &params.accounts,
+                        &params.amounts,
+                    ],
+                )
+                .await
+                .map_err(UpdateSnapshotError::UpdateClaims)?;
+        }
+
+        if let Some(merkle_tree) = merkle_tree {
+            transaction
+                .execute(
+                    "INSERT INTO merkle_trees (
+                        chain_id,
+                        campaign_id,
+                        leaves
+                    ) VALUES (
+                        $1,
+                        $2,
+                        $3
+                    ) ON CONFLICT (
+                        chain_id,
+                        campaign_id
+                    ) DO UPDATE
+                    SET leaves = EXCLUDED.leaves",
+                    &[&chain_id, &updated_campaign.id, &merkle_tree],
+                )
+                .await
+                .map_err(UpdateSnapshotError::UpdateMerkleTree)?;
+        }
+
+        transaction
+            .execute(
+                "UPDATE campaigns SET snapshotted_at = $1 WHERE chain_id = $2 AND id = $3",
+                &[
+                    if updated_campaign.valid {
+                        &updated_campaign.updated_at
+                    } else {
+                        &snapshot_time
+                    },
+                    &chain_id,
+                    &updated_campaign.id,
+                ],
+            )
+            .await
+            .map_err(UpdateSnapshotError::UpdateCampaign)?;
+
+        if updated_campaign
+            .updated_at
+            .is_some_and(|updated_at| updated_at == updated_campaign.to)
+        {
+            // the campaign was finalized, we can AT LEAST remove the reward
+            // assignments
+
+            transaction
+                .execute(
+                    "DELETE FROM reward_assignments WHERE chain_id = $1 AND campaign_id = $2",
+                    &[&chain_id, &updated_campaign.id],
+                )
+                .await
+                .map_err(UpdateSnapshotError::DeleteRewardAssignments)?;
+        }
+
+        transaction
+            .commit()
+            .await
+            .map_err(UpdateSnapshotError::Commit)?;
+
+        Ok(())
+    }
+}

@@ -1,1 +1,0 @@
-DROP TABLE tvl_measurements;

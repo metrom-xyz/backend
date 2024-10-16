@@ -9,12 +9,9 @@ WORKDIR /metrom/metronome
 RUN cargo fetch
 RUN cargo build --release --offline
 
-FROM debian:latest
+FROM alpine:latest AS runner
 
-RUN apt-get update
-RUN apt-get install -y libpq5
-RUN apt-get install -y ca-certificates
-RUN update-ca-certificates
+RUN apk add --no-cache musl-dev
 
 COPY --from=builder /metrom/target/release/metronome /metronome
 
@@ -24,8 +21,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN groupadd -r metrom-metronome-runners
-RUN useradd -r -g metrom-metronome-runners metrom-metronome-runner
+RUN addgroup -S metrom-metronome-runners && \
+    adduser -S metrom-metronome-runner -G metrom-metronome-runners
 USER metrom-metronome-runner
 
 CMD ["/metronome"]

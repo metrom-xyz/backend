@@ -1,10 +1,18 @@
 version: "3"
 services:
-  pg:
+  metronome-pg:
     image: postgres:latest
     ports:
       - 55433:5432
     environment:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
-      POSTGRES_DB: metrom-backend
+      POSTGRES_DB: metronome
+  resolver-pg:
+    image: postgres:latest
+    ports:
+      - 55434:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: resolver

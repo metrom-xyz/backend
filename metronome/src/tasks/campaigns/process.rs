@@ -2,36 +2,36 @@ mod updates_processor;
 
 use std::{collections::HashMap, sync::Arc};
 
+use alloy::primitives::B256;
 use chrono::NaiveDateTime;
 use futures::TryFutureExt;
-use metrom_commons::types::{
-    raw_specification::RawSpecification, BigUint, Bytes32, Campaign, Position,
-};
+use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 use tokio::task::JoinSet;
 use updates_processor::{CampaignUpdatesProcessor, PeriodRewardPercentageError};
 
 use self::updates_processor::{NewCampaignUpdatesProcessorError, ProcessUpdateError};
 use crate::{
-    db::{ReadDbError, WriteDbError},
+    db::{
+        campaigns::{Position, ProcessableCampaign, SaveProcessedCampaignsError},
+        ReadDbError,
+    },
     subgraph::{
-        FetchBlockAtError, FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
+        AmmSubgraphClient, BlocksSubgraphClient, FetchBlockAtError,
+        FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
         FetchPoolUpdatesInRangeError,
     },
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::{
-    db::Db,
-    subgraph::{AmmSubgraphClient, BlocksSubgraphClient},
-};
+use crate::db::Db;
 
 #[derive(Error, Debug)]
 pub enum ProcessCampaignsError {
     #[error("Could not get prcoessable campaigns")]
     GetProcessableCampaigns(#[source] ReadDbError),
     #[error("Error while processing campaign {0}")]
-    ProcessCampaign(Bytes32, #[source] ProcessCampaignError),
+    ProcessCampaign(B256, #[source] ProcessCampaignError),
 }
 
 #[tracing::instrument(
@@ -39,11 +39,12 @@ pub enum ProcessCampaignsError {
     fields(timestamp = %to_timestamp)
 )]
 pub async fn process_campaigns(
-    chain_id: &BigUint,
-    db: Db,
+    chain_id: i32,
+    db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
+    resolver: Arc<ResolverClient>,
 ) -> Result<(), ProcessCampaignsError> {
     let processable_campaigns = db
         .get_processable_campaigns(chain_id, &to_timestamp)
@@ -61,17 +62,17 @@ pub async fn process_campaigns(
     }
 
     let mut join_set = JoinSet::new();
-    for (campaign, amm, specification) in processable_campaigns.into_iter() {
+    for campaign in processable_campaigns.into_iter() {
         let campaign_id = campaign.id;
         join_set.spawn(
             process_campaign(
+                chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
-                amm,
-                specification,
                 blocks_subgraph_client.clone(),
                 amm_subgraph_clients.clone(),
+                resolver.clone(),
             )
             .map_err(move |err| ProcessCampaignsError::ProcessCampaign(campaign_id, err)),
         );
@@ -114,35 +115,34 @@ pub enum ProcessCampaignError {
     #[error("Could not get the updated campaign entities at the update range upper block")]
     FinalizeError(#[source] PeriodRewardPercentageError),
     #[error("Could not update the campaign in the database")]
-    UpdateDatabase(#[source] WriteDbError),
+    UpdateDatabase(#[source] SaveProcessedCampaignsError),
 }
 
 #[tracing::instrument(skip_all, fields(to_timestamp = %to_timestamp, campaign_id = %campaign.id))]
 #[allow(clippy::too_many_arguments)]
 async fn process_campaign(
-    db: Db,
+    chain_id: i32,
+    db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    mut campaign: Campaign,
-    amm: String,
-    specification: Option<RawSpecification>,
+    mut campaign: ProcessableCampaign,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
+    resolver: Arc<ResolverClient>,
 ) -> Result<(), ProcessCampaignError> {
     let amm_subgraph_client = amm_subgraph_clients
-        .get(&amm)
-        .ok_or(ProcessCampaignError::InvalidAmm(amm))?;
+        .get(&campaign.amm)
+        .ok_or(ProcessCampaignError::InvalidAmm(campaign.amm.clone()))?;
 
     let (pool_updates_from_timestamp, positions) = if let Some(updated_at) = campaign.updated_at {
         (
             updated_at,
-            db.get_campaign_positions(&campaign)
+            db.get_campaign_positions(chain_id, campaign.id)
                 .await
                 .map_err(ProcessCampaignError::GetPositions)?,
         )
     } else {
         activate_campaign(
             &mut campaign,
-            specification.as_ref(),
             amm_subgraph_client.clone(),
             blocks_subgraph_client.clone(),
         )
@@ -158,15 +158,26 @@ async fn process_campaign(
     }
 
     let rewards = db
-        .get_campaign_rewards(&campaign)
+        .get_campaign_rewards(chain_id, campaign.id)
         .await
         .map_err(ProcessCampaignError::FetchRewards)?;
 
     let campaign_pool_address = campaign.pool_address;
+    let campaign_whitelist = campaign
+        .specification
+        .as_ref()
+        .and_then(|spec| spec.whitelist.clone())
+        .clone();
+    let campaign_blacklist = campaign
+        .specification
+        .as_ref()
+        .and_then(|spec| spec.blacklist.clone())
+        .clone();
+
     let mut updates_processor = CampaignUpdatesProcessor::new(
-        db.clone(),
+        chain_id,
+        resolver.clone(),
         campaign,
-        specification.as_ref(),
         rewards,
         positions,
         update_to,
@@ -179,7 +190,8 @@ async fn process_campaign(
             campaign_pool_address,
             pool_updates_from_timestamp,
             update_to,
-            specification.as_ref(),
+            campaign_whitelist,
+            campaign_blacklist,
         )
         .await
         .map_err(ProcessCampaignError::FetchUpdates)?;
@@ -194,9 +206,14 @@ async fn process_campaign(
         .finalize()
         .map_err(ProcessCampaignError::FinalizeError)?;
 
-    db.save_processed_campaign(&updated_campaign, &updated_positions, &reward_assignments)
-        .await
-        .map_err(ProcessCampaignError::UpdateDatabase)
+    db.save_processed_campaign(
+        chain_id,
+        updated_campaign,
+        reward_assignments,
+        updated_positions,
+    )
+    .await
+    .map_err(ProcessCampaignError::UpdateDatabase)
 }
 
 #[derive(Error, Debug)]
@@ -211,10 +228,8 @@ pub enum ActivateCampaignError {
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
-#[allow(clippy::too_many_arguments)]
 async fn activate_campaign(
-    campaign: &mut Campaign,
-    specification: Option<&RawSpecification>,
+    campaign: &mut ProcessableCampaign,
     amm_subgraph_client: Arc<AmmSubgraphClient>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
 ) -> Result<(NaiveDateTime, Vec<Position>), ActivateCampaignError> {
@@ -226,12 +241,23 @@ async fn activate_campaign(
         .map_err(ActivateCampaignError::FetchActivationBlock)?;
 
     let pool_tick = amm_subgraph_client
-        .fetch_pool_tick_at_block(&campaign.pool_address, &campaign_activation_block.number)
+        .fetch_pool_tick_at_block(campaign.pool_address, campaign_activation_block.number)
         .await
         .map_err(ActivateCampaignError::FetchPoolTick)?;
 
     let positions = amm_subgraph_client
-        .fetch_initial_campaign_positions(campaign, &campaign_activation_block, specification)
+        .fetch_initial_campaign_positions(
+            campaign_activation_block.number,
+            campaign.pool_address,
+            campaign
+                .specification
+                .as_ref()
+                .and_then(|spec| spec.whitelist.as_ref()),
+            campaign
+                .specification
+                .as_ref()
+                .and_then(|spec| spec.blacklist.as_ref()),
+        )
         .await
         .map_err(ActivateCampaignError::FetchPositions)?;
 

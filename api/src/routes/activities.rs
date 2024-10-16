@@ -1,22 +1,28 @@
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
-use metrom_commons::types::{Address, BigUint, Bytes32};
+use alloy::primitives::{Address, B256};
+use chrono::DateTime;
+use metrom_commons::subgraphs::SerdeU256;
+use metrom_resolver_client::Token;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
     error::{ApiError, GetActivitiesError},
-    subgraph::ActivitiesPayload as SubgraphActivitiesPayload,
-    types::{CallContext, Token},
+    subgraph::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
+    types::CallContext,
 };
 
 const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GetActivitiesQuery {
-    pub chain_id: BigUint,
-    pub address: Address,
+pub struct Query {
+    pub chain_id: i32,
+    pub user: Address,
     pub from: i32,
     pub to: i32,
 }
@@ -24,7 +30,7 @@ pub struct GetActivitiesQuery {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
-    pub hash: Bytes32,
+    pub hash: B256,
     pub timestamp: u32,
 }
 
@@ -32,7 +38,7 @@ pub struct Transaction {
 #[serde(rename_all = "camelCase")]
 pub struct ClaimReward {
     pub token: Token,
-    pub amount: BigUint,
+    pub amount: SerdeU256,
     pub receiver: Address,
 }
 
@@ -43,33 +49,34 @@ pub enum ActivitiesPayload {
     #[serde(rename_all = "camelCase")]
     ClaimReward(ClaimReward),
     #[serde(rename_all = "camelCase")]
-    CreateCampaign { id: Bytes32 },
+    CreateCampaign { id: B256 },
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Activities {
+pub struct Activity {
     pub transaction: Transaction,
     pub payload: ActivitiesPayload,
 }
 
 pub async fn get_activities(
-    call_context: CallContext,
-    query: GetActivitiesQuery,
+    call_context: Arc<CallContext>,
+    query: Query,
 ) -> Result<impl Reply, Rejection> {
     let subgraph_client = call_context
         .metrom_subgraph_clients
-        .get(&query.chain_id)
+        .iter()
+        .find(|client| client.chain_id == query.chain_id)
         .ok_or(warp::reject::custom(ApiError::GetActivities(
-            query.address,
-            query.chain_id.clone(),
+            query.user,
+            query.chain_id,
             GetActivitiesError::SubgraphClient,
         )))?;
 
     if query.to <= query.from {
         return Err(warp::reject::custom(ApiError::GetActivities(
-            query.address,
-            query.chain_id.clone(),
+            query.user,
+            query.chain_id,
             GetActivitiesError::InvalidTimeRange(query.to, query.from),
         )));
     }
@@ -77,63 +84,71 @@ pub async fn get_activities(
     let range = query.to - query.from;
     if range > MAX_TIME_RANGE_SECONDS {
         return Err(warp::reject::custom(ApiError::GetActivities(
-            query.address,
-            query.chain_id.clone(),
+            query.user,
+            query.chain_id,
             GetActivitiesError::TimeRangeTooLarge(range, MAX_TIME_RANGE_SECONDS),
         )));
     }
 
-    let from: BigUint = query.from.try_into().map_err(|err| {
-        warp::reject::custom(ApiError::GetActivities(
-            query.address,
-            query.chain_id.clone(),
-            GetActivitiesError::ConvertTimestamp(err),
-        ))
-    })?;
-    let to: BigUint = query.to.try_into().map_err(|err| {
-        warp::reject::custom(ApiError::GetActivities(
-            query.address,
-            query.chain_id.clone(),
-            GetActivitiesError::ConvertTimestamp(err),
-        ))
-    })?;
+    let from = DateTime::from_timestamp(query.from as i64, 0)
+        .ok_or(warp::reject::custom(ApiError::GetActivities(
+            query.user,
+            query.chain_id,
+            GetActivitiesError::ConvertTimestamp(query.from),
+        )))?
+        .naive_utc();
+    let to = DateTime::from_timestamp(query.to as i64, 0)
+        .ok_or(warp::reject::custom(ApiError::GetActivities(
+            query.user,
+            query.chain_id,
+            GetActivitiesError::ConvertTimestamp(query.to),
+        )))?
+        .naive_utc();
 
     let mut raw_activities = subgraph_client
-        .fetch_activities(query.address, from, to)
+        .fetch_activities(query.user, from, to)
         .await
         .map_err(|err| {
             ApiError::GetActivities(
-                query.address,
-                query.chain_id.clone(),
+                query.user,
+                query.chain_id,
                 GetActivitiesError::FetchActivities(err),
             )
         })?;
 
-    // reduce vec to unique token addresses and campaign ids so that
-    // data can be fetched from the database
-    let token_addresses =
-        raw_activities
-            .iter()
-            .fold(HashSet::new(), |mut token_addresses, raw_activities| {
-                if let SubgraphActivitiesPayload::ClaimReward(claim_reward) =
-                    &raw_activities.payload
-                {
-                    token_addresses.insert(claim_reward.token_address);
-                }
-                token_addresses
-            });
+    if raw_activities.is_empty() {
+        return Ok(warp::reply::json::<Vec<()>>(&vec![]));
+    }
 
-    let unpriced_token_infos = call_context
-        .db
-        .get_unpriced_token_infos(&query.chain_id, token_addresses)
+    let token_addresses_by_chain = raw_activities.iter().fold(
+        HashMap::new(),
+        |mut acc: HashMap<i32, HashSet<Address>>, raw_activities| {
+            if let SubgraphActivitiesPayload::ClaimReward(claim_reward) = &raw_activities.payload {
+                acc.entry(query.chain_id)
+                    .or_default()
+                    .insert(claim_reward.token_address);
+            }
+            acc
+        },
+    );
+
+    let resolved_tokens = call_context
+        .resolver
+        .resolve_tokens(token_addresses_by_chain, false)
         .await
         .map_err(|err| {
             ApiError::GetActivities(
-                query.address,
-                query.chain_id.clone(),
-                GetActivitiesError::GetUnpricedTokenInfo(err),
+                query.user,
+                query.chain_id,
+                GetActivitiesError::ResolveTokens(err),
             )
-        })?;
+        })?
+        .remove(&query.chain_id)
+        .ok_or(ApiError::GetActivities(
+            query.user,
+            query.chain_id,
+            GetActivitiesError::MissingResolvedTokens,
+        ))?;
 
     // sort activities by timestamp + log index desc
     // (this info is encoded in the activities's id)
@@ -141,25 +156,25 @@ pub async fn get_activities(
 
     let mut activities = vec![];
     for raw_activities in raw_activities.into_iter() {
-        activities.push(Activities {
+        activities.push(Activity {
             transaction: Transaction {
                 hash: raw_activities.transaction.hash,
                 timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as u32,
             },
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
-                    let token = unpriced_token_infos
+                    let token = resolved_tokens
                         .get(&claim_reward.token_address)
                         .ok_or(ApiError::GetActivities(
-                            query.address,
-                            query.chain_id.clone(),
-                            GetActivitiesError::NoUnpricedTokenInfo,
+                            query.user,
+                            query.chain_id,
+                            GetActivitiesError::NoUnpricedToken(claim_reward.token_address),
                         ))?
                         .clone();
 
                     ActivitiesPayload::ClaimReward(ClaimReward {
                         token,
-                        amount: claim_reward.amount,
+                        amount: claim_reward.amount.into(),
                         receiver: claim_reward.receiver,
                     })
                 }

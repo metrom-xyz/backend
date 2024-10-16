@@ -1,24 +1,22 @@
-use alloy::hex::ToHexExt;
+use alloy::{
+    hex::ToHexExt,
+    primitives::{Address, Bytes, I256, U256},
+};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    traits::ToPrimitive,
-    types::{
-        raw_specification::RawSpecification, Address, BigInt, BigUint, Bytes, Campaign, LightBlock,
-        NaiveDateTimeFromBigUintError, Position, BU_0,
-    },
+    subgraphs::{amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
+    utils::{naive_date_time_to_u256, u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use thiserror::Error;
 
 use crate::{
-    db::GetPoolTokenPricesInRange,
-    types::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
+    db::campaigns::Position,
+    types::misc::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
 };
 
-use super::{
-    amm_subgraph_schema as schema, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
-};
+use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 // pool by id query structs
 
@@ -26,7 +24,7 @@ use super::{
 #[cynic(schema = "amm-subgraph", graphql_type = "Pool")]
 struct PoolById {
     #[allow(unused)]
-    id: Bytes,
+    id: SerdeBytes,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -50,7 +48,7 @@ struct PoolByIdQuery {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Pool")]
 struct PoolTickAtBlock {
-    tick: BigInt,
+    tick: SerdeI256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -75,11 +73,11 @@ struct PoolTickAtBlockQuery {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Position")]
 struct InitialCampaignPosition {
-    id: Bytes,
-    owner: Address,
-    lower_tick: BigInt,
-    upper_tick: BigInt,
-    liquidity: BigUint,
+    id: SerdeBytes,
+    owner: SerdeAddress,
+    lower_tick: SerdeI256,
+    upper_tick: SerdeI256,
+    liquidity: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -87,8 +85,8 @@ struct UnrestrictedInitialCampaignPositionsVariables {
     block: i32,
     page_size: i32,
     pool: String,
-    liquidity_gt: Option<BigUint>,
-    last_id: Option<Bytes>,
+    liquidity_gt: Option<SerdeU256>,
+    last_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -120,9 +118,9 @@ struct WhitelistedInitialCampaignPositionsVariables {
     block: i32,
     page_size: i32,
     pool: String,
-    last_id: Option<Bytes>,
-    liquidity_gt: Option<BigUint>,
-    whitelist: Option<Vec<Address>>,
+    last_id: Option<SerdeBytes>,
+    liquidity_gt: Option<SerdeU256>,
+    whitelist: Option<Vec<SerdeAddress>>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -155,9 +153,9 @@ struct BlacklistedInitialCampaignPositionsVariables {
     block: i32,
     page_size: i32,
     pool: String,
-    last_id: Option<Bytes>,
-    liquidity_gt: Option<BigUint>,
-    blacklist: Option<Vec<Address>>,
+    last_id: Option<SerdeBytes>,
+    liquidity_gt: Option<SerdeU256>,
+    blacklist: Option<Vec<SerdeAddress>>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -188,36 +186,36 @@ struct BlacklistedInitialCampaignPositionsQuery {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Block")]
 struct PoolEventBlock {
-    timestamp: BigUint,
+    timestamp: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Position")]
 struct PoolEventPosition {
-    id: Bytes,
-    owner: Address,
+    id: SerdeBytes,
+    owner: SerdeAddress,
     direct: bool,
-    lower_tick: BigInt,
-    upper_tick: BigInt,
+    lower_tick: SerdeI256,
+    upper_tick: SerdeI256,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "amm-subgraph", graphql_type = "Event")]
 struct PoolEventInRange {
-    id: Bytes,
+    id: SerdeBytes,
     block: PoolEventBlock,
-    liquidity_delta: Option<BigInt>,
+    liquidity_delta: Option<SerdeI256>,
     position: Option<PoolEventPosition>,
-    new_tick: Option<BigInt>,
+    new_tick: Option<SerdeI256>,
 }
 
 #[derive(QueryVariables, Debug)]
 struct UnrestrictedPoolEventsInRangeVariables {
-    from: Option<BigUint>,
-    to: Option<BigUint>,
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
     page_size: i32,
     pool: String,
-    last_id: Option<Bytes>,
+    last_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -244,12 +242,12 @@ struct UnrestrictedPoolEventsInRangeQuery {
 
 #[derive(QueryVariables, Debug)]
 struct WhitelistedPoolEventsInRangeVariables {
-    from: Option<BigUint>,
-    to: Option<BigUint>,
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
     page_size: i32,
     pool: String,
-    last_id: Option<Bytes>,
-    whitelist: Option<Vec<Address>>,
+    last_id: Option<SerdeBytes>,
+    whitelist: Option<Vec<SerdeAddress>>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -277,12 +275,12 @@ struct WhitelistedPoolEventsInRangeQuery {
 
 #[derive(QueryVariables, Debug)]
 struct BlacklistedPoolEventsInRangeVariables {
-    from: Option<BigUint>,
-    to: Option<BigUint>,
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
     page_size: i32,
     pool: String,
-    last_id: Option<Bytes>,
-    blacklist: Option<Vec<Address>>,
+    last_id: Option<SerdeBytes>,
+    blacklist: Option<Vec<SerdeAddress>>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -311,7 +309,7 @@ struct BlacklistedPoolEventsInRangeQuery {
 #[derive(Error, Debug)]
 pub enum FetchPoolTickAtBlockError {
     #[error("Could not convert block number {0} to i32")]
-    ConvertBlockNumber(BigUint),
+    ConvertBlockNumber(U256),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("No pool with id {0} found")]
@@ -321,13 +319,7 @@ pub enum FetchPoolTickAtBlockError {
 #[derive(Error, Debug)]
 pub enum FetchInitialCampaignPositionsError {
     #[error("Could not convert block number {0} to i32")]
-    ConvertBlockNumber(BigUint),
-    #[error("Could not get pool token prices from {0} to {1} from the database")]
-    GetPoolTokenPricesInRange(
-        NaiveDateTime,
-        NaiveDateTime,
-        #[source] GetPoolTokenPricesInRange,
-    ),
+    ConvertBlockNumber(U256),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
 }
@@ -336,40 +328,29 @@ pub enum FetchInitialCampaignPositionsError {
 pub enum FetchPoolUpdatesInRangeError {
     #[error("Invalid time range given: {0} comes before or is the same as {1}")]
     InvalidRange(NaiveDateTime, NaiveDateTime),
-    #[error("Could not get pool token prices from {0} to {1} from the database")]
-    GetPoolTokenPricesInRange(
-        NaiveDateTime,
-        NaiveDateTime,
-        #[source] GetPoolTokenPricesInRange,
-    ),
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("Error while converting update timestamp to date")]
-    ConvertTimestamp(#[source] NaiveDateTimeFromBigUintError),
+    ConvertTimestamp(#[source] NaiveDateTimeFromU256Error),
     #[error("Uknown pool update encountered")]
     UnknownUpdate,
 }
 
-pub struct AmmSubgraphClient {
-    chain_id: BigUint,
-    inner: SubgraphClient,
-}
+pub struct AmmSubgraphClient(SubgraphClient);
 
 #[cfg_attr(test, mockall::automock)]
 impl AmmSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl + 'static>(
-        chain_id: BigUint,
-        url: U,
-    ) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            chain_id,
-            inner: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
-        })
+    pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
+        Ok(Self(SubgraphClient::new(
+            url,
+            SUBGRAPH_TIMEOUT,
+            SUBGRAPH_MAX_RPS,
+        )?))
     }
 
     pub async fn fetch_owns_pool(&self, pool: &Address) -> Result<bool, SubgraphQueryError> {
         Ok(self
-            .inner
+            .0
             .query(PoolByIdQuery::build(PoolByIdVariables {
                 pool: pool.encode_hex_with_prefix().into(),
             }))
@@ -380,76 +361,74 @@ impl AmmSubgraphClient {
 
     pub async fn fetch_pool_tick_at_block(
         &self,
-        pool: &Address,
-        block_number: &BigUint,
-    ) -> Result<BigInt, FetchPoolTickAtBlockError> {
-        let block = block_number
-            .to_i32()
-            .ok_or(FetchPoolTickAtBlockError::ConvertBlockNumber(
-                block_number.clone(),
-            ))?;
+        pool: Address,
+        block_number: i64,
+    ) -> Result<I256, FetchPoolTickAtBlockError> {
         let pool = pool.encode_hex_with_prefix();
 
         Ok(self
-            .inner
+            .0
             .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
-                block,
+                block: block_number as i32,
                 pool: pool.clone().into(),
             }))
             .await
             .map_err(FetchPoolTickAtBlockError::Query)?
             .pool
             .ok_or(FetchPoolTickAtBlockError::NoPool(pool))?
-            .tick)
+            .tick
+            .0)
     }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn fetch_initial_campaign_positions<'a>(
         &self,
-        campaign: &Campaign,
-        block: &LightBlock,
-        specification: Option<&'a RawSpecification>,
+        block_number: i64,
+        pool_address: Address,
+        whitelist: Option<&'a Vec<Address>>,
+        blacklist: Option<&'a Vec<Address>>,
     ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
-        let block_number =
-            block
-                .number
-                .to_i32()
-                .ok_or(FetchInitialCampaignPositionsError::ConvertBlockNumber(
-                    block.number.clone(),
-                ))?;
-        let pool = campaign.pool_address;
-        let mut last_id = Bytes::empty();
+        let mut last_id = Bytes::new();
+
+        let whitelist: Option<Vec<SerdeAddress>> = whitelist.map(|whitelist| {
+            whitelist
+                .iter()
+                .map(|address| SerdeAddress(*address))
+                .collect()
+        });
+        let blacklist: Option<Vec<SerdeAddress>> = blacklist.map(|blacklist| {
+            blacklist
+                .iter()
+                .map(|address| SerdeAddress(*address))
+                .collect()
+        });
 
         let mut positions = vec![];
         loop {
-            let initial_positions = if let Some(whitelist) =
-                specification.and_then(|specification| specification.whitelist.as_ref())
-            {
-                self.inner
+            let initial_positions = if let Some(ref whitelist) = whitelist {
+                self.0
                     .query(WhitelistedInitialCampaignPositionsQuery::build(
                         WhitelistedInitialCampaignPositionsVariables {
-                            block: block_number,
+                            block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool.encode_hex_with_prefix(),
-                            last_id: Some(last_id),
-                            liquidity_gt: Some(BU_0.clone()),
+                            pool: pool_address.encode_hex_with_prefix(),
+                            last_id: Some(last_id.into()),
+                            liquidity_gt: Some(U256::ZERO.into()),
                             whitelist: Some(whitelist.clone()),
                         },
                     ))
                     .await
                     .map_err(FetchInitialCampaignPositionsError::Query)?
                     .positions
-            } else if let Some(blacklist) =
-                specification.and_then(|specification| specification.blacklist.as_ref())
-            {
-                self.inner
+            } else if let Some(ref blacklist) = blacklist {
+                self.0
                     .query(BlacklistedInitialCampaignPositionsQuery::build(
                         BlacklistedInitialCampaignPositionsVariables {
-                            block: block_number,
+                            block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool.encode_hex_with_prefix(),
-                            last_id: Some(last_id),
-                            liquidity_gt: Some(BU_0.clone()),
+                            pool: pool_address.encode_hex_with_prefix(),
+                            last_id: Some(last_id.into()),
+                            liquidity_gt: Some(U256::ZERO.into()),
                             blacklist: Some(blacklist.clone()),
                         },
                     ))
@@ -457,14 +436,14 @@ impl AmmSubgraphClient {
                     .map_err(FetchInitialCampaignPositionsError::Query)?
                     .positions
             } else {
-                self.inner
+                self.0
                     .query(UnrestrictedInitialCampaignPositionsQuery::build(
                         UnrestrictedInitialCampaignPositionsVariables {
-                            block: block_number,
+                            block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool.encode_hex_with_prefix(),
-                            last_id: Some(last_id),
-                            liquidity_gt: Some(BU_0.clone()),
+                            pool: pool_address.encode_hex_with_prefix(),
+                            last_id: Some(last_id.into()),
+                            liquidity_gt: Some(U256::ZERO.into()),
                         },
                     ))
                     .await
@@ -473,21 +452,19 @@ impl AmmSubgraphClient {
             };
 
             last_id = if initial_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Bytes::empty()
+                Bytes::new()
             } else {
-                initial_positions.last().unwrap().id.clone()
+                initial_positions.last().unwrap().id.0.clone()
             };
 
             for initial_position in initial_positions.into_iter() {
                 positions.push(Position {
-                    chain_id: self.chain_id.clone(),
-                    campaign_id: campaign.id,
-                    id: initial_position.id,
-                    owner: initial_position.owner,
+                    id: initial_position.id.0,
+                    owner: initial_position.owner.0,
                     direct: false,
-                    lower_tick: initial_position.lower_tick,
-                    upper_tick: initial_position.upper_tick,
-                    liquidity: initial_position.liquidity,
+                    lower_tick: initial_position.lower_tick.0,
+                    upper_tick: initial_position.upper_tick.0,
+                    liquidity: initial_position.liquidity.0,
                 });
             }
 
@@ -500,52 +477,53 @@ impl AmmSubgraphClient {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn fetch_pool_updates_in_range<'a>(
+    pub async fn fetch_pool_updates_in_range(
         &self,
-        pool: Address,
+        pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        specification: Option<&'a RawSpecification>,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
         }
 
-        let pool = pool.encode_hex_with_prefix();
-        let from = Some(from.and_utc().timestamp().into());
-        let to = Some(to.and_utc().timestamp().into());
-        let mut last_id = Bytes::empty();
+        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
+        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
+        let whitelist: Option<Vec<SerdeAddress>> =
+            whitelist.map(|whitelist| whitelist.into_iter().map(SerdeAddress).collect());
+        let blacklist: Option<Vec<SerdeAddress>> =
+            blacklist.map(|blacklist| blacklist.into_iter().map(SerdeAddress).collect());
+
+        let mut last_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
-            let updates_in_range = if let Some(whitelist) =
-                specification.and_then(|specification| specification.whitelist.as_ref())
-            {
-                self.inner
+            let updates_in_range = if let Some(ref whitelist) = whitelist {
+                self.0
                     .query(WhitelistedPoolEventsInRangeQuery::build(
                         WhitelistedPoolEventsInRangeVariables {
-                            from: from.clone(),
-                            to: to.clone(),
+                            from,
+                            to,
                             page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool.clone(),
-                            last_id: Some(last_id),
+                            pool: pool_address.encode_hex_with_prefix(),
+                            last_id: Some(last_id.into()),
                             whitelist: Some(whitelist.clone()),
                         },
                     ))
                     .await
                     .map_err(FetchPoolUpdatesInRangeError::Query)?
                     .events
-            } else if let Some(blacklist) =
-                specification.and_then(|specification| specification.blacklist.as_ref())
-            {
-                self.inner
+            } else if let Some(ref blacklist) = blacklist {
+                self.0
                     .query(BlacklistedPoolEventsInRangeQuery::build(
                         BlacklistedPoolEventsInRangeVariables {
-                            from: from.clone(),
-                            to: to.clone(),
+                            from,
+                            to,
                             page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool.clone(),
-                            last_id: Some(last_id),
+                            pool: pool_address.encode_hex_with_prefix(),
+                            last_id: Some(last_id.into()),
                             blacklist: Some(blacklist.clone()),
                         },
                     ))
@@ -553,14 +531,14 @@ impl AmmSubgraphClient {
                     .map_err(FetchPoolUpdatesInRangeError::Query)?
                     .events
             } else {
-                self.inner
+                self.0
                     .query(UnrestrictedPoolEventsInRangeQuery::build(
                         UnrestrictedPoolEventsInRangeVariables {
-                            from: from.clone(),
-                            to: to.clone(),
+                            from,
+                            to,
                             page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool.clone(),
-                            last_id: Some(last_id),
+                            pool: pool_address.encode_hex_with_prefix(),
+                            last_id: Some(last_id.into()),
                         },
                     ))
                     .await
@@ -569,22 +547,22 @@ impl AmmSubgraphClient {
             };
 
             last_id = if updates_in_range.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Bytes::empty()
+                Bytes::new()
             } else {
-                updates_in_range.last().unwrap().id.clone()
+                updates_in_range.last().unwrap().id.0.clone()
             };
 
             for update_in_range in updates_in_range.into_iter() {
-                let timestamp: NaiveDateTime = update_in_range
-                    .block
-                    .timestamp
-                    .try_into()
-                    .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?;
+                let timestamp: NaiveDateTime =
+                    u256_to_naive_date_time(update_in_range.block.timestamp.0)
+                        .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?;
 
                 if let Some(new_tick) = update_in_range.new_tick {
                     updates.push(PoolUpdate {
                         timestamp,
-                        payload: PoolUpdatePayload::Tick(TickUpdate { new_tick }),
+                        payload: PoolUpdatePayload::Tick(TickUpdate {
+                            new_tick: new_tick.0,
+                        }),
                     });
                 } else if let (Some(liquidity_delta), Some(updated_position)) =
                     (update_in_range.liquidity_delta, update_in_range.position)
@@ -595,12 +573,12 @@ impl AmmSubgraphClient {
                         updates.push(PoolUpdate {
                             timestamp,
                             payload: PoolUpdatePayload::Position(PositionUpdate {
-                                id: updated_position.id,
-                                owner: updated_position.owner,
-                                lower_tick: updated_position.lower_tick,
-                                upper_tick: updated_position.upper_tick,
+                                id: updated_position.id.0,
+                                owner: updated_position.owner.0,
+                                lower_tick: updated_position.lower_tick.0,
+                                upper_tick: updated_position.upper_tick.0,
                                 direct: false,
-                                delta: liquidity_delta,
+                                delta: liquidity_delta.0,
                             }),
                         });
                     }
@@ -660,12 +638,12 @@ mod test {
                 pool: "0x0000000000000000000000000000000000000001".into(),
                 block: 123,
                 page_size: 10,
-                last_id: Some(
+                last_id: Some(SerdeBytes(
                     "0x0000000000000000000000000000000000000000000000000000000000000000"
                         .parse::<Bytes>()
                         .unwrap(),
-                ),
-                liquidity_gt: Some(BU_0.clone()),
+                )),
+                liquidity_gt: Some(U256::ZERO.into()),
             },
         );
         assert_eq!(
@@ -682,15 +660,17 @@ mod test {
                 pool: "0x0000000000000000000000000000000000000001".into(),
                 block: 123,
                 page_size: 10,
-                last_id: Some(
+                last_id: Some(SerdeBytes(
                     "0x0000000000000000000000000000000000000000000000000000000000000000"
                         .parse::<Bytes>()
                         .unwrap(),
-                ),
-                liquidity_gt: Some(BU_0.clone()),
-                whitelist: Some(vec!["0x0000000000000000000000000000000000000002"
-                    .parse::<Address>()
-                    .unwrap()]),
+                )),
+                liquidity_gt: Some(U256::ZERO.into()),
+                whitelist: Some(vec![SerdeAddress(
+                    "0x0000000000000000000000000000000000000002"
+                        .parse::<Address>()
+                        .unwrap(),
+                )]),
             },
         );
         assert_eq!(
@@ -707,15 +687,17 @@ mod test {
                 pool: "0x0000000000000000000000000000000000000042".into(),
                 block: 123,
                 page_size: 10,
-                last_id: Some(
+                last_id: Some(SerdeBytes(
                     "0x0000000000000000000000000000000000000000000000000000000000000000"
                         .parse::<Bytes>()
                         .unwrap(),
-                ),
-                liquidity_gt: Some(BU_0.clone()),
-                blacklist: Some(vec!["0x0000000000000000000000000000000000000003"
-                    .parse::<Address>()
-                    .unwrap()]),
+                )),
+                liquidity_gt: Some(U256::ZERO.into()),
+                blacklist: Some(vec![SerdeAddress(
+                    "0x0000000000000000000000000000000000000003"
+                        .parse::<Address>()
+                        .unwrap(),
+                )]),
             },
         );
         assert_eq!(
@@ -733,14 +715,14 @@ mod test {
         let operation =
             UnrestrictedPoolEventsInRangeQuery::build(UnrestrictedPoolEventsInRangeVariables {
                 pool: "0x0000000000000000000000000000000000000001".into(),
-                from: Some("123".parse::<BigUint>().unwrap()),
-                to: Some("125".parse::<BigUint>().unwrap()),
+                from: Some(SerdeU256("123".parse::<U256>().unwrap())),
+                to: Some(SerdeU256("125".parse::<U256>().unwrap())),
                 page_size: 10,
-                last_id: Some(
+                last_id: Some(SerdeBytes(
                     "0x0000000000000000000000000000000000000000000000000000000000000000"
                         .parse::<Bytes>()
                         .unwrap(),
-                ),
+                )),
             });
         assert_eq!(
             operation.query,
@@ -754,17 +736,19 @@ mod test {
         let operation =
             WhitelistedPoolEventsInRangeQuery::build(WhitelistedPoolEventsInRangeVariables {
                 pool: "0x0000000000000000000000000000000000000002".into(),
-                from: Some("223".parse::<BigUint>().unwrap()),
-                to: Some("225".parse::<BigUint>().unwrap()),
+                from: Some(SerdeU256("223".parse::<U256>().unwrap())),
+                to: Some(SerdeU256("225".parse::<U256>().unwrap())),
                 page_size: 12,
-                last_id: Some(
+                last_id: Some(SerdeBytes(
                     "0x0000000000000000000000000000000000000000000000000000000000000031"
                         .parse::<Bytes>()
                         .unwrap(),
-                ),
-                whitelist: Some(vec!["0x0000000000000000000000000000000000000091"
-                    .parse::<Address>()
-                    .unwrap()]),
+                )),
+                whitelist: Some(vec![SerdeAddress(
+                    "0x0000000000000000000000000000000000000091"
+                        .parse::<Address>()
+                        .unwrap(),
+                )]),
             });
         assert_eq!(
             operation.query,
@@ -778,17 +762,19 @@ mod test {
         let operation =
             BlacklistedPoolEventsInRangeQuery::build(BlacklistedPoolEventsInRangeVariables {
                 pool: "0x0000000000000000000000000000000000000003".into(),
-                from: Some("253".parse::<BigUint>().unwrap()),
-                to: Some("275".parse::<BigUint>().unwrap()),
+                from: Some(SerdeU256("253".parse::<U256>().unwrap())),
+                to: Some(SerdeU256("275".parse::<U256>().unwrap())),
                 page_size: 17,
-                last_id: Some(
+                last_id: Some(SerdeBytes(
                     "0x0000000000000000000000000000000000000000000000000000000000000071"
                         .parse::<Bytes>()
                         .unwrap(),
-                ),
-                blacklist: Some(vec!["0x0000000000000000000000000000000000000191"
-                    .parse::<Address>()
-                    .unwrap()]),
+                )),
+                blacklist: Some(vec![SerdeAddress(
+                    "0x0000000000000000000000000000000000000191"
+                        .parse::<Address>()
+                        .unwrap(),
+                )]),
             });
         assert_eq!(
             operation.query,

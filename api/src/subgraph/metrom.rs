@@ -1,26 +1,28 @@
+use alloy::primitives::{Address, Bytes, B256, U256};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    types::{Address, BigUint, Bytes, Bytes32, NaiveDateTimeFromBigUintError},
+    subgraphs::{metrom_subgraph_schema as schema, SerdeAddress, SerdeB256, SerdeBytes, SerdeU256},
+    utils::{naive_date_time_to_u256, u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use thiserror::Error;
 
-use super::{metrom_subgraph_schema::{self as schema}, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
+use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 // whitelisted reward tokens query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
 pub struct SubgraphToken {
-    pub id: Address,
+    pub id: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "WhitelistedRewardToken")]
 struct WhitelistedRewardToken {
     token: SubgraphToken,
-    minimum_rate: BigUint,
+    minimum_rate: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -31,7 +33,7 @@ struct WhitelistedRewardTokenQuery {
 
 pub struct SubgraphWhitelistedRewardToken {
     pub token_address: Address,
-    pub minimum_rate: BigUint,
+    pub minimum_rate: U256,
 }
 
 // activity query structs
@@ -39,46 +41,46 @@ pub struct SubgraphWhitelistedRewardToken {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
 struct SubgraphTransaction {
-    id: Bytes32,
-    timestamp: BigUint,
+    id: SerdeB256,
+    timestamp: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Token")]
 pub struct SubgraphTokenId {
-    pub id: Address,
+    pub id: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "ClaimRewardEvent")]
 struct SubgraphClaimRewardEvent {
-    id: Bytes,
+    id: SerdeBytes,
     transaction: SubgraphTransaction,
     token: SubgraphTokenId,
-    amount: BigUint,
-    receiver: Address,
+    amount: SerdeU256,
+    receiver: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Campaign")]
 struct SubgraphCampaign {
-    id: Bytes32,
+    id: SerdeB256,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "CreateCampaignEvent")]
 struct SubgraphCreateCampaignEvent {
-    id: Bytes,
+    id: SerdeBytes,
     transaction: SubgraphTransaction,
     campaign: SubgraphCampaign,
 }
 
 #[derive(QueryVariables, Debug)]
 pub struct ActivitiesVariables {
-    address: Option<Address>,
-    from: Option<BigUint>,
-    to: Option<BigUint>,
-    last_id: Option<Bytes>,
+    address: Option<SerdeAddress>,
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
+    last_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -88,7 +90,7 @@ pub struct ActivitiesVariables {
     variables = "ActivitiesVariables"
 )]
 struct ClaimRewardActivitiesQuery {
-    #[arguments(where: { 
+    #[arguments(where: {
         id_gt: $last_id,
         transaction_: {
             from: $address,
@@ -106,7 +108,7 @@ struct ClaimRewardActivitiesQuery {
     variables = "ActivitiesVariables"
 )]
 struct CreateCampaignActivitiesQuery {
-    #[arguments(where: { 
+    #[arguments(where: {
         id_gt: $last_id,
         transaction_: {
             from: $address,
@@ -117,33 +119,11 @@ struct CreateCampaignActivitiesQuery {
     create_campaign_events: Vec<SubgraphCreateCampaignEvent>,
 }
 
-pub struct Transaction {
-    pub hash: Bytes32,
-    pub timestamp: NaiveDateTime,
-}
-
-pub struct ClaimReward {
-    pub token_address: Address,
-    pub amount: BigUint,
-    pub receiver: Address,
-}
-
-pub enum ActivitiesPayload {
-    ClaimReward(ClaimReward),
-    CreateCampaign(Bytes32),
-}
-
-pub struct Activities {
-    pub id: Bytes,
-    pub transaction: Transaction,
-    pub payload: ActivitiesPayload,
-}
-
-// campaigns owned by address
+// campaigns owned by address query structs
 
 #[derive(QueryVariables, Debug)]
 pub struct CampaignIdsByOwnerVariables {
-    owner: Option<Address>,
+    owner: Option<SerdeAddress>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -157,6 +137,28 @@ struct CampaignIdsByOwnerQuery {
     campaigns: Vec<SubgraphCampaign>,
 }
 
+pub struct Transaction {
+    pub hash: B256,
+    pub timestamp: NaiveDateTime,
+}
+
+pub struct ClaimReward {
+    pub token_address: Address,
+    pub amount: U256,
+    pub receiver: Address,
+}
+
+pub enum ActivitiesPayload {
+    ClaimReward(ClaimReward),
+    CreateCampaign(B256),
+}
+
+pub struct Activities {
+    pub id: Bytes,
+    pub transaction: Transaction,
+    pub payload: ActivitiesPayload,
+}
+
 #[derive(Error, Debug)]
 pub enum FetchWhitelistedRewardTokensError {
     #[error("An error occurred when executing the subgraph query")]
@@ -168,7 +170,7 @@ pub enum FetchActivitiesError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
     #[error("An error occurred when converting timestamp to NaiveDateTime")]
-    ConvertTimestamp(#[source] NaiveDateTimeFromBigUintError),
+    ConvertTimestamp(#[source] NaiveDateTimeFromU256Error),
 }
 
 #[derive(Error, Debug)]
@@ -177,15 +179,17 @@ pub enum FetchCampaignIdsByOwnerError {
     Query(#[source] SubgraphQueryError),
 }
 
-pub struct MetromSubgraphClient(SubgraphClient);
+pub struct MetromSubgraphClient {
+    pub chain_id: i32,
+    client: SubgraphClient,
+}
 
 impl MetromSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(Self(SubgraphClient::new(
-            url,
-            SUBGRAPH_TIMEOUT,
-            SUBGRAPH_MAX_RPS,
-        )?))
+    pub fn new<U: reqwest::IntoUrl>(chain_id: i32, url: U) -> Result<Self, SubgraphClientError> {
+        Ok(Self {
+            chain_id,
+            client: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
+        })
     }
 
     #[tracing::instrument(skip_all)]
@@ -193,7 +197,7 @@ impl MetromSubgraphClient {
         &self,
     ) -> Result<Vec<SubgraphWhitelistedRewardToken>, FetchWhitelistedRewardTokensError> {
         let response = self
-            .0
+            .client
             .query(WhitelistedRewardTokenQuery::build(()))
             .await
             .map_err(FetchWhitelistedRewardTokensError::Query)?
@@ -202,8 +206,8 @@ impl MetromSubgraphClient {
         let mut whitelisted_reward_tokens = vec![];
         for data in response.into_iter() {
             whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
-                token_address: data.token.id,
-                minimum_rate: data.minimum_rate,
+                token_address: data.token.id.0,
+                minimum_rate: data.minimum_rate.0,
             });
         }
 
@@ -214,49 +218,51 @@ impl MetromSubgraphClient {
     pub async fn fetch_activities(
         &self,
         address: Address,
-        from: BigUint,
-        to: BigUint,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
     ) -> Result<Vec<Activities>, FetchActivitiesError> {
-        let mut last_id = Bytes::empty();
+        let mut last_id = Bytes::new();
         let mut activities = vec![];
+
+        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
+        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
 
         loop {
             let claim_reward_events = self
-                .0
+                .client
                 .query(ClaimRewardActivitiesQuery::build(ActivitiesVariables {
-                    address: Some(address),
-                    from: Some(from.clone()),
-                    to: Some(to.clone()),
-                    last_id: Some(last_id),
+                    address: Some(address.into()),
+                    from,
+                    to,
+                    last_id: Some(last_id.into()),
                 }))
                 .await
-                .map_err(FetchActivitiesError::Query)?.claim_reward_events;
+                .map_err(FetchActivitiesError::Query)?
+                .claim_reward_events;
 
             last_id = if claim_reward_events.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Bytes::empty()
+                Bytes::new()
             } else {
-                claim_reward_events.last().unwrap().id.clone()
+                claim_reward_events.last().unwrap().id.0.clone()
             };
 
             for claim_reward_event in claim_reward_events.into_iter() {
-                let timestamp: NaiveDateTime = claim_reward_event
-                    .transaction
-                    .timestamp
-                    .try_into()
-                    .map_err(FetchActivitiesError::ConvertTimestamp)?;
+                let timestamp: NaiveDateTime =
+                    u256_to_naive_date_time(claim_reward_event.transaction.timestamp.0)
+                        .map_err(FetchActivitiesError::ConvertTimestamp)?;
 
                 let transaction = Transaction {
-                    hash: claim_reward_event.transaction.id,
+                    hash: claim_reward_event.transaction.id.0,
                     timestamp,
                 };
 
                 activities.push(Activities {
-                    id: claim_reward_event.id,
+                    id: claim_reward_event.id.0,
                     transaction,
                     payload: ActivitiesPayload::ClaimReward(ClaimReward {
-                        token_address: claim_reward_event.token.id,
-                        amount: claim_reward_event.amount,
-                        receiver: claim_reward_event.receiver,
+                        token_address: claim_reward_event.token.id.0,
+                        amount: claim_reward_event.amount.0,
+                        receiver: claim_reward_event.receiver.0,
                     }),
                 });
             }
@@ -266,42 +272,41 @@ impl MetromSubgraphClient {
             }
         }
 
-        let mut last_id = Bytes::empty();
-        
+        let mut last_id = Bytes::new();
+
         loop {
             let create_campaign_events = self
-                .0
+                .client
                 .query(CreateCampaignActivitiesQuery::build(ActivitiesVariables {
-                    address: Some(address),
-                    from: Some(from.clone()),
-                    to: Some(to.clone()),
-                    last_id: Some(last_id),
+                    address: Some(address.into()),
+                    from,
+                    to,
+                    last_id: Some(last_id.into()),
                 }))
                 .await
-                .map_err(FetchActivitiesError::Query)?.create_campaign_events;
+                .map_err(FetchActivitiesError::Query)?
+                .create_campaign_events;
 
             last_id = if create_campaign_events.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Bytes::empty()
+                Bytes::new()
             } else {
-                create_campaign_events.last().unwrap().id.clone()
+                create_campaign_events.last().unwrap().id.0.clone()
             };
 
             for create_campaign_event in create_campaign_events.into_iter() {
-                let timestamp: NaiveDateTime = create_campaign_event
-                    .transaction
-                    .timestamp
-                    .try_into()
-                    .map_err(FetchActivitiesError::ConvertTimestamp)?;
-    
+                let timestamp: NaiveDateTime =
+                    u256_to_naive_date_time(create_campaign_event.transaction.timestamp.0)
+                        .map_err(FetchActivitiesError::ConvertTimestamp)?;
+
                 let transaction = Transaction {
-                    hash: create_campaign_event.transaction.id,
+                    hash: create_campaign_event.transaction.id.0,
                     timestamp,
                 };
-    
+
                 activities.push(Activities {
-                    id: create_campaign_event.id,
+                    id: create_campaign_event.id.0,
                     transaction,
-                    payload: ActivitiesPayload::CreateCampaign(create_campaign_event.campaign.id),
+                    payload: ActivitiesPayload::CreateCampaign(create_campaign_event.campaign.id.0),
                 });
             }
 
@@ -309,7 +314,7 @@ impl MetromSubgraphClient {
                 break;
             }
         }
-        
+
         Ok(activities)
     }
 
@@ -317,21 +322,24 @@ impl MetromSubgraphClient {
     pub async fn fetch_campaign_ids_by_owner(
         &self,
         address: Address,
-    ) -> Result<Vec<Bytes32>, FetchCampaignIdsByOwnerError> {
+    ) -> Result<(i32, Vec<B256>), FetchCampaignIdsByOwnerError> {
         let response = self
-            .0
+            .client
             .query(CampaignIdsByOwnerQuery::build(
                 CampaignIdsByOwnerVariables {
-                    owner: Some(address),
+                    owner: Some(address.into()),
                 },
             ))
             .await
             .map_err(FetchCampaignIdsByOwnerError::Query)?;
 
-        Ok(response
-            .campaigns
-            .into_iter()
-            .map(|campaign| campaign.id)
-            .collect())
+        Ok((
+            self.chain_id,
+            response
+                .campaigns
+                .into_iter()
+                .map(|campaign| campaign.id.0)
+                .collect(),
+        ))
     }
 }

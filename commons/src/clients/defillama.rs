@@ -1,7 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU32,
-    sync::Arc,
     time::Duration,
 };
 
@@ -13,8 +12,6 @@ use governor::{
 };
 use serde::Deserialize;
 use thiserror::Error;
-
-use crate::types::BigDecimal;
 
 use super::get_retryable_http_client;
 
@@ -32,7 +29,7 @@ pub enum FetchPricesError {
 
 #[derive(Deserialize)]
 struct TokenPriceResponse {
-    price: BigDecimal,
+    price: f64,
 }
 
 #[derive(Deserialize)]
@@ -40,27 +37,25 @@ struct TokenPricesResponse {
     coins: HashMap<String, TokenPriceResponse>,
 }
 
-#[derive(Clone)]
 pub struct DefiLlamaClient {
-    client: Arc<reqwest_middleware::ClientWithMiddleware>,
-    rate_limiter:
-        Arc<RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>>,
+    client: reqwest_middleware::ClientWithMiddleware,
+    rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
 }
 
 impl DefiLlamaClient {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
-            client: Arc::new(get_retryable_http_client(TIMEOUT)?),
-            rate_limiter: Arc::new(RateLimiter::direct(Quota::per_second(
+            client: get_retryable_http_client(TIMEOUT)?,
+            rate_limiter: RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(REQUESTS_PER_SECOND).unwrap(),
-            ))),
+            )),
         })
     }
 
     pub async fn fetch_prices(
         &self,
         ids: HashSet<String>,
-    ) -> Result<HashMap<String, BigDecimal>, FetchPricesError> {
+    ) -> Result<HashMap<String, f64>, FetchPricesError> {
         let url = format!(
             "{}/prices/current/{}",
             COINS_API_URL,

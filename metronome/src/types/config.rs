@@ -1,7 +1,6 @@
+use alloy::primitives::Address;
 use serde::Deserialize;
 use std::collections::HashMap;
-
-use metrom_commons::types::{Address, BigDecimal, BigUint};
 
 #[derive(Debug, Deserialize)]
 pub struct DbConfig {
@@ -48,8 +47,8 @@ pub struct WhitelistedRewardToken {
     pub name: String,
     pub decimals: u32,
     pub defillama_id: String,
-    pub minimum_update_percentage_change: BigDecimal,
-    pub desired_usd_hourly_rate: BigDecimal,
+    pub minimum_update_percentage_change: f64,
+    pub desired_usd_hourly_rate: f64,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -61,10 +60,11 @@ pub struct WhitelistedRewardsConfig {
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct MetronomeConfig {
-    pub chain_id: BigUint,
+    pub chain_id: i32,
     pub update_schedule: String,
     pub snapshot_schedule: String,
-    pub reorg_offset: BigUint,
+    pub reorg_offset: i32,
+    pub minimum_usd_tvl: f64,
     pub rpc_url: String,
     pub metrom_contract_address: Address,
     pub transactions_manager: TransactionsManagerConfig,
@@ -77,5 +77,6 @@ pub struct Config {
     pub db: DbConfig,
     pub data_manager: DataManagerConfig,
     pub s3: S3Config,
+    pub resolver_endpoint: String,
     pub metronome: MetronomeConfig,
 }

@@ -1,12 +1,13 @@
 use std::{fmt::Debug, num::NonZeroU32, time::Duration};
 
+use alloy::primitives::B256;
 use governor::{
     clock::{QuantaClock, QuantaInstant},
     middleware::NoOpMiddleware,
     state::{InMemoryState, NotKeyed},
     Quota, RateLimiter,
 };
-use metrom_commons::{clients::get_retryable_http_client, types::Bytes32};
+use metrom_commons::clients::get_retryable_http_client;
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -16,7 +17,7 @@ const DATA_MANAGER_MAX_RPS: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 struct WrappedHash {
-    pub hash: Bytes32,
+    pub hash: B256,
 }
 
 #[derive(Error, Debug)]
@@ -66,7 +67,7 @@ impl DataManagerClient {
         })
     }
 
-    pub async fn persist_hash(&self, hash: Bytes32) -> Result<(), PersistHashError> {
+    pub async fn persist_hash(&self, hash: B256) -> Result<(), PersistHashError> {
         self.rate_limiter.until_ready().await;
         self.inner
             .post(
@@ -89,7 +90,7 @@ impl DataManagerClient {
     pub async fn persist_snapshot<J: Serialize + Sized + 'static>(
         &self,
         snapshot: J,
-    ) -> Result<Bytes32, PersistLeavesError> {
+    ) -> Result<B256, PersistLeavesError> {
         self.rate_limiter.until_ready().await;
         Ok(self
             .inner

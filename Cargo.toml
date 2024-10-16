@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["api", "commons", "metronome", "kpi-tracker"]
+members = ["api", "commons", "metronome", "resolver/server", "resolver/client"]
 
 [workspace.package]
 rust-version = "1.81.0"

@@ -4,6 +4,7 @@ use alloy::{
     network::{
         Ethereum, EthereumWallet, NetworkWallet, TransactionBuilder, TransactionBuilderError,
     },
+    primitives::B256,
     providers::Provider,
     rpc::types::TransactionRequest,
     transports::{RpcError, TransportErrorKind},
@@ -11,16 +12,22 @@ use alloy::{
 use chrono::Utc;
 use futures::FutureExt;
 use metrom_commons::{
+    contracts::{
+        Metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
+        MetromClient,
+    },
     cron_scheduler::{CronScheduler, StartTaskError, TaskError},
-    types::{BigUint, Bytes32, Transaction, Tx},
+    types::tx::Tx,
 };
 use thiserror::Error;
 use tokio::{sync::Mutex, task::JoinHandle};
 
 use crate::{
-    contract::Metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
-    db::{ReadDbError, UpdatedTransaction, WriteDbError},
-    types::{MetromContract, MetromUpdaterProvider},
+    db::{
+        transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
+        ReadDbError, WriteDbError,
+    },
+    types::misc::MetromUpdaterProvider,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -33,13 +40,13 @@ pub enum RefreshTransactionsError {
     #[error("Could not fetch currently active transactions from database")]
     GetTransactions(#[source] ReadDbError),
     #[error("No gas price available on transaction {0}")]
-    NoGasPrice(Bytes32),
+    NoGasPrice(B256),
     #[error("Could not sign transaction with bumped gas price")]
     SignTransaction(#[source] TransactionBuilderError<Ethereum>),
     #[error("Could not broadcast transaction with bumped gas price")]
     SendTransaction(#[source] RpcError<TransportErrorKind>),
     #[error("Could not update the database")]
-    UpdateDb(#[source] WriteDbError),
+    UpdateDb(#[source] UpdateTransactionsError),
 }
 
 #[derive(Error, Debug)]
@@ -62,11 +69,11 @@ pub enum SendTransactionsError {
 
 pub struct TransactionsManager {
     state_lock: Arc<Mutex<()>>,
-    chain_id: BigUint,
-    db: Db,
+    chain_id: i32,
+    db: Arc<Db>,
     updater_provider: MetromUpdaterProvider,
     updater_wallet: EthereumWallet,
-    metrom_contract: Arc<MetromContract>,
+    metrom_contract: Arc<MetromClient>,
     force_legacy: bool,
     max_campaign_updates_per_transaction: usize,
     min_resubmission_time_seconds: i64,
@@ -76,11 +83,11 @@ pub struct TransactionsManager {
 impl TransactionsManager {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        chain_id: BigUint,
-        db: Db,
+        chain_id: i32,
+        db: Arc<Db>,
         updater_provider: MetromUpdaterProvider,
         updater_wallet: EthereumWallet,
-        metrom_contract: Arc<MetromContract>,
+        metrom_contract: Arc<MetromClient>,
         force_legacy: bool,
         max_campaign_updates_per_transaction: usize,
         min_resubmission_time_seconds: i64,
@@ -125,7 +132,7 @@ impl TransactionsManager {
 
         let transactions = self
             .db
-            .get_transactions_sorted_by_nonce(&self.chain_id)
+            .get_transactions_sorted_by_nonce_asc(self.chain_id)
             .await
             .map_err(RefreshTransactionsError::GetTransactions)?;
 
@@ -140,7 +147,7 @@ impl TransactionsManager {
         for transaction in transactions.into_iter() {
             let receipt = match self
                 .updater_provider
-                .get_transaction_receipt(transaction.hash.into())
+                .get_transaction_receipt(transaction.hash)
                 .await
             {
                 Ok(receipt) => receipt,
@@ -209,7 +216,7 @@ impl TransactionsManager {
 
                 match self.updater_provider.send_tx_envelope(envelope).await {
                     Ok(sent_transaction) => {
-                        let new_hash: Bytes32 = sent_transaction.tx_hash().into();
+                        let new_hash: B256 = *sent_transaction.tx_hash();
                         tracing::info!(
                             "Replacement transaction with hash {} successfully submitted",
                             new_hash
@@ -218,7 +225,7 @@ impl TransactionsManager {
                             old_hash: transaction.hash,
                             new_hash,
                             new_body: Tx(transaction_request),
-                            broadcasted_at: Utc::now().naive_utc(),
+                            new_broadcasted_at: Utc::now().naive_utc(),
                         });
                         break;
                     }
@@ -250,7 +257,7 @@ impl TransactionsManager {
         if !deletable_transaction_hashes.is_empty() || updated_transaction.is_some() {
             self.db
                 .update_transactions(
-                    &self.chain_id,
+                    self.chain_id,
                     deletable_transaction_hashes,
                     updated_transaction,
                 )
@@ -269,7 +276,7 @@ impl TransactionsManager {
 
         let mut nonce = if let Some(nonce) = self
             .db
-            .get_max_transactions_nonce(&self.chain_id)
+            .get_max_transactions_nonce(self.chain_id)
             .await
             .map_err(SendTransactionsError::GetDatabaseNonce)?
         {
@@ -318,13 +325,15 @@ impl TransactionsManager {
                 .map_err(SendTransactionsError::SendTransaction)?;
 
             self.db
-                .insert_transaction(Transaction {
-                    chain_id: self.chain_id.clone(),
-                    hash: Bytes32(sent_transaction.tx_hash().0),
-                    nonce: nonce as i32,
-                    body: Tx(filled_transaction.clone()),
-                    broadcasted_at: Utc::now().naive_utc(),
-                })
+                .insert_transaction(
+                    self.chain_id,
+                    Transaction {
+                        hash: *sent_transaction.tx_hash(),
+                        nonce: nonce as i32,
+                        body: Tx(filled_transaction.clone()),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                )
                 .await
                 .map_err(SendTransactionsError::UpdateDb)?;
 
@@ -369,7 +378,6 @@ impl TransactionsManager {
 
 #[cfg(test)]
 mod test {
-
     use alloy::{
         primitives::{Address, TxKind, B256},
         providers::{
@@ -379,10 +387,11 @@ mod test {
         rpc::types::{Block, FeeHistory, Header},
         signers::local::PrivateKeySigner,
     };
-    use metrom_commons::clients::{get_retryable_http_rpc_client, RetryableReqwestProvider};
+    use metrom_commons::{
+        clients::{get_retryable_http_rpc_client, RetryableReqwestProvider},
+        contracts::Metrom,
+    };
     use wiremock::MockServer;
-
-    use crate::contract::Metrom;
 
     use super::*;
 
@@ -499,20 +508,20 @@ mod test {
 
     #[tokio::test]
     async fn test_refresh_transactions_nothing_in_queue() {
-        let mut db = Db::default();
+        let mut db: Db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
 
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0x1").await;
 
-        db.expect_get_transactions_sorted_by_nonce()
+        db.expect_get_transactions_sorted_by_nonce_asc()
             .times(1)
             .return_once(|_| Ok(vec![]));
 
         let manager = TransactionsManager::new(
-            "1".parse::<BigUint>().unwrap(),
-            db,
+            1,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -535,8 +544,8 @@ mod test {
         jrpc::mock_failure(&mock_server, "eth_blockNumber", "Test purposes").await;
 
         let manager = TransactionsManager::new(
-            "1".parse::<BigUint>().unwrap(),
-            db,
+            1,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -557,18 +566,17 @@ mod test {
         let mock_server = MockServer::start().await;
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
-        let chain_id = "1".parse::<BigUint>().unwrap();
+        let chain_id = 1i32;
 
         jrpc::mock_failure(&mock_server, "eth_getTransactionReceipt", "Test purposes").await;
 
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0x1").await;
 
-        let tx_hash = Bytes32(B256::random().0);
-        db.expect_get_transactions_sorted_by_nonce()
+        let tx_hash = B256::random();
+        db.expect_get_transactions_sorted_by_nonce_asc()
             .times(1)
-            .return_once(move |chain_id| {
+            .return_once(move |_| {
                 Ok(vec![Transaction {
-                    chain_id: chain_id.clone(),
                     hash: tx_hash,
                     nonce: 1,
                     body: Tx(TransactionRequest {
@@ -582,7 +590,7 @@ mod test {
 
         let manager = TransactionsManager::new(
             chain_id,
-            db,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -601,24 +609,23 @@ mod test {
         let mock_server = MockServer::start().await;
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
-        let chain_id = "1".parse::<BigUint>().unwrap();
+        let chain_id = 1i32;
 
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0xa").await;
 
         // first get receipt succeeds and marks the tx as confirmed on-chain
         let mocked_receipt = jrpc::mocked_receipt(true, 0);
-        let tx_hash = Bytes32(mocked_receipt.transaction_hash.0);
+        let tx_hash = mocked_receipt.transaction_hash;
         jrpc::mock_success(&mock_server, "eth_getTransactionReceipt", mocked_receipt).await;
 
         // second get receipt fails
         jrpc::mock_failure(&mock_server, "eth_getTransactionReceipt", "Test purposes").await;
 
-        db.expect_get_transactions_sorted_by_nonce()
+        db.expect_get_transactions_sorted_by_nonce_asc()
             .times(1)
-            .return_once(move |chain_id| {
+            .return_once(move |_| {
                 Ok(vec![
                     Transaction {
-                        chain_id: chain_id.clone(),
                         hash: tx_hash,
                         nonce: 0,
                         body: Tx(TransactionRequest {
@@ -627,8 +634,7 @@ mod test {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                     Transaction {
-                        chain_id: chain_id.clone(),
-                        hash: Bytes32(B256::random().0),
+                        hash: B256::random(),
                         nonce: 1,
                         body: Tx(TransactionRequest {
                             ..Default::default()
@@ -650,7 +656,7 @@ mod test {
 
         let manager = TransactionsManager::new(
             chain_id,
-            db,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -670,7 +676,7 @@ mod test {
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let min_confirmations = 10;
-        let chain_id = "1".parse::<BigUint>().unwrap();
+        let chain_id = 1i32;
 
         // get block number (it will return 1)
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0x1").await;
@@ -683,12 +689,11 @@ mod test {
         )
         .await;
 
-        db.expect_get_transactions_sorted_by_nonce()
+        db.expect_get_transactions_sorted_by_nonce_asc()
             .times(1)
-            .return_once(move |chain_id| {
+            .return_once(move |_| {
                 Ok(vec![Transaction {
-                    chain_id: chain_id.clone(),
-                    hash: Bytes32(B256::random().0),
+                    hash: B256::random(),
                     nonce: 1,
                     body: Tx(TransactionRequest {
                         ..Default::default()
@@ -700,7 +705,7 @@ mod test {
 
         let manager = TransactionsManager::new(
             chain_id,
-            db,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -720,7 +725,7 @@ mod test {
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let min_confirmations = 10;
-        let chain_id = "1".parse::<BigUint>().unwrap();
+        let chain_id = 1i32;
 
         // get block number (it will return 11)
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0xb").await;
@@ -733,12 +738,11 @@ mod test {
         )
         .await;
 
-        let tx_hash = Bytes32(B256::random().0);
-        db.expect_get_transactions_sorted_by_nonce()
+        let tx_hash = B256::random();
+        db.expect_get_transactions_sorted_by_nonce_asc()
             .times(1)
-            .return_once(move |chain_id| {
+            .return_once(move |_| {
                 Ok(vec![Transaction {
-                    chain_id: chain_id.clone(),
                     hash: tx_hash,
                     nonce: 1,
                     body: Tx(TransactionRequest {
@@ -760,7 +764,7 @@ mod test {
 
         let manager = TransactionsManager::new(
             chain_id,
-            db,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -779,7 +783,7 @@ mod test {
         let mock_server = MockServer::start().await;
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
-        let chain_id = "1".parse::<BigUint>().unwrap();
+        let chain_id = 1i32;
 
         // get block number (it will return 1)
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0x1").await;
@@ -796,7 +800,7 @@ mod test {
         jrpc::mock_success(&mock_server, "eth_getTransactionReceipt", None::<()>).await;
 
         // mock the bumped gas price tx send (by returning its hash)
-        let bumped_second_tx_hash = Bytes32(B256::random().0);
+        let bumped_second_tx_hash = B256::random();
         jrpc::mock_success(
             &mock_server,
             "eth_sendRawTransaction",
@@ -804,15 +808,14 @@ mod test {
         )
         .await;
 
-        let first_hash = Bytes32(B256::random().0);
-        let second_hash = Bytes32(B256::random().0);
+        let first_hash = B256::random();
+        let second_hash = B256::random();
         let second_initial_gas_price = 1000000000u128;
-        db.expect_get_transactions_sorted_by_nonce()
+        db.expect_get_transactions_sorted_by_nonce_asc()
             .times(1)
-            .return_once(move |chain_id| {
+            .return_once(move |_| {
                 Ok(vec![
                     Transaction {
-                        chain_id: chain_id.clone(),
                         hash: first_hash,
                         nonce: 0,
                         body: Tx(TransactionRequest {
@@ -821,7 +824,6 @@ mod test {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                     Transaction {
-                        chain_id: chain_id.clone(),
                         hash: second_hash,
                         nonce: 1,
                         body: Tx(TransactionRequest {
@@ -834,8 +836,7 @@ mod test {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                     Transaction {
-                        chain_id: chain_id.clone(),
-                        hash: Bytes32(B256::random().0),
+                        hash: B256::random(),
                         nonce: 1,
                         body: Tx(TransactionRequest {
                             ..Default::default()
@@ -853,14 +854,14 @@ mod test {
                 let updated = updated.as_ref().unwrap();
                 assert_eq!(updated.old_hash, second_hash);
                 assert_eq!(updated.new_hash, bumped_second_tx_hash);
-                assert_eq!(updated.new_body.gas_price.unwrap(), 1125000000u128);
+                assert_eq!(updated.new_body.0.gas_price.unwrap(), 1125000000u128);
                 true
             })
             .return_once(move |_, _, _| Ok(()));
 
         let manager = TransactionsManager::new(
             chain_id,
-            db,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -879,7 +880,7 @@ mod test {
         let mock_server = MockServer::start().await;
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
-        let chain_id = "1".parse::<BigUint>().unwrap();
+        let chain_id = 1i32;
 
         // get block number (it will return 0)
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0x0").await;
@@ -887,12 +888,11 @@ mod test {
         // get receipt succeeds but returns none (tx not confirmed scenario)
         jrpc::mock_success(&mock_server, "eth_getTransactionReceipt", None::<()>).await;
 
-        let first_hash = Bytes32(B256::random().0);
-        db.expect_get_transactions_sorted_by_nonce()
+        let first_hash = B256::random();
+        db.expect_get_transactions_sorted_by_nonce_asc()
             .times(1)
-            .return_once(move |chain_id| {
+            .return_once(move |_| {
                 Ok(vec![Transaction {
-                    chain_id: chain_id.clone(),
                     hash: first_hash,
                     nonce: 0,
                     body: Tx(TransactionRequest {
@@ -906,7 +906,7 @@ mod test {
 
         let manager = TransactionsManager::new(
             chain_id,
-            db,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
@@ -925,10 +925,10 @@ mod test {
         let mock_server = MockServer::start().await;
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
-        let chain_id = "1".parse::<BigUint>().unwrap();
+        let chain_id = 1i32;
 
         // mock the estimate gas call
-        let sent_tx_gas = 100000u128;
+        let sent_tx_gas = 100000u64;
         jrpc::mock_success(&mock_server, "eth_estimateGas", sent_tx_gas).await;
 
         // mock the eth_feeHistory call that is issued in order to correctly set the EIP 1559 fees
@@ -958,7 +958,7 @@ mod test {
         .await;
 
         // mock the tx send by returning its hash
-        let sent_tx_hash = Bytes32(B256::random().0);
+        let sent_tx_hash = B256::random();
         jrpc::mock_success(&mock_server, "eth_sendRawTransaction", sent_tx_hash).await;
 
         db.expect_get_max_transactions_nonce()
@@ -967,14 +967,14 @@ mod test {
 
         db.expect_insert_transaction()
             .times(1)
-            .withf(move |tx| {
+            .withf(move |_, tx| {
                 assert_eq!(tx.hash, sent_tx_hash);
                 assert_eq!(tx.nonce, 3);
-                assert_eq!(tx.body.nonce, Some(3));
-                assert_eq!(tx.body.gas, Some(sent_tx_gas));
+                assert_eq!(tx.body.0.nonce, Some(3));
+                assert_eq!(tx.body.0.gas, Some(sent_tx_gas));
                 true
             })
-            .return_once(move |_| Ok(()));
+            .return_once(move |_, _| Ok(()));
 
         let transaction_request = metrom_contract
             .setMinimumRewardTokenRates(vec![SetMinimumRewardTokenRateBundle {
@@ -982,11 +982,10 @@ mod test {
                 minimumRate: "10000".parse().unwrap(),
             }])
             .into_transaction_request();
-        println!("{:?}", transaction_request.max_fee_per_gas);
 
         TransactionsManager::new(
             chain_id,
-            db,
+            Arc::new(db),
             updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
