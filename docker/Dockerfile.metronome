@@ -9,9 +9,9 @@ WORKDIR /metrom/metronome
 RUN cargo fetch
 RUN cargo build --release --offline
 
-FROM alpine:latest AS runner
+FROM debian:latest AS runner
 
-RUN apk add --no-cache musl-dev
+RUN apt-get update && apt-get install -y openssl
 
 COPY --from=builder /metrom/target/release/metronome /metronome
 
@@ -21,8 +21,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN addgroup -S metrom-metronome-runners && \
-    adduser -S metrom-metronome-runner -G metrom-metronome-runners
+RUN groupadd -r metrom-metronome-runners
+RUN useradd -r -g metrom-metronome-runners metrom-metronome-runner
 USER metrom-metronome-runner
 
-CMD ["/metronome"]
+CMD ["./metronome"]

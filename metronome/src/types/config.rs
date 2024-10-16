@@ -43,8 +43,6 @@ pub struct SubgraphsConfig {
 #[derive(Debug, Deserialize, Clone)]
 pub struct WhitelistedRewardToken {
     pub address: Address,
-    pub symbol: String,
-    pub name: String,
     pub decimals: u32,
     pub defillama_id: String,
     pub minimum_update_percentage_change: f64,

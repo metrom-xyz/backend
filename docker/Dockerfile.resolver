@@ -9,9 +9,9 @@ WORKDIR /metrom/resolver
 RUN cargo fetch
 RUN cargo build --release --offline
 
-FROM alpine:latest AS runner
+FROM debian:latest
 
-RUN apk add --no-cache musl-dev
+RUN apt-get update && apt-get install -y openssl
 
 COPY --from=builder /metrom/target/release/resolver-server /resolver
 
@@ -21,8 +21,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN addgroup -S metrom-resolver-runners && \
-    adduser -S metrom-resolver-runner -G metrom-resolver-runners
+RUN groupadd -r metrom-resolver-runners
+RUN useradd -r -g metrom-resolver-runners metrom-resolver-runner
 USER metrom-resolver-runner
 
 CMD ["/resolver"]
