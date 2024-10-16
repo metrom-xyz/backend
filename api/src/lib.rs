@@ -10,7 +10,7 @@ use alloy::primitives::B256;
 use error::handle_rejection;
 use metrom_resolver_client::ResolverClient;
 use routes::campaigns::GetCampaignsQuery;
-use subgraph::{amm::AmmSubgraphClient, metrom::MetromSubgraphClient};
+use subgraph::metrom::MetromSubgraphClient;
 use types::Config;
 use warp::Filter;
 
@@ -28,28 +28,18 @@ pub async fn start() {
         .expect("Could not get database connection pool");
 
     let mut metrom_subgraph_clients = vec![];
-    let mut amm_subgraph_clients = vec![];
     for (chain_id, chain_config) in config.chains.into_iter() {
         metrom_subgraph_clients.push(
             MetromSubgraphClient::new(chain_id, chain_config.metrom_subgraph_url)
                 .expect("Could not instantiate Metrom subgraph client"),
         );
-
-        for (_, url) in chain_config.amm_subgraph_urls.into_iter() {
-            amm_subgraph_clients.push(
-                AmmSubgraphClient::new(chain_id, url)
-                    .expect("Could not instantiate AMM subgraph client"),
-            );
-        }
     }
     let metrom_subgraph_clients = Arc::new(metrom_subgraph_clients);
-    let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
 
     let call_context = Arc::new(CallContext {
         db,
         metrom_subgraph_clients,
-        amm_subgraph_clients,
-        resolver: ResolverClient::new(config.resolver.endpoint, RESOLVER_TIMEOUT)
+        resolver: ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
             .map(Arc::new)
             .expect("Could not instantiate resolver client"),
     });

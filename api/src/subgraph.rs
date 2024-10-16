@@ -1,4 +1,3 @@
-pub mod amm;
 pub mod metrom;
 
 use std::time::Duration;

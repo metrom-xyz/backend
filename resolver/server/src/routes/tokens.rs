@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
-    errors::{PostResolveTokensError, ResolveApiError},
+    errors::{ApiError, PostResolveTokensError},
     types::CallContext,
     utils::convert_map_keys_to_i32,
 };
@@ -29,7 +29,7 @@ pub struct Query {
     with_usd_prices: Option<bool>,
 }
 
-pub async fn resolve_tokens(
+pub async fn resolve(
     call_context: Arc<CallContext>,
     query: Query,
     body: HashMap<String, Vec<Address>>,
@@ -44,7 +44,7 @@ pub async fn resolve_tokens(
         futures.push(
             call_context
                 .get(&chain_id)
-                .ok_or(warp::reject::custom(ResolveApiError::Tokens(
+                .ok_or(warp::reject::custom(ApiError::ResolveTokens(
                     PostResolveTokensError::UnsupportedChain(chain_id),
                 )))?
                 .resolvers
@@ -56,7 +56,7 @@ pub async fn resolve_tokens(
     let mut tokens = HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_id, resolved_tokens) = result.map_err(|err| {
-            warp::reject::custom(ResolveApiError::Tokens(PostResolveTokensError::Resolve(
+            warp::reject::custom(ApiError::ResolveTokens(PostResolveTokensError::Resolve(
                 err,
             )))
         })?;
@@ -82,7 +82,7 @@ pub async fn resolve_tokens(
         for (chain_id, addresses) in addresses.into_iter() {
             let chain_resolvers = &call_context
                 .get(&chain_id)
-                .ok_or(warp::reject::custom(ResolveApiError::Tokens(
+                .ok_or(warp::reject::custom(ApiError::ResolveTokens(
                     PostResolveTokensError::UnsupportedChain(chain_id),
                 )))?
                 .resolvers;
@@ -94,12 +94,12 @@ pub async fn resolve_tokens(
             HashMap::new();
         while let Some(result) = futures.next().await {
             let (chain_id, resolved_prices) = result.map_err(|err| {
-                warp::reject::custom(ResolveApiError::Tokens(
+                warp::reject::custom(ApiError::ResolveTokens(
                     PostResolveTokensError::ResolvePrices(err),
                 ))
             })?;
 
-            let tokens_in_chain = tokens.remove(&chain_id).ok_or(ResolveApiError::Tokens(
+            let tokens_in_chain = tokens.remove(&chain_id).ok_or(ApiError::ResolveTokens(
                 PostResolveTokensError::MissingChainId(chain_id),
             ))?;
 

@@ -1,7 +1,6 @@
 use std::convert::Infallible;
 
 use alloy::primitives::{Address, B256};
-use metrom_commons::clients::subgraph::SubgraphQueryError;
 use metrom_resolver_client::ResolveError;
 use serde::Serialize;
 use thiserror::Error;
@@ -89,16 +88,6 @@ pub enum GetWhitelistedRewardTokensError {
 }
 
 #[derive(Error, Debug)]
-pub enum GetPoolsError {
-    #[error("Could not fetch pool addresses")]
-    FetchAddresses(#[source] SubgraphQueryError),
-    #[error("Could not resolve pools")]
-    Resolve(#[source] ResolveError),
-    #[error("Missing resolved pools")]
-    MissingResolvedPools,
-}
-
-#[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum GetReimbursementsError {
     #[error("Could not fetch campaigns by owner from the subgraphs")]
@@ -123,7 +112,7 @@ pub enum ApiError {
     #[error("Could not get reimbursements for address {0}")]
     GetReimbursements(Address, #[source] GetReimbursementsError),
     #[error("Could not get pools for AMM {1} in chain with id {0}")]
-    GetPools(i32, String, #[source] GetPoolsError),
+    GetPools(i32, String, #[source] ResolveError),
     #[error("Could not get whitelisted reward tokens in chain with id {0}")]
     GetWhitelistedRewardTokens(i32, #[source] GetWhitelistedRewardTokensError),
 }

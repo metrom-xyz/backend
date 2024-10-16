@@ -5,12 +5,12 @@ use futures::stream::{FuturesUnordered, StreamExt};
 use warp::{Rejection, Reply};
 
 use crate::{
-    errors::{PostResolveTvlsError, ResolveApiError},
+    errors::{ApiError, PostResolveTvlsError},
     types::CallContext,
     utils::convert_map_keys_to_i32,
 };
 
-pub async fn resolve_tvls(
+pub async fn resolve(
     call_context: Arc<CallContext>,
     body: HashMap<String, Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
@@ -23,7 +23,7 @@ pub async fn resolve_tvls(
     for (chain_id, addresses) in body.into_iter() {
         let chain_resolvers = &call_context
             .get(&chain_id)
-            .ok_or(warp::reject::custom(ResolveApiError::Tvls(
+            .ok_or(warp::reject::custom(ApiError::ResolveTvls(
                 PostResolveTvlsError::UnsupportedChain(chain_id),
             )))?
             .resolvers;
@@ -38,7 +38,7 @@ pub async fn resolve_tvls(
     let mut tvls = HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_id, resolved_tvls) = result.map_err(|err| {
-            warp::reject::custom(ResolveApiError::Tvls(PostResolveTvlsError::Resolve(err)))
+            warp::reject::custom(ApiError::ResolveTvls(PostResolveTvlsError::Resolve(err)))
         })?;
         tvls.insert(chain_id, resolved_tvls);
     }

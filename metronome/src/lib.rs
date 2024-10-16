@@ -72,7 +72,7 @@ pub async fn start() {
             .map(Arc::new)
             .expect("Could not get data manager client");
 
-    let resolver_client = ResolverClient::new(config.resolver.endpoint, RESOLVER_TIMEOUT)
+    let resolver_client = ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
         .map(Arc::new)
         .expect("Could not instantiate resolver client");
 

@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 
+use metrom_commons::clients::subgraph::SubgraphQueryError;
 use serde::Serialize;
 use thiserror::Error;
 use warp::{
@@ -54,19 +55,35 @@ pub enum PostResolveTvlsError {
 }
 
 #[derive(Error, Debug)]
-#[allow(clippy::enum_variant_names)]
-pub enum ResolveApiError {
-    #[error("Could not resolve tokens")]
-    Tokens(#[source] PostResolveTokensError),
+pub enum GetAllPoolsWithTvlsError {
+    #[error("Chain with id {0} is not supported")]
+    UnsupportedChain(i32),
+    #[error("AMM {0} is not supported")]
+    UnsupportedAmm(String),
+    #[error("Could not fetch pool addresses")]
+    FetchPoolAddresses(#[source] SubgraphQueryError),
     #[error("Could not resolve pools")]
-    Pools(#[source] PostResolvePoolsError),
-    #[error("Could not resolve prices")]
-    Prices(#[source] PostResolvePricesError),
+    ResolvePools(#[source] ResolvePoolsError),
     #[error("Could not resolve TVLs")]
-    Tvls(#[source] PostResolveTvlsError),
+    ResolveTvls(#[source] ResolveTvlsError),
 }
 
-impl Reject for ResolveApiError {}
+#[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
+pub enum ApiError {
+    #[error("Could not resolve tokens")]
+    ResolveTokens(#[source] PostResolveTokensError),
+    #[error("Could not resolve pools")]
+    ResolvePools(#[source] PostResolvePoolsError),
+    #[error("Could not resolve prices")]
+    ResolvePrices(#[source] PostResolvePricesError),
+    #[error("Could not resolve TVLs")]
+    ResolveTvls(#[source] PostResolveTvlsError),
+    #[error("Could not resolve TVLs")]
+    GetAllPoolsWithTvls(#[source] GetAllPoolsWithTvlsError),
+}
+
+impl Reject for ApiError {}
 
 #[derive(Serialize)]
 pub struct ErrorResponse {
@@ -83,7 +100,7 @@ pub async fn handle_rejection(rejection: Rejection) -> Result<impl Reply, Infall
             code: code.as_u16(),
             msg: "Not found".into(),
         }
-    } else if let Some(err) = rejection.find::<ResolveApiError>() {
+    } else if let Some(err) = rejection.find::<ApiError>() {
         tracing::error!("An error occurred while processing a resolve request: {err:?}");
 
         code = StatusCode::INTERNAL_SERVER_ERROR;

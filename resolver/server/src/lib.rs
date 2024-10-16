@@ -17,6 +17,7 @@ use resolvers::{
     pools::{Pool, PoolToken},
     tokens::Token,
 };
+use routes::pools::GetAllWithUsdTvlsQuery;
 use subgraphs::amm::FetchAllPoolsError;
 use thiserror::Error;
 use warp::Filter;
@@ -128,6 +129,7 @@ pub async fn start() {
         call_context.insert(
             chain_id,
             ChainCallContext {
+                amm_subgraph_clients: amm_subgraph_clients.clone(),
                 resolvers: Resolvers {
                     tokens: token_resolver,
                     pools: pools_resolver,
@@ -139,46 +141,59 @@ pub async fn start() {
     }
     let call_context = Arc::new(call_context);
 
-    let global_filter = warp::any()
-        .map(move || call_context.clone())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES));
+    let global_filter = warp::any().map(move || call_context.clone());
 
     let v1_resolvers_filter = global_filter
-        .and(warp::post())
         .and(warp::path("v1"))
         .and(warp::path("resolvers"));
 
     let tokens_resolver = v1_resolvers_filter
         .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("tokens"))
         .and(warp::query::<routes::tokens::Query>())
         .and(warp::body::json())
-        .and_then(routes::tokens::resolve_tokens);
+        .and_then(routes::tokens::resolve);
 
     let pools_resolver = v1_resolvers_filter
         .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("pools"))
-        .and(warp::query::<routes::pools::Query>())
+        .and(warp::query::<routes::pools::ResolveQuery>())
         .and(warp::body::json())
-        .and_then(routes::pools::resolve_pools);
+        .and_then(routes::pools::resolve);
 
     let prices_resolver = v1_resolvers_filter
         .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("prices"))
         .and(warp::body::json())
-        .and_then(routes::prices::resolve_prices);
+        .and_then(routes::prices::resolve);
 
     let tvls_resolver = v1_resolvers_filter
         .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("tvls"))
         .and(warp::body::json())
-        .and_then(routes::tvls::resolve_tvls);
+        .and_then(routes::tvls::resolve);
+
+    let pools_with_usd_tvls_resolver = v1_resolvers_filter
+        .clone()
+        .and(warp::get())
+        .and(warp::path!("pools-with-usd-tvls"))
+        .and(warp::query::query::<GetAllWithUsdTvlsQuery>())
+        .and_then(routes::pools::get_all_with_usd_tvls);
 
     warp::serve(
         tokens_resolver
             .or(pools_resolver)
             .or(prices_resolver)
             .or(tvls_resolver)
+            .or(pools_with_usd_tvls_resolver)
             .recover(handle_rejection)
             .with(warp::trace::request()),
     )

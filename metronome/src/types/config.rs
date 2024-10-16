@@ -15,11 +15,6 @@ pub struct DataManagerConfig {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct ResolverConfig {
-    pub endpoint: String,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct S3Config {
     pub access_key_id: String,
     pub secret_access_key: String,
@@ -81,7 +76,7 @@ pub struct MetronomeConfig {
 pub struct Config {
     pub db: DbConfig,
     pub data_manager: DataManagerConfig,
-    pub resolver: ResolverConfig,
     pub s3: S3Config,
+    pub resolver_endpoint: String,
     pub metronome: MetronomeConfig,
 }

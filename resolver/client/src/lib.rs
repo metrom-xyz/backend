@@ -250,6 +250,24 @@ impl ResolverClient {
             .remove(&pool_address)
             .ok_or(ResolveError::Missing)
     }
+
+    pub async fn get_pools_with_usd_tvl(
+        &self,
+        chain_id: i32,
+        amm: String,
+    ) -> Result<HashMap<Address, Pool>, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/pools-with-usd-tvls?chainId={}&amm={}",
+                self.base_url, chain_id, amm
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<HashMap<Address, Pool>>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
 }
 
 // TODO: this function is also present in the server package,

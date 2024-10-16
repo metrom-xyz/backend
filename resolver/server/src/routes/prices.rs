@@ -5,12 +5,12 @@ use futures::stream::{FuturesUnordered, StreamExt};
 use warp::{Rejection, Reply};
 
 use crate::{
-    errors::{PostResolvePricesError, ResolveApiError},
+    errors::{ApiError, PostResolvePricesError},
     types::CallContext,
     utils::convert_map_keys_to_i32,
 };
 
-pub async fn resolve_prices(
+pub async fn resolve(
     call_context: Arc<CallContext>,
     body: HashMap<String, Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
@@ -24,7 +24,7 @@ pub async fn resolve_prices(
         futures.push(
             call_context
                 .get(&chain_id)
-                .ok_or(warp::reject::custom(ResolveApiError::Prices(
+                .ok_or(warp::reject::custom(ApiError::ResolvePrices(
                     PostResolvePricesError::UnsupportedChain(chain_id),
                 )))?
                 .resolvers
@@ -36,7 +36,7 @@ pub async fn resolve_prices(
     let mut prices = HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_id, resolved_prices) = result.map_err(|err| {
-            warp::reject::custom(ResolveApiError::Prices(PostResolvePricesError::Resolve(
+            warp::reject::custom(ApiError::ResolvePrices(PostResolvePricesError::Resolve(
                 err,
             )))
         })?;
