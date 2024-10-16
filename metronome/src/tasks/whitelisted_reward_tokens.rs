@@ -167,7 +167,12 @@ pub async fn update_whitelisted_reward_token_rates(
 fn absolute_percentage_difference(a: U256, b: U256) -> f64 {
     let a: f64 = a.into();
     let b: f64 = b.into();
-    (a - b).abs() / ((a + b) / 2.0)
+
+    if a == 0.0 && b == 0.0 {
+        0.0
+    } else {
+        (a - b).abs() / ((a + b) / 2.0)
+    }
 }
 
 #[cfg(test)]
