@@ -12,20 +12,19 @@ use thiserror::Error;
 
 use crate::subgraphs::amm::AmmSubgraphClient;
 
-use super::prices::{PricesResolver, ResolvePricesError};
+use super::prices::{PricesResolver, ResolveBaseTokenUsdPricesError};
 
 #[derive(Error, Debug)]
 pub enum ResolveTvlsError {
     #[error("Could not fetch priced pools fromo subgraph on chain with id {0}")]
     Subgraph(i32, #[source] SubgraphQueryError),
     #[error("Could not resolve token prices on chain with id {0}")]
-    ResolvePrices(i32, #[source] ResolvePricesError),
+    ResolvePrices(i32, #[source] ResolveBaseTokenUsdPricesError),
 }
 
 pub struct TvlsResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
-    base_tokens: HashMap<Address, String>,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
@@ -33,7 +32,6 @@ impl TvlsResolver {
     pub fn new(
         chain_id: i32,
         cache_ttl: Duration,
-        base_tokens: HashMap<Address, String>,
         amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
@@ -42,7 +40,6 @@ impl TvlsResolver {
                 .max_capacity(10000)
                 .time_to_live(cache_ttl)
                 .build(),
-            base_tokens,
             amm_subgraph_clients,
         })
     }
@@ -86,8 +83,8 @@ impl TvlsResolver {
             );
         }
 
-        let (_, base_token_usd_prices) = prices_resolver
-            .resolve(self.base_tokens.keys().copied().collect())
+        let base_token_usd_prices = prices_resolver
+            .resolve_base_token_usd_prices()
             .await
             .map_err(|err| ResolveTvlsError::ResolvePrices(self.chain_id, err))?;
 

@@ -1,8 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{ruint::FromUintError, Address},
+    primitives::{map::HashSet, ruint::FromUintError, Address},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -50,31 +50,6 @@ struct AllPoolsQueryVariables {
 struct AllPoolsQuery {
     #[arguments(first: $page_size, where: { id_gt: $last_id })]
     pools: Vec<FullSubgraphPool>,
-}
-
-// all pool addresses query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Pool")]
-struct WrappedPoolAddress {
-    id: SerdeAddress,
-}
-
-#[derive(QueryVariables, Debug)]
-struct AllPoolAddressesQueryVariables {
-    page_size: Option<i32>,
-    last_id: Option<SerdeAddress>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "amm-subgraph",
-    graphql_type = "Query",
-    variables = "AllPoolAddressesQueryVariables"
-)]
-struct AllPoolAddressesQuery {
-    #[arguments(first: $page_size, where: { id_gt: $last_id })]
-    pools: Vec<WrappedPoolAddress>,
 }
 
 // pools by addresses query structs
@@ -202,6 +177,62 @@ pub struct PricedPool {
     pub token1: PricedToken,
 }
 
+// all priced pools query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "amm-subgraph", graphql_type = "Pool")]
+struct FullSubgraphPricedPool {
+    id: SerdeAddress,
+    token0: SubgraphToken,
+    token0_tvl: SerdeF64,
+    token1: SubgraphToken,
+    token1_tvl: SerdeF64,
+    fee: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct FullPricedPoolsContainingTokensQueryVariables {
+    page_size: Option<i32>,
+    last_id: Option<SerdeAddress>,
+    addresses: Option<Vec<String>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "amm-subgraph",
+    graphql_type = "Query",
+    variables = "FullPricedPoolsContainingTokensQueryVariables"
+)]
+struct FullPricedPoolsContainingTokensQuery {
+    #[arguments(
+        first: $page_size,
+        where: { 
+            and: [
+                { id_gt: $last_id },
+                { or: [{ token0_in: $addresses }, { token1_in: $addresses }] }
+            ]
+        }
+    )]
+    pools: Vec<FullSubgraphPricedPool>,
+}
+
+#[derive(Debug)]
+pub struct FullPricedToken {
+    pub address: Address,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub tvl: f64,
+}
+
+#[derive(Debug)]
+pub struct FullPricedPool {
+    pub address: Address,
+    pub token0: FullPricedToken,
+    pub token1: FullPricedToken,
+    pub fee: Option<f64>,
+}
+
 #[derive(Error, Debug)]
 pub enum FetchAllPoolsError {
     #[error("Could not fetch data from the subgraph")]
@@ -218,6 +249,16 @@ pub enum FetchPoolsByAddressError {
     Fetch(#[source] SubgraphQueryError),
     #[error("Could not convert pool's fee to u32")]
     Convert(#[source] FromUintError<u32>),
+}
+
+#[derive(Error, Debug)]
+pub enum FetchAllFullPricedPoolsError {
+    #[error("Could not fetch data from the subgraph")]
+    Fetch(#[source] SubgraphQueryError),
+    #[error("Could not convert decimals to i32")]
+    ConvertDecimals(#[source] FromUintError<i32>),
+    #[error("Could not convert pool's fee to u32")]
+    ConvertFee(#[source] FromUintError<u32>),
 }
 
 pub struct AmmSubgraphClient {
@@ -299,38 +340,6 @@ impl AmmSubgraphClient {
         }
 
         Ok(pools)
-    }
-
-    pub async fn fetch_all_pool_addresses(&self) -> Result<HashSet<Address>, SubgraphQueryError> {
-        let mut addresses = HashSet::new();
-        let mut last_id = Address::ZERO;
-
-        loop {
-            let pools = self
-                .client
-                .query(AllPoolAddressesQuery::build(
-                    AllPoolAddressesQueryVariables {
-                        page_size: Some(SUBGRAPH_PAGE_SIZE),
-                        last_id: Some(SerdeAddress(last_id)),
-                    },
-                ))
-                .await?
-                .pools;
-
-            last_id = if pools.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Address::ZERO
-            } else {
-                pools.last().unwrap().id.0
-            };
-
-            addresses.extend(pools.into_iter().map(|pool| pool.id.0));
-
-            if last_id.is_zero() {
-                break;
-            }
-        }
-
-        Ok(addresses)
     }
 
     pub async fn fetch_pools_by_addresses(
@@ -465,6 +474,74 @@ impl AmmSubgraphClient {
         }
 
         Ok(pools)
+    }
+
+    pub async fn fetch_full_priced_pools_containing_tokens(
+        &self,
+        addresses: HashSet<Address>,
+    ) -> Result<Vec<FullPricedPool>, FetchAllFullPricedPoolsError> {
+        let mut full_priced_pools = vec![];
+        let mut last_id = Address::ZERO;
+
+        let addresses: Vec<String> = addresses.into_iter().map(|address| address.encode_hex_with_prefix() ).collect();
+        loop {
+            let pools = self
+                .client
+                .query(FullPricedPoolsContainingTokensQuery::build(
+                    FullPricedPoolsContainingTokensQueryVariables {
+                        page_size: Some(SUBGRAPH_PAGE_SIZE),
+                        last_id: Some(SerdeAddress(last_id)),
+                        addresses: Some(addresses.clone())
+                    },
+                ))
+                .await
+                .map_err(FetchAllFullPricedPoolsError::Fetch)?
+                .pools;
+
+            last_id = if pools.len() < SUBGRAPH_PAGE_SIZE as usize {
+                Address::ZERO
+            } else {
+                pools.last().unwrap().id.0
+            };
+
+            for pool in pools.into_iter() {
+                full_priced_pools.push(FullPricedPool {
+                    address: pool.id.0,
+                    token0: FullPricedToken {
+                        address: pool.token0.id.0,
+                        decimals: pool
+                            .token0
+                            .decimals
+                            .0
+                            .try_into()
+                            .map_err(FetchAllFullPricedPoolsError::ConvertDecimals)?,
+                        symbol: pool.token0.symbol,
+                        name: pool.token0.name,
+                        tvl: pool.token0_tvl.0,
+                    },
+                    token1: FullPricedToken {
+                        address: pool.token1.id.0,
+                        decimals: pool
+                            .token1
+                            .decimals
+                            .0
+                            .try_into()
+                            .map_err(FetchAllFullPricedPoolsError::ConvertDecimals)?,
+                        symbol: pool.token1.symbol,
+                        name: pool.token1.name,
+                        tvl: pool.token1_tvl.0,
+                    },
+                    fee: convert_subgraph_fee(pool.fee, self.fee_unit)
+                        .map_err(FetchAllFullPricedPoolsError::ConvertFee)?,
+                })
+            }
+
+            if last_id.is_zero() {
+                break;
+            }
+        }
+
+        Ok(full_priced_pools)
     }
 }
 

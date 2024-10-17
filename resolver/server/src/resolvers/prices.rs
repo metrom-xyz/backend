@@ -17,7 +17,7 @@ use thiserror::Error;
 use crate::subgraphs::amm::{AmmSubgraphClient, PricedPool};
 
 #[derive(Error, Debug)]
-pub enum FetchBasePricesError {
+pub enum ResolveBaseTokenUsdPricesError {
     #[error("Could not fetch base token USD prices from DefiLlama")]
     Fetch(#[source] FetchPricesError),
     #[error("Could not map DefiLlama id {0} back to address")]
@@ -33,7 +33,7 @@ pub enum ResolveQuotePricesError {
 #[derive(Error, Debug)]
 pub enum ResolvePricesError {
     #[error("Could not fetch base token USD prices")]
-    FetchBasePrices(#[source] FetchBasePricesError),
+    FetchBasePrices(#[source] ResolveBaseTokenUsdPricesError),
     #[error("Could not fetch priced pools fromo subgraph on chain with id {0}")]
     Subgraph(i32, #[source] SubgraphQueryError),
     #[error("Could not resolve quote token USD prices")]
@@ -71,9 +71,9 @@ impl PricesResolver {
         })
     }
 
-    async fn fetch_base_token_usd_prices(
+    pub async fn resolve_base_token_usd_prices(
         &self,
-    ) -> Result<HashMap<Address, f64>, FetchBasePricesError> {
+    ) -> Result<HashMap<Address, f64>, ResolveBaseTokenUsdPricesError> {
         let mut resolved = HashMap::new();
 
         let mut to_be_fetched = HashMap::new();
@@ -93,12 +93,12 @@ impl PricesResolver {
             .defillama_client
             .fetch_prices(to_be_fetched.keys().cloned().collect())
             .await
-            .map_err(FetchBasePricesError::Fetch)?
+            .map_err(ResolveBaseTokenUsdPricesError::Fetch)?
             .into_iter()
         {
             let address = to_be_fetched
                 .remove(&id)
-                .ok_or(FetchBasePricesError::Resolve(id))?;
+                .ok_or(ResolveBaseTokenUsdPricesError::Resolve(id))?;
             self.cache.insert(address, usd_price).await;
             resolved.insert(address, usd_price);
         }
@@ -176,7 +176,7 @@ impl PricesResolver {
         }
 
         let base_token_usd_prices = self
-            .fetch_base_token_usd_prices()
+            .resolve_base_token_usd_prices()
             .await
             .map_err(ResolvePricesError::FetchBasePrices)?;
 

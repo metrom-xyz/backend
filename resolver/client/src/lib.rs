@@ -290,7 +290,7 @@ impl ResolverClient {
     ) -> Result<HashMap<Address, PoolWithTvl>, ResolveError> {
         self.client
             .get(format!(
-                "{}/pools-with-usd-tvls?chainId={}&amm={}",
+                "{}/pools-with-usd-tvls/{}/{}",
                 self.base_url, chain_id, amm
             ))
             .send()

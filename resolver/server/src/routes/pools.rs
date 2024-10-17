@@ -4,10 +4,7 @@ use std::{
 };
 
 use alloy::primitives::Address;
-use futures::{
-    stream::{FuturesUnordered, StreamExt},
-    TryFutureExt,
-};
+use futures::stream::{FuturesUnordered, StreamExt};
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -132,73 +129,28 @@ pub async fn resolve(
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetAllWithUsdTvlsQuery {
-    chain_id: i32,
-    amm: String,
-}
-
 pub async fn get_all_with_usd_tvls(
     call_context: Arc<CallContext>,
-    query: GetAllWithUsdTvlsQuery,
+    chain_id: i32,
+    amm: String,
 ) -> Result<impl Reply, Rejection> {
-    let chain_context = call_context
-        .get(&query.chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetAllPoolsWithTvls(
-            GetAllPoolsWithTvlsError::UnsupportedChain(query.chain_id),
-        )))?;
+    let chain_context =
+        call_context
+            .get(&chain_id)
+            .ok_or(warp::reject::custom(ApiError::GetAllPoolsWithTvls(
+                GetAllPoolsWithTvlsError::UnsupportedChain(chain_id),
+            )))?;
 
-    let amm_subgraph_client = chain_context
-        .amm_subgraph_clients
-        .iter()
-        .find(|client| client.amm == query.amm.clone())
-        .ok_or(warp::reject::custom(ApiError::GetAllPoolsWithTvls(
-            GetAllPoolsWithTvlsError::UnsupportedAmm(query.amm),
-        )))?;
-
-    let pool_addresses = amm_subgraph_client
-        .fetch_all_pool_addresses()
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetAllPoolsWithTvls(
-                GetAllPoolsWithTvlsError::FetchPoolAddresses(err),
-            ))
-        })?;
-
-    let ((_, resolved_pools), (_, resolved_tvls)) = futures::try_join!(
-        chain_context
+    Ok(warp::reply::json(
+        &chain_context
             .resolvers
             .pools
-            .resolve(pool_addresses.clone(), &chain_context.resolvers.tokens)
-            .map_err(|err| warp::reject::custom(ApiError::GetAllPoolsWithTvls(
-                GetAllPoolsWithTvlsError::ResolvePools(err)
-            ))),
-        chain_context
-            .resolvers
-            .tvls
-            .resolve(pool_addresses, &chain_context.resolvers.prices)
-            .map_err(|err| warp::reject::custom(ApiError::GetAllPoolsWithTvls(
-                GetAllPoolsWithTvlsError::ResolveTvls(err)
-            )))
-    )?;
-
-    let mut resolved_pools_with_tvl: HashMap<Address, PoolWithTvl> = HashMap::new();
-    for (address, resolved_pool) in resolved_pools.into_iter() {
-        let usd_tvl = resolved_tvls.get(&address).copied();
-        if usd_tvl.is_some() {
-            resolved_pools_with_tvl.insert(
-                address,
-                PoolWithTvl {
-                    amm: resolved_pool.amm,
-                    token0: resolved_pool.token0,
-                    token1: resolved_pool.token1,
-                    fee: resolved_pool.fee,
-                    usd_tvl,
-                },
-            );
-        }
-    }
-
-    Ok(warp::reply::json(&resolved_pools_with_tvl))
+            .resolve_all_with_usd_tvl(amm, &chain_context.resolvers.prices)
+            .await
+            .map_err(|err| {
+                warp::reject::custom(ApiError::GetAllPoolsWithTvls(
+                    GetAllPoolsWithTvlsError::Resolve(err),
+                ))
+            })?,
+    ))
 }

@@ -1,20 +1,26 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
+    time::Duration,
 };
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::clients::GetRetryableRpcHttpClientError;
+use moka::future::Cache;
 use serde::Serialize;
 use thiserror::Error;
 
 use crate::{
     db::{Db, ReadDbError},
-    subgraphs::amm::{AmmSubgraphClient, FetchPoolsByAddressError},
+    routes::pools::PoolWithTvl,
+    subgraphs::amm::{AmmSubgraphClient, FetchAllFullPricedPoolsError, FetchPoolsByAddressError},
 };
 
-use super::tokens::{ResolveTokensError, TokensResolver};
+use super::{
+    prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
+    tokens::{ResolveTokensError, TokensResolver},
+};
 
 pub struct PartiallyResolvedPool {
     pub amm: String,
@@ -55,9 +61,22 @@ pub enum ResolvePoolsError {
     MissingToken1(Address),
 }
 
+#[derive(Error, Debug)]
+pub enum ResolveAllPoolsWithUsdTvlError {
+    #[error("Unsupported AMM {0}")]
+    UnsupportedAmm(String),
+    #[error("Could not fetch pools from subgraph on chain with id {0}")]
+    Subgraph(i32, #[source] FetchAllFullPricedPoolsError),
+    #[error("Could not resolve base token USD prices")]
+    ResolveBaseTokenUsdPrices(#[source] ResolveBaseTokenUsdPricesError),
+}
+
+const ALL_POOLS_WITH_TVL_CACHE_KEY: i32 = 1;
+
 pub struct PoolsResolver {
     chain_id: i32,
     db: Arc<Db>,
+    all_pools_with_tvl_cache: Cache<i32, HashMap<Address, PoolWithTvl>>,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
@@ -66,10 +85,14 @@ impl PoolsResolver {
         chain_id: i32,
         db: Arc<Db>,
         amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+        all_pools_with_tvl_cache_ttl: Duration,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
             chain_id,
             db,
+            all_pools_with_tvl_cache: Cache::builder()
+                .time_to_live(all_pools_with_tvl_cache_ttl)
+                .build(),
             amm_subgraph_clients,
         })
     }
@@ -166,5 +189,90 @@ impl PoolsResolver {
         }
 
         Ok((self.chain_id, resolved))
+    }
+
+    pub async fn resolve_all_with_usd_tvl(
+        &self,
+        amm: String,
+        prices_resolver: &PricesResolver,
+    ) -> Result<HashMap<Address, PoolWithTvl>, ResolveAllPoolsWithUsdTvlError> {
+        if let Some(cached) = self
+            .all_pools_with_tvl_cache
+            .get(&ALL_POOLS_WITH_TVL_CACHE_KEY)
+            .await
+        {
+            return Ok(cached.clone());
+        }
+
+        let base_token_usd_prices = prices_resolver
+            .resolve_base_token_usd_prices()
+            .await
+            .map_err(|err| ResolveAllPoolsWithUsdTvlError::ResolveBaseTokenUsdPrices(err))?;
+
+        let full_priced_pools = self
+            .amm_subgraph_clients
+            .iter()
+            .find(|client| client.amm == amm.clone())
+            .ok_or(ResolveAllPoolsWithUsdTvlError::UnsupportedAmm(amm.clone()))?
+            .fetch_full_priced_pools_containing_tokens(
+                base_token_usd_prices.keys().cloned().collect(),
+            )
+            .await
+            .map_err(|err| ResolveAllPoolsWithUsdTvlError::Subgraph(self.chain_id, err))?;
+
+        let mut resolved = HashMap::new();
+        for full_priced_pool in full_priced_pools.iter() {
+            let token0_usd_price = base_token_usd_prices.get(&full_priced_pool.token0.address);
+            let token1_usd_price = base_token_usd_prices.get(&full_priced_pool.token1.address);
+
+            let usd_tvl = match (token0_usd_price, token1_usd_price) {
+                (None, None) => {
+                    // a price could not be determined for both tokens in the pool, skip
+                    continue;
+                }
+                (Some(token0_usd_price), Some(token1_usd_price)) => {
+                    // both tokens in the pool are base tokens: sum the usd amounts
+                    (full_priced_pool.token0.tvl * token0_usd_price)
+                        + (full_priced_pool.token1.tvl * token1_usd_price)
+                }
+                (Some(token0_usd_price), None) => {
+                    // in this case only the token 0 is a base token: calculate its usd
+                    // value and duplicate it
+                    (full_priced_pool.token0.tvl * token0_usd_price) * 2.0
+                }
+                (None, Some(token1_usd_price)) => {
+                    // in this case only the token 1 is a base token: calculate its usd
+                    // value and duplicate it
+                    (full_priced_pool.token1.tvl * token1_usd_price) * 2.0
+                }
+            };
+
+            resolved.insert(
+                full_priced_pool.address,
+                PoolWithTvl {
+                    amm: amm.clone(),
+                    fee: full_priced_pool.fee,
+                    token0: PoolToken {
+                        address: full_priced_pool.token0.address,
+                        decimals: full_priced_pool.token0.decimals,
+                        symbol: full_priced_pool.token0.symbol.clone(),
+                        name: full_priced_pool.token0.name.clone(),
+                    },
+                    token1: PoolToken {
+                        address: full_priced_pool.token1.address,
+                        decimals: full_priced_pool.token1.decimals,
+                        symbol: full_priced_pool.token1.symbol.clone(),
+                        name: full_priced_pool.token1.name.clone(),
+                    },
+                    usd_tvl: Some(usd_tvl),
+                },
+            );
+        }
+
+        self.all_pools_with_tvl_cache
+            .insert(ALL_POOLS_WITH_TVL_CACHE_KEY, resolved.clone())
+            .await;
+
+        Ok(resolved)
     }
 }

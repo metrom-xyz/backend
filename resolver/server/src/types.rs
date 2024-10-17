@@ -1,13 +1,10 @@
-use std::{collections::HashMap, net::IpAddr, sync::Arc};
+use std::{collections::HashMap, net::IpAddr};
 
 use alloy::primitives::Address;
 use serde::Deserialize;
 
-use crate::{
-    resolvers::{
-        pools::PoolsResolver, prices::PricesResolver, tokens::TokensResolver, tvls::TvlsResolver,
-    },
-    subgraphs::amm::AmmSubgraphClient,
+use crate::resolvers::{
+    pools::PoolsResolver, prices::PricesResolver, tokens::TokensResolver, tvls::TvlsResolver,
 };
 
 #[derive(Deserialize)]
@@ -59,7 +56,6 @@ pub struct Resolvers {
 
 pub struct ChainCallContext {
     pub resolvers: Resolvers,
-    pub amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
 pub type CallContext = HashMap<i32, ChainCallContext>;

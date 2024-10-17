@@ -67,14 +67,15 @@ impl Db {
     ) -> Result<u64, WriteDbError> {
         let (chain_ids, addresses, names, symbols, decimals) = tokens.into_iter().fold(
             (vec![], vec![], vec![], vec![], vec![]),
-            |mut params, (address, mut token)| {
-                token.name.truncate(64);
-                token.symbol.truncate(32);
-
+            |mut params, (address, token)| {
                 params.0.push(chain_id);
                 params.1.push(address.0);
-                params.2.push(token.name);
-                params.3.push(token.symbol);
+                params
+                    .2
+                    .push(token.name.chars().take(64).collect::<String>());
+                params
+                    .3
+                    .push(token.symbol.chars().take(32).collect::<String>());
                 params.4.push(token.decimals);
                 params
             },

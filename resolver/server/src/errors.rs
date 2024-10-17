@@ -1,6 +1,5 @@
 use std::convert::Infallible;
 
-use metrom_commons::clients::subgraph::SubgraphQueryError;
 use serde::Serialize;
 use thiserror::Error;
 use warp::{
@@ -10,7 +9,9 @@ use warp::{
 };
 
 use crate::resolvers::{
-    pools::ResolvePoolsError, prices::ResolvePricesError, tokens::ResolveTokensError,
+    pools::{ResolveAllPoolsWithUsdTvlError, ResolvePoolsError},
+    prices::ResolvePricesError,
+    tokens::ResolveTokensError,
     tvls::ResolveTvlsError,
 };
 
@@ -58,14 +59,8 @@ pub enum PostResolveTvlsError {
 pub enum GetAllPoolsWithTvlsError {
     #[error("Chain with id {0} is not supported")]
     UnsupportedChain(i32),
-    #[error("AMM {0} is not supported")]
-    UnsupportedAmm(String),
-    #[error("Could not fetch pool addresses")]
-    FetchPoolAddresses(#[source] SubgraphQueryError),
-    #[error("Could not resolve pools")]
-    ResolvePools(#[source] ResolvePoolsError),
-    #[error("Could not resolve TVLs")]
-    ResolveTvls(#[source] ResolveTvlsError),
+    #[error("Could not resolve all pools with USD TVL")]
+    Resolve(#[source] ResolveAllPoolsWithUsdTvlError),
 }
 
 #[derive(Error, Debug)]

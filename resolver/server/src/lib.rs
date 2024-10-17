@@ -17,7 +17,6 @@ use resolvers::{
     pools::{Pool, PoolToken},
     tokens::Token,
 };
-use routes::pools::GetAllWithUsdTvlsQuery;
 use subgraphs::amm::FetchAllPoolsError;
 use thiserror::Error;
 use warp::Filter;
@@ -90,18 +89,23 @@ pub async fn start() {
             )
         });
 
-        let pools_resolver = PoolsResolver::new(chain_id, db.clone(), amm_subgraph_clients.clone())
-            .unwrap_or_else(|err| {
-                panic!(
-                    "Could not initialize pools resolver for chain with id {}: {:?}",
-                    chain_id, err
-                )
-            });
+        let pools_resolver = PoolsResolver::new(
+            chain_id,
+            db.clone(),
+            amm_subgraph_clients.clone(),
+            prices_cache_ttl,
+        )
+        .unwrap_or_else(|err| {
+            panic!(
+                "Could not initialize pools resolver for chain with id {}: {:?}",
+                chain_id, err
+            )
+        });
 
         let prices_resolver = PricesResolver::new(
             chain_id,
             prices_cache_ttl,
-            chain_config.base_tokens.clone(),
+            chain_config.base_tokens,
             defillama_client.clone(),
             amm_subgraph_clients.clone(),
             config.pricing.minimum_base_token_usd_liquidity,
@@ -113,23 +117,17 @@ pub async fn start() {
             )
         });
 
-        let tvls_resolver = TvlsResolver::new(
-            chain_id,
-            prices_cache_ttl,
-            chain_config.base_tokens,
-            amm_subgraph_clients.clone(),
-        )
-        .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize TVLs resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
-        });
+        let tvls_resolver = TvlsResolver::new(chain_id, prices_cache_ttl, amm_subgraph_clients)
+            .unwrap_or_else(|err| {
+                panic!(
+                    "Could not initialize TVLs resolver for chain with id {}: {:?}",
+                    chain_id, err
+                )
+            });
 
         call_context.insert(
             chain_id,
             ChainCallContext {
-                amm_subgraph_clients: amm_subgraph_clients.clone(),
                 resolvers: Resolvers {
                     tokens: token_resolver,
                     pools: pools_resolver,
@@ -184,8 +182,7 @@ pub async fn start() {
     let pools_with_usd_tvls_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
-        .and(warp::path!("pools-with-usd-tvls"))
-        .and(warp::query::query::<GetAllWithUsdTvlsQuery>())
+        .and(warp::path!("pools-with-usd-tvls" / i32 / String))
         .and_then(routes::pools::get_all_with_usd_tvls);
 
     warp::serve(
