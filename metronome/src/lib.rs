@@ -184,7 +184,6 @@ pub async fn start() {
             config.metronome.update_schedule,
             UpdateCampaignsParams {
                 chain_id: config.metronome.chain_id,
-                minimum_usd_tvl: config.metronome.minimum_usd_tvl,
                 db: db.clone(),
                 s3: s3.clone(),
                 data_manager_client: data_manager_client.clone(),

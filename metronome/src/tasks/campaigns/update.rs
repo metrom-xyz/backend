@@ -27,7 +27,6 @@ enum InnerTaskError {
 #[derive(Clone)]
 pub struct UpdateCampaignsParams {
     pub chain_id: i32,
-    pub minimum_usd_tvl: f64,
     pub db: Arc<Db>,
     pub s3: Arc<S3Client>,
     pub data_manager_client: Arc<DataManagerClient>,
@@ -59,7 +58,6 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
     if let Err(err) = try_join!(
         index::index_campaigns(
             params.chain_id,
-            params.minimum_usd_tvl,
             params.db.clone(),
             params.s3.clone(),
             params.data_manager_client.clone(),

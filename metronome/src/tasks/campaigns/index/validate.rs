@@ -18,7 +18,6 @@ use crate::{data_manager::DataManagerClient, s3::S3Client};
 #[tracing::instrument(skip_all)]
 pub async fn validate(
     chain_id: i32,
-    minimum_usd_tvl: f64,
     resolver: Arc<ResolverClient>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
@@ -28,24 +27,10 @@ pub async fn validate(
         .resolve_pool(chain_id, indexed_campaign.pool_address, true)
         .await
     {
-        Ok(resolved_pool) => {
-            if resolved_pool
-                .usd_tvl
-                .map(|usd_tvl| usd_tvl < minimum_usd_tvl)
-                .unwrap_or(true)
-            {
-                tracing::error!(
-                    "The pool for campaign with id {} is invalid due to a no or too low USD TVL of {:?}, marking the whole campaign as invalid",
-                    indexed_campaign.id,
-                    resolved_pool.usd_tvl
-                );
-                return mark_indexed_campaign_invalid(indexed_campaign);
-            }
-            resolved_pool.amm
-        }
+        Ok(resolved_pool) => resolved_pool.amm,
         Err(err) => {
             tracing::error!(
-                "Could not determine whether the pool for campaign with id {} is valid or not, marking it as invalid: {:?}",
+                "Could not resolve pool to determine whether it's valid for campaign with id {}, marking the campaign as invalid: {:?}",
                 indexed_campaign.id,
                 err
             );

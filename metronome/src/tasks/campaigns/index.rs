@@ -29,7 +29,6 @@ pub enum IndexCampaignsError {
 #[allow(clippy::too_many_arguments)]
 pub async fn index_campaigns(
     chain_id: i32,
-    minimum_usd_tvl: f64,
     db: Arc<Db>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
@@ -54,7 +53,6 @@ pub async fn index_campaigns(
     for indexed_campaign in indexed_campaigns.into_iter() {
         join_set.spawn(validate::validate(
             chain_id,
-            minimum_usd_tvl,
             resolver.clone(),
             s3.clone(),
             data_manager_client.clone(),

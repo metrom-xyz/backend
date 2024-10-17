@@ -62,7 +62,6 @@ pub struct MetronomeConfig {
     pub update_schedule: String,
     pub snapshot_schedule: String,
     pub reorg_offset: i32,
-    pub minimum_usd_tvl: f64,
     pub rpc_url: String,
     pub metrom_contract_address: Address,
     pub transactions_manager: TransactionsManagerConfig,
