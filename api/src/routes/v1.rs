@@ -1,0 +1,23 @@
+use utoipa::OpenApi;
+
+pub mod activities;
+pub mod campaigns;
+pub mod claims;
+pub mod error;
+pub mod pools;
+pub mod reward_tokens;
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        pools::get_pools,
+        campaigns::get_campaigns,
+        campaigns::get_campaign,
+        reward_tokens::get_reward_tokens,
+        activities::get_activities,
+        claims::get_claims,
+        claims::get_reimbursements
+    ),
+    tags((name = "v1", description = "V1 APIs"))
+)]
+pub struct ApiDoc;

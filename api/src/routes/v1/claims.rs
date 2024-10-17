@@ -13,14 +13,13 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::claims::Claim,
-    error::{ApiError, GetClaimsError, GetReimbursementsError},
+    routes::v1::error::{ApiError, GetClaimsError, GetReimbursementsError},
     types::CallContext,
 };
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetClaimsQuery {
-    pub user: Address,
     pub chain_id: Option<i32>,
     pub amm: Option<String>,
     pub pool: Option<Address>,
@@ -36,13 +35,31 @@ pub struct ProcessedClaim {
     pub proof: Vec<B256>,
 }
 
+/// Gets a list of available claims.
+///
+/// Gets a list of available claims on campiagn rewards for a given user. It also supports additional filtering rules.
+#[utoipa::path(
+    get,
+    path = "/claims",
+    tag = "Rewards",
+    params(
+        ("user" = String, Path, description = "The address of the user for which to fetch the claims."),
+        ("chainId" = Option<i32>, Query, description = "The id of the chain for which to fetch the claims."),
+        ("amm" = Option<String>, Query, description = "The id of the AMM for which to fetch the claims."),
+        ("pool" = Option<String>, Query, description = "The address of the pool for which to fetch the claims."),
+    ),
+    responses(
+        (status = 200, description = "The list of claims for the given user, respecting the given filtering rules.")
+    )
+)]
 pub async fn get_claims(
     call_context: Arc<CallContext>,
+    user: Address,
     query: GetClaimsQuery,
 ) -> Result<impl Reply, Rejection> {
     let claims = call_context
         .db
-        .get_claims(query.user, query.chain_id, query.amm.as_ref(), query.pool)
+        .get_claims(user, query.chain_id, query.amm.as_ref(), query.pool)
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetClaims(GetClaimsError::ReadClaims(err)))
@@ -57,27 +74,35 @@ pub async fn get_claims(
     ))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GetReimbursementsQuery {
-    pub user: Address,
-}
-
+/// Gets a list of available reimbursements.
+///
+/// Gets a list of available reimbursement of campaign rewards for a given user.
+#[utoipa::path(
+    get,
+    path = "/reimbursements/{user}",
+    tag = "Rewards",
+    params(
+        ("user" = String, Path, description = "The address of the user for which to fetch the reimbursements.")
+    ),
+    responses(
+        (status = 200, description = "The list of reimbursements for the given user.")
+    )
+)]
 pub async fn get_reimbursements(
     call_context: Arc<CallContext>,
-    query: GetReimbursementsQuery,
+    user: Address,
 ) -> Result<impl Reply, Rejection> {
     let mut futures = call_context
         .metrom_subgraph_clients
         .iter()
-        .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(query.user))
+        .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(user))
         .collect::<FuturesUnordered<_>>();
 
     let mut chain_id_campaign_id_tuples = vec![];
     while let Some(result) = futures.next().await {
         let (chain_id, campaign_ids) = result.map_err(|err| {
             warp::reject::custom(ApiError::GetReimbursements(
-                query.user,
+                user,
                 GetReimbursementsError::FetchCampaignIdsByOwner(err),
             ))
         })?;
@@ -94,7 +119,7 @@ pub async fn get_reimbursements(
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetReimbursements(
-                query.user,
+                user,
                 GetReimbursementsError::ReadClaims(err),
             ))
         })?;
@@ -104,7 +129,7 @@ pub async fn get_reimbursements(
             .await
             .map_err(|err| {
                 warp::reject::custom(ApiError::GetReimbursements(
-                    query.user,
+                    user,
                     GetReimbursementsError::ProcessClaims(err),
                 ))
             })?,

@@ -33,6 +33,8 @@ tracing-subscriber = { version = "0.3.18", features = [
     "env-filter",
     "json",
 ] }
+utoipa = "5.1.1"
+utoipa-swagger-ui = "8.0.1"
 warp = "0.3.7"
 
 [build-dependencies]

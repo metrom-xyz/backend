@@ -5,7 +5,7 @@ use metrom_resolver_client::PoolToken;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::{error::ApiError, types::CallContext};
+use crate::{routes::v1::error::ApiError, types::CallContext};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -18,23 +18,33 @@ pub struct PoolWithTvlAndAddress {
     pub fee: Option<f64>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Query {
-    pub chain_id: i32,
-    pub amm: String,
-}
-
+/// Gets valid campaign target pools.
+///
+/// Given a chain id and an AMM, gets all the valid pools on which a Metrom
+/// campaign can be created on in that chain and on that AMM.
+#[utoipa::path(
+    get,
+    path = "/pools/{chainId}/{amm}",
+    tag = "Pools",
+    params(
+        ("chainId" = i32, Path, description = "The id of the targeted chain."),
+        ("amm" = String, Path, description = "The id of the targeted AMM.")
+    ),
+    responses(
+        (status = 200, description = "A full list of pools on which a Metrom campaign can be created in the targeted chain for the targeted AMM.")
+    )
+)]
 pub async fn get_pools(
     call_context: Arc<CallContext>,
+    chain_id: i32,
+    amm: String,
     minimum_usd_tvl: f64,
-    query: Query,
 ) -> Result<impl Reply, Rejection> {
     let pools = call_context
         .resolver
-        .get_pools_with_usd_tvl(query.chain_id, query.amm.clone())
+        .get_pools_with_usd_tvl(chain_id, amm.clone())
         .await
-        .map_err(|err| warp::reject::custom(ApiError::GetPools(query.chain_id, query.amm, err)))?;
+        .map_err(|err| warp::reject::custom(ApiError::GetPools(chain_id, amm, err)))?;
 
     let mut valid_pools = vec![];
     for (address, resolved_pool) in pools.into_iter() {
