@@ -27,7 +27,15 @@ pub struct Token {
     pub decimals: i32,
     pub symbol: String,
     pub name: String,
-    pub usd_price: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PricedToken {
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub usd_price: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -46,7 +54,16 @@ pub struct Pool {
     pub token0: PoolToken,
     pub token1: PoolToken,
     pub fee: Option<f64>,
-    pub usd_tvl: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolWithTvl {
+    pub amm: String,
+    pub token0: PoolToken,
+    pub token1: PoolToken,
+    pub usd_tvl: f64,
+    pub fee: Option<f64>,
 }
 
 #[derive(Error, Debug)]
@@ -82,6 +99,10 @@ impl ResolverClient {
         selector: HashMap<i32, I>,
         query: Option<Q>,
     ) -> Result<HashMap<i32, O>, ResolveError> {
+        if selector.is_empty() {
+            return Ok(HashMap::new());
+        }
+
         let mut endpoint = format!("{}/{}", self.base_url, resource);
         if let Some(query) = query {
             endpoint.push('?');
@@ -117,88 +138,107 @@ impl ResolverClient {
             .ok_or(ResolveError::Missing)
     }
 
-    pub async fn resolve_tokens(
+    pub async fn resolve_unpriced_tokens(
         &self,
         token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-        with_usd_prices: bool,
     ) -> Result<HashMap<i32, HashMap<Address, Token>>, ResolveError> {
+        self.resolve_multiple("tokens", token_addresses_by_chain, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_priced_tokens(
+        &self,
+        token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
+    ) -> Result<HashMap<i32, HashMap<Address, PricedToken>>, ResolveError> {
         self.resolve_multiple(
             "tokens",
             token_addresses_by_chain,
-            if !with_usd_prices {
-                None
-            } else {
-                Some(ResolveTokensQuery {
-                    with_usd_prices: true,
-                })
-            },
+            Some(ResolveTokensQuery {
+                with_usd_prices: true,
+            }),
         )
         .await
     }
 
-    pub async fn resolve_token(
+    pub async fn resolve_unpriced_token(
         &self,
         chain_id: i32,
         token_address: Address,
-        with_usd_prices: bool,
     ) -> Result<Token, ResolveError> {
         self.resolve_single::<_, HashMap<Address, Token>, _>(
             "tokens",
             chain_id,
             token_address,
-            if !with_usd_prices {
-                None
-            } else {
-                Some(ResolveTokensQuery {
-                    with_usd_prices: true,
-                })
-            },
+            None::<()>,
         )
         .await?
         .remove(&token_address)
         .ok_or(ResolveError::Missing)
     }
 
-    pub async fn resolve_pools(
+    pub async fn resolve_priced_token(
+        &self,
+        chain_id: i32,
+        token_address: Address,
+    ) -> Result<PricedToken, ResolveError> {
+        self.resolve_single::<_, HashMap<Address, PricedToken>, _>(
+            "tokens",
+            chain_id,
+            token_address,
+            Some(ResolveTokensQuery {
+                with_usd_prices: true,
+            }),
+        )
+        .await?
+        .remove(&token_address)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_pools_without_tvl(
         &self,
         pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-        with_tvl: bool,
     ) -> Result<HashMap<i32, HashMap<Address, Pool>>, ResolveError> {
-        if pool_addresses_by_chain.is_empty() {
-            return Ok(HashMap::new());
-        }
+        self.resolve_multiple("pools", pool_addresses_by_chain, None::<()>)
+            .await
+    }
 
+    pub async fn resolve_pools_with_tvl(
+        &self,
+        pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
+    ) -> Result<HashMap<i32, HashMap<Address, PoolWithTvl>>, ResolveError> {
         self.resolve_multiple(
             "pools",
             pool_addresses_by_chain,
-            if !with_tvl {
-                None
-            } else {
-                Some(ResolvePoolsQuery {
-                    with_usd_tvls: true,
-                })
-            },
+            Some(ResolvePoolsQuery {
+                with_usd_tvls: true,
+            }),
         )
         .await
     }
 
-    pub async fn resolve_pool(
+    pub async fn resolve_pool_without_tvl(
         &self,
         chain_id: i32,
         pool_address: Address,
-        with_tvl: bool,
     ) -> Result<Pool, ResolveError> {
-        self.resolve_single::<_, HashMap<Address, Pool>, ResolvePoolsQuery>(
+        self.resolve_single::<_, HashMap<Address, Pool>, ()>("pools", chain_id, pool_address, None)
+            .await?
+            .remove(&pool_address)
+            .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_pool_with_tvl(
+        &self,
+        chain_id: i32,
+        pool_address: Address,
+    ) -> Result<PoolWithTvl, ResolveError> {
+        self.resolve_single::<_, HashMap<Address, PoolWithTvl>, ResolvePoolsQuery>(
             "pools",
             chain_id,
             pool_address,
-            if !with_tvl {
-                None
-            } else {
-                Some(ResolvePoolsQuery {
-                    with_usd_tvls: true,
-                })
-            },
+            Some(ResolvePoolsQuery {
+                with_usd_tvls: true,
+            }),
         )
         .await?
         .remove(&pool_address)
@@ -209,10 +249,6 @@ impl ResolverClient {
         &self,
         token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
     ) -> Result<HashMap<i32, HashMap<Address, f64>>, ResolveError> {
-        if token_addresses_by_chain.is_empty() {
-            return Ok(HashMap::new());
-        }
-
         self.resolve_multiple("prices", token_addresses_by_chain, None::<()>)
             .await
     }
@@ -232,10 +268,6 @@ impl ResolverClient {
         &self,
         pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
     ) -> Result<HashMap<i32, HashMap<Address, f64>>, ResolveError> {
-        if pool_addresses_by_chain.is_empty() {
-            return Ok(HashMap::new());
-        }
-
         self.resolve_multiple("tvls", pool_addresses_by_chain, None::<()>)
             .await
     }
@@ -255,7 +287,7 @@ impl ResolverClient {
         &self,
         chain_id: i32,
         amm: String,
-    ) -> Result<HashMap<Address, Pool>, ResolveError> {
+    ) -> Result<HashMap<Address, PoolWithTvl>, ResolveError> {
         self.client
             .get(format!(
                 "{}/pools-with-usd-tvls?chainId={}&amm={}",
@@ -264,7 +296,7 @@ impl ResolverClient {
             .send()
             .await
             .map_err(ResolveError::Network)?
-            .json::<HashMap<Address, Pool>>()
+            .json::<HashMap<Address, PoolWithTvl>>()
             .await
             .map_err(ResolveError::Deserialize)
     }

@@ -4,7 +4,7 @@ use std::{
 };
 
 use alloy::primitives::{Address, B256};
-use chrono::DateTime;
+use chrono::{DateTime, NaiveDateTime};
 use metrom_commons::subgraphs::SerdeU256;
 use metrom_resolver_client::Token;
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,7 @@ pub struct Query {
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
     pub hash: B256,
-    pub timestamp: u32,
+    pub timestamp: NaiveDateTime,
 }
 
 #[derive(Serialize)]
@@ -134,7 +134,7 @@ pub async fn get_activities(
 
     let resolved_tokens = call_context
         .resolver
-        .resolve_tokens(token_addresses_by_chain, false)
+        .resolve_unpriced_tokens(token_addresses_by_chain)
         .await
         .map_err(|err| {
             ApiError::GetActivities(
@@ -159,7 +159,7 @@ pub async fn get_activities(
         activities.push(Activity {
             transaction: Transaction {
                 hash: raw_activities.transaction.hash,
-                timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as u32,
+                timestamp: raw_activities.transaction.timestamp,
             },
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {

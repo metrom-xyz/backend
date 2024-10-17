@@ -24,7 +24,7 @@ pub async fn validate(
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexingBundle {
     let amm = match resolver
-        .resolve_pool(chain_id, indexed_campaign.pool_address, true)
+        .resolve_pool_without_tvl(chain_id, indexed_campaign.pool_address)
         .await
     {
         Ok(resolved_pool) => resolved_pool.amm,

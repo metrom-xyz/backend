@@ -6,7 +6,7 @@ use std::{
 use alloy::primitives::{Address, B256};
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::subgraphs::SerdeU256;
-use metrom_resolver_client::{ResolveError, ResolverClient, Token};
+use metrom_resolver_client::{PricedToken, ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use warp::{Rejection, Reply};
@@ -28,19 +28,10 @@ pub struct GetClaimsQuery {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProcessedToken {
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-    pub usd_price: f64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ProcessedClaim {
     pub chain_id: i32,
     pub campaign_id: B256,
-    pub token: ProcessedToken,
+    pub token: PricedToken,
     pub amount: SerdeU256,
     pub proof: Vec<B256>,
 }
@@ -126,8 +117,8 @@ pub enum ProcessClaimsError {
     Resolve(#[source] ResolveError),
     #[error("Could not find resolved reward tokens for chain with id {0}")]
     NoResolvedTokens(i32),
-    #[error("Could not process claim")]
-    ProcessClaim(#[source] ProcessClaimError),
+    #[error("Could not find resolved reward token with address {1} for chain with id {0}")]
+    NoResolvedToken(i32, Address),
 }
 
 async fn process_claims(
@@ -145,58 +136,32 @@ async fn process_claims(
     );
 
     let resolved_tokens_by_chain = resolver
-        .resolve_tokens(reward_token_addresses_by_chain, true)
+        .resolve_priced_tokens(reward_token_addresses_by_chain)
         .await
         .map_err(ProcessClaimsError::Resolve)?;
 
     let mut processed_claims = vec![];
-    for campaign in claims.into_iter() {
-        let chain_id = campaign.chain_id;
-        processed_claims.push(
-            process_claim(
-                campaign,
-                resolved_tokens_by_chain
-                    .get(&chain_id)
-                    .ok_or(ProcessClaimsError::NoResolvedTokens(chain_id))?,
-            )
-            .map_err(ProcessClaimsError::ProcessClaim)?,
-        );
+    for claim in claims.into_iter() {
+        let chain_id = claim.chain_id;
+
+        let resolved_token = resolved_tokens_by_chain
+            .get(&chain_id)
+            .ok_or(ProcessClaimsError::NoResolvedTokens(chain_id))?
+            .get(&claim.token_address)
+            .ok_or(ProcessClaimsError::NoResolvedToken(
+                chain_id,
+                claim.token_address,
+            ))?
+            .clone();
+
+        processed_claims.push(ProcessedClaim {
+            chain_id: claim.chain_id,
+            campaign_id: claim.campaign_id,
+            token: resolved_token,
+            amount: claim.amount.into(),
+            proof: claim.proof,
+        });
     }
 
     Ok(processed_claims)
-}
-
-#[derive(Error, Debug)]
-pub enum ProcessClaimError {
-    #[error("Could not find resolved reward token with address {0}")]
-    NoResolvedToken(Address),
-    #[error("USD price is none for token with address {0}")]
-    NoUsdPrice(Address),
-}
-
-fn process_claim(
-    claim: Claim,
-    resolved_reward_tokens: &HashMap<Address, Token>,
-) -> Result<ProcessedClaim, ProcessClaimError> {
-    let resolved_token = resolved_reward_tokens
-        .get(&claim.token_address)
-        .ok_or(ProcessClaimError::NoResolvedToken(claim.token_address))?
-        .clone();
-
-    let token_usd_price = resolved_token
-        .usd_price
-        .ok_or(ProcessClaimError::NoUsdPrice(claim.token_address))?;
-
-    Ok(ProcessedClaim {
-        chain_id: claim.chain_id,
-        campaign_id: claim.campaign_id,
-        token: ProcessedToken {
-            decimals: resolved_token.decimals,
-            name: resolved_token.name,
-            symbol: resolved_token.symbol,
-            usd_price: token_usd_price,
-        },
-        amount: claim.amount.into(),
-        proof: claim.proof,
-    })
 }

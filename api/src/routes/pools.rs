@@ -7,22 +7,22 @@ use warp::{Rejection, Reply};
 
 use crate::{error::ApiError, types::CallContext};
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolWithTvlAndAddress {
+    pub address: Address,
+    pub amm: String,
+    pub token0: PoolToken,
+    pub token1: PoolToken,
+    pub usd_tvl: f64,
+    pub fee: Option<f64>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Query {
     pub chain_id: i32,
     pub amm: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct PoolWithAddressAndTvl {
-    pub address: Address,
-    pub amm: String,
-    pub token0: PoolToken,
-    pub token1: PoolToken,
-    pub fee: Option<f64>,
-    pub usd_tvl: f64,
 }
 
 pub async fn get_pools(
@@ -38,22 +38,16 @@ pub async fn get_pools(
 
     let mut valid_pools = vec![];
     for (address, resolved_pool) in pools.into_iter() {
-        if resolved_pool
-            .usd_tvl
-            .map(|tvl| tvl < minimum_usd_tvl)
-            .unwrap_or(true)
-        {
-            continue;
+        if resolved_pool.usd_tvl >= minimum_usd_tvl {
+            valid_pools.push(PoolWithTvlAndAddress {
+                address,
+                amm: resolved_pool.amm,
+                token0: resolved_pool.token0,
+                token1: resolved_pool.token1,
+                fee: resolved_pool.fee,
+                usd_tvl: resolved_pool.usd_tvl,
+            })
         }
-
-        valid_pools.push(PoolWithAddressAndTvl {
-            address,
-            amm: resolved_pool.amm,
-            token0: resolved_pool.token0,
-            token1: resolved_pool.token1,
-            fee: resolved_pool.fee,
-            usd_tvl: resolved_pool.usd_tvl.unwrap(),
-        })
     }
 
     Ok(warp::reply::json(&valid_pools))

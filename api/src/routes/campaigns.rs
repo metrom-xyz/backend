@@ -9,7 +9,7 @@ use alloy::primitives::{
 use chrono::{NaiveDateTime, Utc};
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::{subgraphs::SerdeU256, types::specification::Specification};
-use metrom_resolver_client::{Pool, PoolToken, ResolveError, ResolverClient, Token};
+use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::try_join;
@@ -42,18 +42,7 @@ pub struct ProcessedReward {
     pub name: String,
     pub amount: SerdeU256,
     pub remaining: SerdeU256,
-    pub usd_price: Option<f64>,
-}
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessedPool {
-    pub address: Address,
-    pub amm: String,
-    pub token0: PoolToken,
-    pub token1: PoolToken,
-    pub fee: Option<f64>,
-    pub usd_tvl: Option<f64>,
+    pub usd_price: f64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -65,7 +54,7 @@ pub struct ProcessedCampaign {
     pub to: NaiveDateTime,
     pub created_at: NaiveDateTime,
     pub snapshotted_at: Option<NaiveDateTime>,
-    pub pool: ProcessedPool,
+    pub pool: PoolWithTvl,
     pub specification: Option<Specification>,
     pub rewards: Vec<ProcessedReward>,
     pub apr: Option<f64>,
@@ -218,8 +207,8 @@ pub async fn process_campaigns(
     );
 
     let (resolved_reward_tokens_by_chain, resolved_pools_by_chain) = try_join!(
-        resolver.resolve_tokens(reward_token_addresses_by_chain, true),
-        resolver.resolve_pools(pool_addresses_by_chain, true)
+        resolver.resolve_priced_tokens(reward_token_addresses_by_chain),
+        resolver.resolve_pools_with_tvl(pool_addresses_by_chain)
     )
     .map_err(ProcessCampaignsError::Resolve)?;
 
@@ -261,8 +250,8 @@ pub enum ProcessCampaignError {
 
 pub fn process_campaign(
     campaign: Campaign,
-    resolved_reward_tokens: &HashMap<Address, Token>,
-    resolved_pools: &HashMap<Address, Pool>,
+    resolved_reward_tokens: &HashMap<Address, PricedToken>,
+    resolved_pools: &HashMap<Address, PoolWithTvl>,
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
     let resolved_pool = resolved_pools
         .get(&campaign.pool_address)
@@ -287,29 +276,19 @@ pub fn process_campaign(
         U256::ZERO
     };
 
-    let mut rewards_usd_value = Some(0.0);
+    let mut rewards_usd_value = 0.0;
     let mut processed_rewards = vec![];
     for reward in campaign.rewards.into_iter() {
         let resolved_reward = resolved_reward_tokens
             .get(&reward.address)
             .ok_or(ProcessCampaignError::NoResolvedReward(reward.address))?;
 
-        let remaining_amount = reward.amount * remaining_duration / full_duration;
+        let humanized_amount: f64 = format_units(reward.amount, resolved_reward.decimals as u8)
+            .map_err(ProcessCampaignError::HumanizeRewardAmount)?
+            .parse()
+            .map_err(ProcessCampaignError::ParseHumanizedRewardAmount)?;
 
-        if let Some(usd_price) = resolved_reward.usd_price {
-            if let Some(previous_rewards_usd_value) = rewards_usd_value {
-                let amount = reward.amount;
-                let humanized_amount: f64 = format_units(amount, resolved_reward.decimals as u8)
-                    .map_err(ProcessCampaignError::HumanizeRewardAmount)?
-                    .parse()
-                    .map_err(ProcessCampaignError::ParseHumanizedRewardAmount)?;
-
-                rewards_usd_value =
-                    Some(previous_rewards_usd_value + (humanized_amount * usd_price));
-            } else {
-                rewards_usd_value = None;
-            }
-        }
+        rewards_usd_value += humanized_amount * resolved_reward.usd_price;
 
         processed_rewards.push(ProcessedReward {
             address: reward.address,
@@ -317,32 +296,24 @@ pub fn process_campaign(
             symbol: resolved_reward.symbol.clone(),
             name: resolved_reward.name.clone(),
             amount: reward.amount.into(),
-            remaining: remaining_amount.into(),
+            remaining: (reward.amount * remaining_duration / full_duration).into(),
             usd_price: resolved_reward.usd_price,
         });
     }
 
-    let rewards_tvl_ratio = if let Some(usd_tvl) = &resolved_pool.usd_tvl {
-        rewards_usd_value.map(|rewards_usd_value| rewards_usd_value / usd_tvl)
-    } else {
-        None
-    };
+    let rewards_tvl_ratio = rewards_usd_value / resolved_pool.usd_tvl;
 
-    let apr = if let Some(rewards_tvl_ratio) = rewards_tvl_ratio {
-        if remaining_duration.is_zero() {
-            None
-        } else {
-            let full_duration: f64 = full_duration.into();
-            let year_multiplier = SECONDS_IN_YEAR / full_duration;
-            let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED;
-            if apr > 0.0 {
-                Some(apr)
-            } else {
-                None
-            }
-        }
-    } else {
+    let apr = if remaining_duration.is_zero() {
         None
+    } else {
+        let full_duration: f64 = full_duration.into();
+        let year_multiplier = SECONDS_IN_YEAR / full_duration;
+        let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED;
+        if apr > 0.0 {
+            Some(apr)
+        } else {
+            None
+        }
     };
 
     Ok(ProcessedCampaign {
@@ -352,14 +323,7 @@ pub fn process_campaign(
         to: campaign.to,
         created_at: campaign.created_at,
         snapshotted_at: campaign.snapshotted_at,
-        pool: ProcessedPool {
-            address: campaign.pool_address,
-            amm: resolved_pool.amm.clone(),
-            token0: resolved_pool.token0.clone(),
-            token1: resolved_pool.token1.clone(),
-            fee: resolved_pool.fee,
-            usd_tvl: resolved_pool.usd_tvl,
-        },
+        pool: resolved_pool.clone(),
         specification: campaign.specification,
         rewards: processed_rewards,
         apr,

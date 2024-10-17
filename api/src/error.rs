@@ -81,8 +81,6 @@ pub enum GetWhitelistedRewardTokensError {
     ResolveTokens(#[source] ResolveError),
     #[error("Missing resolved tokens")]
     MissingResolvedTokens,
-    #[error("Missing USD price for resolved token at address {0}")]
-    NoUsdPrice(Address),
     #[error("Could not fetch minimum rate for whitelisted reward token with address {0}")]
     NoMinimumRate(Address),
 }

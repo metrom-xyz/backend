@@ -71,7 +71,7 @@ pub async fn get_whitelisted_reward_tokens(
     );
     let resolved_tokens = call_context
         .resolver
-        .resolve_tokens(addresses_by_chain, true)
+        .resolve_priced_tokens(addresses_by_chain)
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetWhitelistedRewardTokens(
@@ -87,14 +87,6 @@ pub async fn get_whitelisted_reward_tokens(
 
     let mut tokens = vec![];
     for (address, token) in resolved_tokens.into_iter() {
-        let usd_price =
-            token
-                .usd_price
-                .ok_or(warp::reject::custom(ApiError::GetWhitelistedRewardTokens(
-                    query.chain_id,
-                    GetWhitelistedRewardTokensError::NoUsdPrice(address),
-                )))?;
-
         let minimum_rate =
             whitelisted_token_minimum_rates
                 .remove(&address)
@@ -108,7 +100,7 @@ pub async fn get_whitelisted_reward_tokens(
             symbol: token.symbol,
             name: token.name,
             decimals: token.decimals,
-            usd_price,
+            usd_price: token.usd_price,
             minimum_rate,
         });
     }
