@@ -575,7 +575,7 @@ checksum = "10f00e1f6e58a40e807377c75c6a7f97bf9044fab57816f2414e6f5f4499d7b8"
 
 [[package]]
 name = "api"
-version = "1.0.0-rc.30"
+version = "1.0.0-rc.31"
 dependencies = [
  "alloy",
  "chrono",
@@ -4314,7 +4314,7 @@ dependencies = [
 
 [[package]]
 name = "resolver-server"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "alloy",
  "cynic",
