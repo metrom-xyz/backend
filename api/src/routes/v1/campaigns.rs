@@ -17,7 +17,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{Campaign, CampaignStatus},
-    error::{ApiError, GetCampaignError, GetCampaignsError},
+    routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
     types::CallContext,
 };
 
@@ -60,6 +60,23 @@ pub struct ProcessedCampaign {
     pub apr: Option<f64>,
 }
 
+/// Gets Metrom campaigns.
+///
+/// Gets all the valid campaigns that have been created in Metrom. Supports optional filtering.
+#[utoipa::path(
+    get,
+    path = "/campaigns",
+    tag = "Campaigns",
+    params(
+        ("chainId" = i32, Query, description = "Optionally filters the campaigns by the chain where they live in."),
+        ("status" = CampaignStatus, Query, description = "Optionally filters the campaigns by their status."),
+        ("owner" = String, Query, description = "Optionally filters the campaigns by their owner."),
+        ("amm" = String, Query, description = "Optionally filters the campaigns by their targeted AMM.")
+    ),
+    responses(
+        (status = 200, description = "A list of Metrom campaigns respecting the given filtering rules.")
+    )
+)]
 pub async fn get_campaigns(
     call_context: Arc<CallContext>,
     query: GetCampaignsQuery,
@@ -131,6 +148,21 @@ pub async fn get_campaigns(
     ))
 }
 
+/// Gets a single Metrom campaign by chain id and id.
+///
+/// Gets the Metrom campaign that lives on the given chain and has the given id, if any.
+#[utoipa::path(
+    get,
+    path = "/campaigns/{chainId}/{id}",
+    tag = "Campaigns",
+    params(
+        ("chainId" = i32, Path, description = "The id of the chain where the campaign lives on."),
+        ("id" = String, Path, description = "The id of the campaign.")
+    ),
+    responses(
+        (status = 200, description = "The campaign that lives on the given chain and has the given id.")
+    )
+)]
 pub async fn get_campaign(
     call_context: Arc<CallContext>,
     chain_id: i32,

@@ -9,11 +9,12 @@ use tokio_postgres::{
     types::{ToSql, Type},
     Row,
 };
+use utoipa::ToSchema;
 
 use crate::db::{Db, ReadDbError};
 
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
+#[derive(Deserialize, Debug, ToSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum CampaignStatus {
     Upcoming,
     Active,

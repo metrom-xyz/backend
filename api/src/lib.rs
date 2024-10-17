@@ -6,17 +6,31 @@ mod types;
 
 use std::{sync::Arc, time::Duration};
 
-use alloy::primitives::B256;
+use alloy::primitives::{Address, B256};
 use error::handle_rejection;
 use metrom_resolver_client::ResolverClient;
-use routes::campaigns::GetCampaignsQuery;
 use subgraph::metrom::MetromSubgraphClient;
 use types::Config;
+use utoipa::OpenApi;
+use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
 
 use crate::{db::Db, types::CallContext};
 
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Metrom API",
+        description = "Metrom API",
+        contact(name = "Metrom team", email = "tech@metrom.xyz",)
+    ),
+    nest(
+        (path = "/v1", api = routes::v1::ApiDoc)
+    ),
+)]
+struct ApiDoc;
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
@@ -44,51 +58,61 @@ pub async fn start() {
             .expect("Could not instantiate resolver client"),
     });
 
+    let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));
+
+    let get_swagger_json = warp::path("api-doc.json")
+        .and(warp::get())
+        .map(|| warp::reply::json(&ApiDoc::openapi()));
+
+    let get_swagger_ui = warp::path("swagger-ui")
+        .and(warp::get())
+        .and(warp::path::full())
+        .and(warp::path::tail())
+        .and(warp::any().map(move || swagger_ui_config.clone()))
+        .and_then(routes::documentation::serve_swagger_ui);
+
     let global_filter = warp::any().map(move || call_context.clone());
 
     let v1_filter = global_filter.and(warp::get()).and(warp::path("v1"));
 
     let get_pools = v1_filter
         .clone()
-        .and(warp::path!("pools"))
+        .and(warp::path!("pools" / i32 / String))
         .and(warp::any().map(move || config.pools_mininum_usd_tvl))
-        .and(warp::query::<routes::pools::Query>())
-        .and_then(routes::pools::get_pools);
+        .and_then(routes::v1::pools::get_pools);
 
     let get_campaigns = v1_filter
         .clone()
         .and(warp::path!("campaigns"))
-        .and(warp::query::<GetCampaignsQuery>())
-        .and_then(routes::campaigns::get_campaigns);
+        .and(warp::query::<routes::v1::campaigns::GetCampaignsQuery>())
+        .and_then(routes::v1::campaigns::get_campaigns);
 
     let get_campaign = v1_filter
         .clone()
         .and(warp::path!("campaign" / i32 / B256))
-        .and_then(routes::campaigns::get_campaign);
+        .and_then(routes::v1::campaigns::get_campaign);
 
-    let get_whitelisted_reward_tokens = v1_filter
+    let get_reward_tokens = v1_filter
         .clone()
-        .and(warp::path!("whitelisted-reward-tokens"))
-        .and(warp::query::<routes::whitelisted_reward_tokens::Query>())
-        .and_then(routes::whitelisted_reward_tokens::get_whitelisted_reward_tokens);
+        .and(warp::path!("reward-tokens" / i32))
+        .and_then(routes::v1::reward_tokens::get_reward_tokens);
 
     let get_activities = v1_filter
         .clone()
-        .and(warp::path!("activities"))
-        .and(warp::query::<routes::activities::Query>())
-        .and_then(routes::activities::get_activities);
+        .and(warp::path!("activities" / i32 / Address))
+        .and(warp::query::<routes::v1::activities::Query>())
+        .and_then(routes::v1::activities::get_activities);
 
     let get_claims = v1_filter
         .clone()
-        .and(warp::path!("claims"))
-        .and(warp::query::<routes::claims::GetClaimsQuery>())
-        .and_then(routes::claims::get_claims);
+        .and(warp::path!("claims" / Address))
+        .and(warp::query::<routes::v1::claims::GetClaimsQuery>())
+        .and_then(routes::v1::claims::get_claims);
 
     let get_reimbursements = v1_filter
         .clone()
-        .and(warp::path!("reimbursements"))
-        .and(warp::query::<routes::claims::GetReimbursementsQuery>())
-        .and_then(routes::claims::get_reimbursements);
+        .and(warp::path!("reimbursements" / Address))
+        .and_then(routes::v1::claims::get_reimbursements);
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -97,10 +121,12 @@ pub async fn start() {
         .max_age(600);
 
     warp::serve(
-        get_campaigns
+        get_swagger_json
+            .or(get_swagger_ui)
+            .or(get_campaigns)
             .or(get_campaign)
             .or(get_pools)
-            .or(get_whitelisted_reward_tokens)
+            .or(get_reward_tokens)
             .or(get_activities)
             .or(get_claims)
             .or(get_reimbursements)
