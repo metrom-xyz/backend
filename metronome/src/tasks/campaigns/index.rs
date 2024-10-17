@@ -152,7 +152,6 @@ mod test {
 
         assert!(index_campaigns(
             1i32,
-            1001.0,
             Arc::new(mocked_db),
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
@@ -197,7 +196,6 @@ mod test {
 
         assert!(index_campaigns(
             chain_id,
-            1001.0,
             Arc::new(mocked_db),
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
