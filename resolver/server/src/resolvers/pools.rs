@@ -71,12 +71,10 @@ pub enum ResolveAllPoolsWithUsdTvlError {
     ResolveBaseTokenUsdPrices(#[source] ResolveBaseTokenUsdPricesError),
 }
 
-const ALL_POOLS_WITH_TVL_CACHE_KEY: i32 = 1;
-
 pub struct PoolsResolver {
     chain_id: i32,
     db: Arc<Db>,
-    all_pools_with_tvl_cache: Cache<i32, HashMap<Address, PoolWithTvl>>,
+    all_pools_with_tvl_cache: Cache<String, HashMap<Address, PoolWithTvl>>,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
@@ -196,11 +194,7 @@ impl PoolsResolver {
         amm: String,
         prices_resolver: &PricesResolver,
     ) -> Result<HashMap<Address, PoolWithTvl>, ResolveAllPoolsWithUsdTvlError> {
-        if let Some(cached) = self
-            .all_pools_with_tvl_cache
-            .get(&ALL_POOLS_WITH_TVL_CACHE_KEY)
-            .await
-        {
+        if let Some(cached) = self.all_pools_with_tvl_cache.get(&amm).await {
             return Ok(cached.clone());
         }
 
@@ -270,7 +264,7 @@ impl PoolsResolver {
         }
 
         self.all_pools_with_tvl_cache
-            .insert(ALL_POOLS_WITH_TVL_CACHE_KEY, resolved.clone())
+            .insert(amm, resolved.clone())
             .await;
 
         Ok(resolved)
