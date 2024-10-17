@@ -6,7 +6,7 @@ use std::{
 use alloy::primitives::{Address, B256};
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::subgraphs::SerdeU256;
-use metrom_resolver_client::{PricedToken, ResolveError, ResolverClient};
+use metrom_resolver_client::{ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use warp::{Rejection, Reply};
@@ -27,10 +27,20 @@ pub struct GetClaimsQuery {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PricedTokenWithAddress {
+    pub address: Address,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub usd_price: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProcessedClaim {
     pub chain_id: i32,
     pub campaign_id: B256,
-    pub token: PricedToken,
+    pub token: PricedTokenWithAddress,
     pub amount: SerdeU256,
     pub proof: Vec<B256>,
 }
@@ -182,7 +192,13 @@ async fn process_claims(
         processed_claims.push(ProcessedClaim {
             chain_id: claim.chain_id,
             campaign_id: claim.campaign_id,
-            token: resolved_token,
+            token: PricedTokenWithAddress {
+                address: claim.token_address,
+                decimals: resolved_token.decimals,
+                symbol: resolved_token.symbol,
+                name: resolved_token.name,
+                usd_price: resolved_token.usd_price,
+            },
             amount: claim.amount.into(),
             proof: claim.proof,
         });
