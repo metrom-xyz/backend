@@ -112,16 +112,19 @@ pub async fn resolve(
             ))?;
 
             for (address, pool) in pools_in_chain.into_iter() {
-                pools_with_tvl.entry(chain_id).or_default().insert(
-                    address,
-                    PoolWithTvl {
-                        amm: pool.amm,
-                        token0: pool.token0,
-                        token1: pool.token1,
-                        fee: pool.fee,
-                        usd_tvl: resolved_tvls.get(&address).copied(),
-                    },
-                );
+                let usd_tvl = resolved_tvls.get(&address).copied();
+                if usd_tvl.is_some() {
+                    pools_with_tvl.entry(chain_id).or_default().insert(
+                        address,
+                        PoolWithTvl {
+                            amm: pool.amm,
+                            token0: pool.token0,
+                            token1: pool.token1,
+                            fee: pool.fee,
+                            usd_tvl,
+                        },
+                    );
+                }
             }
         }
 
@@ -182,16 +185,19 @@ pub async fn get_all_with_usd_tvls(
 
     let mut resolved_pools_with_tvl: HashMap<Address, PoolWithTvl> = HashMap::new();
     for (address, resolved_pool) in resolved_pools.into_iter() {
-        resolved_pools_with_tvl.insert(
-            address,
-            PoolWithTvl {
-                amm: resolved_pool.amm,
-                token0: resolved_pool.token0,
-                token1: resolved_pool.token1,
-                fee: resolved_pool.fee,
-                usd_tvl: resolved_tvls.get(&address).copied(),
-            },
-        );
+        let usd_tvl = resolved_tvls.get(&address).copied();
+        if usd_tvl.is_some() {
+            resolved_pools_with_tvl.insert(
+                address,
+                PoolWithTvl {
+                    amm: resolved_pool.amm,
+                    token0: resolved_pool.token0,
+                    token1: resolved_pool.token1,
+                    fee: resolved_pool.fee,
+                    usd_tvl,
+                },
+            );
+        }
     }
 
     Ok(warp::reply::json(&resolved_pools_with_tvl))

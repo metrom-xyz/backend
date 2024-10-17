@@ -104,15 +104,18 @@ pub async fn resolve(
             ))?;
 
             for (address, token) in tokens_in_chain.into_iter() {
-                tokens_with_usd_price.entry(chain_id).or_default().insert(
-                    address,
-                    TokenWithUsdPrice {
-                        decimals: token.decimals,
-                        symbol: token.symbol,
-                        name: token.name,
-                        usd_price: resolved_prices.get(&address).copied(),
-                    },
-                );
+                let usd_price = resolved_prices.get(&address).copied();
+                if usd_price.is_some() {
+                    tokens_with_usd_price.entry(chain_id).or_default().insert(
+                        address,
+                        TokenWithUsdPrice {
+                            decimals: token.decimals,
+                            symbol: token.symbol,
+                            name: token.name,
+                            usd_price,
+                        },
+                    );
+                }
             }
         }
 
