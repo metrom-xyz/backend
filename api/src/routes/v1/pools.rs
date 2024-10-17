@@ -60,5 +60,7 @@ pub async fn get_pools(
         }
     }
 
+    valid_pools.sort_by(|a, b| b.usd_tvl.partial_cmp(&a.usd_tvl).unwrap());
+
     Ok(warp::reply::json(&valid_pools))
 }
