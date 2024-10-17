@@ -207,7 +207,7 @@ impl PoolsResolver {
         let base_token_usd_prices = prices_resolver
             .resolve_base_token_usd_prices()
             .await
-            .map_err(|err| ResolveAllPoolsWithUsdTvlError::ResolveBaseTokenUsdPrices(err))?;
+            .map_err(ResolveAllPoolsWithUsdTvlError::ResolveBaseTokenUsdPrices)?;
 
         let full_priced_pools = self
             .amm_subgraph_clients
