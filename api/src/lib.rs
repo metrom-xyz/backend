@@ -89,7 +89,7 @@ pub async fn start() {
 
     let get_campaign = v1_filter
         .clone()
-        .and(warp::path!("campaign" / i32 / B256))
+        .and(warp::path!("campaigns" / i32 / B256))
         .and_then(routes::v1::campaigns::get_campaign);
 
     let get_reward_tokens = v1_filter
