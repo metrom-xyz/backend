@@ -18,13 +18,13 @@ use warp::{Rejection, Reply};
 use crate::{
     db::campaigns::{Campaign, CampaignStatus},
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
-    types::CallContext,
+    types::{CallContext, PoolWithTvlAndAddress},
 };
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;
 const ONE_HUNDRED: f64 = 100.0;
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GetCampaignsQuery {
     pub status: Option<CampaignStatus>,
@@ -33,7 +33,7 @@ pub struct GetCampaignsQuery {
     pub amm: Option<String>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedReward {
     pub address: Address,
@@ -45,7 +45,7 @@ pub struct ProcessedReward {
     pub usd_price: f64,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedCampaign {
     pub chain_id: i32,
@@ -54,7 +54,7 @@ pub struct ProcessedCampaign {
     pub to: i32,
     pub created_at: i32,
     pub snapshotted_at: Option<i32>,
-    pub pool: PoolWithTvl,
+    pub pool: PoolWithTvlAndAddress,
     pub specification: Option<Specification>,
     pub rewards: Vec<ProcessedReward>,
     pub apr: Option<f64>,
@@ -355,7 +355,7 @@ pub fn process_campaign(
         to: campaign.to,
         created_at: campaign.created_at,
         snapshotted_at: campaign.snapshotted_at,
-        pool: resolved_pool.clone(),
+        pool: (campaign.pool_address, resolved_pool.clone()).into(),
         specification: campaign.specification,
         rewards: processed_rewards,
         apr,

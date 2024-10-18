@@ -1,7 +1,8 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
-use metrom_resolver_client::ResolverClient;
-use serde::Deserialize;
+use alloy::primitives::Address;
+use metrom_resolver_client::{PoolToken, PoolWithTvl, PricedToken, ResolverClient, Token};
+use serde::{Deserialize, Serialize};
 
 use crate::{db::Db, subgraph::metrom::MetromSubgraphClient};
 
@@ -36,4 +37,70 @@ pub struct Config {
     pub api: ApiConfig,
     pub pools_mininum_usd_tvl: f64,
     pub chains: HashMap<i32, ChainConfig>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenWithAddress {
+    pub address: Address,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+}
+
+impl From<(Address, Token)> for TokenWithAddress {
+    fn from((address, token): (Address, Token)) -> Self {
+        TokenWithAddress {
+            address,
+            decimals: token.decimals,
+            symbol: token.symbol,
+            name: token.name,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PricedTokenWithAddress {
+    pub address: Address,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub usd_price: f64,
+}
+
+impl From<(Address, PricedToken)> for PricedTokenWithAddress {
+    fn from((address, token): (Address, PricedToken)) -> Self {
+        PricedTokenWithAddress {
+            address,
+            decimals: token.decimals,
+            symbol: token.symbol,
+            name: token.name,
+            usd_price: token.usd_price,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolWithTvlAndAddress {
+    pub address: Address,
+    pub amm: String,
+    pub token0: PoolToken,
+    pub token1: PoolToken,
+    pub usd_tvl: f64,
+    pub fee: Option<f64>,
+}
+
+impl From<(Address, PoolWithTvl)> for PoolWithTvlAndAddress {
+    fn from((address, pool): (Address, PoolWithTvl)) -> Self {
+        PoolWithTvlAndAddress {
+            address,
+            amm: pool.amm,
+            token0: pool.token0,
+            token1: pool.token1,
+            usd_tvl: pool.usd_tvl,
+            fee: pool.fee,
+        }
+    }
 }

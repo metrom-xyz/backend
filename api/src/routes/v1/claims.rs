@@ -14,7 +14,7 @@ use warp::{Rejection, Reply};
 use crate::{
     db::claims::Claim,
     routes::v1::error::{ApiError, GetClaimsError, GetReimbursementsError},
-    types::CallContext,
+    types::{CallContext, PricedTokenWithAddress},
 };
 
 #[derive(Deserialize)]
@@ -23,16 +23,6 @@ pub struct GetClaimsQuery {
     pub chain_id: Option<i32>,
     pub amm: Option<String>,
     pub pool: Option<Address>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PricedTokenWithAddress {
-    pub address: Address,
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-    pub usd_price: f64,
 }
 
 #[derive(Serialize)]
@@ -192,13 +182,7 @@ async fn process_claims(
         processed_claims.push(ProcessedClaim {
             chain_id: claim.chain_id,
             campaign_id: claim.campaign_id,
-            token: PricedTokenWithAddress {
-                address: claim.token_address,
-                decimals: resolved_token.decimals,
-                symbol: resolved_token.symbol,
-                name: resolved_token.name,
-                usd_price: resolved_token.usd_price,
-            },
+            token: (claim.token_address, resolved_token).into(),
             amount: claim.amount.into(),
             proof: claim.proof,
         });
