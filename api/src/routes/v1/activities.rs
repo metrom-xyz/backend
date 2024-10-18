@@ -6,14 +6,13 @@ use std::{
 use alloy::primitives::{Address, B256};
 use chrono::DateTime;
 use metrom_commons::subgraphs::SerdeU256;
-use metrom_resolver_client::Token;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
     routes::v1::error::{ApiError, GetActivitiesError},
     subgraph::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
-    types::CallContext,
+    types::{CallContext, TokenWithAddress},
 };
 
 const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
@@ -35,7 +34,7 @@ pub struct Transaction {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimReward {
-    pub token: Token,
+    pub token: TokenWithAddress,
     pub amount: SerdeU256,
     pub receiver: Address,
 }
@@ -173,7 +172,7 @@ pub async fn get_activities(
             },
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
-                    let token = resolved_tokens
+                    let resolved_token = resolved_tokens
                         .get(&claim_reward.token_address)
                         .ok_or(ApiError::GetActivities(
                             user,
@@ -183,7 +182,7 @@ pub async fn get_activities(
                         .clone();
 
                     ActivitiesPayload::ClaimReward(ClaimReward {
-                        token,
+                        token: (claim_reward.token_address, resolved_token).into(),
                         amount: claim_reward.amount.into(),
                         receiver: claim_reward.receiver,
                     })
