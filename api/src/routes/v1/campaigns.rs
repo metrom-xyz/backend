@@ -6,7 +6,7 @@ use alloy::primitives::{
     utils::{format_units, UnitsError},
     Address, B256, U256,
 };
-use chrono::{NaiveDateTime, Utc};
+use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::{subgraphs::SerdeU256, types::specification::Specification};
 use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolveError, ResolverClient};
@@ -50,10 +50,10 @@ pub struct ProcessedReward {
 pub struct ProcessedCampaign {
     pub chain_id: i32,
     pub id: B256,
-    pub from: NaiveDateTime,
-    pub to: NaiveDateTime,
-    pub created_at: NaiveDateTime,
-    pub snapshotted_at: Option<NaiveDateTime>,
+    pub from: i32,
+    pub to: i32,
+    pub created_at: i32,
+    pub snapshotted_at: Option<i32>,
     pub pool: PoolWithTvl,
     pub specification: Option<Specification>,
     pub rewards: Vec<ProcessedReward>,
@@ -269,9 +269,9 @@ pub enum ProcessCampaignError {
     #[error("Could not find resolved pool with address {0}")]
     NoResolvedPool(Address),
     #[error("Could not convert full duration {0} to U256")]
-    ConvertFullDuration(i64, #[source] ToUintError<U256>),
+    ConvertFullDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not convert full duration {0} to U256")]
-    ConvertRemainingDuration(i64, #[source] ToUintError<U256>),
+    ConvertRemainingDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not find resolved reward token with address {0}")]
     NoResolvedReward(Address),
     #[error("Could not humanize reward amount")]
@@ -289,18 +289,18 @@ pub fn process_campaign(
         .get(&campaign.pool_address)
         .ok_or(ProcessCampaignError::NoResolvedPool(campaign.pool_address))?;
 
-    let now = Utc::now().naive_utc();
-    let full_duration = (campaign.to - campaign.from).num_seconds();
+    let now = Utc::now().timestamp() as i32;
+    let full_duration = campaign.to - campaign.from;
     let full_duration: U256 = full_duration
         .try_into()
         .map_err(|err| ProcessCampaignError::ConvertFullDuration(full_duration, err))?;
     let remaining_duration = if now < campaign.from {
-        let remaining_duration = (campaign.to - campaign.from).num_seconds();
+        let remaining_duration = campaign.to - campaign.from;
         remaining_duration.try_into().map_err(|err| {
             ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
         })?
     } else if campaign.from <= now && now < campaign.to {
-        let remaining_duration = (campaign.to - now).num_seconds();
+        let remaining_duration = campaign.to - now;
         remaining_duration.try_into().map_err(|err| {
             ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
         })?

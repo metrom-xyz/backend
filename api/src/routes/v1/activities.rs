@@ -4,7 +4,7 @@ use std::{
 };
 
 use alloy::primitives::{Address, B256};
-use chrono::{DateTime, NaiveDateTime};
+use chrono::DateTime;
 use metrom_commons::subgraphs::SerdeU256;
 use metrom_resolver_client::Token;
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ pub struct Query {
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
     pub hash: B256,
-    pub timestamp: NaiveDateTime,
+    pub timestamp: i32,
 }
 
 #[derive(Serialize)]
@@ -169,7 +169,7 @@ pub async fn get_activities(
         activities.push(Activity {
             transaction: Transaction {
                 hash: raw_activities.transaction.hash,
-                timestamp: raw_activities.transaction.timestamp,
+                timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as i32,
             },
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {

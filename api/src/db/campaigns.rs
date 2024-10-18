@@ -1,7 +1,7 @@
 use std::collections::{hash_map::Entry, HashMap};
 
 use alloy::primitives::{Address, B256, U256};
-use chrono::{NaiveDateTime, Utc};
+use chrono::Utc;
 use metrom_commons::types::specification::Specification;
 use serde::Deserialize;
 use thiserror::Error;
@@ -29,10 +29,10 @@ pub struct Reward {
 pub struct Campaign {
     pub chain_id: i32,
     pub id: B256,
-    pub from: NaiveDateTime,
-    pub to: NaiveDateTime,
-    pub created_at: NaiveDateTime,
-    pub snapshotted_at: Option<NaiveDateTime>,
+    pub from: i32,
+    pub to: i32,
+    pub created_at: i32,
+    pub snapshotted_at: Option<i32>,
     pub pool_address: Address,
     pub rewards: Vec<Reward>,
     pub specification: Option<Specification>,
@@ -61,10 +61,10 @@ impl Db {
             SELECT 
                 c.chain_id,
                 c.id,
-                c.from,
-                c.to,
-                c.created_at,
-                c.snapshotted_at,
+                EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
+                EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
+                EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
+                EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                 c.pool_address,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
