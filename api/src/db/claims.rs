@@ -67,28 +67,25 @@ impl Db {
                 JOIN campaigns ca
                     ON cl.chain_id = ca.chain_id
                     AND cl.campaign_id = ca.id
-            WHERE cl.account = $1 "
+            WHERE cl.account = $1"
             .to_string();
 
         let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![(&user.0, Type::BYTEA)];
-        let mut fragments: Vec<String> = vec![];
 
         if let Some(chain_id) = chain_id.as_ref() {
             params.push((chain_id, Type::INT4));
-            fragments.push(format!("cl.chain_id = ${}", params.len()));
+            query.push_str(&format!(" AND cl.chain_id = ${}", params.len()));
         }
 
         if let Some(amm) = amm {
             params.push((amm, Type::VARCHAR));
-            fragments.push(format!("ca.amm = ${}", params.len()));
+            query.push_str(&format!(" AND ca.amm = ${}", params.len()));
         }
 
         if let Some(pool) = pool.as_ref() {
             params.push((&pool.0, Type::BYTEA));
-            fragments.push(format!("ca.pool_address = ${}", params.len()));
+            query.push_str(&format!(" AND ca.pool_address = ${}", params.len()));
         }
-
-        query.push_str(&fragments.join(" AND "));
 
         let connection = self.0.get().await.map_err(GetClaimsError::Connect)?;
         let rows = connection
