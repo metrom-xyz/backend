@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fmt::Debug, num::ParseIntError, time::Duration};
 
 use alloy::primitives::{map::HashSet, Address};
-use metrom_commons::clients::get_retryable_http_client;
+use metrom_commons::{clients::get_retryable_http_client, types::amm::Amm};
 use metrom_resolver_commons::{convert_map_keys_to_i32, convert_map_keys_to_string};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
@@ -33,7 +33,8 @@ pub struct PricedToken {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolWithTvl {
-    pub amm: String,
+    pub dex: String,
+    pub amm: Amm,
     pub tokens: Vec<PoolToken>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
@@ -259,12 +260,12 @@ impl ResolverClient {
     pub async fn get_pools_with_usd_tvl(
         &self,
         chain_id: i32,
-        amm: String,
+        dex: String,
     ) -> Result<HashMap<Address, PoolWithTvl>, ResolveError> {
         self.client
             .get(format!(
                 "{}/pools-with-usd-tvls/{}/{}",
-                self.base_url, chain_id, amm
+                self.base_url, chain_id, dex
             ))
             .send()
             .await

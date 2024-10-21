@@ -327,6 +327,7 @@ pub enum FetchAndProcessCampaignUpdatesInRangeError {
     Finalize(#[source] PeriodRewardPercentageError),
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn fetch_and_process_campaign_updates_in_range(
     chain_id: i32,
     campaign: ProcessableCampaign,

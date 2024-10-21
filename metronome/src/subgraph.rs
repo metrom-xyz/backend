@@ -120,6 +120,7 @@ pub enum SubgraphClientsError {
     StableSwap3Dex(String),
 }
 
+#[derive(Default)]
 pub struct AmmSubgraphClients {
     concentrated_liquidity_v3: Vec<Arc<ConcentratedLiquidityV3AmmSubgraphClient>>,
     stable_swap_2: Vec<Arc<StableSwap2AmmSubgraphClient>>,
@@ -127,14 +128,6 @@ pub struct AmmSubgraphClients {
 }
 
 impl AmmSubgraphClients {
-    pub fn new() -> Self {
-        Self {
-            concentrated_liquidity_v3: vec![],
-            stable_swap_2: vec![],
-            stable_swap_3: vec![],
-        }
-    }
-
     pub fn add(&mut self, dex: String, amm: Amm, url: String) -> Result<(), SubgraphClientError> {
         match amm {
             Amm::ConcentratedLiquidityV3 => self.concentrated_liquidity_v3.push(Arc::new(
@@ -157,7 +150,7 @@ impl AmmSubgraphClients {
         self.concentrated_liquidity_v3
             .iter()
             .find(|client| client.for_dex(&dex))
-            .map(|client| client.clone())
+            .cloned()
             .ok_or(SubgraphClientsError::ConcentratedLiquidityV3Dex(dex))
     }
 
@@ -168,7 +161,7 @@ impl AmmSubgraphClients {
         self.stable_swap_2
             .iter()
             .find(|client| client.for_dex(&dex))
-            .map(|client| client.clone())
+            .cloned()
             .ok_or(SubgraphClientsError::StableSwap2Dex(dex))
     }
 
@@ -179,7 +172,7 @@ impl AmmSubgraphClients {
         self.stable_swap_3
             .iter()
             .find(|client| client.for_dex(&dex))
-            .map(|client| client.clone())
+            .cloned()
             .ok_or(SubgraphClientsError::StableSwap3Dex(dex))
     }
 }

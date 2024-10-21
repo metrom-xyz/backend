@@ -1,6 +1,7 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use alloy::primitives::Address;
+use metrom_commons::types::amm::Amm;
 use metrom_resolver_client::{PoolToken, PoolWithTvl, PricedToken, ResolverClient, Token};
 use serde::{Deserialize, Serialize};
 
@@ -85,7 +86,8 @@ impl From<(Address, PricedToken)> for PricedTokenWithAddress {
 #[serde(rename_all = "camelCase")]
 pub struct PoolWithTvlAndAddress {
     pub address: Address,
-    pub amm: String,
+    pub dex: String,
+    pub amm: Amm,
     pub tokens: Vec<PoolToken>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
@@ -95,6 +97,7 @@ impl From<(Address, PoolWithTvl)> for PoolWithTvlAndAddress {
     fn from((address, pool): (Address, PoolWithTvl)) -> Self {
         PoolWithTvlAndAddress {
             address,
+            dex: pool.dex,
             amm: pool.amm,
             tokens: pool.tokens,
             usd_tvl: pool.usd_tvl,

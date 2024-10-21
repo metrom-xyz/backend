@@ -43,7 +43,7 @@ use crate::{
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn get_amm_subgraph_clients(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmSubgraphClients {
-    let mut amm_subgraph_clients = AmmSubgraphClients::new();
+    let mut amm_subgraph_clients = AmmSubgraphClients::default();
 
     for (dex, amm_configs) in dexes_config.into_iter() {
         for amm_config in amm_configs.into_iter() {
