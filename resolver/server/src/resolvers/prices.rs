@@ -8,13 +8,12 @@ use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::clients::{
     defillama::{DefiLlamaClient, FetchPricesError},
-    subgraph::SubgraphQueryError,
     GetRetryableRpcHttpClientError,
 };
 use moka::future::Cache;
 use thiserror::Error;
 
-use crate::subgraphs::amm::{AmmSubgraphClient, PricedPool};
+use crate::subgraphs::amms::{AmmSubgraphClient, AmmSubgraphClientError, PricedPool};
 
 #[derive(Error, Debug)]
 pub enum ResolveBaseTokenUsdPricesError {
@@ -25,19 +24,11 @@ pub enum ResolveBaseTokenUsdPricesError {
 }
 
 #[derive(Error, Debug)]
-pub enum ResolveQuotePricesError {
-    #[error("Could not find USD price for base token {0}")]
-    MissingBaseTokenUsdPrice(Address),
-}
-
-#[derive(Error, Debug)]
 pub enum ResolvePricesError {
     #[error("Could not fetch base token USD prices")]
     FetchBasePrices(#[source] ResolveBaseTokenUsdPricesError),
     #[error("Could not fetch priced pools fromo subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] SubgraphQueryError),
-    #[error("Could not resolve quote token USD prices")]
-    ResolveQuotePrices(ResolveQuotePricesError),
+    Subgraph(i32, #[source] AmmSubgraphClientError),
 }
 
 pub struct PricesResolver {
@@ -45,7 +36,7 @@ pub struct PricesResolver {
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
     defillama_client: Arc<DefiLlamaClient>,
-    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
     minimum_base_token_usd_liquidity: f64,
 }
 
@@ -55,7 +46,7 @@ impl PricesResolver {
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
-        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
         minimum_base_token_usd_liquidity: f64,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
@@ -111,36 +102,51 @@ impl PricesResolver {
         quote_token_addresses: Vec<Address>,
         base_token_usd_prices: HashMap<Address, f64>,
         priced_pools: Vec<PricedPool>,
-    ) -> Result<HashMap<Address, f64>, ResolveQuotePricesError> {
+    ) -> HashMap<Address, f64> {
         let mut quote_token_usd_prices = HashMap::new();
         for priced_pool in priced_pools.into_iter() {
-            let (base_token, quote_token) =
-                if quote_token_addresses.contains(&priced_pool.token0.address) {
-                    (priced_pool.token1, priced_pool.token0)
-                } else {
-                    (priced_pool.token0, priced_pool.token1)
-                };
+            let (aggregate_base_token_usd_tvl, valid_usd_tvl_measurements_count, quote_tokens) =
+                priced_pool
+                    .tokens
+                    .into_iter()
+                    .fold((0.0, 0usize, vec![]), |mut acc, token| {
+                        if let Some(base_token_usd_prices) =
+                            base_token_usd_prices.get(&token.address)
+                        {
+                            acc.0 += base_token_usd_prices * token.tvl;
+                            acc.1 += 1;
+                        } else if quote_token_addresses.contains(&token.address) {
+                            acc.2.push(token);
+                        }
 
-            let base_token_usd_price = base_token_usd_prices.get(&base_token.address).ok_or(
-                ResolveQuotePricesError::MissingBaseTokenUsdPrice(base_token.address),
-            )?;
-            let base_token_usd_liquidity = base_token.tvl * base_token_usd_price;
-            if base_token_usd_liquidity < self.minimum_base_token_usd_liquidity
-                || quote_token_usd_prices
-                    .get(&quote_token.address)
-                    .is_some_and(|(_, previous_base_token_usd_liquidity)| {
-                        previous_base_token_usd_liquidity >= &base_token_usd_liquidity
-                    })
-            {
+                        acc
+                    });
+
+            if aggregate_base_token_usd_tvl < self.minimum_base_token_usd_liquidity {
                 continue;
             }
 
-            let quote_token_usd_price = base_token_usd_price * base_token.price;
+            let average_base_token_usd_tvl =
+                aggregate_base_token_usd_tvl / valid_usd_tvl_measurements_count as f64;
 
-            quote_token_usd_prices.insert(
-                quote_token.address,
-                (quote_token_usd_price, base_token_usd_liquidity),
-            );
+            for quote_token in quote_tokens.into_iter() {
+                if quote_token_usd_prices
+                    .get(&quote_token.address)
+                    .is_some_and(|(_, previous_base_tokens_usd_liquidity)| {
+                        previous_base_tokens_usd_liquidity >= &aggregate_base_token_usd_tvl
+                    })
+                {
+                    continue;
+                }
+
+                quote_token_usd_prices.insert(
+                    quote_token.address,
+                    (
+                        average_base_token_usd_tvl / quote_token.tvl,
+                        aggregate_base_token_usd_tvl,
+                    ),
+                );
+            }
         }
 
         let mut resolved = HashMap::new();
@@ -149,7 +155,7 @@ impl PricesResolver {
             self.cache.insert(address, usd_price).await;
         }
 
-        Ok(resolved)
+        resolved
     }
 
     pub async fn resolve(
@@ -225,8 +231,7 @@ impl PricesResolver {
                 base_token_usd_prices,
                 priced_pools,
             )
-            .await
-            .map_err(ResolvePricesError::ResolveQuotePrices)?;
+            .await;
 
         resolved.extend(quote_token_prices.into_iter());
 

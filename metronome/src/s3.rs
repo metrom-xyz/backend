@@ -20,7 +20,7 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use crate::types::config::S3Config;
+use crate::types::S3Config;
 
 const MAX_SPECIFICATION_LENGTH: i64 = 5120; // 5 kibibytes
 const RPS: u32 = 5;

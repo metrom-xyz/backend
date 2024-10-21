@@ -2,7 +2,7 @@ use std::fmt::Debug;
 
 use alloy::primitives::{Address, FixedBytes, B256, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::specification::Specification;
+use metrom_commons::types::{amm::Amm, specification::Specification};
 use thiserror::Error;
 use tokio_postgres::types::Type;
 
@@ -14,7 +14,8 @@ pub struct IndexedCampaign {
     pub id: B256,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub amm: String,
+    pub dex: String,
+    pub amm: Amm,
     pub pool_address: Address,
     pub valid: bool,
     pub created_at: NaiveDateTime,
@@ -35,7 +36,8 @@ struct InsertCampaignsParams {
     pub ids: Vec<B256>,
     pub froms: Vec<NaiveDateTime>,
     pub tos: Vec<NaiveDateTime>,
-    pub amms: Vec<String>,
+    pub dexes: Vec<String>,
+    pub amms: Vec<Amm>,
     pub pool_addresses: Vec<FixedBytes<20>>,
     pub valids: Vec<bool>,
     pub created_ats: Vec<NaiveDateTime>,
@@ -122,6 +124,7 @@ impl Db {
                     ids: vec![],
                     froms: vec![],
                     tos: vec![],
+                    dexes: vec![],
                     amms: vec![],
                     pool_addresses: vec![],
                     valids: vec![],
@@ -147,6 +150,7 @@ impl Db {
                 acc.campaigns.ids.push(bundle.campaign.id);
                 acc.campaigns.froms.push(bundle.campaign.from);
                 acc.campaigns.tos.push(bundle.campaign.to);
+                acc.campaigns.dexes.push(bundle.campaign.dex);
                 acc.campaigns.amms.push(bundle.campaign.amm);
                 acc.campaigns
                     .pool_addresses
@@ -182,6 +186,7 @@ impl Db {
                     id,
                     \"from\",
                     \"to\",
+                    dex,
                     amm,
                     pool_address,
                     valid,
@@ -192,6 +197,7 @@ impl Db {
                     id,
                     \"from\",
                     \"to\",
+                    dex,
                     amm,
                     pool_address,
                     valid,
@@ -201,13 +207,15 @@ impl Db {
                     $3::TIMESTAMP[],
                     $4::TIMESTAMP[],
                     $5::VARCHAR[],
-                    $6::BYTEA[],
-                    $7::BOOLEAN[],
-                    $8::TIMESTAMP[]
+                    $6::VARCHAR[],
+                    $7::BYTEA[],
+                    $8::BOOLEAN[],
+                    $9::TIMESTAMP[]
                 ) AS t(
                     id,
                     \"from\",
                     \"to\",
+                    dex,
                     amm,
                     pool_address,
                     valid,
@@ -218,6 +226,7 @@ impl Db {
                     &params.campaigns.ids,
                     &params.campaigns.froms,
                     &params.campaigns.tos,
+                    &params.campaigns.dexes,
                     &params.campaigns.amms,
                     &params.campaigns.pool_addresses,
                     &params.campaigns.valids,

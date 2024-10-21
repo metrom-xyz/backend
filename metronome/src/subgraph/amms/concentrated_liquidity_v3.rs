@@ -5,48 +5,33 @@ use alloy::{
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    subgraphs::{amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
-    utils::{naive_date_time_to_u256, u256_to_naive_date_time, NaiveDateTimeFromU256Error},
+    clients::subgraph::{SubgraphClient, SubgraphClientError},
+    subgraphs::{
+        concentrated_liquidity_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes,
+        SerdeI256, SerdeU256,
+    },
+    utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use thiserror::Error;
 
 use crate::{
     db::campaigns::Position,
-    types::misc::{PoolUpdate, PoolUpdatePayload, PositionUpdate, TickUpdate},
+    subgraph::{
+        AmmSubgraphClient, ConcentratedLiquidityAmmSubgraphClient,
+        FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
+        FetchPoolUpdatesInRangeError,
+    },
+    types::{ConcentratedPoolUpdatePayload, PoolUpdate},
 };
 
-use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
-
-// pool by id query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Pool")]
-struct PoolById {
-    #[allow(unused)]
-    id: SerdeBytes,
-}
-
-#[derive(QueryVariables, Debug)]
-struct PoolByIdVariables {
-    pool: cynic::Id,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "amm-subgraph",
-    graphql_type = "Query",
-    variables = "PoolByIdVariables"
-)]
-struct PoolByIdQuery {
-    #[arguments(id: $pool)]
-    pool: Option<PoolById>,
-}
+use super::super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 // pool tick at block query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Pool")]
+#[cynic(
+    schema = "concentrated-liquidity-v3-amm-subgraph",
+    graphql_type = "Pool"
+)]
 struct PoolTickAtBlock {
     tick: SerdeI256,
 }
@@ -59,7 +44,7 @@ struct PoolTickAtBlockVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amm-subgraph",
+    schema = "concentrated-liquidity-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "PoolTickAtBlockVariables"
 )]
@@ -71,7 +56,10 @@ struct PoolTickAtBlockQuery {
 // initial campaign positions unrestricted query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Position")]
+#[cynic(
+    schema = "concentrated-liquidity-v3-amm-subgraph",
+    graphql_type = "Position"
+)]
 struct InitialCampaignPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -91,7 +79,7 @@ struct UnrestrictedInitialCampaignPositionsVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amm-subgraph",
+    schema = "concentrated-liquidity-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "UnrestrictedInitialCampaignPositionsVariables"
 )]
@@ -125,7 +113,7 @@ struct WhitelistedInitialCampaignPositionsVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amm-subgraph",
+    schema = "concentrated-liquidity-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "WhitelistedInitialCampaignPositionsVariables"
 )]
@@ -160,7 +148,7 @@ struct BlacklistedInitialCampaignPositionsVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amm-subgraph",
+    schema = "concentrated-liquidity-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "BlacklistedInitialCampaignPositionsVariables"
 )]
@@ -184,13 +172,19 @@ struct BlacklistedInitialCampaignPositionsQuery {
 // unrestricted pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Block")]
+#[cynic(
+    schema = "concentrated-liquidity-v3-amm-subgraph",
+    graphql_type = "Block"
+)]
 struct PoolEventBlock {
     timestamp: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Position")]
+#[cynic(
+    schema = "concentrated-liquidity-v3-amm-subgraph",
+    graphql_type = "Position"
+)]
 struct PoolEventPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -200,7 +194,10 @@ struct PoolEventPosition {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amm-subgraph", graphql_type = "Event")]
+#[cynic(
+    schema = "concentrated-liquidity-v3-amm-subgraph",
+    graphql_type = "Event"
+)]
 struct PoolEventInRange {
     id: SerdeBytes,
     block: PoolEventBlock,
@@ -220,7 +217,7 @@ struct UnrestrictedPoolEventsInRangeVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amm-subgraph",
+    schema = "concentrated-liquidity-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "UnrestrictedPoolEventsInRangeVariables"
 )]
@@ -252,7 +249,7 @@ struct WhitelistedPoolEventsInRangeVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amm-subgraph",
+    schema = "concentrated-liquidity-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "WhitelistedPoolEventsInRangeVariables"
 )]
@@ -285,7 +282,7 @@ struct BlacklistedPoolEventsInRangeVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amm-subgraph",
+    schema = "concentrated-liquidity-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "BlacklistedPoolEventsInRangeVariables"
 )]
@@ -304,84 +301,33 @@ struct BlacklistedPoolEventsInRangeQuery {
     events: Vec<PoolEventInRange>,
 }
 
-// errors
-
-#[derive(Error, Debug)]
-pub enum FetchPoolTickAtBlockError {
-    #[error("Could not convert block number {0} to i32")]
-    ConvertBlockNumber(U256),
-    #[error("An error occurred when executing the subgraph query")]
-    Query(#[source] SubgraphQueryError),
-    #[error("No pool with id {0} found")]
-    NoPool(String),
+pub struct ConcentratedLiquidityV3AmmSubgraphClient {
+    dex: String,
+    client: SubgraphClient,
 }
 
-#[derive(Error, Debug)]
-pub enum FetchInitialCampaignPositionsError {
-    #[error("Could not convert block number {0} to i32")]
-    ConvertBlockNumber(U256),
-    #[error("An error occurred when executing the subgraph query")]
-    Query(#[source] SubgraphQueryError),
-}
-
-#[derive(Error, Debug)]
-pub enum FetchPoolUpdatesInRangeError {
-    #[error("Invalid time range given: {0} comes before or is the same as {1}")]
-    InvalidRange(NaiveDateTime, NaiveDateTime),
-    #[error("An error occurred when executing the subgraph query")]
-    Query(#[source] SubgraphQueryError),
-    #[error("Error while converting update timestamp to date")]
-    ConvertTimestamp(#[source] NaiveDateTimeFromU256Error),
-    #[error("Uknown pool update encountered")]
-    UnknownUpdate,
-}
-
-pub struct AmmSubgraphClient(SubgraphClient);
-
-#[cfg_attr(test, mockall::automock)]
-impl AmmSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl + 'static>(url: U) -> Result<Self, SubgraphClientError> {
-        Ok(Self(SubgraphClient::new(
-            url,
-            SUBGRAPH_TIMEOUT,
-            SUBGRAPH_MAX_RPS,
-        )?))
+impl ConcentratedLiquidityV3AmmSubgraphClient {
+    pub fn new<U: reqwest::IntoUrl + 'static>(
+        dex: String,
+        url: U,
+    ) -> Result<Self, SubgraphClientError> {
+        Ok(Self {
+            dex,
+            client: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
+        })
     }
+}
 
-    pub async fn fetch_owns_pool(&self, pool: &Address) -> Result<bool, SubgraphQueryError> {
-        Ok(self
-            .0
-            .query(PoolByIdQuery::build(PoolByIdVariables {
-                pool: pool.encode_hex_with_prefix().into(),
-            }))
-            .await?
-            .pool
-            .is_some())
-    }
+#[async_trait::async_trait]
+impl AmmSubgraphClient for ConcentratedLiquidityV3AmmSubgraphClient {
+    type PoolUpdatePayload = ConcentratedPoolUpdatePayload;
 
-    pub async fn fetch_pool_tick_at_block(
-        &self,
-        pool: Address,
-        block_number: i64,
-    ) -> Result<I256, FetchPoolTickAtBlockError> {
-        let pool = pool.encode_hex_with_prefix();
-
-        Ok(self
-            .0
-            .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
-                block: block_number as i32,
-                pool: pool.clone().into(),
-            }))
-            .await
-            .map_err(FetchPoolTickAtBlockError::Query)?
-            .pool
-            .ok_or(FetchPoolTickAtBlockError::NoPool(pool))?
-            .tick
-            .0)
+    fn for_dex(&self, dex: &str) -> bool {
+        self.dex == dex
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn fetch_initial_campaign_positions<'a>(
+    async fn fetch_initial_campaign_positions<'a>(
         &self,
         block_number: i64,
         pool_address: Address,
@@ -406,7 +352,7 @@ impl AmmSubgraphClient {
         let mut positions = vec![];
         loop {
             let initial_positions = if let Some(ref whitelist) = whitelist {
-                self.0
+                self.client
                     .query(WhitelistedInitialCampaignPositionsQuery::build(
                         WhitelistedInitialCampaignPositionsVariables {
                             block: block_number as i32,
@@ -421,7 +367,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchInitialCampaignPositionsError::Query)?
                     .positions
             } else if let Some(ref blacklist) = blacklist {
-                self.0
+                self.client
                     .query(BlacklistedInitialCampaignPositionsQuery::build(
                         BlacklistedInitialCampaignPositionsVariables {
                             block: block_number as i32,
@@ -436,7 +382,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchInitialCampaignPositionsError::Query)?
                     .positions
             } else {
-                self.0
+                self.client
                     .query(UnrestrictedInitialCampaignPositionsQuery::build(
                         UnrestrictedInitialCampaignPositionsVariables {
                             block: block_number as i32,
@@ -461,10 +407,10 @@ impl AmmSubgraphClient {
                 positions.push(Position {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
-                    direct: false,
-                    lower_tick: initial_position.lower_tick.0,
-                    upper_tick: initial_position.upper_tick.0,
                     liquidity: initial_position.liquidity.0,
+                    direct: Some(false),
+                    lower_tick: Some(initial_position.lower_tick.0),
+                    upper_tick: Some(initial_position.upper_tick.0),
                 });
             }
 
@@ -476,15 +422,14 @@ impl AmmSubgraphClient {
         Ok(positions)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub async fn fetch_pool_updates_in_range(
+    async fn fetch_pool_updates_in_range(
         &self,
         pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
         whitelist: Option<Vec<Address>>,
         blacklist: Option<Vec<Address>>,
-    ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError> {
+    ) -> Result<Vec<PoolUpdate<ConcentratedPoolUpdatePayload>>, FetchPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
         }
@@ -501,7 +446,7 @@ impl AmmSubgraphClient {
         let mut updates = vec![];
         loop {
             let updates_in_range = if let Some(ref whitelist) = whitelist {
-                self.0
+                self.client
                     .query(WhitelistedPoolEventsInRangeQuery::build(
                         WhitelistedPoolEventsInRangeVariables {
                             from,
@@ -516,7 +461,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchPoolUpdatesInRangeError::Query)?
                     .events
             } else if let Some(ref blacklist) = blacklist {
-                self.0
+                self.client
                     .query(BlacklistedPoolEventsInRangeQuery::build(
                         BlacklistedPoolEventsInRangeVariables {
                             from,
@@ -531,7 +476,7 @@ impl AmmSubgraphClient {
                     .map_err(FetchPoolUpdatesInRangeError::Query)?
                     .events
             } else {
-                self.0
+                self.client
                     .query(UnrestrictedPoolEventsInRangeQuery::build(
                         UnrestrictedPoolEventsInRangeVariables {
                             from,
@@ -560,9 +505,7 @@ impl AmmSubgraphClient {
                 if let Some(new_tick) = update_in_range.new_tick {
                     updates.push(PoolUpdate {
                         timestamp,
-                        payload: PoolUpdatePayload::Tick(TickUpdate {
-                            new_tick: new_tick.0,
-                        }),
+                        payload: ConcentratedPoolUpdatePayload::Tick(new_tick.0),
                     });
                 } else if let (Some(liquidity_delta), Some(updated_position)) =
                     (update_in_range.liquidity_delta, update_in_range.position)
@@ -572,14 +515,14 @@ impl AmmSubgraphClient {
                     if !updated_position.direct {
                         updates.push(PoolUpdate {
                             timestamp,
-                            payload: PoolUpdatePayload::Position(PositionUpdate {
+                            payload: ConcentratedPoolUpdatePayload::Position {
                                 id: updated_position.id.0,
                                 owner: updated_position.owner.0,
                                 lower_tick: updated_position.lower_tick.0,
                                 upper_tick: updated_position.upper_tick.0,
                                 direct: false,
                                 delta: liquidity_delta.0,
-                            }),
+                            },
                         });
                     }
                 } else {
@@ -596,24 +539,33 @@ impl AmmSubgraphClient {
     }
 }
 
+#[async_trait::async_trait]
+impl ConcentratedLiquidityAmmSubgraphClient for ConcentratedLiquidityV3AmmSubgraphClient {
+    async fn fetch_pool_tick_at_block(
+        &self,
+        block_number: i64,
+        pool_address: Address,
+    ) -> Result<I256, FetchPoolTickAtBlockError> {
+        let pool = pool_address.encode_hex_with_prefix();
+
+        Ok(self
+            .client
+            .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
+                block: block_number as i32,
+                pool: pool.clone().into(),
+            }))
+            .await
+            .map_err(FetchPoolTickAtBlockError::Query)?
+            .pool
+            .ok_or(FetchPoolTickAtBlockError::NoPool(pool))?
+            .tick
+            .0)
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
-
-    #[test]
-    fn test_pool_by_id_query() {
-        let operation = PoolByIdQuery::build(PoolByIdVariables {
-            pool: "0x0000000000000000000000000000000000000001".into(),
-        });
-        assert_eq!(
-            operation.query,
-            "query PoolByIdQuery($pool: ID!) {\n  pool(id: $pool) {\n    id\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"pool\":\"0x0000000000000000000000000000000000000001\"}"
-        );
-    }
 
     #[test]
     fn test_pool_tick_at_block_query() {

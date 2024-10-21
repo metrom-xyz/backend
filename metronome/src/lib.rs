@@ -25,16 +25,15 @@ use metrom_commons::{
     cron_scheduler::CronScheduler,
 };
 use metrom_resolver_client::ResolverClient;
+use subgraph::AmmSubgraphClients;
 use tasks::{
     SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
 };
 use tokio::sync::Mutex;
 use tx_manager::TransactionsManager;
+use types::AmmConfig;
 
-use crate::{
-    subgraph::{AmmSubgraphClient, BlocksSubgraphClient},
-    types::config::Config,
-};
+use crate::{subgraph::BlocksSubgraphClient, types::Config};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{
@@ -43,18 +42,19 @@ use crate::{
 
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(5);
 
-fn get_amm_subgraph_clients(
-    config: HashMap<String, String>,
-) -> HashMap<String, Arc<AmmSubgraphClient>> {
-    let mut amm_subgraph_clients = HashMap::with_capacity(config.len());
+fn get_amm_subgraph_clients(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmSubgraphClients {
+    let mut amm_subgraph_clients = AmmSubgraphClients::new();
 
-    for (amm, url) in config.into_iter() {
-        let client = AmmSubgraphClient::new(url.clone())
-            .map(Arc::new)
-            .unwrap_or_else(|_| {
-                panic!("Could not build AMM subgraph client for {amm} with URL {url}")
+    for (dex, amm_configs) in dexes_config.into_iter() {
+        for amm_config in amm_configs.into_iter() {
+            let amm = amm_config.amm;
+            let url = amm_config.subgraph_url;
+            amm_subgraph_clients.add(dex.clone(), amm, url.clone()).unwrap_or_else(|_| {
+                panic!(
+                    "Could not build AMM subgraph client for dex {dex} using AMM {amm} with URL {url}"
+                )
             });
-        amm_subgraph_clients.insert(amm, client);
+        }
     }
 
     amm_subgraph_clients
@@ -64,7 +64,7 @@ pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
-    let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(config.metronome.subgraphs.amms));
+    let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(config.dexes));
 
     let data_manager_client =
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
@@ -83,29 +83,28 @@ pub async fn start() {
 
     let s3 = Arc::new(S3Client::new(config.s3));
 
-    let rpc_client = get_retryable_http_rpc_client(config.metronome.rpc_url.clone())
+    let rpc_client = get_retryable_http_rpc_client(config.rpc_url.clone())
         .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
     let rpc_provider = ProviderBuilder::new().on_client(rpc_client);
 
     let metrom_contract = Arc::new(Metrom::new(
-        config.metronome.metrom_contract_address,
+        config.metrom_contract_address,
         rpc_provider.clone(),
     ));
 
     let multicall_contract = Arc::new(Multicall3::new(
-        config.metronome.whitelisted_rewards.multicall_address,
+        config.whitelisted_rewards.multicall_address,
         rpc_provider.clone(),
     ));
 
-    let rpc_client = get_retryable_http_rpc_client(config.metronome.rpc_url)
+    let rpc_client = get_retryable_http_rpc_client(config.rpc_url)
         .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
     let updater_provider = ProviderBuilder::new()
         .filler(GasFiller)
-        .filler(ChainIdFiller::new(Some(config.metronome.chain_id as u64)))
+        .filler(ChainIdFiller::new(Some(config.chain_id as u64)))
         .on_client(rpc_client);
 
     let updater_wallet = config
-        .metronome
         .transactions_manager
         .updater_private_key
         .parse::<PrivateKeySigner>()
@@ -116,48 +115,40 @@ pub async fn start() {
         NetworkWallet::<Ethereum>::default_signer_address(&updater_wallet)
     );
 
-    let blocks_subgraph_client = BlocksSubgraphClient::new(config.metronome.subgraphs.blocks)
+    let blocks_subgraph_client = BlocksSubgraphClient::new(config.subgraphs.blocks)
         .map(Arc::new)
         .expect("Could not build blocks subgraph client");
 
-    let metrom_subgraph_client = MetromSubgraphClient::new(config.metronome.subgraphs.metrom)
+    let metrom_subgraph_client = MetromSubgraphClient::new(config.subgraphs.metrom)
         .map(Arc::new)
         .expect("Could not build Metrom subgraph client");
 
     let mut tasks = FuturesUnordered::new();
 
     let tx_manager = Arc::new(TransactionsManager::new(
-        config.metronome.chain_id,
+        config.chain_id,
         db.clone(),
         updater_provider,
         updater_wallet,
         metrom_contract.clone(),
+        config.transactions_manager.force_legacy.unwrap_or(false),
         config
-            .metronome
-            .transactions_manager
-            .force_legacy
-            .unwrap_or(false),
-        config
-            .metronome
             .transactions_manager
             .max_campaign_updates_per_transaction,
-        config
-            .metronome
-            .transactions_manager
-            .min_resubmission_time_seconds,
-        config.metronome.transactions_manager.min_confirmations,
+        config.transactions_manager.min_resubmission_time_seconds,
+        config.transactions_manager.min_confirmations,
     ));
     tasks.push(
         tx_manager
             .clone()
-            .start_background_checker(config.metronome.transactions_manager.refresh_schedule)
+            .start_background_checker(config.transactions_manager.refresh_schedule)
             .expect("Could not start tx manager background checker"),
     );
 
     let snapshot_campaigns_task = CronScheduler::new(
-        config.metronome.snapshot_schedule,
+        config.snapshot_schedule,
         Arc::new(SnapshotCampaignsParams {
-            chain_id: config.metronome.chain_id,
+            chain_id: config.chain_id,
             db: db.clone(),
             data_manager_client: data_manager_client.clone(),
             tx_manager: tx_manager.clone(),
@@ -181,13 +172,13 @@ pub async fn start() {
 
     tasks.push(
         CronScheduler::start(
-            config.metronome.update_schedule,
+            config.update_schedule,
             UpdateCampaignsParams {
-                chain_id: config.metronome.chain_id,
+                chain_id: config.chain_id,
                 db: db.clone(),
                 s3: s3.clone(),
                 data_manager_client: data_manager_client.clone(),
-                reorg_offset: config.metronome.reorg_offset,
+                reorg_offset: config.reorg_offset,
                 blocks_subgraph_client: blocks_subgraph_client.clone(),
                 metrom_subgraph_client: metrom_subgraph_client.clone(),
                 amm_subgraph_clients: amm_subgraph_clients.clone(),
@@ -210,13 +201,13 @@ pub async fn start() {
 
     tasks.push(
         CronScheduler::start(
-            config.metronome.whitelisted_rewards.update_schedule,
+            config.whitelisted_rewards.update_schedule,
             UpdateWhitelistedRewardTokenRatesParams {
-                chain_id: config.metronome.chain_id,
+                chain_id: config.chain_id,
                 multicall_contract,
                 metrom_contract: metrom_contract.clone(),
                 tx_manager: tx_manager.clone(),
-                whitelisted_reward_tokens: Arc::new(config.metronome.whitelisted_rewards.tokens),
+                whitelisted_reward_tokens: Arc::new(config.whitelisted_rewards.tokens),
                 resolver: resolver_client,
             },
             |_, params| {

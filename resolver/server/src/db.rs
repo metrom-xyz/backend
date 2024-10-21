@@ -20,6 +20,8 @@ pub enum ReadDbError {
 pub enum WriteDbError {
     #[error("Could not get database connection")]
     Connect(#[source] deadpool_postgres::PoolError),
+    #[error("Could not initiate database transaction")]
+    Transaction(#[source] tokio_postgres::Error),
     #[error("Could not write to the database")]
     Write(#[source] tokio_postgres::Error),
 }

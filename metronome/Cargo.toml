@@ -12,6 +12,7 @@ alloy = { version = "0.4.2", features = [
     "signer-local",
     "postgres",
 ] }
+async-trait = "0.1.83"
 aws-config = "1.5.1"
 aws-credential-types = { version = "1.2.0", features = [
     "hardcoded-credentials",

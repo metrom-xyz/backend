@@ -5,13 +5,13 @@ use alloy::primitives::{
     Address,
 };
 use futures::{stream::FuturesUnordered, StreamExt};
+use metrom_resolver_commons::convert_map_keys_to_i32;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
 use crate::{
     errors::{ApiError, PostResolveTokensError},
     types::CallContext,
-    utils::convert_map_keys_to_i32,
 };
 
 #[derive(Serialize, Clone, Debug)]

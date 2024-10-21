@@ -5,8 +5,14 @@ use alloy::{
     primitives::{Address, Bytes, B256, I256, U256},
 };
 
-#[cynic::schema("amm-subgraph")]
-pub mod amm_subgraph_schema {}
+#[cynic::schema("concentrated-liquidity-v3-amm-subgraph")]
+pub mod concentrated_liquidity_v3_amm_subgraph_schema {}
+
+#[cynic::schema("stable-swap-2-amm-subgraph")]
+pub mod stable_swap_2_amm_subgraph_schema {}
+
+#[cynic::schema("stable-swap-3-amm-subgraph")]
+pub mod stable_swap_3_amm_subgraph_schema {}
 
 #[cynic::schema("blocks-subgraph")]
 pub mod blocks_subgraph_schema {}
@@ -137,6 +143,8 @@ macro_rules! impl_subgraph_scalars {
     };
 }
 
-impl_subgraph_scalars!(amm_subgraph_schema);
+impl_subgraph_scalars!(concentrated_liquidity_v3_amm_subgraph_schema);
+impl_subgraph_scalars!(stable_swap_2_amm_subgraph_schema);
+impl_subgraph_scalars!(stable_swap_3_amm_subgraph_schema);
 impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);

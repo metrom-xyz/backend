@@ -18,18 +18,10 @@ use metrom_commons::{
         Multicall3Client,
     },
 };
-use serde::Serialize;
+use metrom_resolver_commons::Token;
 use thiserror::Error;
 
 use crate::db::{Db, ReadDbError, WriteDbError};
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct Token {
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-}
 
 #[derive(Error, Debug)]
 pub enum ResolveTokensError {

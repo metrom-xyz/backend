@@ -86,8 +86,7 @@ impl From<(Address, PricedToken)> for PricedTokenWithAddress {
 pub struct PoolWithTvlAndAddress {
     pub address: Address,
     pub amm: String,
-    pub token0: PoolToken,
-    pub token1: PoolToken,
+    pub tokens: Vec<PoolToken>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
 }
@@ -97,8 +96,7 @@ impl From<(Address, PoolWithTvl)> for PoolWithTvlAndAddress {
         PoolWithTvlAndAddress {
             address,
             amm: pool.amm,
-            token0: pool.token0,
-            token1: pool.token1,
+            tokens: pool.tokens,
             usd_tvl: pool.usd_tvl,
             fee: pool.fee,
         }

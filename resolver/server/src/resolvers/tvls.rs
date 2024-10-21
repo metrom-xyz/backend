@@ -10,7 +10,7 @@ use metrom_commons::clients::{subgraph::SubgraphQueryError, GetRetryableRpcHttpC
 use moka::future::Cache;
 use thiserror::Error;
 
-use crate::subgraphs::amm::AmmSubgraphClient;
+use crate::subgraphs::amms::AmmSubgraphClient;
 
 use super::prices::{PricesResolver, ResolveBaseTokenUsdPricesError};
 
@@ -25,14 +25,14 @@ pub enum ResolveTvlsError {
 pub struct TvlsResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
-    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
 }
 
 impl TvlsResolver {
     pub fn new(
         chain_id: i32,
         cache_ttl: Duration,
-        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
             chain_id,
@@ -89,33 +89,30 @@ impl TvlsResolver {
             .map_err(|err| ResolveTvlsError::ResolvePrices(self.chain_id, err))?;
 
         for priced_pool in priced_pools.iter() {
-            let token0_usd_price = base_token_usd_prices.get(&priced_pool.token0.address);
-            let token1_usd_price = base_token_usd_prices.get(&priced_pool.token1.address);
+            let token_usd_tvls: Vec<Option<f64>> = priced_pool
+                .tokens
+                .iter()
+                .map(|token| {
+                    base_token_usd_prices
+                        .get(&token.address)
+                        .map(|usd_price| usd_price * token.tvl)
+                })
+                .collect();
 
-            let tvl = match (token0_usd_price, token1_usd_price) {
-                (None, None) => {
-                    // a price could not be determined for both tokens in the pool, skip
-                    continue;
-                }
-                (Some(token0_usd_price), Some(token1_usd_price)) => {
-                    // both tokens in the pool are base tokens: sum the usd amounts
-                    (priced_pool.token0.tvl * token0_usd_price)
-                        + (priced_pool.token1.tvl * token1_usd_price)
-                }
-                (Some(token0_usd_price), None) => {
-                    // in this case only the token 0 is a base token: calculate its usd
-                    // value and duplicate it
-                    (priced_pool.token0.tvl * token0_usd_price) * 2.0
-                }
-                (None, Some(token1_usd_price)) => {
-                    // in this case only the token 1 is a base token: calculate its usd
-                    // value and duplicate it
-                    (priced_pool.token1.tvl * token1_usd_price) * 2.0
-                }
-            };
+            // in the following code we calculate the average USD TVL of one token in the pool and multiply it by the
+            // amount of tokens in the pool if no valid TVL measurement was found (i.e. no base token is in the pool, we just skip)
+            let valid_usd_tvl_measurements_count = token_usd_tvls.iter().filter_map(|&x| x).count();
+            if valid_usd_tvl_measurements_count == 0 {
+                continue;
+            }
 
-            resolved.insert(priced_pool.address, tvl);
-            self.cache.insert(priced_pool.address, tvl).await;
+            let total_usd_tvl: f64 = token_usd_tvls.iter().filter_map(|&x| x).sum();
+            let average_token_usd_tvl = total_usd_tvl / valid_usd_tvl_measurements_count as f64;
+
+            let usd_tvl = average_token_usd_tvl * priced_pool.tokens.len() as f64;
+
+            resolved.insert(priced_pool.address, usd_tvl);
+            self.cache.insert(priced_pool.address, usd_tvl).await;
         }
 
         Ok((self.chain_id, resolved))

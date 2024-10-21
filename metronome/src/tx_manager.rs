@@ -27,7 +27,7 @@ use crate::{
         transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
         ReadDbError, WriteDbError,
     },
-    types::misc::MetromUpdaterProvider,
+    types::MetromUpdaterProvider,
 };
 
 #[cfg_attr(test, mockall_double::double)]

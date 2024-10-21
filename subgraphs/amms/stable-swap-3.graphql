@@ -73,10 +73,7 @@ type Event {
   logIndex: BigInt!
   pool: Pool!
   liquidityDelta: BigInt
-  token0TvlDelta: BigDecimal
-  token1TvlDelta: BigDecimal
   position: Position
-  newTick: BigInt
 }
 
 input Event_filter {
@@ -158,22 +155,6 @@ input Event_filter {
   liquidityDelta_lte: BigInt
   liquidityDelta_in: [BigInt!]
   liquidityDelta_not_in: [BigInt!]
-  token0TvlDelta: BigDecimal
-  token0TvlDelta_not: BigDecimal
-  token0TvlDelta_gt: BigDecimal
-  token0TvlDelta_lt: BigDecimal
-  token0TvlDelta_gte: BigDecimal
-  token0TvlDelta_lte: BigDecimal
-  token0TvlDelta_in: [BigDecimal!]
-  token0TvlDelta_not_in: [BigDecimal!]
-  token1TvlDelta: BigDecimal
-  token1TvlDelta_not: BigDecimal
-  token1TvlDelta_gt: BigDecimal
-  token1TvlDelta_lt: BigDecimal
-  token1TvlDelta_gte: BigDecimal
-  token1TvlDelta_lte: BigDecimal
-  token1TvlDelta_in: [BigDecimal!]
-  token1TvlDelta_not_in: [BigDecimal!]
   position: String
   position_not: String
   position_gt: String
@@ -195,14 +176,6 @@ input Event_filter {
   position_not_ends_with: String
   position_not_ends_with_nocase: String
   position_: Position_filter
-  newTick: BigInt
-  newTick_not: BigInt
-  newTick_gt: BigInt
-  newTick_lt: BigInt
-  newTick_gte: BigInt
-  newTick_lte: BigInt
-  newTick_in: [BigInt!]
-  newTick_not_in: [BigInt!]
   """
   Filter for the block changed event.
   """
@@ -221,84 +194,16 @@ enum Event_orderBy {
   logIndex
   pool
   pool__id
+  pool__liquidity
   pool__token0Tvl
   pool__token1Tvl
-  pool__token0Price
-  pool__token1Price
-  pool__tick
+  pool__token2Tvl
   pool__fee
   liquidityDelta
-  token0TvlDelta
-  token1TvlDelta
   position
   position__id
   position__owner
-  position__lowerTick
-  position__upperTick
   position__liquidity
-  position__token0Tvl
-  position__token1Tvl
-  position__direct
-  newTick
-}
-
-type IndexedBlock {
-  id: Bytes!
-  hash: Bytes!
-  number: BigInt!
-  timestamp: BigInt!
-}
-
-input IndexedBlock_filter {
-  id: Bytes
-  id_not: Bytes
-  id_gt: Bytes
-  id_lt: Bytes
-  id_gte: Bytes
-  id_lte: Bytes
-  id_in: [Bytes!]
-  id_not_in: [Bytes!]
-  id_contains: Bytes
-  id_not_contains: Bytes
-  hash: Bytes
-  hash_not: Bytes
-  hash_gt: Bytes
-  hash_lt: Bytes
-  hash_gte: Bytes
-  hash_lte: Bytes
-  hash_in: [Bytes!]
-  hash_not_in: [Bytes!]
-  hash_contains: Bytes
-  hash_not_contains: Bytes
-  number: BigInt
-  number_not: BigInt
-  number_gt: BigInt
-  number_lt: BigInt
-  number_gte: BigInt
-  number_lte: BigInt
-  number_in: [BigInt!]
-  number_not_in: [BigInt!]
-  timestamp: BigInt
-  timestamp_not: BigInt
-  timestamp_gt: BigInt
-  timestamp_lt: BigInt
-  timestamp_gte: BigInt
-  timestamp_lte: BigInt
-  timestamp_in: [BigInt!]
-  timestamp_not_in: [BigInt!]
-  """
-  Filter for the block changed event.
-  """
-  _change_block: BlockChangedFilter
-  and: [IndexedBlock_filter]
-  or: [IndexedBlock_filter]
-}
-
-enum IndexedBlock_orderBy {
-  id
-  hash
-  number
-  timestamp
 }
 
 """
@@ -317,13 +222,13 @@ enum OrderDirection {
 
 type Pool {
   id: Bytes!
+  liquidity: BigInt!
   token0: Token!
   token1: Token!
+  token2: Token!
   token0Tvl: BigDecimal!
   token1Tvl: BigDecimal!
-  token0Price: BigDecimal!
-  token1Price: BigDecimal!
-  tick: BigInt!
+  token2Tvl: BigDecimal!
   fee: BigInt!
   positions(
     skip: Int = 0
@@ -352,6 +257,14 @@ input Pool_filter {
   id_not_in: [Bytes!]
   id_contains: Bytes
   id_not_contains: Bytes
+  liquidity: BigInt
+  liquidity_not: BigInt
+  liquidity_gt: BigInt
+  liquidity_lt: BigInt
+  liquidity_gte: BigInt
+  liquidity_lte: BigInt
+  liquidity_in: [BigInt!]
+  liquidity_not_in: [BigInt!]
   token0: String
   token0_not: String
   token0_gt: String
@@ -394,6 +307,27 @@ input Pool_filter {
   token1_not_ends_with: String
   token1_not_ends_with_nocase: String
   token1_: Token_filter
+  token2: String
+  token2_not: String
+  token2_gt: String
+  token2_lt: String
+  token2_gte: String
+  token2_lte: String
+  token2_in: [String!]
+  token2_not_in: [String!]
+  token2_contains: String
+  token2_contains_nocase: String
+  token2_not_contains: String
+  token2_not_contains_nocase: String
+  token2_starts_with: String
+  token2_starts_with_nocase: String
+  token2_not_starts_with: String
+  token2_not_starts_with_nocase: String
+  token2_ends_with: String
+  token2_ends_with_nocase: String
+  token2_not_ends_with: String
+  token2_not_ends_with_nocase: String
+  token2_: Token_filter
   token0Tvl: BigDecimal
   token0Tvl_not: BigDecimal
   token0Tvl_gt: BigDecimal
@@ -410,30 +344,14 @@ input Pool_filter {
   token1Tvl_lte: BigDecimal
   token1Tvl_in: [BigDecimal!]
   token1Tvl_not_in: [BigDecimal!]
-  token0Price: BigDecimal
-  token0Price_not: BigDecimal
-  token0Price_gt: BigDecimal
-  token0Price_lt: BigDecimal
-  token0Price_gte: BigDecimal
-  token0Price_lte: BigDecimal
-  token0Price_in: [BigDecimal!]
-  token0Price_not_in: [BigDecimal!]
-  token1Price: BigDecimal
-  token1Price_not: BigDecimal
-  token1Price_gt: BigDecimal
-  token1Price_lt: BigDecimal
-  token1Price_gte: BigDecimal
-  token1Price_lte: BigDecimal
-  token1Price_in: [BigDecimal!]
-  token1Price_not_in: [BigDecimal!]
-  tick: BigInt
-  tick_not: BigInt
-  tick_gt: BigInt
-  tick_lt: BigInt
-  tick_gte: BigInt
-  tick_lte: BigInt
-  tick_in: [BigInt!]
-  tick_not_in: [BigInt!]
+  token2Tvl: BigDecimal
+  token2Tvl_not: BigDecimal
+  token2Tvl_gt: BigDecimal
+  token2Tvl_lt: BigDecimal
+  token2Tvl_gte: BigDecimal
+  token2Tvl_lte: BigDecimal
+  token2Tvl_in: [BigDecimal!]
+  token2Tvl_not_in: [BigDecimal!]
   fee: BigInt
   fee_not: BigInt
   fee_gt: BigInt
@@ -454,6 +372,7 @@ input Pool_filter {
 
 enum Pool_orderBy {
   id
+  liquidity
   token0
   token0__id
   token0__name
@@ -464,11 +383,14 @@ enum Pool_orderBy {
   token1__name
   token1__symbol
   token1__decimals
+  token2
+  token2__id
+  token2__name
+  token2__symbol
+  token2__decimals
   token0Tvl
   token1Tvl
-  token0Price
-  token1Price
-  tick
+  token2Tvl
   fee
   positions
   events
@@ -477,12 +399,7 @@ enum Pool_orderBy {
 type Position {
   id: Bytes!
   owner: Bytes!
-  lowerTick: BigInt!
-  upperTick: BigInt!
   liquidity: BigInt!
-  token0Tvl: BigDecimal!
-  token1Tvl: BigDecimal!
-  direct: Boolean!
   pool: Pool!
   events(
     skip: Int = 0
@@ -514,22 +431,6 @@ input Position_filter {
   owner_not_in: [Bytes!]
   owner_contains: Bytes
   owner_not_contains: Bytes
-  lowerTick: BigInt
-  lowerTick_not: BigInt
-  lowerTick_gt: BigInt
-  lowerTick_lt: BigInt
-  lowerTick_gte: BigInt
-  lowerTick_lte: BigInt
-  lowerTick_in: [BigInt!]
-  lowerTick_not_in: [BigInt!]
-  upperTick: BigInt
-  upperTick_not: BigInt
-  upperTick_gt: BigInt
-  upperTick_lt: BigInt
-  upperTick_gte: BigInt
-  upperTick_lte: BigInt
-  upperTick_in: [BigInt!]
-  upperTick_not_in: [BigInt!]
   liquidity: BigInt
   liquidity_not: BigInt
   liquidity_gt: BigInt
@@ -538,26 +439,6 @@ input Position_filter {
   liquidity_lte: BigInt
   liquidity_in: [BigInt!]
   liquidity_not_in: [BigInt!]
-  token0Tvl: BigDecimal
-  token0Tvl_not: BigDecimal
-  token0Tvl_gt: BigDecimal
-  token0Tvl_lt: BigDecimal
-  token0Tvl_gte: BigDecimal
-  token0Tvl_lte: BigDecimal
-  token0Tvl_in: [BigDecimal!]
-  token0Tvl_not_in: [BigDecimal!]
-  token1Tvl: BigDecimal
-  token1Tvl_not: BigDecimal
-  token1Tvl_gt: BigDecimal
-  token1Tvl_lt: BigDecimal
-  token1Tvl_gte: BigDecimal
-  token1Tvl_lte: BigDecimal
-  token1Tvl_in: [BigDecimal!]
-  token1Tvl_not_in: [BigDecimal!]
-  direct: Boolean
-  direct_not: Boolean
-  direct_in: [Boolean!]
-  direct_not_in: [Boolean!]
   pool: String
   pool_not: String
   pool_gt: String
@@ -591,50 +472,18 @@ input Position_filter {
 enum Position_orderBy {
   id
   owner
-  lowerTick
-  upperTick
   liquidity
-  token0Tvl
-  token1Tvl
-  direct
   pool
   pool__id
+  pool__liquidity
   pool__token0Tvl
   pool__token1Tvl
-  pool__token0Price
-  pool__token1Price
-  pool__tick
+  pool__token2Tvl
   pool__fee
   events
 }
 
 type Query {
-  indexedBlock(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): IndexedBlock
-  indexedBlocks(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: IndexedBlock_orderBy
-    orderDirection: OrderDirection
-    where: IndexedBlock_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [IndexedBlock!]!
   token(
     id: ID!
     """
@@ -661,6 +510,32 @@ type Query {
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
   ): [Token!]!
+  block(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Block
+  blocks(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Block_orderBy
+    orderDirection: OrderDirection
+    where: Block_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Block!]!
   pool(
     id: ID!
     """
@@ -713,32 +588,6 @@ type Query {
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
   ): [Position!]!
-  block(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): Block
-  blocks(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Block_orderBy
-    orderDirection: OrderDirection
-    where: Block_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [Block!]!
   event(
     id: ID!
     """
@@ -772,32 +621,6 @@ type Query {
 }
 
 type Subscription {
-  indexedBlock(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): IndexedBlock
-  indexedBlocks(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: IndexedBlock_orderBy
-    orderDirection: OrderDirection
-    where: IndexedBlock_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [IndexedBlock!]!
   token(
     id: ID!
     """
@@ -824,6 +647,32 @@ type Subscription {
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
   ): [Token!]!
+  block(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Block
+  blocks(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Block_orderBy
+    orderDirection: OrderDirection
+    where: Block_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Block!]!
   pool(
     id: ID!
     """
@@ -876,32 +725,6 @@ type Subscription {
     """
     subgraphError: _SubgraphErrorPolicy_! = deny
   ): [Position!]!
-  block(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): Block
-  blocks(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Block_orderBy
-    orderDirection: OrderDirection
-    where: Block_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [Block!]!
   event(
     id: ID!
     """

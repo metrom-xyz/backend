@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use alloy::primitives::B256;
-use metrom_commons::types::specification::Specification;
+use metrom_commons::types::{amm::Amm, specification::Specification};
 use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 
@@ -9,7 +9,7 @@ use crate::{
     db::indexing::{IndexedCampaign, IndexedReward, IndexingBundle},
     s3::FetchSpecificationError,
     specification::{SpecificationExt, ValidateRawCampaignSpecificationError},
-    types::misc::IndexedSubgraphCampaign,
+    subgraph::IndexedSubgraphCampaign,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -23,11 +23,11 @@ pub async fn validate(
     data_manager_client: Arc<DataManagerClient>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexingBundle {
-    let amm = match resolver
+    let (dex, amm) = match resolver
         .resolve_pool_without_tvl(chain_id, indexed_campaign.pool_address)
         .await
     {
-        Ok(resolved_pool) => resolved_pool.amm,
+        Ok(resolved_pool) => (resolved_pool.dex, resolved_pool.amm),
         Err(err) => {
             tracing::error!(
                 "Could not resolve pool to determine whether it's valid for campaign with id {}, marking the campaign as invalid: {:?}",
@@ -77,6 +77,7 @@ pub async fn validate(
             id: indexed_campaign.id,
             from: indexed_campaign.from,
             to: indexed_campaign.to,
+            dex,
             amm,
             pool_address: indexed_campaign.pool_address,
             valid: true,
@@ -119,7 +120,8 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
             id: campaign.id,
             from: campaign.from,
             to: campaign.to,
-            amm: "n/a".into(),
+            dex: "n/a".into(),
+            amm: Amm::ConcentratedLiquidityV3, // just a placeholder value
             pool_address: campaign.pool_address,
             valid: false,
             created_at: campaign.created_at,
