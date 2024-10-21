@@ -1,4 +1,5 @@
-use alloy::primitives::{ruint::FromUintError, B256, U256};
+use alloy::primitives::{ruint::FromUintError, Address, B256, U256};
+use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
@@ -9,7 +10,6 @@ use metrom_commons::{
 use thiserror::Error;
 
 use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
-use crate::types::misc::{IndexedSubgraphCampaign, IndexedSubgraphReward};
 
 // metrom deployment tx query structs
 
@@ -98,6 +98,23 @@ struct NewCampaignsInRangeQuery {
         }
     )]
     campaigns: Vec<NewCampaign>,
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexedSubgraphReward {
+    pub token: Address,
+    pub amount: U256,
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexedSubgraphCampaign {
+    pub id: B256,
+    pub created_at: NaiveDateTime,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub specification: B256,
+    pub pool_address: Address,
+    pub rewards: Vec<IndexedSubgraphReward>,
 }
 
 #[derive(Error, Debug)]

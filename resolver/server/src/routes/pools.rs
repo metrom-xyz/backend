@@ -5,25 +5,14 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
-use serde::{Deserialize, Serialize};
+use metrom_resolver_commons::{convert_map_keys_to_i32, PoolWithTvl};
+use serde::Deserialize;
 use warp::{Rejection, Reply};
 
 use crate::{
     errors::{ApiError, GetAllPoolsWithTvlsError, PostResolvePoolsError},
-    resolvers::pools::PoolToken,
     types::CallContext,
-    utils::convert_map_keys_to_i32,
 };
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct PoolWithTvl {
-    pub amm: String,
-    pub token0: PoolToken,
-    pub token1: PoolToken,
-    pub fee: Option<f64>,
-    pub usd_tvl: Option<f64>,
-}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,9 +103,9 @@ pub async fn resolve(
                     pools_with_tvl.entry(chain_id).or_default().insert(
                         address,
                         PoolWithTvl {
+                            dex: pool.dex,
                             amm: pool.amm,
-                            token0: pool.token0,
-                            token1: pool.token1,
+                            tokens: pool.tokens,
                             fee: pool.fee,
                             usd_tvl,
                         },
@@ -132,7 +121,7 @@ pub async fn resolve(
 pub async fn get_all_with_usd_tvls(
     call_context: Arc<CallContext>,
     chain_id: i32,
-    amm: String,
+    dex: String,
 ) -> Result<impl Reply, Rejection> {
     let chain_context =
         call_context
@@ -145,7 +134,7 @@ pub async fn get_all_with_usd_tvls(
         &chain_context
             .resolvers
             .pools
-            .resolve_all_with_usd_tvl(amm, &chain_context.resolvers.prices)
+            .resolve_all_with_usd_tvl(dex, &chain_context.resolvers.prices)
             .await
             .map_err(|err| {
                 warp::reject::custom(ApiError::GetAllPoolsWithTvls(

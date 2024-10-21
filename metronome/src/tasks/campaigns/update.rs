@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use futures::TryFutureExt;
 use metrom_resolver_client::ResolverClient;
@@ -9,7 +9,7 @@ use super::{
     index::{self, IndexCampaignsError},
     process::{self, ProcessCampaignsError},
 };
-use crate::subgraph::{AmmSubgraphClient, BlocksSubgraphClient};
+use crate::subgraph::{AmmSubgraphClients, BlocksSubgraphClient};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{
@@ -33,7 +33,7 @@ pub struct UpdateCampaignsParams {
     pub reorg_offset: i32,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    pub amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
+    pub amm_subgraph_clients: Arc<AmmSubgraphClients>,
     pub resolver: Arc<ResolverClient>,
 }
 

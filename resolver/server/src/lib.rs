@@ -6,18 +6,14 @@ mod resolvers;
 mod routes;
 mod subgraphs;
 mod types;
-mod utils;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use db::WriteDbError;
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::clients::defillama::DefiLlamaClient;
-use resolvers::{
-    pools::{Pool, PoolToken},
-    tokens::Token,
-};
-use subgraphs::amm::FetchAllPoolsError;
+use metrom_resolver_commons::{Pool, Token};
+use subgraphs::amms::{get_subgraph_client, AmmSubgraphClientError};
 use thiserror::Error;
 use warp::Filter;
 
@@ -27,7 +23,7 @@ use crate::{
     resolvers::{
         pools::PoolsResolver, prices::PricesResolver, tokens::TokensResolver, tvls::TvlsResolver,
     },
-    subgraphs::amm::AmmSubgraphClient,
+    subgraphs::amms::AmmSubgraphClient,
     types::ChainCallContext,
     types::{Config, Resolvers},
 };
@@ -52,16 +48,23 @@ pub async fn start() {
     let mut call_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
         let mut amm_subgraph_clients = vec![];
-        for (amm, amm_config) in chain_config.amms.into_iter() {
-            amm_subgraph_clients.push(
-                AmmSubgraphClient::new(amm.clone(), amm_config.fee_unit, amm_config.subgraph_url)
+        for (dex, amm_configs) in chain_config.dexes.into_iter() {
+            for amm_config in amm_configs.into_iter() {
+                amm_subgraph_clients.push(
+                    get_subgraph_client(
+                        dex.clone(),
+                        amm_config.amm,
+                        amm_config.fee_unit,
+                        amm_config.subgraph_url,
+                    )
                     .unwrap_or_else(|err| {
                         panic!(
-                            "Could not get AMM subgraph client for {} on chain with id {}: {:?}",
-                            amm, chain_id, err
+                            "Could not get AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
+                            dex, amm_config.amm, chain_id, err
                         )
                     }),
-            );
+                );
+            }
         }
         let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
 
@@ -201,7 +204,7 @@ pub async fn start() {
 #[derive(Error, Debug)]
 pub enum PrecacheTokensAndPoolsError {
     #[error("Could not fetch all pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] FetchAllPoolsError),
+    Subgraph(i32, #[source] AmmSubgraphClientError),
     #[error("Could not write precached tokens on chain with id {0} to the database")]
     WriteTokens(i32, #[source] WriteDbError),
     #[error("Could not write precached pools on chain with id {0} to the database")]
@@ -210,7 +213,7 @@ pub enum PrecacheTokensAndPoolsError {
 
 async fn precache_tokens_and_pools(
     chain_id: i32,
-    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
     db: Arc<Db>,
 ) -> Result<(u64, u64), PrecacheTokensAndPoolsError> {
     let mut futures: FuturesUnordered<_> = amm_subgraph_clients
@@ -223,43 +226,24 @@ async fn precache_tokens_and_pools(
     while let Some(result) = futures.next().await {
         let pools = result.map_err(|err| PrecacheTokensAndPoolsError::Subgraph(chain_id, err))?;
         for (address, pool) in pools.into_iter() {
-            let token0 = pool.token0.clone();
-            resolved_tokens.insert(
-                token0.address,
-                Token {
-                    decimals: token0.decimals,
-                    name: token0.name,
-                    symbol: token0.symbol,
-                },
-            );
-
-            let token1 = pool.token1.clone();
-            resolved_tokens.insert(
-                token1.address,
-                Token {
-                    decimals: token1.decimals,
-                    name: token1.name,
-                    symbol: token1.symbol,
-                },
-            );
+            for token in pool.tokens.iter() {
+                resolved_tokens.insert(
+                    token.address,
+                    Token {
+                        decimals: token.decimals,
+                        name: token.name.clone(),
+                        symbol: token.symbol.clone(),
+                    },
+                );
+            }
 
             resolved_pools.insert(
                 address,
                 Pool {
+                    dex: pool.dex,
                     amm: pool.amm,
                     fee: pool.fee,
-                    token0: PoolToken {
-                        address: pool.token0.address,
-                        decimals: pool.token0.decimals,
-                        symbol: pool.token0.symbol,
-                        name: pool.token0.name,
-                    },
-                    token1: PoolToken {
-                        address: pool.token1.address,
-                        decimals: pool.token1.decimals,
-                        symbol: pool.token1.symbol,
-                        name: pool.token1.name,
-                    },
+                    tokens: pool.tokens,
                 },
             );
         }

@@ -1,25 +1,33 @@
 mod updates_processor;
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use alloy::primitives::B256;
 use chrono::NaiveDateTime;
 use futures::TryFutureExt;
+use metrom_commons::types::amm::Amm;
+use metrom_commons::types::merkle_tree::RewardAssignment;
 use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 use tokio::task::JoinSet;
-use updates_processor::{CampaignUpdatesProcessor, PeriodRewardPercentageError};
+use updates_processor::concentrated_liquidity::ConcentratedLiquidityUpdatesProcessor;
+use updates_processor::full_range_liquidity::{
+    FullRangeLiquidityUpdatesProcessor, NewFullRangeLiquidityUpdatesProcessorError,
+};
+use updates_processor::{
+    concentrated_liquidity::NewConcentratedLiquidityUpdatesProcessorError,
+    PeriodRewardPercentageError,
+};
 
-use self::updates_processor::{NewCampaignUpdatesProcessorError, ProcessUpdateError};
 use crate::{
     db::{
-        campaigns::{Position, ProcessableCampaign, SaveProcessedCampaignsError},
+        campaigns::{Position, ProcessableCampaign, Reward, SaveProcessedCampaignsError},
         ReadDbError,
     },
     subgraph::{
-        AmmSubgraphClient, BlocksSubgraphClient, FetchBlockAtError,
-        FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
-        FetchPoolUpdatesInRangeError,
+        AmmSubgraphClient, AmmSubgraphClients, BlocksSubgraphClient,
+        ConcentratedLiquidityAmmSubgraphClient, FetchBlockAtError, FetchPoolTickAtBlockError,
+        SubgraphClientsError,
     },
 };
 
@@ -43,7 +51,7 @@ pub async fn process_campaigns(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<AmmSubgraphClients>,
     resolver: Arc<ResolverClient>,
 ) -> Result<(), ProcessCampaignsError> {
     let processable_campaigns = db
@@ -98,22 +106,14 @@ pub async fn process_campaigns(
 
 #[derive(Error, Debug)]
 pub enum ProcessCampaignError {
-    #[error("Could not resolve AMM subgraph client, invalid AMM {0}")]
-    InvalidAmm(String),
     #[error("Could not activate campaign")]
     ActivateCampaign(#[source] ActivateCampaignError),
     #[error("Could not get positions from database")]
     GetPositions(#[source] ReadDbError),
     #[error("Could not fetch campaign rewards from the database")]
     FetchRewards(#[source] ReadDbError),
-    #[error("Could not fetch campaign rewards from the database")]
-    FetchUpdates(#[source] FetchPoolUpdatesInRangeError),
-    #[error("Could not process position update event")]
-    NewCampaignUpdatesProcessor(#[source] NewCampaignUpdatesProcessorError),
-    #[error("Could not process position update event")]
-    ProcessUpdate(#[source] ProcessUpdateError),
-    #[error("Could not get the updated campaign entities at the update range upper block")]
-    FinalizeError(#[source] PeriodRewardPercentageError),
+    #[error("Could not fetch and process the on-chain events in range")]
+    FetchAndProcessCampaignUpdatesInRange(#[source] FetchAndProcessCampaignUpdatesInRangeError),
     #[error("Could not update the campaign in the database")]
     UpdateDatabase(#[source] SaveProcessedCampaignsError),
 }
@@ -126,13 +126,9 @@ async fn process_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableCampaign,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    amm_subgraph_clients: Arc<HashMap<String, Arc<AmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<AmmSubgraphClients>,
     resolver: Arc<ResolverClient>,
 ) -> Result<(), ProcessCampaignError> {
-    let amm_subgraph_client = amm_subgraph_clients
-        .get(&campaign.amm)
-        .ok_or(ProcessCampaignError::InvalidAmm(campaign.amm.clone()))?;
-
     let (pool_updates_from_timestamp, positions) = if let Some(updated_at) = campaign.updated_at {
         (
             updated_at,
@@ -143,7 +139,7 @@ async fn process_campaign(
     } else {
         activate_campaign(
             &mut campaign,
-            amm_subgraph_client.clone(),
+            amm_subgraph_clients.clone(),
             blocks_subgraph_client.clone(),
         )
         .await
@@ -162,49 +158,19 @@ async fn process_campaign(
         .await
         .map_err(ProcessCampaignError::FetchRewards)?;
 
-    let campaign_pool_address = campaign.pool_address;
-    let campaign_whitelist = campaign
-        .specification
-        .as_ref()
-        .and_then(|spec| spec.whitelist.clone())
-        .clone();
-    let campaign_blacklist = campaign
-        .specification
-        .as_ref()
-        .and_then(|spec| spec.blacklist.clone())
-        .clone();
-
-    let mut updates_processor = CampaignUpdatesProcessor::new(
-        chain_id,
-        resolver.clone(),
-        campaign,
-        rewards,
-        positions,
-        update_to,
-    )
-    .await
-    .map_err(ProcessCampaignError::NewCampaignUpdatesProcessor)?;
-
-    let updates = amm_subgraph_client
-        .fetch_pool_updates_in_range(
-            campaign_pool_address,
+    let (updated_campaign, updated_positions, reward_assignments) =
+        fetch_and_process_campaign_updates_in_range(
+            chain_id,
+            campaign,
+            rewards,
+            positions,
             pool_updates_from_timestamp,
-            update_to,
-            campaign_whitelist,
-            campaign_blacklist,
+            to_timestamp,
+            resolver,
+            amm_subgraph_clients,
         )
         .await
-        .map_err(ProcessCampaignError::FetchUpdates)?;
-
-    for update in updates.into_iter() {
-        updates_processor
-            .process_update(update)
-            .map_err(ProcessCampaignError::ProcessUpdate)?;
-    }
-
-    let (updated_campaign, updated_positions, reward_assignments) = updates_processor
-        .finalize()
-        .map_err(ProcessCampaignError::FinalizeError)?;
+        .map_err(ProcessCampaignError::FetchAndProcessCampaignUpdatesInRange)?;
 
     db.save_processed_campaign(
         chain_id,
@@ -221,6 +187,8 @@ async fn process_campaign(
 pub enum ActivateCampaignError {
     #[error("Could not fetch campaign's activation block")]
     FetchActivationBlock(#[source] FetchBlockAtError),
+    #[error("Could not get subgraph client")]
+    NoSubgraphClient(#[source] SubgraphClientsError),
     #[error("Could not fetch campaign pool's tick at activation block")]
     FetchPoolTick(#[source] FetchPoolTickAtBlockError),
     #[error("Could not fetch campaign positions at activation block")]
@@ -230,7 +198,7 @@ pub enum ActivateCampaignError {
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
 async fn activate_campaign(
     campaign: &mut ProcessableCampaign,
-    amm_subgraph_client: Arc<AmmSubgraphClient>,
+    amm_subgraph_clients: Arc<AmmSubgraphClients>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
 ) -> Result<(NaiveDateTime, Vec<Position>), ActivateCampaignError> {
     tracing::info!("Activating campaign");
@@ -240,29 +208,237 @@ async fn activate_campaign(
         .await
         .map_err(ActivateCampaignError::FetchActivationBlock)?;
 
-    let pool_tick = amm_subgraph_client
-        .fetch_pool_tick_at_block(campaign.pool_address, campaign_activation_block.number)
-        .await
-        .map_err(ActivateCampaignError::FetchPoolTick)?;
+    if campaign.amm == Amm::ConcentratedLiquidityV3 {
+        let pool_tick = amm_subgraph_clients
+            .try_get_concentrated_liquidity_v3(campaign.dex.clone())
+            .map_err(ActivateCampaignError::NoSubgraphClient)?
+            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.pool_address)
+            .await
+            .map_err(ActivateCampaignError::FetchPoolTick)?;
+        campaign.tick = Some(pool_tick);
+    }
 
-    let positions = amm_subgraph_client
-        .fetch_initial_campaign_positions(
-            campaign_activation_block.number,
-            campaign.pool_address,
-            campaign
-                .specification
-                .as_ref()
-                .and_then(|spec| spec.whitelist.as_ref()),
-            campaign
-                .specification
-                .as_ref()
-                .and_then(|spec| spec.blacklist.as_ref()),
-        )
-        .await
-        .map_err(ActivateCampaignError::FetchPositions)?;
+    let positions = fetch_campaign_positions_at_block(
+        campaign,
+        campaign_activation_block.number,
+        amm_subgraph_clients.clone(),
+    )
+    .await
+    .map_err(ActivateCampaignError::FetchPositions)?;
 
     campaign.updated_at = Some(campaign.from);
-    campaign.tick = Some(pool_tick);
 
     Ok((campaign_activation_block.timestamp, positions))
+}
+
+#[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
+pub enum FetchInitialCampaignPositionsError {
+    #[error("Could not get subgraph client")]
+    NoSubgraphClient(#[source] SubgraphClientsError),
+    #[error("Could not fetch campaign pool's tick at activation block")]
+    Fetch(#[source] crate::subgraph::FetchInitialCampaignPositionsError),
+}
+
+pub async fn fetch_campaign_positions_at_block(
+    campaign: &mut ProcessableCampaign,
+    block_number: i64,
+    amm_subgraph_clients: Arc<AmmSubgraphClients>,
+) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
+    match campaign.amm {
+        Amm::ConcentratedLiquidityV3 => amm_subgraph_clients
+            .try_get_concentrated_liquidity_v3(campaign.dex.clone())
+            .map_err(FetchInitialCampaignPositionsError::NoSubgraphClient)?
+            .fetch_initial_campaign_positions(
+                block_number,
+                campaign.pool_address,
+                campaign
+                    .specification
+                    .as_ref()
+                    .and_then(|spec| spec.whitelist.as_ref()),
+                campaign
+                    .specification
+                    .as_ref()
+                    .and_then(|spec| spec.blacklist.as_ref()),
+            )
+            .await
+            .map_err(FetchInitialCampaignPositionsError::Fetch),
+        Amm::StableSwap2 => amm_subgraph_clients
+            .try_get_stable_swap_2(campaign.dex.clone())
+            .map_err(FetchInitialCampaignPositionsError::NoSubgraphClient)?
+            .fetch_initial_campaign_positions(
+                block_number,
+                campaign.pool_address,
+                campaign
+                    .specification
+                    .as_ref()
+                    .and_then(|spec| spec.whitelist.as_ref()),
+                campaign
+                    .specification
+                    .as_ref()
+                    .and_then(|spec| spec.blacklist.as_ref()),
+            )
+            .await
+            .map_err(FetchInitialCampaignPositionsError::Fetch),
+        Amm::StableSwap3 => amm_subgraph_clients
+            .try_get_stable_swap_3(campaign.dex.clone())
+            .map_err(FetchInitialCampaignPositionsError::NoSubgraphClient)?
+            .fetch_initial_campaign_positions(
+                block_number,
+                campaign.pool_address,
+                campaign
+                    .specification
+                    .as_ref()
+                    .and_then(|spec| spec.whitelist.as_ref()),
+                campaign
+                    .specification
+                    .as_ref()
+                    .and_then(|spec| spec.blacklist.as_ref()),
+            )
+            .await
+            .map_err(FetchInitialCampaignPositionsError::Fetch),
+    }
+}
+
+#[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
+pub enum FetchAndProcessCampaignUpdatesInRangeError {
+    #[error("Could not get subgraph client")]
+    NoSubgraphClient(#[source] SubgraphClientsError),
+    #[error("Could not instantiate concentrated liquiditry updates processor")]
+    NewConcentratedLiquidityCampaignUpdatesProcessor(
+        #[source] NewConcentratedLiquidityUpdatesProcessorError,
+    ),
+    #[error("Could not instantiate full range liquiditry updates processor")]
+    NewFullRangeLiquidityCampaignUpdatesProcessor(
+        #[source] NewFullRangeLiquidityUpdatesProcessorError,
+    ),
+    #[error("Could not fetch campaign pool's tick at activation block")]
+    Fetch(#[source] crate::subgraph::FetchPoolUpdatesInRangeError),
+    #[error("Could not process concentrated liquidity pool update")]
+    ConcentratedLiquidityProcessUpdate(
+        #[source] updates_processor::concentrated_liquidity::ProcessUpdateError,
+    ),
+    #[error("Could not process full range liquidity pool update")]
+    FullRangeLiquidityProcessUpdate(
+        #[source] updates_processor::full_range_liquidity::ProcessUpdateError,
+    ),
+    #[error("Could not finalize updates processor")]
+    Finalize(#[source] PeriodRewardPercentageError),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn fetch_and_process_campaign_updates_in_range(
+    chain_id: i32,
+    campaign: ProcessableCampaign,
+    rewards: Vec<Reward>,
+    positions: Vec<Position>,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    resolver: Arc<ResolverClient>,
+    amm_subgraph_clients: Arc<AmmSubgraphClients>,
+) -> Result<
+    (ProcessableCampaign, Vec<Position>, Vec<RewardAssignment>),
+    FetchAndProcessCampaignUpdatesInRangeError,
+> {
+    let dex = campaign.dex.clone();
+    let pool_address = campaign.pool_address;
+    let whitelist = campaign
+        .specification
+        .as_ref()
+        .and_then(|spec| spec.whitelist.clone());
+    let blacklist = campaign
+        .specification
+        .as_ref()
+        .and_then(|spec| spec.blacklist.clone());
+
+    match campaign.amm {
+        Amm::ConcentratedLiquidityV3 => {
+            let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                resolver.clone(),
+                campaign,
+                rewards,
+                positions,
+                to,
+            )
+            .await
+            .map_err(FetchAndProcessCampaignUpdatesInRangeError::NewConcentratedLiquidityCampaignUpdatesProcessor)?;
+
+            let updates = amm_subgraph_clients
+                .try_get_concentrated_liquidity_v3(dex.clone())
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::NoSubgraphClient)?
+                .fetch_pool_updates_in_range(pool_address, from, to, whitelist, blacklist)
+                .await
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Fetch)?;
+
+            for update in updates.into_iter() {
+                updates_processor.process_update(update).map_err(
+                    FetchAndProcessCampaignUpdatesInRangeError::ConcentratedLiquidityProcessUpdate,
+                )?;
+            }
+
+            updates_processor
+                .finalize()
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Finalize)
+        }
+        Amm::StableSwap2 => {
+            let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                resolver.clone(),
+                campaign,
+                rewards,
+                positions,
+                to,
+            )
+            .await
+            .map_err(FetchAndProcessCampaignUpdatesInRangeError::NewFullRangeLiquidityCampaignUpdatesProcessor)?;
+
+            let updates = amm_subgraph_clients
+                .try_get_stable_swap_2(dex.clone())
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::NoSubgraphClient)?
+                .fetch_pool_updates_in_range(pool_address, from, to, whitelist, blacklist)
+                .await
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Fetch)?;
+
+            for update in updates.into_iter() {
+                updates_processor.process_update(update).map_err(
+                    FetchAndProcessCampaignUpdatesInRangeError::FullRangeLiquidityProcessUpdate,
+                )?;
+            }
+
+            updates_processor
+                .finalize()
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Finalize)
+        }
+        Amm::StableSwap3 => {
+            let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                resolver.clone(),
+                campaign,
+                rewards,
+                positions,
+                to,
+            )
+            .await
+            .map_err(FetchAndProcessCampaignUpdatesInRangeError::NewFullRangeLiquidityCampaignUpdatesProcessor)?;
+
+            let updates = amm_subgraph_clients
+                .try_get_stable_swap_3(dex.clone())
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::NoSubgraphClient)?
+                .fetch_pool_updates_in_range(pool_address, from, to, whitelist, blacklist)
+                .await
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Fetch)?;
+
+            for update in updates.into_iter() {
+                updates_processor.process_update(update).map_err(
+                    FetchAndProcessCampaignUpdatesInRangeError::FullRangeLiquidityProcessUpdate,
+                )?;
+            }
+
+            updates_processor
+                .finalize()
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Finalize)
+        }
+    }
 }

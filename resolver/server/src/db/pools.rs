@@ -2,34 +2,10 @@ use alloy::primitives::{
     map::{HashMap, HashSet},
     Address, FixedBytes,
 };
-use tokio_postgres::{types::Type, Row};
-
-use crate::resolvers::pools::{Pool, PoolToken};
+use metrom_resolver_commons::{Pool, PoolToken};
+use tokio_postgres::types::Type;
 
 use super::{Db, ReadDbError, WriteDbError};
-
-impl TryFrom<Row> for Pool {
-    type Error = tokio_postgres::Error;
-
-    fn try_from(value: Row) -> Result<Self, Self::Error> {
-        Ok(Pool {
-            amm: value.try_get("amm")?,
-            token0: PoolToken {
-                address: Address(value.try_get("t0_address")?),
-                decimals: value.try_get("t0_decimals")?,
-                symbol: value.try_get("t0_symbol")?,
-                name: value.try_get("t0_name")?,
-            },
-            token1: PoolToken {
-                address: Address(value.try_get("t1_address")?),
-                decimals: value.try_get("t1_decimals")?,
-                symbol: value.try_get("t1_symbol")?,
-                name: value.try_get("t1_name")?,
-            },
-            fee: value.try_get("fee")?,
-        })
-    }
-}
 
 impl Db {
     pub async fn read_pools(
@@ -44,20 +20,21 @@ impl Db {
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT
-                    p.address,   
+                    p.address,
+                    p.dex,
                     p.amm,
                     p.fee,
-                    t0.address AS t0_address,
-                    t0.decimals AS t0_decimals,
-                    t0.symbol AS t0_symbol,
-                    t0.name AS t0_name,
-                    t1.address AS t1_address,
-                    t1.decimals AS t1_decimals,
-                    t1.symbol AS t1_symbol,
-                    t1.name AS t1_name
+                    t.address AS token_address,
+                    t.decimals AS token_decimals,
+                    t.symbol AS token_symbol,
+                    t.name AS token_name
                 FROM pools p 
-                    JOIN tokens t0 ON p.token0_address = t0.address
-                    JOIN tokens t1 ON p.token1_address = t1.address
+                    JOIN pool_tokens pt ON
+                        p.chain_id = pt.chain_id
+                        AND p.address = pt.pool_address
+                    JOIN tokens t ON
+                        pt.chain_id = t.chain_id
+                        AND pt.token_address = t.address
                 WHERE p.chain_id = $1
                     AND p.address IN (SELECT UNNEST($2::BYTEA[]))",
                 &[
@@ -77,8 +54,31 @@ impl Db {
         let mut pools = HashMap::new();
         for row in rows.into_iter() {
             let address = Address(row.try_get("address").map_err(ReadDbError::Deserialize)?);
-            let pool: Pool = row.try_into().map_err(ReadDbError::Deserialize)?;
-            pools.insert(address, pool);
+
+            pools
+                .entry(address)
+                .or_insert(Pool {
+                    dex: row.try_get("dex").map_err(ReadDbError::Deserialize)?,
+                    amm: row.try_get("amm").map_err(ReadDbError::Deserialize)?,
+                    tokens: vec![],
+                    fee: row.try_get("fee").map_err(ReadDbError::Deserialize)?,
+                })
+                .tokens
+                .push(PoolToken {
+                    address: Address(
+                        row.try_get("token_address")
+                            .map_err(ReadDbError::Deserialize)?,
+                    ),
+                    decimals: row
+                        .try_get("token_decimals")
+                        .map_err(ReadDbError::Deserialize)?,
+                    symbol: row
+                        .try_get("token_symbol")
+                        .map_err(ReadDbError::Deserialize)?,
+                    name: row
+                        .try_get("token_name")
+                        .map_err(ReadDbError::Deserialize)?,
+                });
         }
 
         Ok(pools)
@@ -89,32 +89,52 @@ impl Db {
         chain_id: i32,
         pools: HashMap<Address, Pool>,
     ) -> Result<u64, WriteDbError> {
-        let (chain_ids, addresses, amms, token0_addresses, token1_addresses, fees) =
-            pools.into_iter().fold(
-                (vec![], vec![], vec![], vec![], vec![], vec![]),
-                |mut acc, (address, pool)| {
-                    acc.0.push(chain_id);
-                    acc.1.push(address.0);
-                    acc.2.push(pool.amm);
-                    acc.3.push(pool.token0.address.0);
-                    acc.4.push(pool.token1.address.0);
-                    acc.5.push(pool.fee);
-                    acc
-                },
-            );
+        let (pool_addresses, dexes, amms, fees) = pools.iter().fold(
+            (vec![], vec![], vec![], vec![]),
+            |mut acc, (address, pool)| {
+                acc.0.push(address.0);
+                acc.1.push(pool.dex.clone());
+                acc.2.push(pool.amm);
+                acc.3.push(pool.fee);
+                acc
+            },
+        );
 
-        self
-            .0
-            .get()
+        let mut client = self.0.get().await.map_err(WriteDbError::Connect)?;
+        let transaction = client
+            .transaction()
             .await
-            .map_err(WriteDbError::Connect)?
+            .map_err(WriteDbError::Transaction)?;
+
+        let inserted_pools = transaction
             .execute(
-                "INSERT INTO pools(chain_id, address, amm, token0_address, token1_address, fee)
-                SELECT * FROM UNNEST($1::INTEGER[], $2::BYTEA[], $3::VARCHAR[], $4::BYTEA[], $5::BYTEA[], $6::DOUBLE PRECISION[])
+                "INSERT INTO pools(chain_id, address, dex, amm, fee)
+                SELECT $1, address, dex, amm, fee
+                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::DOUBLE PRECISION[])
+                AS t(address, dex, amm, fee)
                 ON CONFLICT DO NOTHING",
-                &[&chain_ids, &addresses, &amms, &token0_addresses, &token1_addresses, &fees],
+                &[&chain_id, &pool_addresses, &dexes, &amms, &fees],
             )
             .await
-            .map_err(WriteDbError::Write)
+            .map_err(WriteDbError::Write)?;
+
+        for (address, pool) in pools.iter() {
+            let token_addresses: Vec<FixedBytes<20>> =
+                pool.tokens.iter().map(|token| token.address.0).collect();
+
+            transaction
+                .execute(
+                    "INSERT INTO pool_tokens(chain_id, pool_address, token_address)
+                    SELECT $1, $2, token_address FROM UNNEST($3::BYTEA[]) AS t(token_address)
+                    ON CONFLICT DO NOTHING",
+                    &[&chain_id, &address.0, &token_addresses],
+                )
+                .await
+                .map_err(WriteDbError::Write)?;
+        }
+
+        transaction.commit().await.map_err(WriteDbError::Write)?;
+
+        Ok(inserted_pools)
     }
 }

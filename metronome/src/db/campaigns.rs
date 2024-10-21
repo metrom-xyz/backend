@@ -1,6 +1,7 @@
 use alloy::primitives::{Address, Bytes, FixedBytes, B256, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
+    amm::Amm,
     merkle_tree::{MerkleTree, RewardAssignment},
     specification::Specification,
 };
@@ -14,7 +15,8 @@ pub struct ProcessableCampaign {
     pub id: B256,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub amm: String,
+    pub dex: String,
+    pub amm: Amm,
     pub pool_address: Address,
     pub tick: Option<I256>,
     pub specification: Option<Specification>,
@@ -40,16 +42,10 @@ pub struct Reward {
 pub struct Position {
     pub id: Bytes,
     pub owner: Address,
-    pub direct: bool,
-    pub lower_tick: I256,
-    pub upper_tick: I256,
     pub liquidity: U256,
-}
-
-impl Position {
-    pub fn is_active(&self, tick: I256) -> bool {
-        !self.liquidity.is_zero() && self.lower_tick <= tick && self.upper_tick >= tick
-    }
+    pub direct: Option<bool>,
+    pub lower_tick: Option<I256>,
+    pub upper_tick: Option<I256>,
 }
 
 #[derive(Debug)]
@@ -63,10 +59,10 @@ pub struct UpdateRewardAssignmentsParams {
 pub struct UpdatePositionsParams<'a> {
     pub ids: Vec<&'a [u8]>,
     pub owners: Vec<FixedBytes<20>>,
-    pub directs: Vec<bool>,
-    pub lower_ticks: Vec<I256>,
-    pub upper_ticks: Vec<I256>,
     pub liquidities: Vec<U256>,
+    pub directs: Vec<Option<bool>>,
+    pub lower_ticks: Vec<Option<I256>>,
+    pub upper_ticks: Vec<Option<I256>>,
 }
 
 #[derive(Debug)]
@@ -126,6 +122,7 @@ impl Db {
                     c.id,
                     c.from,
                     c.to,
+                    c.dex,
                     c.amm,
                     c.pool_address,
                     c.tick,
@@ -149,6 +146,7 @@ impl Db {
                 id: row.try_get("id").map_err(ReadDbError::Extract)?,
                 from: row.try_get("from").map_err(ReadDbError::Extract)?,
                 to: row.try_get("to").map_err(ReadDbError::Extract)?,
+                dex: row.try_get("dex").map_err(ReadDbError::Extract)?,
                 amm: row.try_get("amm").map_err(ReadDbError::Extract)?,
                 pool_address: Address(row.try_get("pool_address").map_err(ReadDbError::Extract)?),
                 tick: row.try_get("tick").map_err(ReadDbError::Extract)?,
@@ -261,8 +259,8 @@ impl Db {
             positions.push(Position {
                 id: id.into(),
                 owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
-                direct: row.try_get("direct").map_err(ReadDbError::Extract)?,
                 liquidity: row.try_get("liquidity").map_err(ReadDbError::Extract)?,
+                direct: row.try_get("direct").map_err(ReadDbError::Extract)?,
                 lower_tick: row.try_get("lower_tick").map_err(ReadDbError::Extract)?,
                 upper_tick: row.try_get("upper_tick").map_err(ReadDbError::Extract)?,
             })
@@ -335,34 +333,11 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO reward_assignments(
-                        chain_id,
-                        campaign_id,
-                        token_address,
-                        account,
-                        amount
-                    )
-                    SELECT 
-                        $1,
-                        $2,
-                        t.token_address,
-                        t.account,
-                        t.amount
-                    FROM UNNEST(
-                        $3::BYTEA[],
-                        $4::BYTEA[],
-                        $5::NUMERIC[]   
-                    ) AS t(
-                        token_address,
-                        account,
-                        amount
-                    )
-                    ON CONFLICT (
-                        chain_id,
-                        campaign_id,
-                        account,
-                        token_address
-                    )
+                    "INSERT INTO reward_assignments(chain_id, campaign_id, token_address, account, amount)
+                    SELECT $1, $2, token_address, account, amount
+                    FROM UNNEST($3::BYTEA[], $4::BYTEA[], $5::NUMERIC[])
+                    AS t(token_address, account, amount)
+                    ON CONFLICT (chain_id, campaign_id, account, token_address)
                     DO UPDATE
                     SET amount = reward_assignments.amount + EXCLUDED.amount",
                     &[

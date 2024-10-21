@@ -2,23 +2,10 @@ use alloy::primitives::{
     map::{HashMap, HashSet},
     Address, FixedBytes,
 };
-use tokio_postgres::{types::Type, Row};
-
-use crate::resolvers::tokens::Token;
+use metrom_resolver_commons::Token;
+use tokio_postgres::types::Type;
 
 use super::{Db, ReadDbError, WriteDbError};
-
-impl TryFrom<Row> for Token {
-    type Error = tokio_postgres::Error;
-
-    fn try_from(value: Row) -> Result<Self, Self::Error> {
-        Ok(Token {
-            decimals: value.try_get("decimals")?,
-            symbol: value.try_get("symbol")?,
-            name: value.try_get("name")?,
-        })
-    }
-}
 
 impl Db {
     pub async fn read_tokens(
@@ -53,8 +40,14 @@ impl Db {
         let mut tokens = HashMap::new();
         for row in rows.into_iter() {
             let address = Address(row.try_get("address").map_err(ReadDbError::Deserialize)?);
-            let token: Token = row.try_into().map_err(ReadDbError::Deserialize)?;
-            tokens.insert(address, token);
+            tokens.insert(
+                address,
+                Token {
+                    decimals: row.try_get("decimals").map_err(ReadDbError::Deserialize)?,
+                    symbol: row.try_get("symbol").map_err(ReadDbError::Deserialize)?,
+                    name: row.try_get("name").map_err(ReadDbError::Deserialize)?,
+                },
+            );
         }
 
         Ok(tokens)
@@ -75,7 +68,7 @@ impl Db {
                     .push(token.name.chars().take(64).collect::<String>());
                 params
                     .3
-                    .push(token.symbol.chars().take(32).collect::<String>());
+                    .push(token.symbol.chars().take(64).collect::<String>());
                 params.4.push(token.decimals);
                 params
             },

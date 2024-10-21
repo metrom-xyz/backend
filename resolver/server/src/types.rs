@@ -1,6 +1,7 @@
 use std::{collections::HashMap, net::IpAddr};
 
 use alloy::primitives::Address;
+use metrom_commons::types::amm::Amm;
 use serde::Deserialize;
 
 use crate::resolvers::{
@@ -27,6 +28,7 @@ pub struct PricingConfig {
 
 #[derive(Deserialize)]
 pub struct AmmConfig {
+    pub amm: Amm,
     pub subgraph_url: String,
     pub fee_unit: Option<f64>,
 }
@@ -35,7 +37,7 @@ pub struct AmmConfig {
 pub struct ChainConfig {
     pub rpc_url: String,
     pub multicall3_address: Address,
-    pub amms: HashMap<String, AmmConfig>,
+    pub dexes: HashMap<String, Vec<AmmConfig>>,
     pub base_tokens: HashMap<Address, String>,
 }
 

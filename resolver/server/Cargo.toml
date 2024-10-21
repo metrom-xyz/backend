@@ -6,15 +6,16 @@ rust-version.workspace = true
 
 [dependencies]
 alloy = { version = "0.4.2", features = ["default", "postgres", "contract"] }
+async-trait = "0.1.83"
 cynic = "3.7.3"
 deadpool-postgres = "0.14.0"
 futures = "0.3.30"
 governor = "0.6.3"
 metrom-commons = { path = "../../commons" }
+metrom-resolver-commons = { path = "../commons" }
 moka = { version = "0.12.8", features = ["future"] }
 native-tls = "0.2.12"
 postgres-native-tls = "0.5.0"
-refinery = { version = "0.8.14", features = ["tokio-postgres"] }
 reqwest = { version = "0.12.4", features = ["json"] }
 reqwest-middleware = { version = "0.3.1", features = ["json"] }
 serde = { version = "1.0.203", features = ["derive"] }

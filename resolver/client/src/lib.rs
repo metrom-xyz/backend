@@ -1,13 +1,13 @@
 use std::{collections::HashMap, fmt::Debug, num::ParseIntError, time::Duration};
 
 use alloy::primitives::{map::HashSet, Address};
-use metrom_commons::clients::get_retryable_http_client;
+use metrom_commons::{clients::get_retryable_http_client, types::amm::Amm};
+use metrom_resolver_commons::{convert_map_keys_to_i32, convert_map_keys_to_string};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
 
-// TODO: the following types are also present in the server package,
-// consider creating a "commons" package with this function
-// so that they can be shared
+// reexport this stuff
+pub use metrom_resolver_commons::{Pool, PoolToken, Token};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -23,14 +23,6 @@ pub struct ResolvePoolsQuery {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct Token {
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
 pub struct PricedToken {
     pub decimals: i32,
     pub symbol: String,
@@ -40,28 +32,10 @@ pub struct PricedToken {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct PoolToken {
-    pub address: Address,
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct Pool {
-    pub amm: String,
-    pub token0: PoolToken,
-    pub token1: PoolToken,
-    pub fee: Option<f64>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
 pub struct PoolWithTvl {
-    pub amm: String,
-    pub token0: PoolToken,
-    pub token1: PoolToken,
+    pub dex: String,
+    pub amm: Amm,
+    pub tokens: Vec<PoolToken>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
 }
@@ -286,12 +260,12 @@ impl ResolverClient {
     pub async fn get_pools_with_usd_tvl(
         &self,
         chain_id: i32,
-        amm: String,
+        dex: String,
     ) -> Result<HashMap<Address, PoolWithTvl>, ResolveError> {
         self.client
             .get(format!(
                 "{}/pools-with-usd-tvls/{}/{}",
-                self.base_url, chain_id, amm
+                self.base_url, chain_id, dex
             ))
             .send()
             .await
@@ -300,23 +274,4 @@ impl ResolverClient {
             .await
             .map_err(ResolveError::Deserialize)
     }
-}
-
-// TODO: this function is also present in the server package,
-// consider creating a "commons" package with this function
-// so that it can be shared
-fn convert_map_keys_to_i32<T>(map: HashMap<String, T>) -> Result<HashMap<i32, T>, ParseIntError> {
-    let mut out = HashMap::new();
-    for (key, value) in map.into_iter() {
-        out.insert(key.parse::<i32>()?, value);
-    }
-    Ok(out)
-}
-
-fn convert_map_keys_to_string<T>(map: HashMap<i32, T>) -> HashMap<String, T> {
-    let mut out = HashMap::new();
-    for (key, value) in map.into_iter() {
-        out.insert(key.to_string(), value);
-    }
-    out
 }

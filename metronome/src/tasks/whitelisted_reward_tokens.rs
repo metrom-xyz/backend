@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::{
     tx_manager::{SendTransactionsError, TransactionsManager},
-    types::config::WhitelistedRewardToken,
+    types::WhitelistedRewardToken,
 };
 
 #[derive(Error, Debug)]
