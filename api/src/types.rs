@@ -149,9 +149,7 @@ impl PartialSchema for UtoipaB256 {
             .schema_type(SchemaType::Type(Type::String))
             .pattern(Some(B256_PATTERN))
             .description(Some("An 32-bytes hexadecimal string"))
-            .examples(
-                ["0x0000000000000000000000000000000000000000000000000000000000000000"].into_iter(),
-            )
+            .examples(["0x0000000000000000000000000000000000000000000000000000000000000000"])
             .into()
     }
 }
@@ -177,7 +175,7 @@ impl PartialSchema for UtoipaAddress {
             .schema_type(SchemaType::Type(Type::String))
             .pattern(Some(ADDRESS_PATTERN))
             .description(Some("An Ethereum address"))
-            .examples(["0x0000000000000000000000000000000000000000"].into_iter())
+            .examples(["0x0000000000000000000000000000000000000000"])
             .into()
     }
 }
@@ -203,7 +201,7 @@ impl PartialSchema for UtoipaU256 {
             .schema_type(SchemaType::Type(Type::String))
             .pattern(Some(U256_PATTERN))
             .description(Some("An unsigned 256 bit integer"))
-            .examples(["0"].into_iter())
+            .examples(["0"])
             .into()
     }
 }
