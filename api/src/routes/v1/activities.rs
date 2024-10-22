@@ -3,53 +3,56 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{Address, B256};
+use alloy::primitives::Address;
 use chrono::DateTime;
-use metrom_commons::subgraphs::SerdeU256;
 use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
     routes::v1::error::{ApiError, GetActivitiesError},
     subgraph::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
-    types::{CallContext, TokenWithAddress},
+    types::{CallContext, TokenWithAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
 const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
 pub struct Query {
+    /// From when to fetch the activities (UNIX epoch timestamp).
     pub from: i32,
+    /// Until when to fetch the activities (UNIX epoch timestamp).
     pub to: i32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
-    pub hash: B256,
+    pub hash: UtoipaB256,
     pub timestamp: i32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimReward {
     pub token: TokenWithAddress,
-    pub amount: SerdeU256,
-    pub receiver: Address,
+    pub amount: UtoipaU256,
+    pub receiver: UtoipaAddress,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum ActivitiesPayload {
     #[serde(rename_all = "camelCase")]
     ClaimReward(ClaimReward),
     #[serde(rename_all = "camelCase")]
-    CreateCampaign { id: B256 },
+    CreateCampaign { id: UtoipaB256 },
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
     pub transaction: Transaction,
@@ -67,11 +70,10 @@ pub struct Activity {
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
         ("user" = String, Path, description = "The address of the targeted user."),
-        ("from" = i32, Query, description = "From when to fetch the activities (UNIX epoch timestamp)."),
-        ("to" = i32, Query, description = "Until when to fetch the activities (UNIX epoch timestamp).")
+        Query
     ),
     responses(
-        (status = 200, description = "A full list of activities the targeted user has performed on Metrom in the searched time interval.")
+        (status = 200, description = "A full list of activities the targeted user has performed on Metrom in the searched time interval.", body = Vec<Activity>)
     ),
 )]
 pub async fn get_activities(
@@ -167,7 +169,7 @@ pub async fn get_activities(
     for raw_activities in raw_activities.into_iter() {
         activities.push(Activity {
             transaction: Transaction {
-                hash: raw_activities.transaction.hash,
+                hash: raw_activities.transaction.hash.into(),
                 timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as i32,
             },
             payload: match raw_activities.payload {
@@ -184,11 +186,13 @@ pub async fn get_activities(
                     ActivitiesPayload::ClaimReward(ClaimReward {
                         token: (claim_reward.token_address, resolved_token).into(),
                         amount: claim_reward.amount.into(),
-                        receiver: claim_reward.receiver,
+                        receiver: claim_reward.receiver.into(),
                     })
                 }
                 SubgraphActivitiesPayload::CreateCampaign(campaign_id) => {
-                    ActivitiesPayload::CreateCampaign { id: campaign_id }
+                    ActivitiesPayload::CreateCampaign {
+                        id: campaign_id.into(),
+                    }
                 }
             },
         })

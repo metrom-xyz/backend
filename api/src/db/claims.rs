@@ -54,7 +54,7 @@ impl Db {
         &self,
         user: Address,
         chain_id: Option<i32>,
-        amm: Option<&String>,
+        dex: Option<&String>,
         pool: Option<Address>,
     ) -> Result<Vec<Claim>, GetClaimsError> {
         let mut query = "
@@ -77,9 +77,9 @@ impl Db {
             query.push_str(&format!(" AND cl.chain_id = ${}", params.len()));
         }
 
-        if let Some(amm) = amm {
-            params.push((amm, Type::VARCHAR));
-            query.push_str(&format!(" AND ca.amm = ${}", params.len()));
+        if let Some(dex) = dex {
+            params.push((dex, Type::VARCHAR));
+            query.push_str(&format!(" AND ca.dex = ${}", params.len()));
         }
 
         if let Some(pool) = pool.as_ref() {

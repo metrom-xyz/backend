@@ -1,8 +1,9 @@
 use alloy::primitives::Address;
 use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "metric")]
 pub enum KpiGoal {
@@ -13,17 +14,19 @@ pub enum KpiGoal {
     },
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiSpecification {
     pub minimum_payout_percentage: Option<f64>,
     pub goal: KpiGoal,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Specification {
+    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub whitelist: Option<Vec<Address>>,
+    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub blacklist: Option<Vec<Address>>,
     pub kpi: Option<KpiSpecification>,
 }
