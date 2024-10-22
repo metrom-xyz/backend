@@ -171,16 +171,28 @@ impl PoolsResolver {
             .await
             .map_err(ResolveAllPoolsWithUsdTvlError::ResolveBaseTokenUsdPrices)?;
 
-        let full_priced_pools = self
+        let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
+        let mut futures: FuturesUnordered<_> = self
             .amm_subgraph_clients
             .iter()
-            .find(|client| client.dex() == dex.clone())
-            .ok_or(ResolveAllPoolsWithUsdTvlError::UnsupportedDex(dex.clone()))?
-            .fetch_full_priced_pools_containing_tokens(
-                base_token_usd_prices.keys().cloned().collect(),
-            )
-            .await
-            .map_err(|err| ResolveAllPoolsWithUsdTvlError::Subgraph(self.chain_id, err))?;
+            .filter(|client| client.dex() == dex.clone())
+            .map(|client| {
+                client.fetch_full_priced_pools_containing_tokens(base_token_addresses.clone())
+            })
+            .collect();
+
+        if futures.is_empty() {
+            return Err(ResolveAllPoolsWithUsdTvlError::UnsupportedDex(dex.clone()));
+        }
+
+        let mut full_priced_pools = vec![];
+        while let Some(result) = futures.next().await {
+            full_priced_pools.extend(
+                result
+                    .map_err(|err| ResolveAllPoolsWithUsdTvlError::Subgraph(self.chain_id, err))?
+                    .into_iter(),
+            );
+        }
 
         let mut resolved = HashMap::new();
         for full_priced_pool in full_priced_pools.into_iter() {
