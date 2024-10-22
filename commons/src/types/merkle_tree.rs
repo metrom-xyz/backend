@@ -6,13 +6,7 @@ use postgres_types::{FromSql, ToSql};
 use serde::Serialize;
 use thiserror::Error;
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Leaf {
-    pub account: Address,
-    pub token_address: Address,
-    pub amount: U256,
-}
+use crate::subgraphs::SerdeU256;
 
 #[derive(Clone, Debug)]
 pub struct RewardAssignment {
@@ -21,13 +15,21 @@ pub struct RewardAssignment {
     pub amount: U256,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Leaf {
+    pub account: Address,
+    pub token_address: Address,
+    pub amount: SerdeU256,
+}
+
 pub fn reward_assignments_to_leaves(reward_assignments: &[RewardAssignment]) -> Vec<Leaf> {
     reward_assignments
         .iter()
         .map(|reward_assignment| Leaf {
             account: reward_assignment.account,
             token_address: reward_assignment.token_address,
-            amount: reward_assignment.amount,
+            amount: reward_assignment.amount.into(),
         })
         .collect::<Vec<Leaf>>()
 }
