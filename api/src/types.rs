@@ -1,9 +1,17 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
-use alloy::primitives::Address;
-use metrom_commons::types::amm::Amm;
-use metrom_resolver_client::{PoolToken, PoolWithTvl, PricedToken, ResolverClient, Token};
+use alloy::primitives::{Address, B256, U256};
+use metrom_commons::{subgraphs::SerdeU256, types::amm::Amm};
+use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolverClient, Token};
 use serde::{Deserialize, Serialize};
+use utoipa::{
+    openapi::{schema::SchemaType, Object, RefOr, Schema, Type},
+    PartialSchema, ToSchema,
+};
+
+pub const B256_PATTERN: &str = "^0x[a-fA-F0-9]{64}$";
+pub const ADDRESS_PATTERN: &str = "^0x[a-fA-F0-9]{40}$";
+pub const U256_PATTERN: &str = "^[0-9]+$";
 
 use crate::{db::Db, subgraph::metrom::MetromSubgraphClient};
 
@@ -40,10 +48,10 @@ pub struct Config {
     pub chains: HashMap<i32, ChainConfig>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TokenWithAddress {
-    pub address: Address,
+    pub address: UtoipaAddress,
     pub decimals: i32,
     pub symbol: String,
     pub name: String,
@@ -52,7 +60,7 @@ pub struct TokenWithAddress {
 impl From<(Address, Token)> for TokenWithAddress {
     fn from((address, token): (Address, Token)) -> Self {
         TokenWithAddress {
-            address,
+            address: address.into(),
             decimals: token.decimals,
             symbol: token.symbol,
             name: token.name,
@@ -60,10 +68,10 @@ impl From<(Address, Token)> for TokenWithAddress {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PricedTokenWithAddress {
-    pub address: Address,
+    pub address: UtoipaAddress,
     pub decimals: i32,
     pub symbol: String,
     pub name: String,
@@ -73,7 +81,7 @@ pub struct PricedTokenWithAddress {
 impl From<(Address, PricedToken)> for PricedTokenWithAddress {
     fn from((address, token): (Address, PricedToken)) -> Self {
         PricedTokenWithAddress {
-            address,
+            address: address.into(),
             decimals: token.decimals,
             symbol: token.symbol,
             name: token.name,
@@ -82,10 +90,30 @@ impl From<(Address, PricedToken)> for PricedTokenWithAddress {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolToken {
+    pub address: UtoipaAddress,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+}
+
+impl From<metrom_resolver_client::PoolToken> for PoolToken {
+    fn from(token: metrom_resolver_client::PoolToken) -> Self {
+        Self {
+            address: token.address.into(),
+            decimals: token.decimals,
+            symbol: token.symbol,
+            name: token.name,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolWithTvlAndAddress {
-    pub address: Address,
+    pub address: UtoipaAddress,
     pub dex: String,
     pub amm: Amm,
     pub tokens: Vec<PoolToken>,
@@ -95,13 +123,93 @@ pub struct PoolWithTvlAndAddress {
 
 impl From<(Address, PoolWithTvl)> for PoolWithTvlAndAddress {
     fn from((address, pool): (Address, PoolWithTvl)) -> Self {
-        PoolWithTvlAndAddress {
-            address,
+        Self {
+            address: address.into(),
             dex: pool.dex,
             amm: pool.amm,
-            tokens: pool.tokens,
+            tokens: pool.tokens.into_iter().map(|token| token.into()).collect(),
             usd_tvl: pool.usd_tvl,
             fee: pool.fee,
         }
+    }
+}
+
+#[derive(Serialize)]
+pub struct UtoipaB256(pub B256);
+
+impl From<B256> for UtoipaB256 {
+    fn from(value: B256) -> Self {
+        Self(value)
+    }
+}
+
+impl PartialSchema for UtoipaB256 {
+    fn schema() -> RefOr<Schema> {
+        Object::builder()
+            .schema_type(SchemaType::Type(Type::String))
+            .pattern(Some(B256_PATTERN))
+            .description(Some("An 32-bytes hexadecimal string"))
+            .examples(
+                ["0x0000000000000000000000000000000000000000000000000000000000000000"].into_iter(),
+            )
+            .into()
+    }
+}
+
+impl ToSchema for UtoipaB256 {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "32-byte hex".into()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct UtoipaAddress(pub Address);
+
+impl From<Address> for UtoipaAddress {
+    fn from(value: Address) -> Self {
+        Self(value)
+    }
+}
+
+impl PartialSchema for UtoipaAddress {
+    fn schema() -> RefOr<Schema> {
+        Object::builder()
+            .schema_type(SchemaType::Type(Type::String))
+            .pattern(Some(ADDRESS_PATTERN))
+            .description(Some("An Ethereum address"))
+            .examples(["0x0000000000000000000000000000000000000000"].into_iter())
+            .into()
+    }
+}
+
+impl ToSchema for UtoipaAddress {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "Ethereum address".into()
+    }
+}
+
+#[derive(Serialize)]
+pub struct UtoipaU256(pub SerdeU256);
+
+impl From<U256> for UtoipaU256 {
+    fn from(value: U256) -> Self {
+        Self(SerdeU256(value))
+    }
+}
+
+impl PartialSchema for UtoipaU256 {
+    fn schema() -> RefOr<Schema> {
+        Object::builder()
+            .schema_type(SchemaType::Type(Type::String))
+            .pattern(Some(U256_PATTERN))
+            .description(Some("An unsigned 256 bit integer"))
+            .examples(["0"].into_iter())
+            .into()
+    }
+}
+
+impl ToSchema for UtoipaU256 {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "Unsigned 256-bit integer".into()
     }
 }

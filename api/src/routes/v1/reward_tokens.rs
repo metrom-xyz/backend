@@ -3,24 +3,25 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::Address;
 use serde::Serialize;
+use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
 use crate::{
     routes::v1::error::{ApiError, GetRewardTokensError},
-    types::CallContext,
+    types::{CallContext, UtoipaAddress, UtoipaU256},
 };
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RewardToken {
-    pub address: Address,
+    pub address: UtoipaAddress,
     pub symbol: String,
     pub name: String,
     pub decimals: i32,
     pub usd_price: f64,
-    pub minimum_rate: U256,
+    pub minimum_rate: UtoipaU256,
 }
 
 /// Gets valid reward tokens.
@@ -36,7 +37,7 @@ pub struct RewardToken {
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
     ),
     responses(
-        (status = 200, description = "A list of whitelisted reward tokens on the target chain.")
+        (status = 200, description = "A list of whitelisted reward tokens on the target chain.", body = Vec<RewardToken>)
     )
 )]
 pub async fn get_reward_tokens(
@@ -106,12 +107,12 @@ pub async fn get_reward_tokens(
                 )))?;
 
         reward_tokens.push(RewardToken {
-            address,
+            address: address.into(),
             symbol: token.symbol,
             name: token.name,
             decimals: token.decimals,
             usd_price: token.usd_price,
-            minimum_rate,
+            minimum_rate: minimum_rate.into(),
         });
     }
 

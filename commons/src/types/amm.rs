@@ -3,8 +3,9 @@ use std::{fmt::Display, str::FromStr};
 use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use utoipa::ToSchema;
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Amm {
     // Uni v3 style concentrated liquidity

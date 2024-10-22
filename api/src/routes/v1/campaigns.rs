@@ -8,48 +8,55 @@ use alloy::primitives::{
 };
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::{subgraphs::SerdeU256, types::specification::Specification};
+use metrom_commons::types::specification::Specification;
 use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::try_join;
+use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{Campaign, CampaignStatus},
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
-    types::{CallContext, PoolWithTvlAndAddress},
+    types::{CallContext, PoolWithTvlAndAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;
 const ONE_HUNDRED: f64 = 100.0;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
 pub struct GetCampaignsQuery {
+    /// Optionally filters the campaigns by their status.
+    #[param(inline)]
     pub status: Option<CampaignStatus>,
-    pub owner: Option<Address>,
+    /// Optionally filters the campaigns by their owner.
+    pub owner: Option<UtoipaAddress>,
+    /// Optionally filters the campaigns by the chain where they live in.
     pub chain_id: Option<i32>,
-    pub amm: Option<String>,
+    /// Optionally filters the campaigns by their targeted dex.
+    pub dex: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedReward {
-    pub address: Address,
+    pub address: UtoipaAddress,
     pub decimals: i32,
     pub symbol: String,
     pub name: String,
-    pub amount: SerdeU256,
-    pub remaining: SerdeU256,
+    pub amount: UtoipaU256,
+    pub remaining: UtoipaU256,
     pub usd_price: f64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedCampaign {
     pub chain_id: i32,
-    pub id: B256,
+    pub id: UtoipaB256,
     pub from: i32,
     pub to: i32,
     pub created_at: i32,
@@ -67,14 +74,9 @@ pub struct ProcessedCampaign {
     get,
     path = "/campaigns",
     tag = "Campaigns",
-    params(
-        ("chainId" = i32, Query, description = "Optionally filters the campaigns by the chain where they live in."),
-        ("status" = CampaignStatus, Query, description = "Optionally filters the campaigns by their status."),
-        ("owner" = String, Query, description = "Optionally filters the campaigns by their owner."),
-        ("amm" = String, Query, description = "Optionally filters the campaigns by their targeted AMM.")
-    ),
+    params(GetCampaignsQuery),
     responses(
-        (status = 200, description = "A list of Metrom campaigns respecting the given filtering rules.")
+        (status = 200, description = "A list of Metrom campaigns respecting the given filtering rules.", body = Vec<ProcessedCampaign>)
     )
 )]
 pub async fn get_campaigns(
@@ -91,14 +93,14 @@ pub async fn get_campaigns(
                     .map(|query_chain_id| query_chain_id == client.chain_id)
                     .unwrap_or(true)
             })
-            .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(owner))
+            .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(owner.0))
             .collect::<FuturesUnordered<_>>();
 
         let mut chain_id_campaign_id_tuples = vec![];
         while let Some(result) = futures.next().await {
             let (chain_id, campaign_ids) = result.map_err(|err| {
                 warp::reject::custom(ApiError::GetCampaigns(GetCampaignsError::FetchByOwner(
-                    owner, err,
+                    owner.0, err,
                 )))
             })?;
             chain_id_campaign_id_tuples.extend(
@@ -117,14 +119,14 @@ pub async fn get_campaigns(
                 .await
                 .map_err(|err| {
                     warp::reject::custom(ApiError::GetCampaigns(
-                        GetCampaignsError::ReadCampaignsByAddress(owner, err),
+                        GetCampaignsError::ReadCampaignsByAddress(owner.0, err),
                     ))
                 })?
         }
     } else {
         call_context
             .db
-            .get_campaigns(query.chain_id, query.amm, query.status)
+            .get_campaigns(query.chain_id, query.dex, query.status)
             .await
             .map_err(|err| {
                 warp::reject::custom(ApiError::GetCampaigns(GetCampaignsError::ReadCampaigns(
@@ -160,7 +162,7 @@ pub async fn get_campaigns(
         ("id" = String, Path, description = "The id of the campaign.")
     ),
     responses(
-        (status = 200, description = "The campaign that lives on the given chain and has the given id.")
+        (status = 200, description = "The campaign that lives on the given chain and has the given id.", body = ProcessedCampaign)
     )
 )]
 pub async fn get_campaign(
@@ -323,7 +325,7 @@ pub fn process_campaign(
         rewards_usd_value += humanized_amount * resolved_reward.usd_price;
 
         processed_rewards.push(ProcessedReward {
-            address: reward.address,
+            address: reward.address.into(),
             decimals: resolved_reward.decimals,
             symbol: resolved_reward.symbol.clone(),
             name: resolved_reward.name.clone(),
@@ -350,7 +352,7 @@ pub fn process_campaign(
 
     Ok(ProcessedCampaign {
         chain_id: campaign.chain_id,
-        id: campaign.id,
+        id: campaign.id.into(),
         from: campaign.from,
         to: campaign.to,
         created_at: campaign.created_at,

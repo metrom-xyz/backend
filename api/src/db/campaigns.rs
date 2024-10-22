@@ -3,7 +3,7 @@ use std::collections::{hash_map::Entry, HashMap};
 use alloy::primitives::{Address, B256, U256};
 use chrono::Utc;
 use metrom_commons::types::specification::Specification;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio_postgres::{
     types::{ToSql, Type},
@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 
 use crate::db::{Db, ReadDbError};
 
-#[derive(Deserialize, Debug, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum CampaignStatus {
     Upcoming,
@@ -54,7 +54,7 @@ impl Db {
     pub async fn get_campaigns(
         &self,
         chain_id: Option<i32>,
-        amm: Option<String>,
+        dex: Option<String>,
         status: Option<CampaignStatus>,
     ) -> Result<Vec<Campaign>, ReadDbError> {
         let mut query: String = "   
@@ -85,9 +85,9 @@ impl Db {
             query.push_str(&format!(" AND c.chain_id = ${}", params.len()));
         }
 
-        if let Some(amm) = amm.as_ref() {
-            params.push((amm, Type::VARCHAR));
-            query.push_str(&format!(" AND c.amm = ${}", params.len()));
+        if let Some(dex) = dex.as_ref() {
+            params.push((dex, Type::VARCHAR));
+            query.push_str(&format!(" AND c.dex = ${}", params.len()));
         }
 
         let now = Utc::now().naive_utc();

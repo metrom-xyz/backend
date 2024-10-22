@@ -3,36 +3,40 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{Address, B256};
+use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
-use metrom_commons::subgraphs::SerdeU256;
 use metrom_resolver_client::{ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
     db::claims::Claim,
     routes::v1::error::{ApiError, GetClaimsError, GetReimbursementsError},
-    types::{CallContext, PricedTokenWithAddress},
+    types::{CallContext, PricedTokenWithAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
 pub struct GetClaimsQuery {
+    /// The id of the chain for which to fetch the claims.
     pub chain_id: Option<i32>,
-    pub amm: Option<String>,
-    pub pool: Option<Address>,
+    /// The id of the dex for which to fetch the claims.
+    pub dex: Option<String>,
+    /// The address of the pool for which to fetch the claims.
+    pub pool: Option<UtoipaAddress>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedClaim {
     pub chain_id: i32,
-    pub campaign_id: B256,
+    pub campaign_id: UtoipaB256,
     pub token: PricedTokenWithAddress,
-    pub amount: SerdeU256,
-    pub proof: Vec<B256>,
+    pub amount: UtoipaU256,
+    pub proof: Vec<UtoipaB256>,
 }
 
 /// Gets a list of available claims.
@@ -44,12 +48,9 @@ pub struct ProcessedClaim {
     tag = "Rewards",
     params(
         ("user" = String, Path, description = "The address of the user for which to fetch the claims."),
-        ("chainId" = Option<i32>, Query, description = "The id of the chain for which to fetch the claims."),
-        ("amm" = Option<String>, Query, description = "The id of the AMM for which to fetch the claims."),
-        ("pool" = Option<String>, Query, description = "The address of the pool for which to fetch the claims."),
     ),
     responses(
-        (status = 200, description = "The list of claims for the given user, respecting the given filtering rules.")
+        (status = 200, description = "The list of claims for the given user, respecting the given filtering rules.", body = Vec<ProcessedClaim>)
     )
 )]
 pub async fn get_claims(
@@ -59,7 +60,12 @@ pub async fn get_claims(
 ) -> Result<impl Reply, Rejection> {
     let claims = call_context
         .db
-        .get_claims(user, query.chain_id, query.amm.as_ref(), query.pool)
+        .get_claims(
+            user,
+            query.chain_id,
+            query.dex.as_ref(),
+            query.pool.map(|pool| pool.0),
+        )
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetClaims(GetClaimsError::ReadClaims(err)))
@@ -85,7 +91,7 @@ pub async fn get_claims(
         ("user" = String, Path, description = "The address of the user for which to fetch the reimbursements.")
     ),
     responses(
-        (status = 200, description = "The list of reimbursements for the given user.")
+        (status = 200, description = "The list of reimbursements for the given user.", body = Vec<ProcessedClaim>)
     )
 )]
 pub async fn get_reimbursements(
@@ -181,10 +187,10 @@ async fn process_claims(
 
         processed_claims.push(ProcessedClaim {
             chain_id: claim.chain_id,
-            campaign_id: claim.campaign_id,
+            campaign_id: claim.campaign_id.into(),
             token: (claim.token_address, resolved_token).into(),
             amount: claim.amount.into(),
-            proof: claim.proof,
+            proof: claim.proof.into_iter().map(UtoipaB256).collect(),
         });
     }
 

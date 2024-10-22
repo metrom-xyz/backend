@@ -13,27 +13,27 @@ use crate::{
 /// campaign can be created on in that chain and on that AMM.
 #[utoipa::path(
     get,
-    path = "/pools/{chainId}/{amm}",
+    path = "/pools/{chainId}/{dex}",
     tag = "Pools",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
-        ("amm" = String, Path, description = "The id of the targeted AMM.")
+        ("dex" = String, Path, description = "The id of the targeted dex.")
     ),
     responses(
-        (status = 200, description = "A full list of pools on which a Metrom campaign can be created in the targeted chain for the targeted AMM.")
+        (status = 200, description = "A full list of pools on which a Metrom campaign can be created in the targeted chain for the targeted AMM.", body = Vec<PoolWithTvlAndAddress>)
     )
 )]
 pub async fn get_pools(
     call_context: Arc<CallContext>,
     chain_id: i32,
-    amm: String,
+    dex: String,
     minimum_usd_tvl: f64,
 ) -> Result<impl Reply, Rejection> {
     let pools = call_context
         .resolver
-        .get_pools_with_usd_tvl(chain_id, amm.clone())
+        .get_pools_with_usd_tvl(chain_id, dex.clone())
         .await
-        .map_err(|err| warp::reject::custom(ApiError::GetPools(chain_id, amm, err)))?;
+        .map_err(|err| warp::reject::custom(ApiError::GetPools(chain_id, dex, err)))?;
 
     let mut valid_pools: Vec<PoolWithTvlAndAddress> = vec![];
     for resolved_pool_with_address in pools.into_iter() {
