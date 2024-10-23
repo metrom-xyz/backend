@@ -67,12 +67,15 @@ impl PricesResolver {
     ) -> Result<HashMap<Address, f64>, ResolveBaseTokenUsdPricesError> {
         let mut resolved = HashMap::new();
 
-        let mut to_be_fetched = HashMap::new();
+        let mut to_be_fetched: HashMap<String, Vec<Address>> = HashMap::new();
         for (address, defillama_id) in self.base_tokens.iter() {
             if let Some(cached_base_token_price) = self.cache.get(address).await {
                 resolved.insert(*address, cached_base_token_price);
             } else {
-                to_be_fetched.insert(defillama_id.clone(), *address);
+                to_be_fetched
+                    .entry(defillama_id.clone())
+                    .or_default()
+                    .push(*address);
             }
         }
 
@@ -87,11 +90,14 @@ impl PricesResolver {
             .map_err(ResolveBaseTokenUsdPricesError::Fetch)?
             .into_iter()
         {
-            let address = to_be_fetched
+            for address in to_be_fetched
                 .remove(&id)
-                .ok_or(ResolveBaseTokenUsdPricesError::Resolve(id))?;
-            self.cache.insert(address, usd_price).await;
-            resolved.insert(address, usd_price);
+                .ok_or(ResolveBaseTokenUsdPricesError::Resolve(id))?
+                .into_iter()
+            {
+                self.cache.insert(address, usd_price).await;
+                resolved.insert(address, usd_price);
+            }
         }
 
         Ok(resolved)
