@@ -99,9 +99,13 @@ pub async fn get_reimbursements(
     user: Address,
 ) -> Result<impl Reply, Rejection> {
     let mut futures = call_context
-        .metrom_subgraph_clients
-        .iter()
-        .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(user))
+        .chain_context
+        .values()
+        .map(|chain_context| {
+            chain_context
+                .metrom_subgraph_client
+                .fetch_campaign_ids_by_owner(user)
+        })
         .collect::<FuturesUnordered<_>>();
 
     let mut chain_id_campaign_id_tuples = vec![];
