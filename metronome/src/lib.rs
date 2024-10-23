@@ -149,11 +149,9 @@ pub async fn start() {
             data_manager_client: data_manager_client.clone(),
             tx_manager: tx_manager.clone(),
         }),
-        |execution_time, params| {
+        |_, params| {
             async move {
-                if let Err(err) =
-                    tasks::snapshot_campaigns(execution_time.naive_utc(), params).await
-                {
+                if let Err(err) = tasks::snapshot_campaigns(params).await {
                     tracing::error!(
                         "An error occurred while executing a campaigns snapshotting task: {err:?}"
                     )
