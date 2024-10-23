@@ -7,7 +7,7 @@ COPY . .
 WORKDIR /metrom/api
 
 RUN cargo fetch
-RUN cargo build --release --offline
+RUN cargo build -p api --release --offline
 
 FROM debian:latest AS runner
 

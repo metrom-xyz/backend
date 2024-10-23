@@ -7,7 +7,7 @@ COPY . .
 WORKDIR /metrom/metronome
 
 RUN cargo fetch
-RUN cargo build --release --offline
+RUN cargo build -p metronome --release --offline
 
 FROM debian:latest AS runner
 

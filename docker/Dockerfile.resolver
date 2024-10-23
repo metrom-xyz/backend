@@ -7,7 +7,7 @@ COPY . .
 WORKDIR /metrom/resolver
 
 RUN cargo fetch
-RUN cargo build --release --offline
+RUN cargo build -p resolver-server --release --offline
 
 FROM debian:latest
 
