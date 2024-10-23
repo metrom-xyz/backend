@@ -38,7 +38,7 @@ pub async fn get_pools(
             dex.clone(),
             GetPoolsError::UnsupportedChain,
         )))?
-        .pools_mininum_usd_tvl;
+        .pools_minimum_usd_tvl;
 
     let pools = call_context
         .resolver

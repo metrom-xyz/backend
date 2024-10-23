@@ -16,7 +16,7 @@ pub const U256_PATTERN: &str = "^[0-9]+$";
 use crate::{db::Db, subgraph::metrom::MetromSubgraphClient};
 
 pub struct ChainContext {
-    pub pools_mininum_usd_tvl: f64,
+    pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
 }
 
@@ -40,7 +40,7 @@ pub struct ApiConfig {
 
 #[derive(Debug, Deserialize)]
 pub struct ChainConfig {
-    pub pools_mininum_usd_tvl: f64,
+    pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_url: String,
 }
 

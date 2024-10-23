@@ -46,7 +46,7 @@ pub async fn start() {
         chain_context.insert(
             chain_id,
             ChainContext {
-                pools_mininum_usd_tvl: chain_config.pools_mininum_usd_tvl,
+                pools_minimum_usd_tvl: chain_config.pools_minimum_usd_tvl,
                 metrom_subgraph_client: MetromSubgraphClient::new(
                     chain_id,
                     chain_config.metrom_subgraph_url,
