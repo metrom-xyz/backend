@@ -39,12 +39,6 @@ pub enum RefreshTransactionsError {
     GetCurrentBlockNumber(#[source] RpcError<TransportErrorKind>),
     #[error("Could not fetch currently active transactions from database")]
     GetTransactions(#[source] ReadDbError),
-    #[error("No gas price available on transaction {0}")]
-    NoGasPrice(B256),
-    #[error("Could not sign transaction with bumped gas price")]
-    SignTransaction(#[source] TransactionBuilderError<Ethereum>),
-    #[error("Could not broadcast transaction with bumped gas price")]
-    SendTransaction(#[source] RpcError<TransportErrorKind>),
     #[error("Could not update the database")]
     UpdateDb(#[source] UpdateTransactionsError),
 }
@@ -196,9 +190,16 @@ impl TransactionsManager {
             {
                 let mut transaction_request = transaction.body.0;
 
-                let previous_gas_price = transaction_request
-                    .gas_price()
-                    .ok_or(RefreshTransactionsError::NoGasPrice(transaction.hash))?;
+                let previous_gas_price = match transaction_request.gas_price() {
+                    Some(previous_gas_price) => previous_gas_price,
+                    None => {
+                        tracing::error!(
+                            "No gas price available on transaction {}, skipping resubmission",
+                            transaction.hash
+                        );
+                        break;
+                    }
+                };
                 let bumped_gas_price = previous_gas_price * 11250 / 10000;
                 transaction_request.set_gas_price(bumped_gas_price);
                 tracing::info!(
@@ -208,11 +209,22 @@ impl TransactionsManager {
                     bumped_gas_price
                 );
 
-                let envelope = transaction_request
+                let envelope = match transaction_request
                     .clone()
                     .build(&self.updater_wallet)
                     .await
-                    .map_err(RefreshTransactionsError::SignTransaction)?;
+                {
+                    Ok(envelope) => envelope,
+                    Err(err) => {
+                        tracing::error!(
+                                "Could not sign replacement transaction for {} with bumped gas price {}: {:?}",
+                                transaction.hash,
+                                bumped_gas_price,
+                                err
+                            );
+                        break;
+                    }
+                };
 
                 match self.updater_provider.send_tx_envelope(envelope).await {
                     Ok(sent_transaction) => {
@@ -243,7 +255,12 @@ impl TransactionsManager {
                                 continue;
                             }
                         }
-                        return Err(RefreshTransactionsError::SendTransaction(err));
+                        tracing::error!(
+                            "Could not broadcast replacement transaction with bumped gas price for hash {}: {:?}",
+                            transaction.hash,
+                            err
+                        );
+                        break;
                     }
                 };
             } else {
