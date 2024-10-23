@@ -6,14 +6,14 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::clients::{
-    defillama::{DefiLlamaClient, FetchPricesError},
-    GetRetryableRpcHttpClientError,
-};
+use metrom_commons::clients::GetRetryableRpcHttpClientError;
 use moka::future::Cache;
 use thiserror::Error;
 
-use crate::subgraphs::amms::{AmmSubgraphClient, AmmSubgraphClientError, PricedPool};
+use crate::{
+    defillama::{DefiLlamaClient, FetchPricesError},
+    subgraphs::amms::{AmmSubgraphClient, AmmSubgraphClientError, PricedPool},
+};
 
 #[derive(Error, Debug)]
 pub enum ResolveBaseTokenUsdPricesError {
@@ -242,5 +242,57 @@ impl PricesResolver {
         resolved.extend(quote_token_prices.into_iter());
 
         Ok((self.chain_id, resolved))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use serde_json::json;
+    use wiremock::{
+        matchers::{method, path},
+        Mock, ResponseTemplate,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_multiple_base_tokens_same_defillama_id() {
+        let mock_server = wiremock::MockServer::start().await;
+        let defillama_client = DefiLlamaClient::new(mock_server.uri()).unwrap();
+        let mut base_tokens = HashMap::new();
+
+        let address_1 = Address::random();
+        base_tokens.insert(address_1, "coingecko:foo".to_string());
+
+        let address_2 = Address::random();
+        base_tokens.insert(address_2, "coingecko:foo".to_string());
+
+        let resolver = PricesResolver::new(
+            1,
+            Duration::from_secs(0),
+            base_tokens,
+            Arc::new(defillama_client),
+            Arc::new(vec![]),
+            0.0,
+        )
+        .unwrap();
+
+        Mock::given(method("GET"))
+            .and(path("/prices/current/coingecko:foo"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "coins": {
+                    "coingecko:foo": {
+                        "price": 1.0
+                    }
+                }
+            })))
+            .up_to_n_times(1)
+            .mount(&mock_server)
+            .await;
+
+        let mut resolved = resolver.resolve_base_token_usd_prices().await.unwrap();
+
+        assert_eq!(resolved.remove(&address_1).unwrap(), 1.0);
+        assert_eq!(resolved.remove(&address_2).unwrap(), 1.0);
     }
 }

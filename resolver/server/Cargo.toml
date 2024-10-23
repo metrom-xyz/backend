@@ -28,3 +28,6 @@ warp = "0.3.7"
 
 [build-dependencies]
 cynic-codegen = "3.7.3"
+
+[dev-dependencies]
+wiremock = "0.6.2"

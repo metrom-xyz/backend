@@ -1,6 +1,7 @@
 #![deny(elided_lifetimes_in_paths)]
 
 mod db;
+mod defillama;
 mod errors;
 mod resolvers;
 mod routes;
@@ -10,8 +11,8 @@ mod types;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use db::WriteDbError;
+use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
 use futures::stream::{FuturesUnordered, StreamExt};
-use metrom_commons::clients::defillama::DefiLlamaClient;
 use metrom_resolver_commons::{Pool, Token};
 use subgraphs::amms::{get_subgraph_client, AmmSubgraphClientError};
 use thiserror::Error;
@@ -42,8 +43,10 @@ pub async fn start() {
 
     let prices_cache_ttl = Duration::from_secs(config.pricing.cache_duration_seconds);
 
-    let defillama_client =
-        Arc::new(DefiLlamaClient::new().expect("Could not instantiate DefiLlama client"));
+    let defillama_client = Arc::new(
+        DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
+            .expect("Could not instantiate DefiLlama client"),
+    );
 
     let mut call_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
