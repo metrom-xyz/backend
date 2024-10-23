@@ -49,10 +49,12 @@ pub enum SendTransactionsError {
     GetDatabaseNonce(#[source] ReadDbError),
     #[error("Could not current nonce from the blockchain")]
     GetOnChainNonce(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not fill transaction")]
-    FillTransaction(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not convert filled transaction to builder")]
-    NoBuilder,
+    #[error("Could not estimate gas")]
+    EstimateGas(#[source] RpcError<TransportErrorKind>),
+    #[error("Could not get gas price")]
+    GetGasPrice(#[source] RpcError<TransportErrorKind>),
+    #[error("Could not estimate EIP 1559 fees")]
+    EstimateEip1559Fees(#[source] RpcError<TransportErrorKind>),
     #[error("Could not sign transaction")]
     SignTransaction(#[source] TransactionBuilderError<Ethereum>),
     #[error("Could not broadcast transaction")]
@@ -333,22 +335,32 @@ impl TransactionsManager {
                     &self.updater_wallet,
                 ),
             );
+
+            transaction.set_gas_limit(
+                self.updater_provider
+                    .estimate_gas(&transaction)
+                    .await
+                    .map_err(SendTransactionsError::EstimateGas)?,
+            );
+
             if self.force_legacy {
-                // this incomplete legacy tx setup forces alloy to use its gas filler in legacy mode
-                // for networks that don't support eip 1559
-                transaction.set_gas_price(0);
+                transaction.set_gas_price(
+                    self.updater_provider
+                        .get_gas_price()
+                        .await
+                        .map_err(SendTransactionsError::GetGasPrice)?,
+                );
+            } else {
+                let estimate = self
+                    .updater_provider
+                    .estimate_eip1559_fees(None)
+                    .await
+                    .map_err(SendTransactionsError::EstimateEip1559Fees)?;
+                transaction.set_max_fee_per_gas(estimate.max_fee_per_gas);
+                transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
             }
 
-            let filled_transaction = &self
-                .updater_provider
-                .fill(transaction)
-                .await
-                .map_err(SendTransactionsError::FillTransaction)?;
-            let filled_transaction = filled_transaction
-                .as_builder()
-                .ok_or(SendTransactionsError::NoBuilder)?;
-
-            let envelope = filled_transaction
+            let envelope = transaction
                 .clone()
                 .build(&self.updater_wallet)
                 .await
@@ -366,7 +378,7 @@ impl TransactionsManager {
                     Transaction {
                         hash: *sent_transaction.tx_hash(),
                         nonce: nonce as i32,
-                        body: Tx(filled_transaction.clone()),
+                        body: Tx(transaction),
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                 )
