@@ -552,15 +552,7 @@ impl Db {
         transaction
             .execute(
                 "UPDATE campaigns SET snapshotted_at = $1 WHERE chain_id = $2 AND id = $3",
-                &[
-                    if updated_campaign.valid {
-                        &updated_campaign.updated_at
-                    } else {
-                        &snapshot_time
-                    },
-                    &chain_id,
-                    &updated_campaign.id,
-                ],
+                &[&snapshot_time, &chain_id, &updated_campaign.id],
             )
             .await
             .map_err(UpdateSnapshotError::UpdateCampaign)?;

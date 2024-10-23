@@ -46,7 +46,7 @@ pub struct SnapshotCampaignsParams {
     pub tx_manager: Arc<TransactionsManager>,
 }
 
-#[tracing::instrument(skip_all, fields(snapshot_time))]
+#[tracing::instrument(skip_all)]
 pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
@@ -134,8 +134,8 @@ async fn snapshot_campaign(
     data_manager_client: Arc<DataManagerClient>,
     campaign: SnapshottableCampaign,
 ) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
-    let (snapshot_timestamp, reward_assignments) = if campaign.valid {
-        let snapshot_timestamp = campaign
+    let (snapshot_time, reward_assignments) = if campaign.valid {
+        let snapshot_time = campaign
             .updated_at
             .ok_or(SnapshotCampaignError::NoUpdateTime(campaign.id))?;
 
@@ -145,13 +145,13 @@ async fn snapshot_campaign(
             .map_err(SnapshotCampaignError::GetRewardAssignments)?;
 
         if reward_assignments.is_empty() {
-            db.update_snapshot(chain_id, snapshot_timestamp, campaign, vec![], None)
+            db.update_snapshot(chain_id, snapshot_time, campaign, vec![], None)
                 .await
                 .map_err(SnapshotCampaignError::UpdateDb)?;
             return Ok(None);
         }
 
-        (snapshot_timestamp, reward_assignments)
+        (snapshot_time, reward_assignments)
     } else {
         // in case the campaign is invalid we reimbourse its creator for
         // safety reasons
@@ -174,7 +174,7 @@ async fn snapshot_campaign(
         .map_err(SnapshotCampaignError::BuildMerkleTree)?;
 
     let snapshot = Snapshot {
-        timestamp: snapshot_timestamp.and_utc().timestamp(),
+        timestamp: snapshot_time.and_utc().timestamp(),
         leaves: reward_assignments_to_leaves(&reward_assignments),
     };
 
@@ -191,7 +191,7 @@ async fn snapshot_campaign(
 
     db.update_snapshot(
         chain_id,
-        snapshot_timestamp,
+        snapshot_time,
         campaign,
         reward_assignments,
         Some(merkle_tree),
