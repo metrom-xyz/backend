@@ -137,23 +137,27 @@ struct CampaignIdsByOwnerQuery {
     campaigns: Vec<SubgraphCampaign>,
 }
 
+#[derive(Debug)]
 pub struct Transaction {
     pub hash: B256,
     pub timestamp: NaiveDateTime,
 }
 
+#[derive(Debug)]
 pub struct ClaimReward {
     pub token_address: Address,
     pub amount: U256,
     pub receiver: Address,
 }
 
+#[derive(Debug)]
 pub enum ActivitiesPayload {
     ClaimReward(ClaimReward),
     CreateCampaign(B256),
 }
 
-pub struct Activities {
+#[derive(Debug)]
+pub struct Activity {
     pub id: Bytes,
     pub transaction: Transaction,
     pub payload: ActivitiesPayload,
@@ -220,7 +224,7 @@ impl MetromSubgraphClient {
         address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<Activities>, FetchActivitiesError> {
+    ) -> Result<Vec<Activity>, FetchActivitiesError> {
         let mut last_id = Bytes::new();
         let mut activities = vec![];
 
@@ -256,7 +260,7 @@ impl MetromSubgraphClient {
                     timestamp,
                 };
 
-                activities.push(Activities {
+                activities.push(Activity {
                     id: claim_reward_event.id.0,
                     transaction,
                     payload: ActivitiesPayload::ClaimReward(ClaimReward {
@@ -303,7 +307,7 @@ impl MetromSubgraphClient {
                     timestamp,
                 };
 
-                activities.push(Activities {
+                activities.push(Activity {
                     id: create_campaign_event.id.0,
                     transaction,
                     payload: ActivitiesPayload::CreateCampaign(create_campaign_event.campaign.id.0),

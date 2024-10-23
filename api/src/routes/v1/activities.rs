@@ -156,13 +156,7 @@ pub async fn get_activities(
         .await
         .map_err(|err| {
             ApiError::GetActivities(user, chain_id, GetActivitiesError::ResolveTokens(err))
-        })?
-        .remove(&chain_id)
-        .ok_or(ApiError::GetActivities(
-            user,
-            chain_id,
-            GetActivitiesError::MissingResolvedTokens,
-        ))?;
+        })?;
 
     // sort activities by timestamp + log index desc
     // (this info is encoded in the activities's id)
@@ -178,6 +172,12 @@ pub async fn get_activities(
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
                     let resolved_token = resolved_tokens
+                        .get(&chain_id)
+                        .ok_or(ApiError::GetActivities(
+                            user,
+                            chain_id,
+                            GetActivitiesError::NoUnpricedToken(claim_reward.token_address),
+                        ))?
                         .get(&claim_reward.token_address)
                         .ok_or(ApiError::GetActivities(
                             user,
