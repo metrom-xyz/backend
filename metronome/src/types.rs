@@ -2,7 +2,7 @@ use alloy::{
     network::Ethereum,
     primitives::{Address, Bytes, I256},
     providers::{
-        fillers::{ChainIdFiller, FillProvider, GasFiller, JoinFill},
+        fillers::{ChainIdFiller, FillProvider, JoinFill},
         Identity,
     },
 };
@@ -92,7 +92,7 @@ pub struct Config {
 }
 
 pub type MetromUpdaterProvider = FillProvider<
-    JoinFill<JoinFill<Identity, GasFiller>, ChainIdFiller>,
+    JoinFill<Identity, ChainIdFiller>,
     RetryableReqwestProvider,
     RetryableReqwestTransport,
     Ethereum,

@@ -55,6 +55,10 @@ pub enum SendTransactionsError {
     GetGasPrice(#[source] RpcError<TransportErrorKind>),
     #[error("Could not estimate EIP 1559 fees")]
     EstimateEip1559Fees(#[source] RpcError<TransportErrorKind>),
+    #[error("Could not fill transaction")]
+    FillTransaction(#[source] RpcError<TransportErrorKind>),
+    #[error("Could not convert filled transaction to builder")]
+    NoBuilder,
     #[error("Could not sign transaction")]
     SignTransaction(#[source] TransactionBuilderError<Ethereum>),
     #[error("Could not broadcast transaction")]
@@ -360,7 +364,16 @@ impl TransactionsManager {
                 transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
             }
 
-            let envelope = transaction
+            let filled_transaction = &self
+                .updater_provider
+                .fill(transaction)
+                .await
+                .map_err(SendTransactionsError::FillTransaction)?;
+            let filled_transaction = filled_transaction
+                .as_builder()
+                .ok_or(SendTransactionsError::NoBuilder)?;
+
+            let envelope = filled_transaction
                 .clone()
                 .build(&self.updater_wallet)
                 .await
@@ -378,7 +391,7 @@ impl TransactionsManager {
                     Transaction {
                         hash: *sent_transaction.tx_hash(),
                         nonce: nonce as i32,
-                        body: Tx(transaction),
+                        body: Tx(filled_transaction.clone()),
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                 )
@@ -428,10 +441,7 @@ impl TransactionsManager {
 mod test {
     use alloy::{
         primitives::{Address, TxKind, B256},
-        providers::{
-            fillers::{ChainIdFiller, GasFiller},
-            ProviderBuilder,
-        },
+        providers::{fillers::ChainIdFiller, ProviderBuilder},
         rpc::types::{Block, FeeHistory, Header},
         signers::local::PrivateKeySigner,
     };
@@ -545,7 +555,6 @@ mod test {
 
         let rpc_client = get_retryable_http_rpc_client(mock_server.uri()).unwrap();
         let updater_provider = ProviderBuilder::new()
-            .filler(GasFiller)
             .filler(ChainIdFiller::new(Some(1)))
             .on_client(rpc_client);
 

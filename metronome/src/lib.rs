@@ -11,10 +11,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use alloy::{
     network::{Ethereum, EthereumWallet, NetworkWallet},
-    providers::{
-        fillers::{ChainIdFiller, GasFiller},
-        ProviderBuilder,
-    },
+    providers::{fillers::ChainIdFiller, ProviderBuilder},
     signers::local::PrivateKeySigner,
 };
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -100,7 +97,6 @@ pub async fn start() {
     let rpc_client = get_retryable_http_rpc_client(config.rpc_url)
         .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
     let updater_provider = ProviderBuilder::new()
-        .filler(GasFiller)
         .filler(ChainIdFiller::new(Some(config.chain_id as u64)))
         .on_client(rpc_client);
 
