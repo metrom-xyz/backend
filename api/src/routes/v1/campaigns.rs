@@ -85,15 +85,19 @@ pub async fn get_campaigns(
 ) -> Result<impl Reply, Rejection> {
     let campaigns = if let Some(owner) = query.owner {
         let mut futures = call_context
-            .metrom_subgraph_clients
+            .chain_context
             .iter()
-            .filter(|client| {
+            .filter(|(chain_id, _)| {
                 query
                     .chain_id
-                    .map(|query_chain_id| query_chain_id == client.chain_id)
+                    .map(|query_chain_id| query_chain_id == **chain_id)
                     .unwrap_or(true)
             })
-            .map(|subgraph| subgraph.fetch_campaign_ids_by_owner(owner.0))
+            .map(|(_, chain_context)| {
+                chain_context
+                    .metrom_subgraph_client
+                    .fetch_campaign_ids_by_owner(owner.0)
+            })
             .collect::<FuturesUnordered<_>>();
 
         let mut chain_id_campaign_id_tuples = vec![];

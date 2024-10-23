@@ -4,13 +4,13 @@ mod routes;
 mod subgraph;
 mod types;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use alloy::primitives::{Address, B256};
 use error::handle_rejection;
 use metrom_resolver_client::ResolverClient;
 use subgraph::metrom::MetromSubgraphClient;
-use types::Config;
+use types::{ChainContext, Config};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
@@ -41,21 +41,28 @@ pub async fn start() {
         .map(Arc::new)
         .expect("Could not get database connection pool");
 
-    let mut metrom_subgraph_clients = vec![];
+    let mut chain_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
-        metrom_subgraph_clients.push(
-            MetromSubgraphClient::new(chain_id, chain_config.metrom_subgraph_url)
+        chain_context.insert(
+            chain_id,
+            ChainContext {
+                pools_mininum_usd_tvl: chain_config.pools_mininum_usd_tvl,
+                metrom_subgraph_client: MetromSubgraphClient::new(
+                    chain_id,
+                    chain_config.metrom_subgraph_url,
+                )
+                .map(Arc::new)
                 .expect("Could not instantiate Metrom subgraph client"),
+            },
         );
     }
-    let metrom_subgraph_clients = Arc::new(metrom_subgraph_clients);
 
     let call_context = Arc::new(CallContext {
         db,
-        metrom_subgraph_clients,
         resolver: ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
             .map(Arc::new)
             .expect("Could not instantiate resolver client"),
+        chain_context,
     });
 
     let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));
@@ -78,7 +85,6 @@ pub async fn start() {
     let get_pools = v1_filter
         .clone()
         .and(warp::path!("pools" / i32 / String))
-        .and(warp::any().map(move || config.pools_mininum_usd_tvl))
         .and_then(routes::v1::pools::get_pools);
 
     let get_campaigns = v1_filter

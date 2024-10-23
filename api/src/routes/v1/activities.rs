@@ -83,14 +83,17 @@ pub async fn get_activities(
     query: Query,
 ) -> Result<impl Reply, Rejection> {
     let subgraph_client = call_context
-        .metrom_subgraph_clients
+        .chain_context
         .iter()
-        .find(|client| client.chain_id == chain_id)
+        .find(|(chain_context_chain_id, _)| **chain_context_chain_id == chain_id)
         .ok_or(warp::reject::custom(ApiError::GetActivities(
             user,
             chain_id,
             GetActivitiesError::SubgraphClient,
-        )))?;
+        )))?
+        .1
+        .metrom_subgraph_client
+        .clone();
 
     if query.to <= query.from {
         return Err(warp::reject::custom(ApiError::GetActivities(

@@ -33,7 +33,6 @@ pub enum GetActivitiesError {
 }
 
 #[derive(Error, Debug)]
-#[allow(clippy::enum_variant_names)]
 pub enum GetCampaignsError {
     #[error("Could not fetch campaign ids owned by address {0}")]
     FetchByOwner(Address, #[source] FetchCampaignIdsByOwnerError),
@@ -46,7 +45,6 @@ pub enum GetCampaignsError {
 }
 
 #[derive(Error, Debug)]
-#[allow(clippy::enum_variant_names)]
 pub enum GetCampaignError {
     #[error("Could not fetch campaign from the database")]
     ReadCampaign(#[source] GetCampaignByIdError),
@@ -57,7 +55,6 @@ pub enum GetCampaignError {
 }
 
 #[derive(Error, Debug)]
-#[allow(clippy::enum_variant_names)]
 pub enum GetClaimsError {
     #[error("Could not fetch claims from the database")]
     ReadClaims(#[source] crate::db::claims::GetClaimsError),
@@ -67,8 +64,8 @@ pub enum GetClaimsError {
 
 #[derive(Error, Debug)]
 pub enum GetRewardTokensError {
-    #[error("Could not find Metrom subgraph client")]
-    SubgraphClient,
+    #[error("Unsupported chain")]
+    UnsupportedChain,
     #[error("Could not fetch the reward tokens from the subgraph")]
     FetchRewardTokens(#[source] FetchWhitelistedRewardTokensError),
     #[error("Could not resolve the reward tokens")]
@@ -80,7 +77,6 @@ pub enum GetRewardTokensError {
 }
 
 #[derive(Error, Debug)]
-#[allow(clippy::enum_variant_names)]
 pub enum GetReimbursementsError {
     #[error("Could not fetch campaigns by owner from the subgraphs")]
     FetchCampaignIdsByOwner(#[source] FetchCampaignIdsByOwnerError),
@@ -88,6 +84,14 @@ pub enum GetReimbursementsError {
     ReadClaims(#[source] crate::db::claims::GetClaimsError),
     #[error("Could not process claims")]
     ProcessClaims(#[source] ProcessClaimsError),
+}
+
+#[derive(Error, Debug)]
+pub enum GetPoolsError {
+    #[error("Unsupported chain")]
+    UnsupportedChain,
+    #[error("Could not resolve pools with USD TVL")]
+    Resolve(#[source] ResolveError),
 }
 
 #[derive(Error, Debug)]
@@ -103,8 +107,8 @@ pub enum ApiError {
     GetClaims(#[source] GetClaimsError),
     #[error("Could not get reimbursements for address {0}")]
     GetReimbursements(Address, #[source] GetReimbursementsError),
-    #[error("Could not get pools for AMM {1} in chain with id {0}")]
-    GetPools(i32, String, #[source] ResolveError),
+    #[error("Could not get pools for dex {1} in chain with id {0}")]
+    GetPools(i32, String, #[source] GetPoolsError),
     #[error("Could not get reward tokens in chain with id {0}")]
     GetRewardTokens(i32, #[source] GetRewardTokensError),
 }

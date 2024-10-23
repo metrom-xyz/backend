@@ -190,24 +190,44 @@ impl TransactionsManager {
             {
                 let mut transaction_request = transaction.body.0;
 
-                let previous_gas_price = match transaction_request.gas_price() {
-                    Some(previous_gas_price) => previous_gas_price,
-                    None => {
-                        tracing::error!(
-                            "No gas price available on transaction {}, skipping resubmission",
-                            transaction.hash
-                        );
-                        break;
-                    }
+                if let Some(previous_gas_price) = transaction_request.gas_price {
+                    let bumped_gas_price = previous_gas_price * 11250 / 10000;
+                    transaction_request.set_gas_price(bumped_gas_price);
+                    tracing::info!(
+                        "Replacing legacy transaction with hash {} with bumped gas price transaction (from {} to {})",
+                        transaction.hash,
+                        previous_gas_price,
+                        bumped_gas_price
+                    );
+                } else if let (
+                    Some(previous_max_fee_per_gas),
+                    Some(previous_max_priority_fee_per_gas),
+                ) = (
+                    transaction_request.max_fee_per_gas,
+                    transaction_request.max_priority_fee_per_gas,
+                ) {
+                    let bumped_max_fee_per_gas = previous_max_fee_per_gas * 11250 / 10000;
+                    let bumped_max_priority_fee_per_gas =
+                        previous_max_priority_fee_per_gas * 11250 / 10000;
+                    transaction_request.set_max_fee_per_gas(bumped_max_fee_per_gas);
+                    transaction_request
+                        .set_max_priority_fee_per_gas(bumped_max_priority_fee_per_gas);
+                    tracing::info!(
+                        "Replacing eip 1559 transaction with hash {} with bumped gas transaction (max fee per gas from {} to {}, max priority fee per gas from {} to {})",
+                        transaction.hash,
+                        previous_max_fee_per_gas,
+                        bumped_max_fee_per_gas,
+                        previous_max_priority_fee_per_gas,
+                        bumped_max_priority_fee_per_gas
+                    );
+                } else {
+                    tracing::error!(
+                        "No gas price or max fee per gas and max priority fee per gas fields available on transaction object with hash {} in chain with id {}, skipping resubmission",
+                        transaction.hash,
+                        self.chain_id
+                    );
+                    break;
                 };
-                let bumped_gas_price = previous_gas_price * 11250 / 10000;
-                transaction_request.set_gas_price(bumped_gas_price);
-                tracing::info!(
-                    "Replacing transaction with hash {} with bumped gas price transaction (from {} to {})",
-                    transaction.hash,
-                    previous_gas_price,
-                    bumped_gas_price
-                );
 
                 let envelope = match transaction_request
                     .clone()
@@ -217,11 +237,10 @@ impl TransactionsManager {
                     Ok(envelope) => envelope,
                     Err(err) => {
                         tracing::error!(
-                                "Could not sign replacement transaction for {} with bumped gas price {}: {:?}",
-                                transaction.hash,
-                                bumped_gas_price,
-                                err
-                            );
+                            "Could not sign replacement transaction for {}: {:?}",
+                            transaction.hash,
+                            err
+                        );
                         break;
                     }
                 };
@@ -315,9 +334,9 @@ impl TransactionsManager {
                 ),
             );
             if self.force_legacy {
-                // this forces alloy to use the legacy gas estimation algorithm
+                // this incomplete legacy tx setup forces alloy to use its gas filler in legacy mode
                 // for networks that don't support eip 1559
-                transaction.set_access_list(vec![Default::default()].into());
+                transaction.set_gas_price(0);
             }
 
             let filled_transaction = &self
@@ -795,7 +814,7 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_refresh_transactions_2_in_queue_one_confirmed() {
+    async fn test_refresh_transactions_2_in_queue_one_confirmed_legacy() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
@@ -872,6 +891,109 @@ mod test {
                 assert_eq!(updated.old_hash, second_hash);
                 assert_eq!(updated.new_hash, bumped_second_tx_hash);
                 assert_eq!(updated.new_body.0.gas_price.unwrap(), 1125000000u128);
+                true
+            })
+            .return_once(move |_, _, _| Ok(()));
+
+        let manager = TransactionsManager::new(
+            chain_id,
+            Arc::new(db),
+            updater_provider,
+            updater_wallet,
+            Arc::new(metrom_contract),
+            true,
+            1,
+            0,
+            0,
+        );
+
+        manager.refresh_transactions().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_refresh_transactions_2_in_queue_one_confirmed_eip_1559() {
+        let mut db = Db::default();
+        let mock_server = MockServer::start().await;
+        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let metrom_contract = Metrom::new(Address::random(), provider);
+        let chain_id = 1i32;
+
+        // get block number (it will return 1)
+        jrpc::mock_success(&mock_server, "eth_blockNumber", "0x1").await;
+
+        // first get receipt succeeds and marks the tx as confirmed on-chain (whether it failed or not)
+        jrpc::mock_success(
+            &mock_server,
+            "eth_getTransactionReceipt",
+            jrpc::mocked_receipt(true, 0),
+        )
+        .await;
+
+        // second get receipt succeeds but returns none (tx not confirmed scenario)
+        jrpc::mock_success(&mock_server, "eth_getTransactionReceipt", None::<()>).await;
+
+        // mock the bumped gas price tx send (by returning its hash)
+        let bumped_second_tx_hash = B256::random();
+        jrpc::mock_success(
+            &mock_server,
+            "eth_sendRawTransaction",
+            bumped_second_tx_hash,
+        )
+        .await;
+
+        let first_hash = B256::random();
+        let second_hash = B256::random();
+        let second_initial_max_fee_per_gas = 1000000000u128;
+        let second_initial_max_priority_fee_per_gas = 1100000000u128;
+        db.expect_get_transactions_sorted_by_nonce_asc()
+            .times(1)
+            .return_once(move |_| {
+                Ok(vec![
+                    Transaction {
+                        hash: first_hash,
+                        nonce: 0,
+                        body: Tx(TransactionRequest {
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                    Transaction {
+                        hash: second_hash,
+                        nonce: 1,
+                        body: Tx(TransactionRequest {
+                            max_fee_per_gas: Some(second_initial_max_fee_per_gas),
+                            max_priority_fee_per_gas: Some(second_initial_max_priority_fee_per_gas),
+                            to: Some(TxKind::Call(Address::ZERO)),
+                            nonce: Some(1),
+                            gas: Some(1000000),
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                    Transaction {
+                        hash: B256::random(),
+                        nonce: 1,
+                        body: Tx(TransactionRequest {
+                            ..Default::default()
+                        }),
+                        broadcasted_at: Utc::now().naive_utc(),
+                    },
+                ])
+            });
+
+        db.expect_update_transactions()
+            .times(1)
+            .withf(move |_, deletable_hashes, updated| {
+                assert_eq!(deletable_hashes.len(), 1);
+                assert_eq!(*deletable_hashes.first().unwrap(), first_hash);
+                let updated = updated.as_ref().unwrap();
+                assert_eq!(updated.old_hash, second_hash);
+                assert_eq!(updated.new_hash, bumped_second_tx_hash);
+                assert_eq!(updated.new_body.0.max_fee_per_gas.unwrap(), 1125000000u128);
+                assert_eq!(
+                    updated.new_body.0.max_priority_fee_per_gas.unwrap(),
+                    1237500000u128
+                );
                 true
             })
             .return_once(move |_, _, _| Ok(()));

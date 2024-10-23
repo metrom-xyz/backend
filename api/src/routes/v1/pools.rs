@@ -7,6 +7,8 @@ use crate::{
     types::{CallContext, PoolWithTvlAndAddress},
 };
 
+use super::error::GetPoolsError;
+
 /// Gets valid campaign target pools.
 ///
 /// Given a chain id and an AMM, gets all the valid pools on which a Metrom
@@ -27,13 +29,28 @@ pub async fn get_pools(
     call_context: Arc<CallContext>,
     chain_id: i32,
     dex: String,
-    minimum_usd_tvl: f64,
 ) -> Result<impl Reply, Rejection> {
+    let minimum_usd_tvl = call_context
+        .chain_context
+        .get(&chain_id)
+        .ok_or(warp::reject::custom(ApiError::GetPools(
+            chain_id,
+            dex.clone(),
+            GetPoolsError::UnsupportedChain,
+        )))?
+        .pools_mininum_usd_tvl;
+
     let pools = call_context
         .resolver
         .get_pools_with_usd_tvl(chain_id, dex.clone())
         .await
-        .map_err(|err| warp::reject::custom(ApiError::GetPools(chain_id, dex, err)))?;
+        .map_err(|err| {
+            warp::reject::custom(ApiError::GetPools(
+                chain_id,
+                dex,
+                GetPoolsError::Resolve(err),
+            ))
+        })?;
 
     let mut valid_pools: Vec<PoolWithTvlAndAddress> = vec![];
     for resolved_pool_with_address in pools.into_iter() {

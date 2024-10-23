@@ -45,13 +45,13 @@ pub async fn get_reward_tokens(
     chain_id: i32,
 ) -> Result<impl Reply, Rejection> {
     let reward_token_minimum_rates = call_context
-        .metrom_subgraph_clients
-        .iter()
-        .find(|client| client.chain_id == chain_id)
+        .chain_context
+        .get(&chain_id)
         .ok_or(warp::reject::custom(ApiError::GetRewardTokens(
             chain_id,
-            GetRewardTokensError::SubgraphClient,
+            GetRewardTokensError::UnsupportedChain,
         )))?
+        .metrom_subgraph_client
         .fetch_whitelisted_reward_tokens()
         .await
         .map_err(|err| {
