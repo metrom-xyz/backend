@@ -26,8 +26,6 @@ pub enum GetActivitiesError {
     FetchActivities(#[source] FetchActivitiesError),
     #[error("Could not resolve tokens")]
     ResolveTokens(#[source] ResolveError),
-    #[error("Missing resolved tokens")]
-    MissingResolvedTokens,
     #[error("Could not find the resolved token with address {0} in map")]
     NoUnpricedToken(Address),
 }
