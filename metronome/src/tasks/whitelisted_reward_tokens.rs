@@ -136,7 +136,11 @@ pub async fn update_whitelisted_reward_token_rates(
                         minimumRate: updated_rate,
                     });
                 } else {
-                    tracing::info!("Not updating whitelisted reward minimum token rate as the previous and current rate %age difference is {difference}")
+                    tracing::info!(
+                        "Not updating rate for reward token {} because of a {}% difference in price",
+                        token.address,
+                        difference * 100.0
+                    )
                 }
             }
         } else {
