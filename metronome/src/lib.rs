@@ -24,7 +24,8 @@ use metrom_commons::{
 use metrom_resolver_client::ResolverClient;
 use subgraph::AmmSubgraphClients;
 use tasks::{
-    SnapshotCampaignsParams, UpdateCampaignsParams, UpdateWhitelistedRewardTokenRatesParams,
+    MeasureParams, SnapshotCampaignsParams, UpdateCampaignsParams,
+    UpdateWhitelistedRewardTokenRatesParams,
 };
 use tokio::sync::Mutex;
 use tx_manager::TransactionsManager;
@@ -164,33 +165,63 @@ pub async fn start() {
     .map(Arc::new)
     .expect("Could not setup cron-scheduled campaigns snapshotting task");
 
+    let update_campaigns_task = CronScheduler::new(
+        config.update_schedule,
+        Arc::new(UpdateCampaignsParams {
+            chain_id: config.chain_id,
+            db: db.clone(),
+            s3: s3.clone(),
+            data_manager_client: data_manager_client.clone(),
+            reorg_offset: config.reorg_offset,
+            blocks_subgraph_client: blocks_subgraph_client.clone(),
+            metrom_subgraph_client: metrom_subgraph_client.clone(),
+            amm_subgraph_clients: amm_subgraph_clients.clone(),
+            resolver: resolver_client.clone(),
+        }),
+        move |_, params| {
+            let snapshot_campaigns_task = snapshot_campaigns_task.clone();
+            async move {
+                tasks::update_campaigns(params).await;
+                if let Err(err) = snapshot_campaigns_task.lock().await.run_if_allowed().await {
+                    tracing::error!(
+                        "An error occurred while running the campaigns snapshotting task if allowed by the cron expression: {err:?}"
+                    )
+                }
+            }
+            .boxed()
+        }
+    )
+    .map(Mutex::new)
+    .map(Arc::new)
+    .expect("Could not setup cron-scheduled campaigns update task");
+
     tasks.push(
         CronScheduler::start(
-            config.update_schedule,
-            UpdateCampaignsParams {
+            config.measurements_schedule,
+            MeasureParams {
                 chain_id: config.chain_id,
                 db: db.clone(),
-                s3: s3.clone(),
-                data_manager_client: data_manager_client.clone(),
-                reorg_offset: config.reorg_offset,
-                blocks_subgraph_client: blocks_subgraph_client.clone(),
-                metrom_subgraph_client: metrom_subgraph_client.clone(),
-                amm_subgraph_clients: amm_subgraph_clients.clone(),
                 resolver: resolver_client.clone(),
             },
-            move |_, params| {
-                let snapshot_campaigns_task = snapshot_campaigns_task.clone();
+            move |time, params| {
+                let update_campaigns_task = update_campaigns_task.clone();
                 async move {
-                    tasks::update_campaigns(params).await;
-                    if let Err(err) = snapshot_campaigns_task.lock().await.run_if_allowed().await {
+                    if let Err(err) = tasks::measure(time, params).await {
                         tracing::error!(
-                            "An error occurred while running the campaigns snapshotting task if allowed by the cron expression: {err:?}"
+                            "An error occurred while running a measurements task: {err:?}"
+                        )
+                    }
+
+                    if let Err(err) = update_campaigns_task.lock().await.run_if_allowed().await {
+                        tracing::error!(
+                            "An error occurred while running a campaigns update task: {err:?}"
                         )
                     }
                 }
                 .boxed()
-            }
-        ).expect("Could not start campaigns update task")
+            },
+        )
+        .expect("Could not start campaigns related tasks"),
     );
 
     tasks.push(
