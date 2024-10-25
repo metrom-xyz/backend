@@ -3,6 +3,40 @@ use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+macro_rules! impl_from_to_sql_serde {
+    ($ty:ty) => {
+        impl<'a> FromSql<'a> for $ty {
+            fn from_sql(
+                ty: &postgres_types::Type,
+                raw: &'a [u8],
+            ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+                Ok(serde_json::from_value::<Self>(
+                    <serde_json::Value as FromSql>::from_sql(ty, raw)?,
+                )?)
+            }
+
+            postgres_types::accepts!(JSONB);
+        }
+
+        impl ToSql for $ty {
+            fn to_sql(
+                &self,
+                ty: &postgres_types::Type,
+                out: &mut alloy::primitives::bytes::BytesMut,
+            ) -> Result<postgres_types::IsNull, Box<dyn std::error::Error + Sync + Send>>
+            where
+                Self: Sized,
+            {
+                serde_json::to_value(self)?.to_sql(ty, out)
+            }
+
+            postgres_types::accepts!(JSONB);
+
+            postgres_types::to_sql_checked!();
+        }
+    };
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "metric")]
@@ -21,6 +55,8 @@ pub struct KpiSpecification {
     pub goal: KpiGoal,
 }
 
+impl_from_to_sql_serde!(KpiSpecification);
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Specification {
@@ -31,32 +67,4 @@ pub struct Specification {
     pub kpi: Option<KpiSpecification>,
 }
 
-impl<'a> FromSql<'a> for Specification {
-    fn from_sql(
-        ty: &postgres_types::Type,
-        raw: &'a [u8],
-    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
-        Ok(serde_json::from_value::<Self>(
-            <serde_json::Value as FromSql>::from_sql(ty, raw)?,
-        )?)
-    }
-
-    postgres_types::accepts!(JSONB);
-}
-
-impl ToSql for Specification {
-    fn to_sql(
-        &self,
-        ty: &postgres_types::Type,
-        out: &mut alloy::primitives::bytes::BytesMut,
-    ) -> Result<postgres_types::IsNull, Box<dyn std::error::Error + Sync + Send>>
-    where
-        Self: Sized,
-    {
-        serde_json::to_value(self)?.to_sql(ty, out)
-    }
-
-    postgres_types::accepts!(JSONB);
-
-    postgres_types::to_sql_checked!();
-}
+impl_from_to_sql_serde!(Specification);

@@ -1,11 +1,30 @@
 pub mod campaigns;
 pub mod indexing;
 pub mod transactions;
+pub mod tvl_measurements;
 
 use std::fmt::Debug;
 
 use metrom_commons::db::DbConnectError;
 use thiserror::Error;
+
+#[cfg(test)]
+use crate::db::{
+    campaigns::{
+        KpiRewardDistribution, MeasurableCampaign, Position, ProcessableCampaign, Reward,
+        SaveProcessedCampaignsError, SnapshottableCampaign, UpdateSnapshotError,
+    },
+    indexing::{AdvanceIndexingError, IndexingBundle},
+    transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
+};
+#[cfg(test)]
+use alloy::primitives::{Address, B256};
+#[cfg(test)]
+use chrono::NaiveDateTime;
+#[cfg(test)]
+use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
+#[cfg(test)]
+use std::collections::HashMap;
 
 const RECORDS_CHUNK_SIZE: usize = 200;
 
@@ -28,22 +47,6 @@ pub enum WriteDbError {
 }
 
 pub struct Db(deadpool_postgres::Pool);
-
-#[cfg(test)]
-use crate::db::{
-    campaigns::{
-        Position, ProcessableCampaign, Reward, SaveProcessedCampaignsError, SnapshottableCampaign,
-        UpdateSnapshotError,
-    },
-    indexing::{AdvanceIndexingError, IndexingBundle},
-    transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
-};
-#[cfg(test)]
-use alloy::primitives::B256;
-#[cfg(test)]
-use chrono::NaiveDateTime;
-#[cfg(test)]
-use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
 
 impl Db {
     pub async fn connect(
@@ -75,6 +78,12 @@ mockall::mock! {
             checkpoint_block: i64,
             indexing_bundles: Vec<IndexingBundle>,
         ) -> Result<(usize, usize), AdvanceIndexingError>;
+
+        pub async fn get_measurable_campaigns(
+            &self,
+            chain_id: i32,
+            measurement_time: NaiveDateTime,
+        ) -> Result<Vec<MeasurableCampaign>, ReadDbError>;
 
         pub async fn get_processable_campaigns(
             &self,
@@ -111,6 +120,7 @@ mockall::mock! {
             updated_campaign: ProcessableCampaign,
             updated_reward_assignments: Vec<RewardAssignment>,
             updated_positions: Vec<Position>,
+            kpi_reward_distributions: HashMap<Address, KpiRewardDistribution>,
         ) -> Result<(), SaveProcessedCampaignsError>;
 
         pub async fn update_snapshot(
@@ -144,5 +154,20 @@ mockall::mock! {
             deletable_transaction_hashes: Vec<B256>,
             updated_transaction: Option<UpdatedTransaction>,
         ) -> Result<(), UpdateTransactionsError>;
+
+        pub async fn insert_tvl_measurements(
+            &self,
+            chain_id: i32,
+            measured_at: NaiveDateTime,
+            measurements: Vec<(Address, f64)>,
+        ) -> Result<(), WriteDbError>;
+
+        pub async fn get_average_tvl_in_range(
+            &self,
+            chain_id: i32,
+            pool_address: Address,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> Result<Option<f64>, ReadDbError>;
     }
 }

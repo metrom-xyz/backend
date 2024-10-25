@@ -72,7 +72,6 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             latest_valid_block.timestamp,
             params.blocks_subgraph_client.clone(),
             params.amm_subgraph_clients.clone(),
-            params.resolver.clone(),
         )
         .map_err(InnerTaskError::Process)
     ) {

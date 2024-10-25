@@ -6,14 +6,13 @@ use alloy::primitives::B256;
 use chrono::NaiveDateTime;
 use futures::TryFutureExt;
 use metrom_commons::types::amm::Amm;
-use metrom_commons::types::merkle_tree::RewardAssignment;
-use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 use tokio::task::JoinSet;
 use updates_processor::concentrated_liquidity::ConcentratedLiquidityUpdatesProcessor;
 use updates_processor::full_range_liquidity::{
     FullRangeLiquidityUpdatesProcessor, NewFullRangeLiquidityUpdatesProcessorError,
 };
+use updates_processor::FinalizedUpdatesBundle;
 use updates_processor::{
     concentrated_liquidity::NewConcentratedLiquidityUpdatesProcessorError,
     PeriodRewardPercentageError,
@@ -52,7 +51,6 @@ pub async fn process_campaigns(
     to_timestamp: NaiveDateTime,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<AmmSubgraphClients>,
-    resolver: Arc<ResolverClient>,
 ) -> Result<(), ProcessCampaignsError> {
     let processable_campaigns = db
         .get_processable_campaigns(chain_id, &to_timestamp)
@@ -80,7 +78,6 @@ pub async fn process_campaigns(
                 campaign,
                 blocks_subgraph_client.clone(),
                 amm_subgraph_clients.clone(),
-                resolver.clone(),
             )
             .map_err(move |err| ProcessCampaignsError::ProcessCampaign(campaign_id, err)),
         );
@@ -127,7 +124,6 @@ async fn process_campaign(
     mut campaign: ProcessableCampaign,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amm_subgraph_clients: Arc<AmmSubgraphClients>,
-    resolver: Arc<ResolverClient>,
 ) -> Result<(), ProcessCampaignError> {
     let (pool_updates_from_timestamp, positions) = if let Some(updated_at) = campaign.updated_at {
         (
@@ -158,25 +154,25 @@ async fn process_campaign(
         .await
         .map_err(ProcessCampaignError::FetchRewards)?;
 
-    let (updated_campaign, updated_positions, reward_assignments) =
-        fetch_and_process_campaign_updates_in_range(
-            chain_id,
-            campaign,
-            rewards,
-            positions,
-            pool_updates_from_timestamp,
-            to_timestamp,
-            resolver,
-            amm_subgraph_clients,
-        )
-        .await
-        .map_err(ProcessCampaignError::FetchAndProcessCampaignUpdatesInRange)?;
+    let finalized_updates_bundle = fetch_and_process_campaign_updates_in_range(
+        chain_id,
+        campaign,
+        rewards,
+        positions,
+        pool_updates_from_timestamp,
+        to_timestamp,
+        db.clone(),
+        amm_subgraph_clients,
+    )
+    .await
+    .map_err(ProcessCampaignError::FetchAndProcessCampaignUpdatesInRange)?;
 
     db.save_processed_campaign(
         chain_id,
-        updated_campaign,
-        reward_assignments,
-        updated_positions,
+        finalized_updates_bundle.campaign,
+        finalized_updates_bundle.reward_assignments,
+        finalized_updates_bundle.positions,
+        finalized_updates_bundle.kpi_reward_distributions,
     )
     .await
     .map_err(ProcessCampaignError::UpdateDatabase)
@@ -335,12 +331,9 @@ pub async fn fetch_and_process_campaign_updates_in_range(
     positions: Vec<Position>,
     from: NaiveDateTime,
     to: NaiveDateTime,
-    resolver: Arc<ResolverClient>,
+    db: Arc<Db>,
     amm_subgraph_clients: Arc<AmmSubgraphClients>,
-) -> Result<
-    (ProcessableCampaign, Vec<Position>, Vec<RewardAssignment>),
-    FetchAndProcessCampaignUpdatesInRangeError,
-> {
+) -> Result<FinalizedUpdatesBundle, FetchAndProcessCampaignUpdatesInRangeError> {
     let dex = campaign.dex.clone();
     let pool_address = campaign.pool_address;
     let whitelist = campaign
@@ -356,7 +349,7 @@ pub async fn fetch_and_process_campaign_updates_in_range(
         Amm::ConcentratedLiquidityV3 => {
             let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
                 chain_id,
-                resolver.clone(),
+                db.clone(),
                 campaign,
                 rewards,
                 positions,
@@ -385,7 +378,7 @@ pub async fn fetch_and_process_campaign_updates_in_range(
         Amm::StableSwap2 => {
             let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
                 chain_id,
-                resolver.clone(),
+                db.clone(),
                 campaign,
                 rewards,
                 positions,
@@ -414,7 +407,7 @@ pub async fn fetch_and_process_campaign_updates_in_range(
         Amm::StableSwap3 => {
             let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
                 chain_id,
-                resolver.clone(),
+                db.clone(),
                 campaign,
                 rewards,
                 positions,

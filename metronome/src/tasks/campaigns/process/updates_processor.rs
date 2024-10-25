@@ -5,14 +5,28 @@ use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::{Address, U256};
 use chrono::{NaiveDateTime, TimeDelta};
-use metrom_commons::types::specification::{KpiGoal, KpiSpecification};
-use metrom_resolver_client::{ResolveError, ResolverClient};
+use metrom_commons::types::{
+    merkle_tree::RewardAssignment,
+    specification::{KpiGoal, KpiSpecification},
+};
 use ruint::uint;
 use thiserror::Error;
 
-use crate::db::campaigns::ProcessableCampaign;
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+use crate::db::{
+    campaigns::{KpiRewardDistribution, Position, ProcessableCampaign},
+    ReadDbError,
+};
 
 static ONE_MILLION: U256 = uint!(1_000_000_U256);
+
+pub struct FinalizedUpdatesBundle {
+    pub campaign: ProcessableCampaign,
+    pub positions: Vec<Position>,
+    pub reward_assignments: Vec<RewardAssignment>,
+    pub kpi_reward_distributions: HashMap<Address, KpiRewardDistribution>,
+}
 
 #[derive(Error, Debug)]
 pub enum PeriodRewardPercentageError {
@@ -50,7 +64,7 @@ pub enum ProcessPeriodError {
 fn process_period(
     campaign: &ProcessableCampaign,
     updating_to: NaiveDateTime,
-) -> Result<(NaiveDateTime, f64, f64), ProcessPeriodError> {
+) -> Result<(NaiveDateTime, NaiveDateTime, f64, f64), ProcessPeriodError> {
     let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
         .map_err(ProcessPeriodError::GetCampaignDuration)?;
 
@@ -62,6 +76,7 @@ fn process_period(
     let period_rewards_percentage = update_period_duration / campaign_duration;
 
     Ok((
+        updating_from,
         updating_to,
         update_period_duration,
         period_rewards_percentage,
@@ -69,13 +84,15 @@ fn process_period(
 }
 
 async fn process_kpi(
-    resolver: Arc<ResolverClient>,
+    db: Arc<Db>,
     chain_id: i32,
     pool_address: Address,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
     kpi: &KpiSpecification,
-) -> Result<f64, ResolveError> {
+) -> Result<f64, ReadDbError> {
     let reached_percentage =
-        reached_goal_percentage(resolver.clone(), &kpi.goal, chain_id, pool_address).await?;
+        reached_goal_percentage(db.clone(), &kpi.goal, chain_id, pool_address, from, to).await?;
 
     let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
 
@@ -86,34 +103,39 @@ async fn process_kpi(
 }
 
 async fn reached_goal_percentage(
-    resolver: Arc<ResolverClient>,
+    db: Arc<Db>,
     goal: &KpiGoal,
     chain_id: i32,
     pool_address: Address,
-) -> Result<f64, ResolveError> {
-    let percentage = match goal {
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+) -> Result<f64, ReadDbError> {
+    Ok(match goal {
         KpiGoal::RangePoolTvl {
             lower_usd_target,
             upper_usd_target,
         } => {
-            // TODO: instead of making a spot measurement here, let's try to have an average
-            // TODO: additionally, this TVL measurement is done for the present, but campaigns are
-            // processed "in the past", offset to avoid reorg issues, this also needs to be addressed
-            let tvl = resolver.resolve_tvl(chain_id, pool_address).await?;
+            let average_tvl = db
+                .get_average_tvl_in_range(chain_id, pool_address, from, to)
+                .await?;
 
-            if tvl <= *lower_usd_target {
-                0.0
-            } else if tvl >= *upper_usd_target {
-                1.0
+            if let Some(average_tvl) = average_tvl {
+                if average_tvl <= *lower_usd_target {
+                    0.0
+                } else if average_tvl >= *upper_usd_target {
+                    1.0
+                } else {
+                    let total_range = upper_usd_target - lower_usd_target;
+                    let reached_range = average_tvl - lower_usd_target;
+                    reached_range / total_range
+                }
             } else {
-                let total_range = upper_usd_target - lower_usd_target;
-                let reached_range = tvl - lower_usd_target;
-                reached_range / total_range
+                // Something went wrong here, as there is no average measurement... we
+                // just distribute everything to LPs as a fallback
+                1.0
             }
         }
-    };
-
-    Ok(percentage)
+    })
 }
 
 #[derive(Error, Debug)]

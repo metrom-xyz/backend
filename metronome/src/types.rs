@@ -80,6 +80,7 @@ pub struct Config {
     pub s3: S3Config,
     pub resolver_endpoint: String,
     pub chain_id: i32,
+    pub measurements_schedule: String,
     pub update_schedule: String,
     pub snapshot_schedule: String,
     pub reorg_offset: i32,
