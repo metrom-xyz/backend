@@ -1,5 +1,5 @@
-use alloy::primitives::Address;
 use chrono::{DateTime, Utc};
+use metrom_commons::types::specification::KpiGoal;
 use metrom_resolver_client::{ResolveError, ResolverClient};
 use std::{
     collections::{HashMap, HashSet},
@@ -34,28 +34,33 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> Result<
 
     let measurable_campaigns = params
         .db
-        .get_measurable_tvl_campaigns(params.chain_id, time)
+        .get_measurable_campaigns(params.chain_id, time)
         .await
         .map_err(MeasureError::GetMeasurableCampaigns)?;
 
-    let measurable_pool_addresses: HashSet<Address> = measurable_campaigns
-        .iter()
-        .map(|measurable_campaign| measurable_campaign.pool_address)
-        .collect();
+    let mut measurable_tvl_pool_addresses = HashSet::new();
+    for measurable_campaign in measurable_campaigns.iter() {
+        match measurable_campaign.kpi_specification.goal {
+            KpiGoal::RangePoolTvl {
+                lower_usd_target: _,
+                upper_usd_target: _,
+            } => measurable_tvl_pool_addresses.insert(measurable_campaign.pool_address),
+        };
+    }
 
-    let mut resolver_params = HashMap::new();
-    resolver_params.insert(params.chain_id, measurable_pool_addresses.clone());
+    let mut tvl_resolver_params = HashMap::new();
+    tvl_resolver_params.insert(params.chain_id, measurable_tvl_pool_addresses.clone());
 
     let mut measurements = params
         .resolver
-        .resolve_tvls(resolver_params)
+        .resolve_tvls(tvl_resolver_params)
         .await
         .map_err(MeasureError::Resolve)?
         .remove(&params.chain_id)
         .ok_or(MeasureError::NoMeasurements)?;
 
     let mut tvl_measurements = vec![];
-    for address in measurable_pool_addresses.into_iter() {
+    for address in measurable_tvl_pool_addresses.into_iter() {
         if let Some(measurement) = measurements.remove(&address) {
             tvl_measurements.push((address, measurement));
         } else {

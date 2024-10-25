@@ -11,12 +11,11 @@ use thiserror::Error;
 #[cfg(test)]
 use crate::db::{
     campaigns::{
-        KpiRewardDistribution, Position, ProcessableCampaign, Reward, SaveProcessedCampaignsError,
-        SnapshottableCampaign, UpdateSnapshotError,
+        KpiRewardDistribution, MeasurableCampaign, Position, ProcessableCampaign, Reward,
+        SaveProcessedCampaignsError, SnapshottableCampaign, UpdateSnapshotError,
     },
     indexing::{AdvanceIndexingError, IndexingBundle},
     transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
-    tvl_measurements::MeasurableCampaign,
 };
 #[cfg(test)]
 use alloy::primitives::{Address, B256};
@@ -79,6 +78,12 @@ mockall::mock! {
             checkpoint_block: i64,
             indexing_bundles: Vec<IndexingBundle>,
         ) -> Result<(usize, usize), AdvanceIndexingError>;
+
+        pub async fn get_measurable_campaigns(
+            &self,
+            chain_id: i32,
+            measurement_time: NaiveDateTime,
+        ) -> Result<Vec<MeasurableCampaign>, ReadDbError>;
 
         pub async fn get_processable_campaigns(
             &self,
@@ -149,12 +154,6 @@ mockall::mock! {
             deletable_transaction_hashes: Vec<B256>,
             updated_transaction: Option<UpdatedTransaction>,
         ) -> Result<(), UpdateTransactionsError>;
-
-        pub async fn get_measurable_tvl_campaigns(
-            &self,
-            chain_id: i32,
-            measurement_time: NaiveDateTime,
-        ) -> Result<Vec<MeasurableCampaign>, ReadDbError>;
 
         pub async fn insert_tvl_measurements(
             &self,

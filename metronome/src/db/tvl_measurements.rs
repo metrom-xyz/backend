@@ -1,60 +1,10 @@
 use alloy::primitives::Address;
 use chrono::NaiveDateTime;
-use metrom_commons::types::specification::KpiSpecification;
 use tokio_postgres::types::Type;
 
 use super::{Db, ReadDbError, WriteDbError};
 
-#[derive(Clone, Debug)]
-pub struct MeasurableCampaign {
-    pub pool_address: Address,
-    pub kpi_specification: KpiSpecification,
-}
-
 impl Db {
-    pub async fn get_measurable_tvl_campaigns(
-        &self,
-        chain_id: i32,
-        measurement_time: NaiveDateTime,
-    ) -> Result<Vec<MeasurableCampaign>, ReadDbError> {
-        let rows = self
-            .0
-            .get()
-            .await
-            .map_err(ReadDbError::Connect)?
-            .query_typed(
-                "SELECT 
-                    c.pool_address,
-                    s.body -> 'kpi' AS kpi_specification
-                FROM campaigns c
-                    JOIN specifications s ON c.chain_id = s.chain_id
-                        AND c.id = s.campaign_id
-                WHERE c.chain_id = $1
-                    AND c.valid = TRUE
-                    AND c.from <= $2
-                    AND (c.updated_at IS NULL OR c.updated_at < c.to)
-                    AND s.body ? 'kpi' IS NOT NULL",
-                &[
-                    (&chain_id, Type::INT4),
-                    (&measurement_time, Type::TIMESTAMP),
-                ],
-            )
-            .await
-            .map_err(ReadDbError::Fetch)?;
-
-        let mut campaigns = vec![];
-        for row in rows.into_iter() {
-            campaigns.push(MeasurableCampaign {
-                pool_address: Address(row.try_get("pool_address").map_err(ReadDbError::Extract)?),
-                kpi_specification: row
-                    .try_get("kpi_specification")
-                    .map_err(ReadDbError::Extract)?,
-            })
-        }
-
-        Ok(campaigns)
-    }
-
     pub async fn insert_tvl_measurements(
         &self,
         chain_id: i32,
