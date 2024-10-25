@@ -2,7 +2,7 @@ CREATE TABLE kpi_reward_distributions (
     chain_id INTEGER NOT NULL,
     campaign_id BYTEA NOT NULL,
     token_address BYTEA NOT NULL,
-    distributed_at TIMESTAMP NOT NULL,
+    distributed_at TIMESTAMP(0) NOT NULL,
     distributed NUMERIC NOT NULL,
     reimbursed NUMERIC NOT NULL,
     PRIMARY KEY (
