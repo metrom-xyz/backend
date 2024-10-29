@@ -13,7 +13,7 @@ use thiserror::Error;
 
 use crate::{
     db::{Db, ReadDbError},
-    subgraphs::amms::{AmmSubgraphClient, AmmSubgraphClientError},
+    subgraph::{AmmSubgraphClient, AmmSubgraphClientError},
 };
 
 use super::{
@@ -47,14 +47,14 @@ pub struct PoolsResolver {
     chain_id: i32,
     db: Arc<Db>,
     all_pools_with_tvl_cache: Cache<String, HashMap<Address, PoolWithTvl>>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
 impl PoolsResolver {
     pub fn new(
         chain_id: i32,
         db: Arc<Db>,
-        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
         all_pools_with_tvl_cache_ttl: Duration,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
@@ -175,7 +175,7 @@ impl PoolsResolver {
         let mut futures: FuturesUnordered<_> = self
             .amm_subgraph_clients
             .iter()
-            .filter(|client| client.dex() == dex.clone())
+            .filter(|client| client.dex == dex.clone())
             .map(|client| {
                 client.fetch_full_priced_pools_containing_tokens(base_token_addresses.clone())
             })

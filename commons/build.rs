@@ -1,16 +1,14 @@
 fn main() {
-    println!("cargo:rerun-if-changed=../subgraphs");
+    cynic_codegen::register_schema("concentrated-liquidity-amm-subgraph")
+        .from_sdl_file("../subgraphs/amms/concentrated-liquidity.graphql")
+        .unwrap();
 
-    cynic_codegen::register_schema("concentrated-liquidity-v3-amm-subgraph")
-        .from_sdl_file("../subgraphs/amms/concentrated-liquidity-v3.graphql")
+    cynic_codegen::register_schema("full-range-liquidity-amm-subgraph")
+        .from_sdl_file("../subgraphs/amms/full-range-liquidity.graphql")
         .unwrap();
-    
-    cynic_codegen::register_schema("stable-swap-2-amm-subgraph")
-        .from_sdl_file("../subgraphs/amms/stable-swap-2.graphql")
-        .unwrap();
-    
-    cynic_codegen::register_schema("stable-swap-3-amm-subgraph")
-        .from_sdl_file("../subgraphs/amms/stable-swap-3.graphql")
+
+    cynic_codegen::register_schema("pools-amm-subgraph")
+        .from_sdl_file("../subgraphs/amms/pools.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("blocks-subgraph")

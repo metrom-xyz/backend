@@ -5,14 +5,14 @@ use alloy::{
     primitives::{Address, Bytes, B256, I256, U256},
 };
 
-#[cynic::schema("concentrated-liquidity-v3-amm-subgraph")]
-pub mod concentrated_liquidity_v3_amm_subgraph_schema {}
+#[cynic::schema("concentrated-liquidity-amm-subgraph")]
+pub mod concentrated_liquidity_amm_subgraph_schema {}
 
-#[cynic::schema("stable-swap-2-amm-subgraph")]
-pub mod stable_swap_2_amm_subgraph_schema {}
+#[cynic::schema("full-range-liquidity-amm-subgraph")]
+pub mod full_range_liquidity_amm_subgraph_schema {}
 
-#[cynic::schema("stable-swap-3-amm-subgraph")]
-pub mod stable_swap_3_amm_subgraph_schema {}
+#[cynic::schema("pools-amm-subgraph")]
+pub mod pools_amm_subgraph_schema {}
 
 #[cynic::schema("blocks-subgraph")]
 pub mod blocks_subgraph_schema {}
@@ -20,7 +20,7 @@ pub mod blocks_subgraph_schema {}
 #[cynic::schema("metrom-subgraph")]
 pub mod metrom_subgraph_schema {}
 
-macro_rules! impl_subgraph_type {
+macro_rules! impl_serde_type {
     (name: $name:ident, inner_type: $type:ty, ser: $ser:expr, de: $de:expr, derives: $( $derive:ident ),*) => {
         #[derive($($derive,)*)]
         pub struct $name(pub $type);
@@ -80,14 +80,14 @@ macro_rules! impl_subgraph_type {
 }
 
 // fixed bytes
-impl_subgraph_type! {
+impl_serde_type! {
     name: SerdeAddress,
     inner_type: Address,
     ser: <Address as ToHexExt>::encode_hex_with_prefix,
     de: <Address as FromHex>::from_hex,
     derives: Debug, Clone, Copy
 }
-impl_subgraph_type! {
+impl_serde_type! {
     name: SerdeB256,
     inner_type: B256,
     ser: <B256 as ToHexExt>::encode_hex_with_prefix,
@@ -96,7 +96,7 @@ impl_subgraph_type! {
 }
 
 // dynamic bytes
-impl_subgraph_type! {
+impl_serde_type! {
     name: SerdeBytes,
     inner_type: Bytes,
     ser: <Bytes as ToHexExt>::encode_hex_with_prefix,
@@ -105,14 +105,14 @@ impl_subgraph_type! {
 }
 
 // integers
-impl_subgraph_type! {
+impl_serde_type! {
     name: SerdeU256,
     inner_type: U256,
     ser: U256::to_string,
     de: |value| U256::from_str_radix(value, 10),
     derives: Debug, Clone, Copy
 }
-impl_subgraph_type! {
+impl_serde_type! {
     name: SerdeI256,
     inner_type: I256,
     ser: I256::to_string,
@@ -121,7 +121,7 @@ impl_subgraph_type! {
 }
 
 // decimals
-impl_subgraph_type! {
+impl_serde_type! {
     name: SerdeF64,
     inner_type: f64,
     ser: f64::to_string,
@@ -143,8 +143,8 @@ macro_rules! impl_subgraph_scalars {
     };
 }
 
-impl_subgraph_scalars!(concentrated_liquidity_v3_amm_subgraph_schema);
-impl_subgraph_scalars!(stable_swap_2_amm_subgraph_schema);
-impl_subgraph_scalars!(stable_swap_3_amm_subgraph_schema);
+impl_subgraph_scalars!(concentrated_liquidity_amm_subgraph_schema);
+impl_subgraph_scalars!(full_range_liquidity_amm_subgraph_schema);
+impl_subgraph_scalars!(pools_amm_subgraph_schema);
 impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);

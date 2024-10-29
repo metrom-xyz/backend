@@ -5,7 +5,7 @@ mod defillama;
 mod errors;
 mod resolvers;
 mod routes;
-mod subgraphs;
+mod subgraph;
 mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -14,7 +14,7 @@ use db::WriteDbError;
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_resolver_commons::{Pool, Token};
-use subgraphs::amms::{get_subgraph_client, AmmSubgraphClientError};
+use subgraph::AmmSubgraphClientError;
 use thiserror::Error;
 use warp::Filter;
 
@@ -24,7 +24,7 @@ use crate::{
     resolvers::{
         pools::PoolsResolver, prices::PricesResolver, tokens::TokensResolver, tvls::TvlsResolver,
     },
-    subgraphs::amms::AmmSubgraphClient,
+    subgraph::AmmSubgraphClient,
     types::ChainCallContext,
     types::{Config, Resolvers},
 };
@@ -54,12 +54,7 @@ pub async fn start() {
         for (dex, amm_configs) in chain_config.dexes.into_iter() {
             for amm_config in amm_configs.into_iter() {
                 amm_subgraph_clients.push(
-                    get_subgraph_client(
-                        dex.clone(),
-                        amm_config.amm,
-                        amm_config.fee_unit,
-                        amm_config.subgraph_url,
-                    )
+                    AmmSubgraphClient::new(dex.clone(), amm_config.amm, amm_config.fee_unit, amm_config.subgraph_url)
                     .unwrap_or_else(|err| {
                         panic!(
                             "Could not get AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
@@ -216,7 +211,7 @@ pub enum PrecacheTokensAndPoolsError {
 
 async fn precache_tokens_and_pools(
     chain_id: i32,
-    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
     db: Arc<Db>,
 ) -> Result<(u64, u64), PrecacheTokensAndPoolsError> {
     let mut futures: FuturesUnordered<_> = amm_subgraph_clients

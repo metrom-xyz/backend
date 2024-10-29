@@ -6,18 +6,18 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::clients::{subgraph::SubgraphQueryError, GetRetryableRpcHttpClientError};
+use metrom_commons::clients::GetRetryableRpcHttpClientError;
 use moka::future::Cache;
 use thiserror::Error;
 
-use crate::subgraphs::amms::AmmSubgraphClient;
+use crate::subgraph::{AmmSubgraphClient, AmmSubgraphClientError};
 
 use super::prices::{PricesResolver, ResolveBaseTokenUsdPricesError};
 
 #[derive(Error, Debug)]
 pub enum ResolveTvlsError {
     #[error("Could not fetch priced pools fromo subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] SubgraphQueryError),
+    Subgraph(i32, #[source] AmmSubgraphClientError),
     #[error("Could not resolve token prices on chain with id {0}")]
     ResolvePrices(i32, #[source] ResolveBaseTokenUsdPricesError),
 }
@@ -25,14 +25,14 @@ pub enum ResolveTvlsError {
 pub struct TvlsResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
 impl TvlsResolver {
     pub fn new(
         chain_id: i32,
         cache_ttl: Duration,
-        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
             chain_id,
