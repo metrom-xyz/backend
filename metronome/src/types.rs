@@ -111,12 +111,10 @@ pub enum ConcentratedPoolUpdatePayload {
     Tick(I256),
 }
 
-pub enum FullRangePoolUpdatePayload {
-    Position {
-        id: Bytes,
-        owner: Address,
-        delta: I256,
-    },
+pub struct FullRangePoolPositionUpdatePayload {
+    pub id: Bytes,
+    pub owner: Address,
+    pub delta: I256,
 }
 
 pub struct PoolUpdate<P> {

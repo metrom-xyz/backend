@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use crate::{
     defillama::{DefiLlamaClient, FetchPricesError},
-    subgraphs::amms::{AmmSubgraphClient, AmmSubgraphClientError, PricedPool},
+    subgraph::{AmmSubgraphClient, AmmSubgraphClientError, PricedPool},
 };
 
 #[derive(Error, Debug)]
@@ -36,7 +36,7 @@ pub struct PricesResolver {
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
     defillama_client: Arc<DefiLlamaClient>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
     minimum_base_token_usd_liquidity: f64,
 }
 
@@ -46,7 +46,7 @@ impl PricesResolver {
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
-        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
         minimum_base_token_usd_liquidity: f64,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {

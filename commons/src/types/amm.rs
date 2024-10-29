@@ -7,13 +7,27 @@ use utoipa::ToSchema;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "kebab-case")]
+pub enum AmmLiquidity {
+    Concentrated,
+    FullRange,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum Amm {
     // Uni v3 style concentrated liquidity
     ConcentratedLiquidityV3,
-    // Curve-style 2-token StableSwap pool
-    StableSwap2,
-    // Curve-style 3-token StableSwap pool
-    StableSwap3,
+    // Curve style StableSwap pool
+    StableSwap,
+}
+
+impl Amm {
+    pub fn liquidity_type(&self) -> AmmLiquidity {
+        match self {
+            Amm::ConcentratedLiquidityV3 => AmmLiquidity::Concentrated,
+            Amm::StableSwap => AmmLiquidity::FullRange,
+        }
+    }
 }
 
 #[derive(Error, Debug)]
@@ -28,8 +42,7 @@ impl FromStr for Amm {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "concentrated-liquidity-v3" => Ok(Self::ConcentratedLiquidityV3),
-            "stable-swap-2" => Ok(Self::StableSwap2),
-            "stable-swap-3" => Ok(Self::StableSwap3),
+            "stable-swap" => Ok(Self::StableSwap),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -39,8 +52,7 @@ impl Display for Amm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Amm::ConcentratedLiquidityV3 => write!(f, "concentrated-liquidity-v3"),
-            Amm::StableSwap2 => write!(f, "stable-swap-2"),
-            Amm::StableSwap3 => write!(f, "stable-swap-3"),
+            Amm::StableSwap => write!(f, "stable-swap"),
         }
     }
 }
