@@ -168,21 +168,6 @@ struct BlacklistedInitialCampaignPositionsQuery {
 // unrestricted pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Block")]
-struct PoolEventBlock {
-    timestamp: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Transaction"
-)]
-struct PoolEventTransaction {
-    block: PoolEventBlock,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "concentrated-liquidity-amm-subgraph",
     graphql_type = "Position"
@@ -202,7 +187,7 @@ struct PoolEventPosition {
 )]
 struct LiquidityChange {
     id: SerdeBytes,
-    transaction: PoolEventTransaction,
+    timestamp: SerdeU256,
     delta: SerdeI256,
     position: PoolEventPosition,
 }
@@ -214,7 +199,7 @@ struct LiquidityChange {
 )]
 struct TickMovingSwap {
     id: SerdeBytes,
-    transaction: PoolEventTransaction,
+    timestamp: SerdeU256,
     new_tick: SerdeI256,
 }
 
@@ -240,7 +225,8 @@ struct UnrestrictedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_liquidity_update_id,
             position_: { pool: $pool },
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
@@ -249,7 +235,8 @@ struct UnrestrictedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_tick_update_id,
             pool: $pool,
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to
         }
     )]
     tick_moving_swaps: Vec<TickMovingSwap>,
@@ -280,7 +267,8 @@ struct WhitelistedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_liquidity_update_id,
             position_: { pool: $pool, owner_in: $whitelist },
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to,
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
@@ -289,7 +277,8 @@ struct WhitelistedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_tick_update_id,
             pool: $pool,
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to,
         }
     )]
     tick_moving_swaps: Vec<TickMovingSwap>,
@@ -320,7 +309,8 @@ struct BlacklistedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_liquidity_update_id,
             position_: { pool: $pool, owner_not_in: $blacklist },
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to,
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
@@ -329,7 +319,8 @@ struct BlacklistedPoolEventsInRangeQuery {
         where: {
             id_gt: $last_tick_update_id,
             pool: $pool,
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to
         }
     )]
     tick_moving_swaps: Vec<TickMovingSwap>,
@@ -574,7 +565,7 @@ impl ConcentratedLiquidityAmmSubgraphClient {
             for tick_update in tick_updates_in_range.into_iter() {
                 updates.push(SortablePoolUpdate {
                     id: tick_update.id.0,
-                    timestamp: u256_to_naive_date_time(tick_update.transaction.block.timestamp.0)
+                    timestamp: u256_to_naive_date_time(tick_update.timestamp.0)
                         .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
                     payload: ConcentratedPoolUpdatePayload::Tick(tick_update.new_tick.0),
                 });
@@ -582,7 +573,7 @@ impl ConcentratedLiquidityAmmSubgraphClient {
 
             for liquidity_update in liquidity_updates_in_range.into_iter() {
                 let timestamp: NaiveDateTime =
-                    u256_to_naive_date_time(liquidity_update.transaction.block.timestamp.0)
+                    u256_to_naive_date_time(liquidity_update.timestamp.0)
                         .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?;
 
                 if !liquidity_update.position.direct {
@@ -639,11 +630,7 @@ mod test {
                         "liquidityChanges": [
                             {
                                 "id": "0x01",
-                                "transaction": {
-                                    "block": {
-                                        "timestamp": "1728016367"
-                                    }
-                                },
+                                "timestamp": "1728016367",
                                 "delta": "63264451473160",
                                 "position": {
                                     "id": "0x01",
@@ -655,11 +642,7 @@ mod test {
                             },
                             {
                                 "id": "0x05",
-                                "transaction": {
-                                    "block": {
-                                        "timestamp": "1728016367"
-                                    }
-                                },
+                                "timestamp": "1728016367",
                                 "delta": "66683484",
                                 "position": {
                                     "id": "0x02",
@@ -673,20 +656,12 @@ mod test {
                         "tickMovingSwaps": [
                             {
                                 "id": "0x02",
-                                "transaction": {
-                                    "block": {
-                                        "timestamp": "1728016367"
-                                    }
-                                },
+                                "timestamp": "1728016367",
                                 "newTick": "276224"
                             },
                             {
                                 "id": "0x08",
-                                "transaction": {
-                                    "block": {
-                                        "timestamp": "1728016367"
-                                    }
-                                },
+                                "timestamp": "1728016367",
                                 "newTick": "73263"
                             }
                         ]
@@ -842,7 +817,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool}, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    newTick\n  }\n}\n"
+            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -873,7 +848,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes, $whitelist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool, owner_in: $whitelist}, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    newTick\n  }\n}\n"
+            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes, $whitelist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool, owner_in: $whitelist}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -904,7 +879,7 @@ mod test {
             });
         assert_eq!(
             operation.query,
-            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes, $blacklist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool, owner_not_in: $blacklist}, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    newTick\n  }\n}\n"
+            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes, $blacklist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool, owner_not_in: $blacklist}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),

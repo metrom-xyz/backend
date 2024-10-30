@@ -130,21 +130,6 @@ struct BlacklistedInitialCampaignPositionsQuery {
 // unrestricted pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "full-range-liquidity-amm-subgraph", graphql_type = "Block")]
-struct LiquidityChangeBlock {
-    timestamp: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "full-range-liquidity-amm-subgraph",
-    graphql_type = "Transaction"
-)]
-struct LiquidityChangeTransaction {
-    block: LiquidityChangeBlock,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "full-range-liquidity-amm-subgraph",
     graphql_type = "Position"
@@ -161,7 +146,7 @@ struct LiquidityChangePosition {
 )]
 struct LiquidityChange {
     id: SerdeBytes,
-    transaction: LiquidityChangeTransaction,
+    timestamp: SerdeU256,
     delta: SerdeI256,
     position: LiquidityChangePosition,
 }
@@ -187,7 +172,8 @@ struct UnrestrictedLiquidityChangesInRangeQuery {
         where: {
             id_gt: $last_id,
             position_: { pool: $pool },
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
@@ -217,7 +203,8 @@ struct WhitelistedLiquidityChangesInRangeQuery {
         where: {
             id_gt: $last_id,
             position_: { pool: $pool, owner_in: $whitelist },
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } },
+            timestamp_gt: $from,
+            timestamp_lte: $to
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
@@ -247,7 +234,8 @@ struct BlacklistedLiquidityChangesInRangeQuery {
         where: {
             id_gt: $last_id,
             position_: { pool: $pool, owner_not_in: $blacklist },
-            transaction_: { block_: { timestamp_gt: $from, timestamp_lte: $to } }
+            timestamp_gt: $from,
+            timestamp_lte: $to
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
@@ -453,7 +441,7 @@ impl FullRangeLiquidityAmmSubgraphClient {
             for update in updates_in_range.into_iter() {
                 updates.push(SortablePoolUpdate {
                     id: update.id.0,
-                    timestamp: u256_to_naive_date_time(update.transaction.block.timestamp.0)
+                    timestamp: u256_to_naive_date_time(update.timestamp.0)
                         .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
                     payload: FullRangePoolPositionUpdatePayload {
                         id: update.position.id.0,
@@ -501,11 +489,7 @@ mod test {
                         "liquidityChanges": [
                             {
                                 "id": "0x05",
-                                "transaction": {
-                                    "block": {
-                                        "timestamp": "1728016367"
-                                    }
-                                },
+                                "timestamp": "1728016367",
                                 "delta": "66683484",
                                 "position": {
                                     "id": "0x02",
@@ -514,11 +498,7 @@ mod test {
                             },
                             {
                                 "id": "0x01",
-                                "transaction": {
-                                    "block": {
-                                        "timestamp": "1728016367"
-                                    }
-                                },
+                                "timestamp": "1728016367",
                                 "delta": "63264451473160",
                                 "position": {
                                     "id": "0x01",
@@ -656,7 +636,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query UnrestrictedLiquidityChangesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastId, position_: {pool: $pool}, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    delta\n    position {\n      id\n      owner\n    }\n  }\n}\n"
+            "query UnrestrictedLiquidityChangesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n    }\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -683,7 +663,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query WhitelistedLiquidityChangesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastId, position_: {pool: $pool, owner_in: $whitelist}, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    delta\n    position {\n      id\n      owner\n    }\n  }\n}\n"
+            "query WhitelistedLiquidityChangesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $whitelist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastId, position_: {pool: $pool, owner_in: $whitelist}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n    }\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
@@ -710,7 +690,7 @@ mod test {
         );
         assert_eq!(
             operation.query,
-            "query BlacklistedLiquidityChangesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastId, position_: {pool: $pool, owner_not_in: $blacklist}, transaction_: {block_: {timestamp_gt: $from, timestamp_lte: $to}}}) {\n    id\n    transaction {\n      block {\n        timestamp\n      }\n    }\n    delta\n    position {\n      id\n      owner\n    }\n  }\n}\n"
+            "query BlacklistedLiquidityChangesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastId: Bytes, $blacklist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastId, position_: {pool: $pool, owner_not_in: $blacklist}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n    }\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
