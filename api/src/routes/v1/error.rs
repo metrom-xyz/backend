@@ -121,9 +121,7 @@ pub enum ApiError {
     GetPools(i32, String, #[source] GetPoolsError),
     #[error("Could not get reward tokens in chain with id {0}")]
     GetRewardTokens(i32, #[source] GetRewardTokensError),
-    #[error(
-        "Could not get KPI reward distributions in chain with id {0} for campaign with id {1}"
-    )]
+    #[error("Could not get KPI measurements in chain with id {0} for campaign with id {1}")]
     GetKpiMeasurements(i32, B256, #[source] GetKpiMeasurementsError),
 }
 

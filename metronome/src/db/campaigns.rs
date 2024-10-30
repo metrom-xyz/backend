@@ -97,7 +97,7 @@ pub enum SaveProcessedCampaignsError {
     UpdatePositions(#[source] tokio_postgres::Error),
     #[error("Could not update the campaign into the database")]
     UpdateCampaign(#[source] tokio_postgres::Error),
-    #[error("Could not insert KPI reward distribution into the database")]
+    #[error("Could not insert KPI measurement into the database")]
     InsertKpiMeasurement(#[source] tokio_postgres::Error),
     #[error("Could not commit the update transaction to the database")]
     Commit(#[source] tokio_postgres::Error),
