@@ -15,7 +15,7 @@ use thiserror::Error;
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 use crate::db::{
-    campaigns::{KpiRewardDistribution, Position, ProcessableCampaign},
+    campaigns::{KpiMeasurement, Position, ProcessableCampaign},
     ReadDbError,
 };
 
@@ -25,7 +25,7 @@ pub struct FinalizedUpdatesBundle {
     pub campaign: ProcessableCampaign,
     pub positions: Vec<Position>,
     pub reward_assignments: Vec<RewardAssignment>,
-    pub kpi_reward_distributions: HashMap<Address, KpiRewardDistribution>,
+    pub kpi_measurement: Option<KpiMeasurement>,
 }
 
 #[derive(Error, Debug)]
@@ -83,6 +83,11 @@ fn process_period(
     ))
 }
 
+struct ProcessedKpi {
+    goal_reached_percentage: f64,
+    distributable_rewards_percentage: f64,
+}
+
 async fn process_kpi(
     db: Arc<Db>,
     chain_id: i32,
@@ -90,16 +95,19 @@ async fn process_kpi(
     from: NaiveDateTime,
     to: NaiveDateTime,
     kpi: &KpiSpecification,
-) -> Result<f64, ReadDbError> {
-    let reached_percentage =
+) -> Result<ProcessedKpi, ReadDbError> {
+    let goal_reached_percentage =
         reached_goal_percentage(db.clone(), &kpi.goal, chain_id, pool_address, from, to).await?;
 
     let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
-
     let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-    let kpi_reached_percentage = kpi_bound_percentage * reached_percentage;
+    let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+    let distributable_rewards_percentage = minimum_payout_percentage + kpi_reached_percentage;
 
-    Ok(minimum_payout_percentage + kpi_reached_percentage)
+    Ok(ProcessedKpi {
+        goal_reached_percentage,
+        distributable_rewards_percentage,
+    })
 }
 
 async fn reached_goal_percentage(
@@ -120,15 +128,9 @@ async fn reached_goal_percentage(
                 .await?;
 
             if let Some(average_tvl) = average_tvl {
-                if average_tvl <= *lower_usd_target {
-                    0.0
-                } else if average_tvl >= *upper_usd_target {
-                    1.0
-                } else {
-                    let total_range = upper_usd_target - lower_usd_target;
-                    let reached_range = average_tvl - lower_usd_target;
-                    reached_range / total_range
-                }
+                let total_range = upper_usd_target - lower_usd_target;
+                let reached_range = average_tvl - lower_usd_target;
+                reached_range / total_range
             } else {
                 // Something went wrong here, as there is no average measurement... we
                 // just distribute everything to LPs as a fallback

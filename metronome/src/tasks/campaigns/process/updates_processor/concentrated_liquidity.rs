@@ -9,7 +9,7 @@ use thiserror::Error;
 use crate::db::Db;
 use crate::{
     db::{
-        campaigns::{KpiRewardDistribution, Position, ProcessableCampaign, Reward},
+        campaigns::{KpiMeasurement, Position, ProcessableCampaign, Reward},
         ReadDbError,
     },
     types::{ConcentratedPoolUpdatePayload, PoolUpdate},
@@ -99,7 +99,7 @@ pub enum ProcessPositionUpdateError {
 }
 
 pub struct ConcentratedLiquidityUpdatesProcessor {
-    has_kpi: bool,
+    kpi_measurement: Option<KpiMeasurement>,
     updating_to: NaiveDateTime,
     update_period_duration: U256,
     campaign: ProcessableCampaign,
@@ -140,26 +140,32 @@ impl ConcentratedLiquidityUpdatesProcessor {
             process_period(&campaign, updating_to)
                 .map_err(NewConcentratedLiquidityUpdatesProcessorError::ProcessPeriod)?;
 
-        let (has_kpi, distributable_rewards_percentage) = if let Some(kpi_specification) = campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.kpi.as_ref())
+        let (kpi_measurement, distributable_rewards_percentage) = if let Some(kpi_specification) =
+            campaign
+                .specification
+                .as_ref()
+                .and_then(|specification| specification.kpi.as_ref())
         {
+            let processed_kpi = process_kpi(
+                db.clone(),
+                chain_id,
+                campaign.pool_address,
+                updating_from,
+                updating_to,
+                kpi_specification,
+            )
+            .await
+            .map_err(NewConcentratedLiquidityUpdatesProcessorError::ProcessKpi)?;
             (
-                true,
-                process_kpi(
-                    db.clone(),
-                    chain_id,
-                    campaign.pool_address,
-                    updating_from,
-                    updating_to,
-                    kpi_specification,
-                )
-                .await
-                .map_err(NewConcentratedLiquidityUpdatesProcessorError::ProcessKpi)?,
+                Some(KpiMeasurement {
+                    from: updating_from,
+                    to: updating_to,
+                    percentage: processed_kpi.goal_reached_percentage,
+                }),
+                processed_kpi.distributable_rewards_percentage,
             )
         } else {
-            (false, 1.0)
+            (None, 1.0)
         };
 
         let period_rewards_percentage = f64_to_scaled_u256(period_rewards_percentage, 1_000_000.0);
@@ -184,7 +190,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
             .collect::<Vec<DistributableReward>>();
 
         Ok(Self {
-            has_kpi,
+            kpi_measurement,
             updating_to,
             campaign,
             update_period_duration: f64_to_u256(update_period_duration),
@@ -349,7 +355,6 @@ impl ConcentratedLiquidityUpdatesProcessor {
         self.consolidate_rewards(self.updating_to)?;
 
         let mut reward_assignments = HashMap::<Address, HashMap<Address, RewardAssignment>>::new();
-        let mut kpi_reward_distributions = HashMap::<Address, KpiRewardDistribution>::new();
         for reward in self.rewards.into_iter() {
             if !reward.recoverable.is_zero() {
                 reward_assignments
@@ -364,7 +369,6 @@ impl ConcentratedLiquidityUpdatesProcessor {
                     .amount += reward.recoverable;
             }
 
-            let mut total_distributed = U256::ZERO;
             for (account, earned) in reward.distributed.into_iter() {
                 if !earned.is_zero() {
                     reward_assignments
@@ -377,19 +381,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
                             amount: U256::ZERO,
                         })
                         .amount += earned;
-
-                    total_distributed += earned;
                 }
-            }
-
-            if self.has_kpi && (!reward.recoverable.is_zero() || !total_distributed.is_zero()) {
-                kpi_reward_distributions.insert(
-                    reward.token,
-                    KpiRewardDistribution {
-                        distributed: total_distributed,
-                        reimbursed: reward.recoverable,
-                    },
-                );
             }
         }
 
@@ -413,7 +405,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
                 .into_values()
                 .flat_map(|reward_assignment_by_lp| reward_assignment_by_lp.into_values())
                 .collect::<Vec<RewardAssignment>>(),
-            kpi_reward_distributions,
+            kpi_measurement: self.kpi_measurement,
         })
     }
 }
@@ -449,10 +441,6 @@ mod test {
                 true
             })
             .return_once(move |_, _, _, _| Ok(tvl));
-    }
-
-    fn u256_percentage(value: &U256, percentage: f64) -> U256 {
-        value * f64_to_scaled_u256(percentage, 1_000_000.0) / ONE_MILLION
     }
 
     #[tokio::test]
@@ -520,10 +508,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 0);
+        assert!(kpi_measurement.is_none());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
@@ -628,10 +616,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 0);
+        assert!(kpi_measurement.is_none());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
@@ -748,10 +736,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
-        assert_eq!(kpi_distributions.len(), 0);
+        assert!(kpi_measurement.is_none());
 
         reward_assignments.sort_by(|a, b| {
             let by_account = a.account.cmp(&b.account);
@@ -887,7 +875,7 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -899,7 +887,7 @@ mod test {
         });
 
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
@@ -919,15 +907,7 @@ mod test {
             "2500000000000000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
 
     #[tokio::test]
@@ -1026,10 +1006,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 3);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
         let mut reward_assignments_iter = reward_assignments.into_iter();
@@ -1058,16 +1038,7 @@ mod test {
             "1250000000000000000".parse().unwrap()
         );
 
-        let first_kpi_distribution = kpi_distributions.into_iter().next().unwrap();
-        assert_eq!(first_kpi_distribution.0, reward_token);
-        assert_eq!(
-            first_kpi_distribution.1.distributed,
-            "5000000000000000000".parse().unwrap()
-        );
-        assert_eq!(
-            first_kpi_distribution.1.reimbursed,
-            "5000000000000000000".parse().unwrap()
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
 
     #[tokio::test]
@@ -1166,10 +1137,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
         let mut reward_assignments_iter = reward_assignments.into_iter();
@@ -1190,15 +1161,7 @@ mod test {
             "2500000000000000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
 
     #[tokio::test]
@@ -1298,10 +1261,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 3);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
         let mut reward_assignments_iter = reward_assignments.into_iter();
@@ -1330,15 +1293,7 @@ mod test {
             "1875000000000000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount, 0.75)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount, 0.25)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
 
     #[tokio::test]
@@ -1439,10 +1394,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 1);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
         let mut reward_assignments_iter = reward_assignments.into_iter();
@@ -1455,15 +1410,7 @@ mod test {
             "10000000000000000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount, 0.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount, 1.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, -0.5);
     }
 
     #[tokio::test]
@@ -1564,10 +1511,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 1);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
         let mut reward_assignments_iter = reward_assignments.into_iter();
@@ -1580,15 +1527,7 @@ mod test {
             "10000000000000000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount, 0.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount, 1.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 0.0);
     }
 
     #[tokio::test]
@@ -1689,11 +1628,11 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         let first_reward_assignment = reward_assignments.first().unwrap();
         assert_eq!(first_reward_assignment.account, first_owner);
@@ -1711,15 +1650,7 @@ mod test {
             "2500000000000000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
 
     #[tokio::test]
@@ -1820,11 +1751,11 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 1);
+        assert!(kpi_measurement.is_some());
 
         let first_reward_assignment = reward_assignments.first().unwrap();
         assert_eq!(first_reward_assignment.account, first_owner);
@@ -1834,15 +1765,7 @@ mod test {
             "7500000000000000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.5);
     }
 
     #[tokio::test]
@@ -1955,10 +1878,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -1996,25 +1919,7 @@ mod test {
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 0.0)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
 
     #[tokio::test]
@@ -2127,10 +2032,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 6);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -2190,25 +2095,7 @@ mod test {
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "250000".parse().unwrap());
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 0.5)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 0.5)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 0.5)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 0.5)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
 
     #[tokio::test]
@@ -2321,10 +2208,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -2362,25 +2249,7 @@ mod test {
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 0.0)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
 
     #[tokio::test]
@@ -2493,10 +2362,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 6);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -2556,25 +2425,7 @@ mod test {
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "375000".parse().unwrap());
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 0.75)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 0.25)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 0.75)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 0.25)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
 
     #[tokio::test]
@@ -2687,7 +2538,7 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -2698,7 +2549,7 @@ mod test {
             }
         });
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
         let mut reward_assignments_iter = reward_assignments.into_iter();
@@ -2725,25 +2576,7 @@ mod test {
             "2000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 0.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 1.0)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 0.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 1.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, -0.5);
     }
 
     #[tokio::test]
@@ -2856,10 +2689,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -2893,25 +2726,7 @@ mod test {
             "2000000".parse().unwrap()
         );
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 0.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 1.0)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 0.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 1.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 0.0);
     }
 
     #[tokio::test]
@@ -3024,10 +2839,10 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -3065,25 +2880,7 @@ mod test {
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 0.0)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
 
     #[tokio::test]
@@ -3196,7 +2993,7 @@ mod test {
 
         let finalized = updater.finalize().unwrap();
         let mut reward_assignments = finalized.reward_assignments;
-        let mut kpi_distributions = finalized.kpi_reward_distributions;
+        let kpi_measurement = finalized.kpi_measurement;
 
         reward_assignments.sort_by(|a, b| {
             let ordering = a.account.cmp(&b.account);
@@ -3208,7 +3005,7 @@ mod test {
         });
 
         assert_eq!(reward_assignments.len(), 4);
-        assert_eq!(kpi_distributions.len(), 2);
+        assert!(kpi_measurement.is_some());
 
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
@@ -3238,24 +3035,6 @@ mod test {
         assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
         assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
 
-        let distribution = kpi_distributions.remove(&reward_token_1).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_1, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_1, 0.0)
-        );
-
-        let distribution = kpi_distributions.remove(&reward_token_2).unwrap();
-        assert_eq!(
-            distribution.distributed,
-            u256_percentage(&reward_amount_2, 1.0)
-        );
-        assert_eq!(
-            distribution.reimbursed,
-            u256_percentage(&reward_amount_2, 0.0)
-        );
+        assert_eq!(kpi_measurement.unwrap().percentage, 1.5);
     }
 }

@@ -120,6 +120,12 @@ pub async fn start() {
         .and(warp::path!("reimbursements" / Address))
         .and_then(routes::v1::claims::get_reimbursements);
 
+    let get_kpi_measurements = v1_filter
+        .clone()
+        .and(warp::path!("kpi-measurements" / i32 / B256))
+        .and(warp::query::<routes::v1::kpi_measurements::Query>())
+        .and_then(routes::v1::kpi_measurements::get_kpi_measurements);
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -136,6 +142,7 @@ pub async fn start() {
             .or(get_activities)
             .or(get_claims)
             .or(get_reimbursements)
+            .or(get_kpi_measurements)
             .recover(handle_rejection)
             .with(cors)
             .with(warp::trace::request()),

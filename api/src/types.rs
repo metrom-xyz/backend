@@ -2,7 +2,7 @@ use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use alloy::primitives::{Address, B256, U256};
 use metrom_commons::{subgraphs::SerdeU256, types::amm::Amm};
-use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolverClient, Token};
+use metrom_resolver_client::{PoolWithTvl, ResolverClient, Token};
 use serde::{Deserialize, Serialize};
 use utoipa::{
     openapi::{schema::SchemaType, Object, RefOr, Schema, Type},
@@ -74,6 +74,26 @@ impl From<(Address, Token)> for TokenWithAddress {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct PricedToken {
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub usd_price: f64,
+}
+
+impl From<metrom_resolver_client::PricedToken> for PricedToken {
+    fn from(token: metrom_resolver_client::PricedToken) -> Self {
+        Self {
+            decimals: token.decimals,
+            symbol: token.symbol,
+            name: token.name,
+            usd_price: token.usd_price,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PricedTokenWithAddress {
     pub address: UtoipaAddress,
     pub decimals: i32,
@@ -82,8 +102,8 @@ pub struct PricedTokenWithAddress {
     pub usd_price: f64,
 }
 
-impl From<(Address, PricedToken)> for PricedTokenWithAddress {
-    fn from((address, token): (Address, PricedToken)) -> Self {
+impl From<(Address, metrom_resolver_client::PricedToken)> for PricedTokenWithAddress {
+    fn from((address, token): (Address, metrom_resolver_client::PricedToken)) -> Self {
         PricedTokenWithAddress {
             address: address.into(),
             decimals: token.decimals,
@@ -164,7 +184,7 @@ impl ToSchema for UtoipaB256 {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct UtoipaAddress(pub Address);
 
 impl From<Address> for UtoipaAddress {

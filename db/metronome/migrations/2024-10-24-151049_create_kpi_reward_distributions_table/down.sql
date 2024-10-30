@@ -1,1 +1,0 @@
-DROP TABLE kpi_reward_distributions;
