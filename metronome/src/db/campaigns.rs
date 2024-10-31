@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use alloy::primitives::{Address, Bytes, FixedBytes, B256, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
@@ -81,9 +79,10 @@ pub struct UpdateClaimsParams {
 }
 
 #[derive(Debug)]
-pub struct KpiRewardDistribution {
-    pub distributed: U256,
-    pub reimbursed: U256,
+pub struct KpiMeasurement {
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub percentage: f64,
 }
 
 #[derive(Error, Debug)]
@@ -98,8 +97,8 @@ pub enum SaveProcessedCampaignsError {
     UpdatePositions(#[source] tokio_postgres::Error),
     #[error("Could not update the campaign into the database")]
     UpdateCampaign(#[source] tokio_postgres::Error),
-    #[error("Could not insert KPI reward distributions into the database")]
-    InsertKpiRewardDistributions(#[source] tokio_postgres::Error),
+    #[error("Could not insert KPI measurement into the database")]
+    InsertKpiMeasurement(#[source] tokio_postgres::Error),
     #[error("Could not commit the update transaction to the database")]
     Commit(#[source] tokio_postgres::Error),
 }
@@ -363,7 +362,7 @@ impl Db {
         updated_campaign: ProcessableCampaign,
         updated_reward_assignments: Vec<RewardAssignment>,
         updated_positions: Vec<Position>,
-        kpi_reward_distributions: HashMap<Address, KpiRewardDistribution>,
+        kpi_reward_distribution: Option<KpiMeasurement>,
     ) -> Result<(), SaveProcessedCampaignsError> {
         let mut client = self
             .0
@@ -506,27 +505,13 @@ impl Db {
             .await
             .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
 
-        if !kpi_reward_distributions.is_empty() {
-            let (token_addresses, distributeds, reimburseds) =
-                kpi_reward_distributions.into_iter().fold(
-                    (vec![], vec![], vec![]),
-                    |mut acc, (token_address, distribution)| {
-                        acc.0.push(token_address.0);
-                        acc.1.push(distribution.distributed);
-                        acc.2.push(distribution.reimbursed);
-                        acc
-                    },
-                );
-
+        if let Some(kpi_reward_distribution) = kpi_reward_distribution {
             transaction.execute(
-                    "INSERT INTO kpi_reward_distributions(chain_id, campaign_id, distributed_at, token_address, distributed, reimbursed)
-                    SELECT $1, $2, $3, token_address, distributed, reimbursed
-                    FROM UNNEST ($4::BYTEA[], $5::NUMERIC[], $6::NUMERIC[])
-                    AS t(token_address, distributed, reimbursed)",
-                    &[&chain_id, &updated_campaign.id, &updated_at, &token_addresses, &distributeds, &reimburseds],
-                )
-                .await
-                .map_err(SaveProcessedCampaignsError::InsertKpiRewardDistributions)?;
+                "INSERT INTO kpi_measurements(chain_id, campaign_id, \"from\", \"to\", \"percentage\") VALUES ($1, $2, $3, $4, $5)",
+                &[&chain_id, &updated_campaign.id, &kpi_reward_distribution.from, &kpi_reward_distribution.to, &kpi_reward_distribution.percentage],
+            )
+            .await
+            .map_err(SaveProcessedCampaignsError::InsertKpiMeasurement)?;
         }
 
         transaction

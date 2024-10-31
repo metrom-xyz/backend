@@ -11,7 +11,7 @@ use thiserror::Error;
 #[cfg(test)]
 use crate::db::{
     campaigns::{
-        KpiRewardDistribution, MeasurableCampaign, Position, ProcessableCampaign, Reward,
+        KpiMeasurement, MeasurableCampaign, Position, ProcessableCampaign, Reward,
         SaveProcessedCampaignsError, SnapshottableCampaign, UpdateSnapshotError,
     },
     indexing::{AdvanceIndexingError, IndexingBundle},
@@ -23,8 +23,6 @@ use alloy::primitives::{Address, B256};
 use chrono::NaiveDateTime;
 #[cfg(test)]
 use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
-#[cfg(test)]
-use std::collections::HashMap;
 
 const RECORDS_CHUNK_SIZE: usize = 200;
 
@@ -120,7 +118,7 @@ mockall::mock! {
             updated_campaign: ProcessableCampaign,
             updated_reward_assignments: Vec<RewardAssignment>,
             updated_positions: Vec<Position>,
-            kpi_reward_distributions: HashMap<Address, KpiRewardDistribution>,
+            kpi_measurement: Option<KpiMeasurement>,
         ) -> Result<(), SaveProcessedCampaignsError>;
 
         pub async fn update_snapshot(

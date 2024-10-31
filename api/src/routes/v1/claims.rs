@@ -44,7 +44,7 @@ pub struct ProcessedClaim {
 /// Gets a list of available claims on campiagn rewards for a given user. It also supports additional filtering rules.
 #[utoipa::path(
     get,
-    path = "/claims",
+    path = "/claims/{user}",
     tag = "Rewards",
     params(
         ("user" = String, Path, description = "The address of the user for which to fetch the claims."),

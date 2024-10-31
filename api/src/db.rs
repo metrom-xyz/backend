@@ -1,5 +1,6 @@
 pub mod campaigns;
 pub mod claims;
+pub mod kpi_measurements;
 
 use metrom_commons::db::{self, DbConnectError};
 use thiserror::Error;

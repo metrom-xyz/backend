@@ -171,7 +171,7 @@ async fn process_campaign(
         finalized_updates_bundle.campaign,
         finalized_updates_bundle.reward_assignments,
         finalized_updates_bundle.positions,
-        finalized_updates_bundle.kpi_reward_distributions,
+        finalized_updates_bundle.kpi_measurement,
     )
     .await
     .map_err(ProcessCampaignError::UpdateDatabase)

@@ -93,6 +93,18 @@ pub enum GetPoolsError {
 }
 
 #[derive(Error, Debug)]
+pub enum GetKpiMeasurementsError {
+    #[error("Invalid time range passed: to ({0}) is less than or equal to from ({1})")]
+    InvalidTimeRange(i32, i32),
+    #[error("The passed time range is too large: {0} > {1}")]
+    TimeRangeTooLarge(i32, i32),
+    #[error("Could not convert timestamp {0} to NaiveDateTime")]
+    ConvertTimestamp(i32),
+    #[error("Could not fetch activity from the database")]
+    ReadDb(#[source] ReadDbError),
+}
+
+#[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
@@ -109,6 +121,8 @@ pub enum ApiError {
     GetPools(i32, String, #[source] GetPoolsError),
     #[error("Could not get reward tokens in chain with id {0}")]
     GetRewardTokens(i32, #[source] GetRewardTokensError),
+    #[error("Could not get KPI measurements in chain with id {0} for campaign with id {1}")]
+    GetKpiMeasurements(i32, B256, #[source] GetKpiMeasurementsError),
 }
 
 impl Reject for ApiError {}
