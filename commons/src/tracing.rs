@@ -55,11 +55,11 @@ pub mod warp {
             );
 
             if let Some(remote_addr) = info.remote_addr() {
-                span.record("remote_addr", &display(remote_addr));
+                span.record("remote_addr", display(remote_addr));
             }
 
             if let Some(referer) = info.referer() {
-                span.record("referer", &display(referer));
+                span.record("referer", display(referer));
             }
 
             let _entered = span.enter();
