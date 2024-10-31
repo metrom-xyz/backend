@@ -25,13 +25,13 @@ impl Db {
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT
-                    date_trunc('hour', \"from\") + INTERVAL '30 minutes' * floor(extract(minute FROM \"from\") / 30) AS \"from\",
-                    date_trunc('hour', \"from\") + INTERVAL '30 minutes' * (floor(extract(minute FROM \"from\") / 30) + 1) AS \"to\",
+                    date_trunc('hour', \"from\") + INTERVAL '30 minutes' * floor(extract(minute FROM \"from\") / 30) AS interval_start,
+                    date_trunc('hour', \"from\") + INTERVAL '30 minutes' * (floor(extract(minute FROM \"from\") / 30) + 1) AS interval_end,
                     AVG(percentage) AS percentage
                 FROM kpi_measurements
                 WHERE chain_id = $1 AND campaign_id = $2 AND \"from\" >= $3 AND \"to\" <= $4
-                GROUP BY \"from\", \"to\"
-                ORDER BY \"from\"",
+                GROUP BY interval_start, interval_end
+                ORDER BY interval_start",
                 &[
                     (&chain_id, Type::INT4),
                     (&campaign_id, Type::BYTEA),
@@ -45,8 +45,12 @@ impl Db {
         let mut measurements = vec![];
         for row in rows.into_iter() {
             measurements.push(KpiMeasurement {
-                from: row.try_get("from").map_err(ReadDbError::Deserialize)?,
-                to: row.try_get("to").map_err(ReadDbError::Deserialize)?,
+                from: row
+                    .try_get("interval_start")
+                    .map_err(ReadDbError::Deserialize)?,
+                to: row
+                    .try_get("interval_end")
+                    .map_err(ReadDbError::Deserialize)?,
                 percentage: row
                     .try_get("percentage")
                     .map_err(ReadDbError::Deserialize)?,
