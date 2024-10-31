@@ -34,7 +34,8 @@ pub struct KpiMeasurement {
 /// Gets KPI measurements.
 ///
 /// Given a chain id and an id for a campaign with a KPI attached, returns a list of the KPI
-/// measurements that have been performed up until now, if any.
+/// measurements that have been performed up until now, if any. The measurements are always aggregated
+/// in 30-minute batches.
 #[utoipa::path(
     get,
     path = "/kpi-measurements/{chainId}/{campaignId}",
