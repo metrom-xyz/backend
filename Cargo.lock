@@ -3172,6 +3172,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "utoipa",
+ "warp",
 ]
 
 [[package]]

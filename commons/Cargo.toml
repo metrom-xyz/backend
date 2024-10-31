@@ -44,6 +44,7 @@ tracing-subscriber = { version = "0.3.18", features = [
 ] }
 url = "2.5.1"
 utoipa = "5.1.1"
+warp = "0.3.7"
 
 [build-dependencies]
 cynic-codegen = "3.7.3"

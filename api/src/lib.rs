@@ -1,5 +1,4 @@
 mod db;
-mod error;
 mod routes;
 mod subgraph;
 mod types;
@@ -7,7 +6,7 @@ mod types;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use alloy::primitives::{Address, B256};
-use error::handle_rejection;
+use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
 use metrom_resolver_client::ResolverClient;
 use subgraph::metrom::MetromSubgraphClient;
 use types::{ChainContext, Config};
@@ -85,46 +84,56 @@ pub async fn start() {
     let get_pools = v1_filter
         .clone()
         .and(warp::path!("pools" / i32 / String))
-        .and_then(routes::v1::pools::get_pools);
+        .and_then(routes::v1::pools::get_pools)
+        .with(trace_route_success("/v1/pools/{chainId}/{dex}"));
 
     let get_campaigns = v1_filter
         .clone()
         .and(warp::path!("campaigns"))
         .and(warp::query::<routes::v1::campaigns::GetCampaignsQuery>())
-        .and_then(routes::v1::campaigns::get_campaigns);
+        .and_then(routes::v1::campaigns::get_campaigns)
+        .with(trace_route_success("/v1/campaigns"));
 
     let get_campaign = v1_filter
         .clone()
         .and(warp::path!("campaigns" / i32 / B256))
-        .and_then(routes::v1::campaigns::get_campaign);
+        .and_then(routes::v1::campaigns::get_campaign)
+        .with(trace_route_success("/v1/campaigns/{chainId}/{id}"));
 
     let get_reward_tokens = v1_filter
         .clone()
         .and(warp::path!("reward-tokens" / i32))
-        .and_then(routes::v1::reward_tokens::get_reward_tokens);
+        .and_then(routes::v1::reward_tokens::get_reward_tokens)
+        .with(trace_route_success("/v1/reward-tokens/{chainId}"));
 
     let get_activities = v1_filter
         .clone()
         .and(warp::path!("activities" / i32 / Address))
         .and(warp::query::<routes::v1::activities::Query>())
-        .and_then(routes::v1::activities::get_activities);
+        .and_then(routes::v1::activities::get_activities)
+        .with(trace_route_success("/v1/activities/{chainId}/{user}"));
 
     let get_claims = v1_filter
         .clone()
         .and(warp::path!("claims" / Address))
         .and(warp::query::<routes::v1::claims::GetClaimsQuery>())
-        .and_then(routes::v1::claims::get_claims);
+        .and_then(routes::v1::claims::get_claims)
+        .with(trace_route_success("/v1/claims/{user}"));
 
     let get_reimbursements = v1_filter
         .clone()
         .and(warp::path!("reimbursements" / Address))
-        .and_then(routes::v1::claims::get_reimbursements);
+        .and_then(routes::v1::claims::get_reimbursements)
+        .with(trace_route_success("/v1/reimbursements/{user}"));
 
     let get_kpi_measurements = v1_filter
         .clone()
         .and(warp::path!("kpi-measurements" / i32 / B256))
         .and(warp::query::<routes::v1::kpi_measurements::Query>())
-        .and_then(routes::v1::kpi_measurements::get_kpi_measurements);
+        .and_then(routes::v1::kpi_measurements::get_kpi_measurements)
+        .with(trace_route_success(
+            "/v1/kpi-measurements/{chainId}/{campaignId}",
+        ));
 
     let cors = warp::cors()
         .allow_any_origin()
@@ -144,8 +153,7 @@ pub async fn start() {
             .or(get_reimbursements)
             .or(get_kpi_measurements)
             .recover(handle_rejection)
-            .with(cors)
-            .with(warp::trace::request()),
+            .with(cors),
     )
     .run((config.api.host, config.api.port))
     .await;

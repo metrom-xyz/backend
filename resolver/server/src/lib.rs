@@ -13,6 +13,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use db::WriteDbError;
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
 use futures::stream::{FuturesUnordered, StreamExt};
+use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
 use metrom_resolver_commons::{Pool, Token};
 use subgraph::AmmSubgraphClientError;
 use thiserror::Error;
@@ -20,7 +21,6 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    errors::handle_rejection,
     resolvers::{
         pools::PoolsResolver, prices::PricesResolver, tokens::TokensResolver, tvls::TvlsResolver,
     },
@@ -153,7 +153,8 @@ pub async fn start() {
         .and(warp::path!("tokens"))
         .and(warp::query::<routes::tokens::Query>())
         .and(warp::body::json())
-        .and_then(routes::tokens::resolve);
+        .and_then(routes::tokens::resolve)
+        .with(trace_route_success("/v1/resolvers/tokens"));
 
     let pools_resolver = v1_resolvers_filter
         .clone()
@@ -162,7 +163,8 @@ pub async fn start() {
         .and(warp::path!("pools"))
         .and(warp::query::<routes::pools::ResolveQuery>())
         .and(warp::body::json())
-        .and_then(routes::pools::resolve);
+        .and_then(routes::pools::resolve)
+        .with(trace_route_success("/v1/resolvers/pools"));
 
     let prices_resolver = v1_resolvers_filter
         .clone()
@@ -170,7 +172,8 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("prices"))
         .and(warp::body::json())
-        .and_then(routes::prices::resolve);
+        .and_then(routes::prices::resolve)
+        .with(trace_route_success("/v1/resolvers/prices"));
 
     let tvls_resolver = v1_resolvers_filter
         .clone()
@@ -178,13 +181,17 @@ pub async fn start() {
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("tvls"))
         .and(warp::body::json())
-        .and_then(routes::tvls::resolve);
+        .and_then(routes::tvls::resolve)
+        .with(trace_route_success("/v1/resolvers/tvls"));
 
     let pools_with_usd_tvls_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
         .and(warp::path!("pools-with-usd-tvls" / i32 / String))
-        .and_then(routes::pools::get_all_with_usd_tvls);
+        .and_then(routes::pools::get_all_with_usd_tvls)
+        .with(trace_route_success(
+            "/v1/resolvers/pools-with-usd-tvls/{chainId}/{dex}",
+        ));
 
     warp::serve(
         tokens_resolver
@@ -192,8 +199,7 @@ pub async fn start() {
             .or(prices_resolver)
             .or(tvls_resolver)
             .or(pools_with_usd_tvls_resolver)
-            .recover(handle_rejection)
-            .with(warp::trace::request()),
+            .recover(handle_rejection),
     )
     .run((config.api.host, config.api.port))
     .await;
