@@ -8,7 +8,6 @@ use alloy::primitives::{
 };
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::types::specification::Specification;
 use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -17,7 +16,7 @@ use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
-    db::campaigns::{Campaign, CampaignStatus},
+    db::campaigns::{Campaign, CampaignStatus, SpecificationWithKpiMeasurement},
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
     types::{CallContext, PoolWithTvlAndAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
@@ -62,7 +61,7 @@ pub struct ProcessedCampaign {
     pub created_at: i32,
     pub snapshotted_at: Option<i32>,
     pub pool: PoolWithTvlAndAddress,
-    pub specification: Option<Specification>,
+    pub specification: Option<SpecificationWithKpiMeasurement>,
     pub rewards: Vec<ProcessedReward>,
     pub apr: Option<f64>,
 }

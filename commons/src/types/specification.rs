@@ -48,7 +48,7 @@ pub enum KpiGoal {
     },
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiSpecification {
     pub minimum_payout_percentage: Option<f64>,
@@ -57,12 +57,10 @@ pub struct KpiSpecification {
 
 impl_from_to_sql_serde!(KpiSpecification);
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Specification {
-    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub whitelist: Option<Vec<Address>>,
-    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub blacklist: Option<Vec<Address>>,
     pub kpi: Option<KpiSpecification>,
 }
