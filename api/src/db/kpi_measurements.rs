@@ -25,8 +25,8 @@ impl Db {
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT
-                    date_trunc('hour', \"from\") + INTERVAL '30 minutes' * floor(extract(minute FROM \"from\") / 30) AS interval_start,
-                    date_trunc('hour', \"from\") + INTERVAL '30 minutes' * (floor(extract(minute FROM \"from\") / 30) + 1) AS interval_end,
+                    date_trunc('hour', \"from\") + INTERVAL '1 hour' * floor(extract(hour FROM \"from\")) AS interval_start,
+                    date_trunc('hour', \"from\") + INTERVAL '1 hour' * (floor(extract(hour FROM \"from\")) + 1) AS interval_end,
                     AVG(percentage) AS percentage
                 FROM kpi_measurements
                 WHERE chain_id = $1 AND campaign_id = $2 AND \"from\" >= $3 AND \"to\" <= $4
