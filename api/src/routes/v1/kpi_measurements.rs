@@ -11,7 +11,7 @@ use crate::{
     types::CallContext,
 };
 
-const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 4; // 4 hours
+const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
