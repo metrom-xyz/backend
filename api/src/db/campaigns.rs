@@ -2,7 +2,7 @@ use std::collections::{hash_map::Entry, HashMap};
 
 use alloy::primitives::{Address, B256, U256};
 use chrono::Utc;
-use metrom_commons::types::specification::Specification;
+use metrom_commons::types::specification::KpiGoal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio_postgres::{
@@ -26,6 +26,25 @@ pub struct Reward {
     pub amount: U256,
 }
 
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KpiSpecificationWithMeasurement {
+    pub minimum_payout_percentage: Option<f64>,
+    pub goal: KpiGoal,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub measurement: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecificationWithKpiMeasurement {
+    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
+    pub whitelist: Option<Vec<Address>>,
+    #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
+    pub blacklist: Option<Vec<Address>>,
+    pub kpi: Option<KpiSpecificationWithMeasurement>,
+}
+
 pub struct Campaign {
     pub chain_id: i32,
     pub id: B256,
@@ -35,7 +54,7 @@ pub struct Campaign {
     pub snapshotted_at: Option<i32>,
     pub pool_address: Address,
     pub rewards: Vec<Reward>,
-    pub specification: Option<Specification>,
+    pub specification: Option<SpecificationWithKpiMeasurement>,
 }
 
 #[derive(Error, Debug)]
@@ -57,7 +76,9 @@ impl Db {
         dex: Option<String>,
         status: Option<CampaignStatus>,
     ) -> Result<Vec<Campaign>, ReadDbError> {
-        let mut query: String = "   
+        // in the following query we explicitly pick null as the kpi measurements as we
+        // don't want to compute that when fetching multiple campaigns
+        let mut query: String = "
             SELECT 
                 c.chain_id,
                 c.id,
@@ -68,15 +89,15 @@ impl Db {
                 c.pool_address,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
-                s.body AS specification
+                s.body AS specification,
+                NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c 
                 JOIN rewards r ON r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
-                WHERE c.valid = TRUE
-        "
-        .into();
+            WHERE c.valid = TRUE"
+            .into();
 
         let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
@@ -135,6 +156,8 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
+                // in the following query we explicitly pick null as the kpi measurements as we
+                // don't want to compute that when fetching multiple campaigns
                 "SELECT 
                     c.chain_id,
                     c.id,
@@ -145,7 +168,8 @@ impl Db {
                     c.pool_address,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
-                    s.body AS specification
+                    s.body AS specification,
+                    NULL::DOUBLE PRECISION AS kpi_measurement
                 FROM campaigns c
                     JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                     LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
@@ -173,7 +197,12 @@ impl Db {
                 .await
                 .map_err(GetCampaignByIdError::Connect)?
                 .query_typed(
-                    "SELECT 
+                    "WITH average_kpi_measurement AS (
+                        SELECT AVG(percentage) AS percentage
+                        FROM kpi_measurements
+                        WHERE chain_id = $1 AND campaign_id = $2
+                    )
+                    SELECT 
                         c.chain_id,
                         c.id,
                         EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
@@ -183,9 +212,11 @@ impl Db {
                         c.pool_address,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
-                        s.body AS specification
+                        s.body AS specification,
+                        a.percentage AS kpi_measurement
                     FROM campaigns c
                         JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
+                        JOIN average_kpi_measurement a ON TRUE
                         LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
                     WHERE c.valid = TRUE 
                         AND c.chain_id = $1
@@ -211,17 +242,35 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, tokio_postgr
 
         let entry = campaigns.entry((chain_id, id));
         let entry = match entry {
-            Entry::Vacant(entry) => entry.insert(Campaign {
-                chain_id,
-                id,
-                from: row.try_get("from")?,
-                to: row.try_get("to")?,
-                created_at: row.try_get("created_at")?,
-                snapshotted_at: row.try_get("snapshotted_at")?,
-                pool_address: Address(row.try_get("pool_address")?),
-                rewards: vec![],
-                specification: row.try_get("specification")?,
-            }),
+            Entry::Vacant(entry) => {
+                let specification: Option<metrom_commons::types::specification::Specification> =
+                    row.try_get("specification")?;
+                let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
+
+                entry.insert(Campaign {
+                    chain_id,
+                    id,
+                    from: row.try_get("from")?,
+                    to: row.try_get("to")?,
+                    created_at: row.try_get("created_at")?,
+                    snapshotted_at: row.try_get("snapshotted_at")?,
+                    pool_address: Address(row.try_get("pool_address")?),
+                    rewards: vec![],
+                    specification: specification.map(|specification| {
+                        SpecificationWithKpiMeasurement {
+                            blacklist: specification.blacklist,
+                            whitelist: specification.whitelist,
+                            kpi: specification
+                                .kpi
+                                .map(|kpi| KpiSpecificationWithMeasurement {
+                                    minimum_payout_percentage: kpi.minimum_payout_percentage,
+                                    goal: kpi.goal,
+                                    measurement: kpi_measurement,
+                                }),
+                        }
+                    }),
+                })
+            }
             Entry::Occupied(entry) => entry.into_mut(),
         };
 
