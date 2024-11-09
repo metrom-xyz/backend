@@ -16,7 +16,7 @@ use warp::Filter;
 
 use crate::{db::Db, types::CallContext};
 
-const RESOLVER_TIMEOUT: Duration = Duration::from_secs(10);
+const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(OpenApi)]
 #[openapi(

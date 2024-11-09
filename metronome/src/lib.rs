@@ -38,7 +38,7 @@ use crate::{
     data_manager::DataManagerClient, db::Db, s3::S3Client, subgraph::MetromSubgraphClient,
 };
 
-const RESOLVER_TIMEOUT: Duration = Duration::from_secs(10);
+const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn get_amm_subgraph_clients(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmSubgraphClients {
     let mut amm_subgraph_clients = AmmSubgraphClients::default();
