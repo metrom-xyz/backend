@@ -62,8 +62,7 @@ impl Db {
             .map_err(ReadDbError::Fetch)?;
 
         Ok(if let Some(row) = rows.first() {
-            let average: f64 = row.try_get("average_tvl").map_err(ReadDbError::Extract)?;
-            Some(average)
+            row.try_get("average_tvl").map_err(ReadDbError::Extract)?
         } else {
             None
         })
