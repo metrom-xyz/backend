@@ -24,8 +24,7 @@ use metrom_commons::{
 use metrom_resolver_client::ResolverClient;
 use subgraph::AmmSubgraphClients;
 use tasks::{
-    MeasureParams, SnapshotCampaignsParams, UpdateCampaignsParams,
-    UpdateWhitelistedRewardTokenRatesParams,
+    MeasureParams, SnapshotCampaignsParams, UpdateCampaignsParams, UpdateTokenRatesParams,
 };
 use tokio::sync::Mutex;
 use tx_manager::TransactionsManager;
@@ -91,7 +90,7 @@ pub async fn start() {
     ));
 
     let multicall_contract = Arc::new(Multicall3::new(
-        config.whitelisted_rewards.multicall_address,
+        config.rates_updater.multicall_address,
         rpc_provider.clone(),
     ));
 
@@ -226,18 +225,19 @@ pub async fn start() {
 
     tasks.push(
         CronScheduler::start(
-            config.whitelisted_rewards.update_schedule,
-            UpdateWhitelistedRewardTokenRatesParams {
+            config.rates_updater.update_schedule,
+            UpdateTokenRatesParams {
                 chain_id: config.chain_id,
                 multicall_contract,
                 metrom_contract: metrom_contract.clone(),
                 tx_manager: tx_manager.clone(),
-                whitelisted_reward_tokens: Arc::new(config.whitelisted_rewards.tokens),
+                reward_tokens: Arc::new(config.rates_updater.rewards),
+                fee_tokens: Arc::new(config.rates_updater.fees),
                 resolver: resolver_client,
             },
             |_, params| {
             async move {
-                if let Err(err) = tasks::update_whitelisted_reward_token_rates(
+                if let Err(err) = tasks::update_token_rates(
                     params,
                 )
                 .await

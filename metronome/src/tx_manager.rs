@@ -13,7 +13,7 @@ use chrono::Utc;
 use futures::FutureExt;
 use metrom_commons::{
     contracts::{
-        Metrom::{DistributeRewardsBundle, SetMinimumRewardTokenRateBundle},
+        Metrom::{DistributeRewardsBundle, SetMinimumTokenRateBundle},
         MetromClient,
     },
     cron_scheduler::{CronScheduler, StartTaskError, TaskError},
@@ -425,13 +425,14 @@ impl TransactionsManager {
         .await
     }
 
-    pub async fn update_whitelisted_reward_token_rates(
+    pub async fn update_token_rates(
         &self,
-        updates: Vec<SetMinimumRewardTokenRateBundle>,
+        reward_token_updates: Vec<SetMinimumTokenRateBundle>,
+        fee_token_updates: Vec<SetMinimumTokenRateBundle>,
     ) -> Result<(), SendTransactionsError> {
         self.send_transactions(vec![self
             .metrom_contract
-            .setMinimumRewardTokenRates(updates)
+            .setMinimumTokenRates(reward_token_updates, fee_token_updates)
             .into_transaction_request()])
             .await
     }
@@ -1137,10 +1138,13 @@ mod test {
             .return_once(move |_, _| Ok(()));
 
         let transaction_request = metrom_contract
-            .setMinimumRewardTokenRates(vec![SetMinimumRewardTokenRateBundle {
-                token: Address::ZERO,
-                minimumRate: "10000".parse().unwrap(),
-            }])
+            .setMinimumTokenRates(
+                vec![SetMinimumTokenRateBundle {
+                    token: Address::ZERO,
+                    minimumRate: "10000".parse().unwrap(),
+                }],
+                vec![],
+            )
             .into_transaction_request();
 
         TransactionsManager::new(

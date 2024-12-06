@@ -40,16 +40,21 @@ sol! {
             bytes32 data;
         }
 
-        struct SetMinimumRewardTokenRateBundle {
+        struct SetMinimumTokenRateBundle {
             address token;
             uint256 minimumRate;
         }
 
         function minimumRewardTokenRate(address token) external view returns (uint256 minimumRate);
 
+        function minimumFeeTokenRate(address token) external view returns (uint256 minimumRate);
+
         function distributeRewards(DistributeRewardsBundle[] calldata bundles) external;
 
-        function setMinimumRewardTokenRates(SetMinimumRewardTokenRateBundle[] calldata bundles) external;
+        function setMinimumTokenRates(
+            SetMinimumTokenRateBundle[] calldata rewardTokenBundles,
+            SetMinimumTokenRateBundle[] calldata feeTokenBundles
+        ) external;
     }
 }
 
