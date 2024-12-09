@@ -35,9 +35,6 @@ metronome:
     multicall_address: 0x0000000000000000000000000000000000000000
     tokens:
       - address: 0x94373a4919B3240D86eA41593D5eBa789FEF3848
-        symbol: "WETH"
-        name: "Wrapped Ether"
-        decimals: "18"
-        defillama_id: coingecko:ethereum
+        decimals: 18
         minimum_update_percentage_change: 0.05
         desired_usd_hourly_rate: "100"

@@ -55,7 +55,6 @@ pub struct SubgraphsConfig {
 pub struct WhitelistedRewardToken {
     pub address: Address,
     pub decimals: u32,
-    pub defillama_id: String,
     pub minimum_update_percentage_change: f64,
     pub desired_usd_hourly_rate: f64,
 }

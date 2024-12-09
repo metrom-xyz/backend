@@ -21,7 +21,7 @@ use crate::{
 
 #[derive(Error, Debug)]
 pub enum UpdateError {
-    #[error("Could not fetch current whitelisted reward token prices from DefiLlama")]
+    #[error("Could not fetch current on-chain rates")]
     FetchCurrentRates(#[source] contract::Error),
     #[error("Could not resolve current whitelisted reward token prices")]
     ResolvePrices(#[source] ResolveError),
@@ -144,10 +144,7 @@ pub async fn update_whitelisted_reward_token_rates(
                 }
             }
         } else {
-            tracing::warn!(
-                "Could not fetch updated price from DefiLlama for token with id {}",
-                token.defillama_id
-            );
+            tracing::warn!("Could not resolve price for token {}", token.address);
         }
     }
 
