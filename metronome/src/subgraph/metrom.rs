@@ -55,8 +55,11 @@ struct NewCampaignReward {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "CreateCampaignEvent")]
-struct NewCampaignCreateEvent {
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "CreateRewardsCampaignEvent"
+)]
+struct NewRewardsCampaignCreateEvent {
     transaction: NewCampaignCreateTransaction,
     from: SerdeU256,
     to: SerdeU256,
@@ -66,10 +69,28 @@ struct NewCampaignCreateEvent {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Campaign")]
-struct NewCampaign {
+#[cynic(schema = "metrom-subgraph", graphql_type = "RewardsCampaign")]
+struct NewRewardsCampaign {
     id: SerdeB256,
-    create_event: NewCampaignCreateEvent,
+    create_event: NewRewardsCampaignCreateEvent,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "CreatePointsCampaignEvent")]
+struct NewPointsCampaignCreateEvent {
+    transaction: NewCampaignCreateTransaction,
+    from: SerdeU256,
+    to: SerdeU256,
+    pool: SerdeAddress,
+    specification: SerdeB256,
+    points: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "PointsCampaign")]
+struct NewPointsCampaign {
+    id: SerdeB256,
+    create_event: NewPointsCampaignCreateEvent,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -77,7 +98,8 @@ struct NewCampaignsInRangeVariables {
     from_block: Option<SerdeU256>,
     to_block: Option<SerdeU256>,
     page_size: i32,
-    last_id: Option<SerdeB256>,
+    last_rewards_campaigns_id: Option<SerdeB256>,
+    last_points_campaigns_id: Option<SerdeB256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -92,18 +114,35 @@ struct NewCampaignsInRangeQuery {
         orderBy: id,
         orderDirection: asc,
         where: {
-            id_gt: $last_id,
+            id_gt: $last_rewards_campaigns_id,
             creationBlockNumber_gt: $from_block,
             creationBlockNumber_lte: $to_block
         }
     )]
-    campaigns: Vec<NewCampaign>,
+    rewards_campaigns: Vec<NewRewardsCampaign>,
+    #[arguments(
+        first: $page_size,
+        orderBy: id,
+        orderDirection: asc,
+        where: {
+            id_gt: $last_points_campaigns_id,
+            creationBlockNumber_gt: $from_block,
+            creationBlockNumber_lte: $to_block
+        }
+    )]
+    points_campaigns: Vec<NewPointsCampaign>,
 }
 
 #[derive(Clone, Debug)]
 pub struct IndexedSubgraphReward {
     pub token: Address,
     pub amount: U256,
+}
+
+#[derive(Clone, Debug)]
+pub enum IndexedSubgraphCampaignDistributable {
+    Rewards(Vec<IndexedSubgraphReward>),
+    Points(U256),
 }
 
 #[derive(Clone, Debug)]
@@ -114,7 +153,25 @@ pub struct IndexedSubgraphCampaign {
     pub to: NaiveDateTime,
     pub specification: B256,
     pub pool_address: Address,
-    pub rewards: Vec<IndexedSubgraphReward>,
+    pub distributed: IndexedSubgraphCampaignDistributable,
+}
+
+impl IndexedSubgraphCampaign {
+    pub fn points(&self) -> Option<U256> {
+        if let IndexedSubgraphCampaignDistributable::Points(points) = self.distributed {
+            Some(points)
+        } else {
+            None
+        }
+    }
+
+    pub fn rewards(&self) -> Vec<IndexedSubgraphReward> {
+        if let IndexedSubgraphCampaignDistributable::Rewards(rewards) = &self.distributed {
+            rewards.clone()
+        } else {
+            vec![]
+        }
+    }
 }
 
 #[derive(Error, Debug)]
@@ -183,7 +240,9 @@ impl MetromSubgraphClient {
         to_block: i64,
     ) -> Result<Vec<IndexedSubgraphCampaign>, FetchNewCampaignsInRangeError> {
         let mut indexed_subgraph_campaigns = vec![];
-        let mut last_id = B256::ZERO;
+        let page_size = SUBGRAPH_PAGE_SIZE / 2;
+        let mut last_rewards_campaigns_id = B256::ZERO;
+        let mut last_points_campaigns_id = B256::ZERO;
 
         loop {
             let new_campaigns = self
@@ -193,20 +252,24 @@ impl MetromSubgraphClient {
                         from_block: Some(SerdeU256(U256::from(from_block))),
                         to_block: Some(SerdeU256(U256::from(to_block))),
                         page_size: SUBGRAPH_PAGE_SIZE,
-                        last_id: Some(SerdeB256(last_id)),
+                        last_rewards_campaigns_id: Some(SerdeB256(last_rewards_campaigns_id)),
+                        last_points_campaigns_id: Some(SerdeB256(last_points_campaigns_id)),
                     },
                 ))
                 .await
-                .map_err(FetchNewCampaignsInRangeError::Query)?
-                .campaigns;
+                .map_err(FetchNewCampaignsInRangeError::Query)?;
 
-            last_id = if new_campaigns.len() < SUBGRAPH_PAGE_SIZE as usize {
-                B256::ZERO
-            } else {
-                new_campaigns.last().unwrap().id.0
-            };
+            if let Some(last) = new_campaigns.rewards_campaigns.last() {
+                last_rewards_campaigns_id = last.id.0.clone();
+            }
+            if let Some(last) = new_campaigns.points_campaigns.last() {
+                last_points_campaigns_id = last.id.0.clone();
+            }
 
-            for new_campaign in new_campaigns.into_iter() {
+            let should_break = new_campaigns.rewards_campaigns.len() < page_size as usize
+                && new_campaigns.points_campaigns.len() < page_size as usize;
+
+            for new_campaign in new_campaigns.rewards_campaigns.into_iter() {
                 if new_campaign.create_event.rewards.is_empty() {
                     Err(FetchNewCampaignsInRangeError::NoRewards)?;
                 }
@@ -223,19 +286,40 @@ impl MetromSubgraphClient {
                         .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
                     specification: new_campaign.create_event.specification.0,
                     pool_address: new_campaign.create_event.pool.0,
-                    rewards: new_campaign
-                        .create_event
-                        .rewards
-                        .into_iter()
-                        .map(|reward| IndexedSubgraphReward {
-                            token: reward.token.id.0,
-                            amount: reward.amount.0,
-                        })
-                        .collect(),
+                    distributed: IndexedSubgraphCampaignDistributable::Rewards(
+                        new_campaign
+                            .create_event
+                            .rewards
+                            .into_iter()
+                            .map(|reward| IndexedSubgraphReward {
+                                token: reward.token.id.0,
+                                amount: reward.amount.0,
+                            })
+                            .collect(),
+                    ),
                 });
             }
 
-            if last_id.is_zero() {
+            for new_campaign in new_campaigns.points_campaigns.into_iter() {
+                indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
+                    id: new_campaign.id.0,
+                    created_at: u256_to_naive_date_time(
+                        new_campaign.create_event.transaction.timestamp.0,
+                    )
+                    .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
+                    from: u256_to_naive_date_time(new_campaign.create_event.from.0)
+                        .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
+                    to: u256_to_naive_date_time(new_campaign.create_event.to.0)
+                        .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
+                    specification: new_campaign.create_event.specification.0,
+                    pool_address: new_campaign.create_event.pool.0,
+                    distributed: IndexedSubgraphCampaignDistributable::Points(
+                        new_campaign.create_event.points.0,
+                    ),
+                });
+            }
+
+            if should_break {
                 break;
             }
         }
@@ -262,7 +346,12 @@ mod test {
         let operation = NewCampaignsInRangeQuery::build(NewCampaignsInRangeVariables {
             from_block: Some(SerdeU256(U256::from(100))),
             to_block: Some(SerdeU256(U256::from(200))),
-            last_id: Some(SerdeB256(
+            last_rewards_campaigns_id: Some(SerdeB256(
+                "0x0000000000000000000000000000000000000000000000000000000000000000"
+                    .parse::<B256>()
+                    .unwrap(),
+            )),
+            last_points_campaigns_id: Some(SerdeB256(
                 "0x0000000000000000000000000000000000000000000000000000000000000000"
                     .parse::<B256>()
                     .unwrap(),
@@ -271,7 +360,7 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastId: Bytes) {\n  campaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock}) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n"
+            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastRewardsCampaignsId: Bytes, $lastPointsCampaignsId: Bytes) {\n  rewardsCampaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastRewardsCampaignsId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock}) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),

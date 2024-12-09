@@ -53,6 +53,7 @@ pub struct Campaign {
     pub created_at: i32,
     pub snapshotted_at: Option<i32>,
     pub pool_address: Address,
+    pub points: Option<U256>,
     pub rewards: Vec<Reward>,
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
@@ -87,12 +88,13 @@ impl Db {
                 EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
                 EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                 c.pool_address,
+                c.points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c 
-                JOIN rewards r ON r.chain_id = c.chain_id
+                LEFT JOIN rewards r ON r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
@@ -166,12 +168,13 @@ impl Db {
                     EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
                     EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                     c.pool_address,
+                    c.points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     s.body AS specification,
                     NULL::DOUBLE PRECISION AS kpi_measurement
                 FROM campaigns c
-                    JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
+                    LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                     LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
                 WHERE c.valid = TRUE
                     AND (c.chain_id, c.id) IN (SELECT UNNEST($1::INTEGER[]), UNNEST($2::BYTEA[]))",
@@ -210,12 +213,13 @@ impl Db {
                         EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                         c.pool_address,
+                        c.points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
                         s.body AS specification,
                         a.percentage AS kpi_measurement
                     FROM campaigns c
-                        JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
+                        LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                         JOIN average_kpi_measurement a ON TRUE
                         LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
                     WHERE c.valid = TRUE 
@@ -255,6 +259,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, tokio_postgr
                     created_at: row.try_get("created_at")?,
                     snapshotted_at: row.try_get("snapshotted_at")?,
                     pool_address: Address(row.try_get("pool_address")?),
+                    points: row.try_get("points")?,
                     rewards: vec![],
                     specification: specification.map(|specification| {
                         SpecificationWithKpiMeasurement {

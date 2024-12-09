@@ -81,10 +81,11 @@ pub async fn validate(
             amm,
             pool_address: indexed_campaign.pool_address,
             valid: true,
+            points: indexed_campaign.points(),
             created_at: indexed_campaign.created_at,
         },
         rewards: indexed_campaign
-            .rewards
+            .rewards()
             .into_iter()
             .map(|reward| IndexedReward {
                 token_address: reward.token,
@@ -124,10 +125,11 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
             amm: Amm::ConcentratedLiquidityV3, // just a placeholder value
             pool_address: campaign.pool_address,
             valid: false,
+            points: campaign.points(),
             created_at: campaign.created_at,
         },
         rewards: campaign
-            .rewards
+            .rewards()
             .into_iter()
             .map(|reward| IndexedReward {
                 token_address: reward.token,

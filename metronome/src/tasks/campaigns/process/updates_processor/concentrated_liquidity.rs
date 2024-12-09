@@ -9,7 +9,10 @@ use thiserror::Error;
 use crate::db::Db;
 use crate::{
     db::{
-        campaigns::{KpiMeasurement, Position, ProcessableCampaign, Reward},
+        campaigns::{
+            KpiMeasurement, PointAssignment, Position, ProcessableCampaign, Reward,
+            UpdatedAssignments,
+        },
         ReadDbError,
     },
     types::{ConcentratedPoolUpdatePayload, PoolUpdate},
@@ -17,8 +20,8 @@ use crate::{
 
 use super::{
     f64_to_scaled_u256, f64_to_u256, get_elapsed_seconds, process_kpi, process_period,
-    DistributableReward, FinalizedUpdatesBundle, PeriodRewardPercentageError, ProcessPeriodError,
-    ONE_MILLION,
+    DistributablePoints, DistributableReward, FinalizedUpdatesBundle, PeriodRewardPercentageError,
+    ProcessPeriodError, ONE_MILLION,
 };
 
 #[derive(Debug)]
@@ -104,6 +107,7 @@ pub struct ConcentratedLiquidityUpdatesProcessor {
     update_period_duration: U256,
     campaign: ProcessableCampaign,
     rewards: Vec<DistributableReward>,
+    points: Option<DistributablePoints>,
     current_pool_tick: I256,
     positions_by_id: HashMap<Bytes, ConcentratedPosition>,
     total_active_liquidity: U256,
@@ -189,12 +193,18 @@ impl ConcentratedLiquidityUpdatesProcessor {
             })
             .collect::<Vec<DistributableReward>>();
 
+        let points = campaign.points.map(|points| DistributablePoints {
+            amount: points,
+            distributed: HashMap::new(),
+        });
+
         Ok(Self {
             kpi_measurement,
             updating_to,
             campaign,
             update_period_duration: f64_to_u256(update_period_duration),
             rewards,
+            points,
             current_pool_tick,
             positions_by_id,
             total_active_liquidity,
@@ -228,23 +238,43 @@ impl ConcentratedLiquidityUpdatesProcessor {
         let resolved_period_to = self.resolve_period_to(timestamp);
         let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
 
-        for reward in self.rewards.iter_mut() {
-            let assignable_reward_amount =
-                reward.initial_amount * period_rewards_percentage / ONE_MILLION;
+        if let Some(points) = &mut self.points {
+            let assignable_points_amount = points.amount * period_rewards_percentage / ONE_MILLION;
 
-            if self.total_active_liquidity.is_zero() {
-                reward.recoverable += assignable_reward_amount;
-            } else {
+            if !self.total_active_liquidity.is_zero() {
                 for position in self.positions_by_id.values_mut() {
                     if position.is_active(self.current_pool_tick) {
                         let liquidity_percentage =
                             position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                        let earned = assignable_reward_amount * liquidity_percentage / ONE_MILLION;
-                        let distributed = reward
+                        let earned = assignable_points_amount * liquidity_percentage / ONE_MILLION;
+                        let distributed = points
                             .distributed
                             .entry(position.owner)
                             .or_insert_with(|| U256::ZERO);
                         *distributed += earned;
+                    }
+                }
+            }
+        } else {
+            for reward in self.rewards.iter_mut() {
+                let assignable_reward_amount =
+                    reward.initial_amount * period_rewards_percentage / ONE_MILLION;
+
+                if self.total_active_liquidity.is_zero() {
+                    reward.recoverable += assignable_reward_amount;
+                } else {
+                    for position in self.positions_by_id.values_mut() {
+                        if position.is_active(self.current_pool_tick) {
+                            let liquidity_percentage =
+                                position.liquidity * ONE_MILLION / self.total_active_liquidity;
+                            let earned =
+                                assignable_reward_amount * liquidity_percentage / ONE_MILLION;
+                            let distributed = reward
+                                .distributed
+                                .entry(position.owner)
+                                .or_insert_with(|| U256::ZERO);
+                            *distributed += earned;
+                        }
                     }
                 }
             }
@@ -354,36 +384,66 @@ impl ConcentratedLiquidityUpdatesProcessor {
     pub fn finalize(mut self) -> Result<FinalizedUpdatesBundle, PeriodRewardPercentageError> {
         self.consolidate_rewards(self.updating_to)?;
 
-        let mut reward_assignments = HashMap::<Address, HashMap<Address, RewardAssignment>>::new();
-        for reward in self.rewards.into_iter() {
-            if !reward.recoverable.is_zero() {
-                reward_assignments
-                    .entry(Address::ZERO)
-                    .or_default()
-                    .entry(reward.token)
-                    .or_insert_with(|| RewardAssignment {
-                        account: Address::ZERO,
-                        token_address: reward.token,
-                        amount: U256::ZERO,
-                    })
-                    .amount += reward.recoverable;
-            }
+        let assignments = if let Some(points) = self.points {
+            let mut point_assignments: HashMap<Address, PointAssignment> = HashMap::new();
 
-            for (account, earned) in reward.distributed.into_iter() {
+            for (account, earned) in points.distributed.into_iter() {
                 if !earned.is_zero() {
-                    reward_assignments
+                    point_assignments
                         .entry(account)
-                        .or_default()
-                        .entry(reward.token)
-                        .or_insert_with(|| RewardAssignment {
+                        .or_insert_with(|| PointAssignment {
                             account,
-                            token_address: reward.token,
                             amount: U256::ZERO,
                         })
                         .amount += earned;
                 }
             }
-        }
+
+            UpdatedAssignments::Points(
+                point_assignments
+                    .into_values()
+                    .collect::<Vec<PointAssignment>>(),
+            )
+        } else {
+            let mut reward_assignments =
+                HashMap::<Address, HashMap<Address, RewardAssignment>>::new();
+            for reward in self.rewards.into_iter() {
+                if !reward.recoverable.is_zero() {
+                    reward_assignments
+                        .entry(Address::ZERO)
+                        .or_default()
+                        .entry(reward.token)
+                        .or_insert_with(|| RewardAssignment {
+                            account: Address::ZERO,
+                            token_address: reward.token,
+                            amount: U256::ZERO,
+                        })
+                        .amount += reward.recoverable;
+                }
+
+                for (account, earned) in reward.distributed.into_iter() {
+                    if !earned.is_zero() {
+                        reward_assignments
+                            .entry(account)
+                            .or_default()
+                            .entry(reward.token)
+                            .or_insert_with(|| RewardAssignment {
+                                account,
+                                token_address: reward.token,
+                                amount: U256::ZERO,
+                            })
+                            .amount += earned;
+                    }
+                }
+            }
+
+            UpdatedAssignments::Rewards(
+                reward_assignments
+                    .into_values()
+                    .flat_map(|reward_assignment_by_lp| reward_assignment_by_lp.into_values())
+                    .collect::<Vec<RewardAssignment>>(),
+            )
+        };
 
         self.campaign.tick = Some(self.current_pool_tick);
 
@@ -401,10 +461,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
                     upper_tick: Some(position.upper_tick),
                 })
                 .collect(),
-            reward_assignments: reward_assignments
-                .into_values()
-                .flat_map(|reward_assignment_by_lp| reward_assignment_by_lp.into_values())
-                .collect::<Vec<RewardAssignment>>(),
+            assignments,
             kpi_measurement: self.kpi_measurement,
         })
     }
@@ -459,6 +516,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: None,
         };
@@ -507,7 +565,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
@@ -548,6 +610,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: None,
         };
@@ -615,7 +678,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
@@ -656,6 +723,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: None,
         };
@@ -735,7 +803,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
@@ -795,6 +867,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -874,7 +947,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         reward_assignments.sort_by(|a, b| {
@@ -926,6 +1003,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1005,7 +1083,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 3);
@@ -1057,6 +1139,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1136,7 +1219,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
@@ -1181,6 +1268,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1260,7 +1348,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 3);
@@ -1314,6 +1406,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1393,7 +1486,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 1);
@@ -1431,6 +1528,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1510,7 +1608,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 1);
@@ -1548,6 +1650,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1627,7 +1730,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
@@ -1671,6 +1778,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1750,7 +1858,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
         reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
 
@@ -1786,6 +1898,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1877,7 +1990,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
@@ -1940,6 +2057,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2031,7 +2149,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 6);
@@ -2116,6 +2238,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2207,7 +2330,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
@@ -2270,6 +2397,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2361,7 +2489,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 6);
@@ -2446,6 +2578,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2537,7 +2670,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         reward_assignments.sort_by(|a, b| {
@@ -2597,6 +2734,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2688,7 +2826,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 2);
@@ -2747,6 +2889,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2838,7 +2981,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         assert_eq!(reward_assignments.len(), 4);
@@ -2901,6 +3048,7 @@ mod test {
             amm: Amm::ConcentratedLiquidityV3,
             pool_address,
             tick: Some("0".parse().unwrap()),
+            points: None,
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2992,7 +3140,11 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let mut reward_assignments = finalized.reward_assignments;
+        let assignments = finalized.assignments;
+        let mut reward_assignments = match assignments {
+            UpdatedAssignments::Rewards(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
         let kpi_measurement = finalized.kpi_measurement;
 
         reward_assignments.sort_by(|a, b| {

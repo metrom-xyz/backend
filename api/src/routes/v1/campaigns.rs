@@ -8,6 +8,7 @@ use alloy::primitives::{
 };
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
+use metrom_commons::subgraphs::SerdeU256;
 use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -61,6 +62,7 @@ pub struct ProcessedCampaign {
     pub created_at: i32,
     pub snapshotted_at: Option<i32>,
     pub pool: PoolWithTvlAndAddress,
+    pub points: Option<UtoipaU256>,
     pub specification: Option<SpecificationWithKpiMeasurement>,
     pub rewards: Vec<ProcessedReward>,
     pub apr: Option<f64>,
@@ -361,6 +363,7 @@ pub fn process_campaign(
         created_at: campaign.created_at,
         snapshotted_at: campaign.snapshotted_at,
         pool: (campaign.pool_address, resolved_pool.clone()).into(),
+        points: campaign.points.map(|points| UtoipaU256(SerdeU256(points))),
         specification: campaign.specification,
         rewards: processed_rewards,
         apr,

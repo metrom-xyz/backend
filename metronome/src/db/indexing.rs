@@ -17,6 +17,7 @@ pub struct IndexedCampaign {
     pub dex: String,
     pub amm: Amm,
     pub pool_address: Address,
+    pub points: Option<U256>,
     pub valid: bool,
     pub created_at: NaiveDateTime,
 }
@@ -40,6 +41,7 @@ struct InsertCampaignsParams {
     pub amms: Vec<Amm>,
     pub pool_addresses: Vec<FixedBytes<20>>,
     pub valids: Vec<bool>,
+    pub points: Vec<Option<U256>>,
     pub created_ats: Vec<NaiveDateTime>,
 }
 
@@ -128,6 +130,7 @@ impl Db {
                     amms: vec![],
                     pool_addresses: vec![],
                     valids: vec![],
+                    points: vec![],
                     created_ats: vec![],
                 },
                 rewards: InsertRewardsParams {
@@ -156,6 +159,7 @@ impl Db {
                     .pool_addresses
                     .push(bundle.campaign.pool_address.0);
                 acc.campaigns.valids.push(bundle.campaign.valid);
+                acc.campaigns.points.push(bundle.campaign.points);
                 acc.campaigns.created_ats.push(bundle.campaign.created_at);
 
                 for reward in bundle.rewards.into_iter() {
@@ -190,6 +194,7 @@ impl Db {
                     amm,
                     pool_address,
                     valid,
+                    points,
                     created_at
                 )
                 SELECT 
@@ -201,6 +206,7 @@ impl Db {
                     amm,
                     pool_address,
                     valid,
+                    points,
                     created_at
                 FROM UNNEST(
                     $2::BYTEA[],
@@ -210,7 +216,8 @@ impl Db {
                     $6::VARCHAR[],
                     $7::BYTEA[],
                     $8::BOOLEAN[],
-                    $9::TIMESTAMP[]
+                    $9::NUMERIC[],
+                    $10::TIMESTAMP[]
                 ) AS t(
                     id,
                     \"from\",
@@ -219,6 +226,7 @@ impl Db {
                     amm,
                     pool_address,
                     valid,
+                    points,
                     created_at
                 )",
                 &[
@@ -230,6 +238,7 @@ impl Db {
                     &params.campaigns.amms,
                     &params.campaigns.pool_addresses,
                     &params.campaigns.valids,
+                    &params.campaigns.points,
                     &params.campaigns.created_ats,
                 ],
             )

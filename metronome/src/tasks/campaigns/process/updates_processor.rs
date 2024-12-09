@@ -5,17 +5,14 @@ use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::{Address, U256};
 use chrono::{NaiveDateTime, TimeDelta};
-use metrom_commons::types::{
-    merkle_tree::RewardAssignment,
-    specification::{KpiGoal, KpiSpecification},
-};
+use metrom_commons::types::specification::{KpiGoal, KpiSpecification};
 use ruint::uint;
 use thiserror::Error;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 use crate::db::{
-    campaigns::{KpiMeasurement, Position, ProcessableCampaign},
+    campaigns::{KpiMeasurement, Position, ProcessableCampaign, UpdatedAssignments},
     ReadDbError,
 };
 
@@ -24,7 +21,7 @@ static ONE_MILLION: U256 = uint!(1_000_000_U256);
 pub struct FinalizedUpdatesBundle {
     pub campaign: ProcessableCampaign,
     pub positions: Vec<Position>,
-    pub reward_assignments: Vec<RewardAssignment>,
+    pub assignments: UpdatedAssignments,
     pub kpi_measurement: Option<KpiMeasurement>,
 }
 
@@ -40,6 +37,11 @@ struct DistributableReward {
     pub token: Address,
     pub initial_amount: U256,
     pub recoverable: U256,
+    pub distributed: HashMap<Address, U256>,
+}
+
+struct DistributablePoints {
+    pub amount: U256,
     pub distributed: HashMap<Address, U256>,
 }
 
