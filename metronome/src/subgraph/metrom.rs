@@ -360,11 +360,11 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastRewardsCampaignsId: Bytes, $lastPointsCampaignsId: Bytes) {\n  rewardsCampaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastRewardsCampaignsId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock}) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n}\n"
+            "query NewCampaignsInRangeQuery($fromBlock: BigInt, $toBlock: BigInt, $pageSize: Int!, $lastRewardsCampaignsId: Bytes, $lastPointsCampaignsId: Bytes) {\n  rewardsCampaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastRewardsCampaignsId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock}) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      rewards {\n        token {\n          id\n        }\n        amount\n      }\n    }\n  }\n  pointsCampaigns(first: $pageSize, orderBy: id, orderDirection: asc, where: {id_gt: $lastPointsCampaignsId, creationBlockNumber_gt: $fromBlock, creationBlockNumber_lte: $toBlock}) {\n    id\n    createEvent {\n      transaction {\n        timestamp\n      }\n      from\n      to\n      pool\n      specification\n      points\n    }\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
-            "{\"fromBlock\":\"100\",\"toBlock\":\"200\",\"pageSize\":10,\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
+            "{\"fromBlock\":\"100\",\"toBlock\":\"200\",\"pageSize\":10,\"lastRewardsCampaignsId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"lastPointsCampaignsId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
         );
     }
 }
