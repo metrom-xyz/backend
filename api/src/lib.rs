@@ -106,6 +106,12 @@ pub async fn start() {
         .and_then(routes::v1::reward_tokens::get_reward_tokens)
         .with(trace_route_success("/v1/reward-tokens/{chainId}"));
 
+    let get_fee_tokens = v1_filter
+        .clone()
+        .and(warp::path!("fee-tokens" / i32))
+        .and_then(routes::v1::fee_tokens::get_fee_tokens)
+        .with(trace_route_success("/v1/fee-tokens/{chainId}"));
+
     let get_activities = v1_filter
         .clone()
         .and(warp::path!("activities" / i32 / Address))
@@ -148,6 +154,7 @@ pub async fn start() {
             .or(get_campaign)
             .or(get_pools)
             .or(get_reward_tokens)
+            .or(get_fee_tokens)
             .or(get_activities)
             .or(get_claims)
             .or(get_reimbursements)
