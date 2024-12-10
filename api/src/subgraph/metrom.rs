@@ -27,11 +27,26 @@ struct WhitelistedRewardToken {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "metrom-subgraph", graphql_type = "Query")]
-struct WhitelistedRewardTokenQuery {
+struct WhitelistedRewardTokensQuery {
     whitelisted_reward_tokens: Vec<WhitelistedRewardToken>,
 }
 
-pub struct SubgraphWhitelistedRewardToken {
+// whitelisted fee tokens query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "WhitelistedFeeToken")]
+struct WhitelistedFeeToken {
+    token: SubgraphToken,
+    minimum_rate: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Query")]
+struct WhitelistedFeeTokensQuery {
+    whitelisted_fee_tokens: Vec<WhitelistedFeeToken>,
+}
+
+pub struct SubgraphWhitelistedToken {
     pub token_address: Address,
     pub minimum_rate: U256,
 }
@@ -202,12 +217,6 @@ pub struct Activity {
 }
 
 #[derive(Error, Debug)]
-pub enum FetchWhitelistedRewardTokensError {
-    #[error("An error occurred when executing the subgraph query")]
-    Query(#[source] SubgraphQueryError),
-}
-
-#[derive(Error, Debug)]
 pub enum FetchActivitiesError {
     #[error("An error occurred when executing the subgraph query")]
     Query(#[source] SubgraphQueryError),
@@ -237,23 +246,43 @@ impl MetromSubgraphClient {
     #[tracing::instrument(skip_all)]
     pub async fn fetch_whitelisted_reward_tokens(
         &self,
-    ) -> Result<Vec<SubgraphWhitelistedRewardToken>, FetchWhitelistedRewardTokensError> {
+    ) -> Result<Vec<SubgraphWhitelistedToken>, SubgraphQueryError> {
         let response = self
             .client
-            .query(WhitelistedRewardTokenQuery::build(()))
-            .await
-            .map_err(FetchWhitelistedRewardTokensError::Query)?
+            .query(WhitelistedRewardTokensQuery::build(()))
+            .await?
             .whitelisted_reward_tokens;
 
         let mut whitelisted_reward_tokens = vec![];
         for data in response.into_iter() {
-            whitelisted_reward_tokens.push(SubgraphWhitelistedRewardToken {
+            whitelisted_reward_tokens.push(SubgraphWhitelistedToken {
                 token_address: data.token.id.0,
                 minimum_rate: data.minimum_rate.0,
             });
         }
 
         Ok(whitelisted_reward_tokens)
+    }
+
+    #[tracing::instrument(skip_all)]
+    pub async fn fetch_whitelisted_fee_tokens(
+        &self,
+    ) -> Result<Vec<SubgraphWhitelistedToken>, SubgraphQueryError> {
+        let response = self
+            .client
+            .query(WhitelistedFeeTokensQuery::build(()))
+            .await?
+            .whitelisted_fee_tokens;
+
+        let mut whitelisted_fee_tokens = vec![];
+        for data in response.into_iter() {
+            whitelisted_fee_tokens.push(SubgraphWhitelistedToken {
+                token_address: data.token.id.0,
+                minimum_rate: data.minimum_rate.0,
+            });
+        }
+
+        Ok(whitelisted_fee_tokens)
     }
 
     #[tracing::instrument(skip_all)]

@@ -1,4 +1,5 @@
 use alloy::primitives::{Address, B256};
+use metrom_commons::clients::subgraph::SubgraphQueryError;
 use metrom_resolver_client::ResolveError;
 use thiserror::Error;
 use warp::reject::Reject;
@@ -7,9 +8,7 @@ use super::{campaigns::ProcessCampaignsError, claims::ProcessClaimsError};
 
 use crate::{
     db::{campaigns::GetCampaignByIdError, ReadDbError},
-    subgraph::metrom::{
-        FetchActivitiesError, FetchCampaignIdsByOwnerError, FetchWhitelistedRewardTokensError,
-    },
+    subgraph::metrom::{FetchActivitiesError, FetchCampaignIdsByOwnerError},
 };
 
 #[derive(Error, Debug)]
@@ -65,12 +64,26 @@ pub enum GetRewardTokensError {
     #[error("Unsupported chain")]
     UnsupportedChain,
     #[error("Could not fetch the reward tokens from the subgraph")]
-    FetchRewardTokens(#[source] FetchWhitelistedRewardTokensError),
+    FetchRewardTokens(#[source] SubgraphQueryError),
     #[error("Could not resolve the reward tokens")]
     ResolveTokens(#[source] ResolveError),
     #[error("Missing resolved tokens")]
     MissingResolvedTokens,
     #[error("Could not fetch minimum rate for reward token with address {0}")]
+    NoMinimumRate(Address),
+}
+
+#[derive(Error, Debug)]
+pub enum GetFeeTokensError {
+    #[error("Unsupported chain")]
+    UnsupportedChain,
+    #[error("Could not fetch the fee tokens from the subgraph")]
+    FetchFeeTokens(#[source] SubgraphQueryError),
+    #[error("Could not resolve the fee tokens")]
+    ResolveTokens(#[source] ResolveError),
+    #[error("Missing resolved tokens")]
+    MissingResolvedTokens,
+    #[error("Could not fetch minimum rate for fee token with address {0}")]
     NoMinimumRate(Address),
 }
 
@@ -121,6 +134,8 @@ pub enum ApiError {
     GetPools(i32, String, #[source] GetPoolsError),
     #[error("Could not get reward tokens in chain with id {0}")]
     GetRewardTokens(i32, #[source] GetRewardTokensError),
+    #[error("Could not get fee tokens in chain with id {0}")]
+    GetFeeTokens(i32, #[source] GetFeeTokensError),
     #[error("Could not get KPI measurements in chain with id {0} for campaign with id {1}")]
     GetKpiMeasurements(i32, B256, #[source] GetKpiMeasurementsError),
 }
