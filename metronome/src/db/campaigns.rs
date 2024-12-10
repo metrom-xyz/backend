@@ -24,6 +24,7 @@ pub struct ProcessableCampaign {
     pub dex: String,
     pub amm: Amm,
     pub pool_address: Address,
+    pub points: Option<U256>,
     pub tick: Option<I256>,
     pub specification: Option<Specification>,
     pub updated_at: Option<NaiveDateTime>,
@@ -52,6 +53,18 @@ pub struct Position {
     pub direct: Option<bool>,
     pub lower_tick: Option<I256>,
     pub upper_tick: Option<I256>,
+}
+
+#[derive(Debug)]
+pub struct PointAssignment {
+    pub account: Address,
+    pub amount: U256,
+}
+
+#[derive(Debug)]
+pub enum UpdatedAssignments {
+    Rewards(Vec<RewardAssignment>),
+    Points(Vec<PointAssignment>),
 }
 
 #[derive(Debug)]
@@ -93,6 +106,8 @@ pub enum SaveProcessedCampaignsError {
     Transaction(#[source] tokio_postgres::Error),
     #[error("Could not update reward assignments into the database")]
     UpdateRewardAssignments(#[source] tokio_postgres::Error),
+    #[error("Could not update point assignments into the database")]
+    UpdatePointAssignments(#[source] tokio_postgres::Error),
     #[error("Could not update positions into the database")]
     UpdatePositions(#[source] tokio_postgres::Error),
     #[error("Could not update the campaign into the database")]
@@ -127,6 +142,8 @@ impl Db {
         chain_id: i32,
         measurement_time: NaiveDateTime,
     ) -> Result<Vec<MeasurableCampaign>, ReadDbError> {
+        // from this query we explicitly exclude points based
+        // campaigns since they can't have an attached goal
         let rows = self
             .0
             .get()
@@ -141,6 +158,7 @@ impl Db {
                         AND c.id = s.campaign_id
                 WHERE c.chain_id = $1
                     AND c.valid = TRUE
+                    AND c.points IS NULL
                     AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)
                     AND s.body ? 'kpi' IS NOT NULL",
@@ -183,6 +201,7 @@ impl Db {
                     c.dex,
                     c.amm,
                     c.pool_address,
+                    c.points,
                     c.tick,
                     c.updated_at,
                     s.body AS specification
@@ -207,6 +226,7 @@ impl Db {
                 dex: row.try_get("dex").map_err(ReadDbError::Extract)?,
                 amm: row.try_get("amm").map_err(ReadDbError::Extract)?,
                 pool_address: Address(row.try_get("pool_address").map_err(ReadDbError::Extract)?),
+                points: row.try_get("points").map_err(ReadDbError::Extract)?,
                 tick: row.try_get("tick").map_err(ReadDbError::Extract)?,
                 updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
                 specification: row.try_get("specification").map_err(ReadDbError::Extract)?,
@@ -220,6 +240,8 @@ impl Db {
         &self,
         chain_id: i32,
     ) -> Result<Vec<SnapshottableCampaign>, ReadDbError> {
+        // from this query we explicitly exclude points based
+        // campaigns since they aren't snapshotted on-chain
         let rows = self
             .0
             .get()
@@ -234,6 +256,7 @@ impl Db {
                     c.created_at
                 FROM campaigns c
                 WHERE c.chain_id = $1
+                    AND points IS NOT NULL
                     AND (
                            (c.valid = TRUE AND c.updated_at IS NOT NULL AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to))
                         OR (c.valid = FALSE AND c.snapshotted_at IS NULL)
@@ -360,7 +383,7 @@ impl Db {
         &self,
         chain_id: i32,
         updated_campaign: ProcessableCampaign,
-        updated_reward_assignments: Vec<RewardAssignment>,
+        updated_assignments: UpdatedAssignments,
         updated_positions: Vec<Position>,
         kpi_reward_distribution: Option<KpiMeasurement>,
     ) -> Result<(), SaveProcessedCampaignsError> {
@@ -374,41 +397,68 @@ impl Db {
             .await
             .map_err(SaveProcessedCampaignsError::Transaction)?;
 
-        for updates in updated_reward_assignments.chunks(RECORDS_CHUNK_SIZE) {
-            let params = updates.iter().fold(
-                UpdateRewardAssignmentsParams {
-                    token_addresses: vec![],
-                    accounts: vec![],
-                    amounts: vec![],
-                },
-                |mut acc, update| {
-                    acc.token_addresses.push(update.token_address.0);
-                    acc.accounts.push(update.account.0);
-                    acc.amounts.push(update.amount);
+        match updated_assignments {
+            UpdatedAssignments::Rewards(assignments) => {
+                for updates in assignments.chunks(RECORDS_CHUNK_SIZE) {
+                    let params = updates.iter().fold(
+                        UpdateRewardAssignmentsParams {
+                            token_addresses: vec![],
+                            accounts: vec![],
+                            amounts: vec![],
+                        },
+                        |mut acc, update| {
+                            acc.token_addresses.push(update.token_address.0);
+                            acc.accounts.push(update.account.0);
+                            acc.amounts.push(update.amount);
 
-                    acc
-                },
-            );
+                            acc
+                        },
+                    );
 
-            transaction
-                .execute(
-                    "INSERT INTO reward_assignments(chain_id, campaign_id, token_address, account, amount)
-                    SELECT $1, $2, token_address, account, amount
-                    FROM UNNEST($3::BYTEA[], $4::BYTEA[], $5::NUMERIC[])
-                    AS t(token_address, account, amount)
-                    ON CONFLICT (chain_id, campaign_id, account, token_address)
-                    DO UPDATE
-                    SET amount = reward_assignments.amount + EXCLUDED.amount",
-                    &[
-                        &chain_id,
-                        &updated_campaign.id,
-                        &params.token_addresses,
-                        &params.accounts,
-                        &params.amounts,
-                    ],
-                )
-                .await
-                .map_err(SaveProcessedCampaignsError::UpdateRewardAssignments)?;
+                    transaction
+                        .execute(
+                            "INSERT INTO reward_assignments(chain_id, campaign_id, token_address, account, amount)
+                            SELECT $1, $2, token_address, account, amount
+                            FROM UNNEST($3::BYTEA[], $4::BYTEA[], $5::NUMERIC[])
+                            AS t(token_address, account, amount)
+                            ON CONFLICT (chain_id, campaign_id, account, token_address)
+                            DO UPDATE
+                            SET amount = reward_assignments.amount + EXCLUDED.amount",
+                            &[
+                                &chain_id,
+                                &updated_campaign.id,
+                                &params.token_addresses,
+                                &params.accounts,
+                                &params.amounts,
+                            ],
+                        )
+                        .await
+                        .map_err(SaveProcessedCampaignsError::UpdateRewardAssignments)?;
+                }
+            }
+            UpdatedAssignments::Points(assignments) => {
+                for updates in assignments.chunks(RECORDS_CHUNK_SIZE) {
+                    let params = updates.iter().fold((vec![], vec![]), |mut acc, update| {
+                        acc.0.push(update.account.0);
+                        acc.1.push(update.amount);
+                        acc
+                    });
+
+                    transaction
+                        .execute(
+                            "INSERT INTO point_assignments(chain_id, campaign_id, account, amount)
+                            SELECT $1, $2, account, amount
+                            FROM UNNEST($3::BYTEA[], $4::NUMERIC[])
+                            AS t(account, amount)
+                            ON CONFLICT (chain_id, campaign_id, account)
+                            DO UPDATE
+                            SET amount = point_assignments.amount + EXCLUDED.amount",
+                            &[&chain_id, &updated_campaign.id, &params.0, &params.1],
+                        )
+                        .await
+                        .map_err(SaveProcessedCampaignsError::UpdatePointAssignments)?;
+                }
+            }
         }
 
         for updates in updated_positions.chunks(RECORDS_CHUNK_SIZE) {

@@ -169,7 +169,7 @@ async fn process_campaign(
     db.save_processed_campaign(
         chain_id,
         finalized_updates_bundle.campaign,
-        finalized_updates_bundle.reward_assignments,
+        finalized_updates_bundle.assignments,
         finalized_updates_bundle.positions,
         finalized_updates_bundle.kpi_measurement,
     )

@@ -1,11 +1,9 @@
 mod campaigns;
 mod measurements;
-mod whitelisted_reward_tokens;
+mod token_rates;
 
 pub use campaigns::{
     snapshot_campaigns, update_campaigns, SnapshotCampaignsParams, UpdateCampaignsParams,
 };
 pub use measurements::{measure, MeasureParams};
-pub use whitelisted_reward_tokens::{
-    update_whitelisted_reward_token_rates, UpdateWhitelistedRewardTokenRatesParams,
-};
+pub use token_rates::{update_token_rates, UpdateTokenRatesParams};

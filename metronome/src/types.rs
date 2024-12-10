@@ -52,7 +52,7 @@ pub struct SubgraphsConfig {
 }
 
 #[derive(Deserialize)]
-pub struct WhitelistedRewardToken {
+pub struct WhitelistedToken {
     pub address: Address,
     pub decimals: u32,
     pub minimum_update_percentage_change: f64,
@@ -66,10 +66,11 @@ pub struct AmmConfig {
 }
 
 #[derive(Deserialize)]
-pub struct WhitelistedRewardsConfig {
+pub struct RatesUpdaterConfig {
     pub update_schedule: String,
     pub multicall_address: Address,
-    pub tokens: Vec<WhitelistedRewardToken>,
+    pub rewards: Vec<WhitelistedToken>,
+    pub fees: Vec<WhitelistedToken>,
 }
 
 #[derive(Deserialize)]
@@ -88,7 +89,7 @@ pub struct Config {
     pub transactions_manager: TransactionsManagerConfig,
     pub subgraphs: SubgraphsConfig,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
-    pub whitelisted_rewards: WhitelistedRewardsConfig,
+    pub rates_updater: RatesUpdaterConfig,
 }
 
 pub type MetromUpdaterProvider = FillProvider<
