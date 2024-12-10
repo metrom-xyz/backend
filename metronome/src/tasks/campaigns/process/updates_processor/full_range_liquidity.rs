@@ -489,6 +489,69 @@ mod test {
     }
 
     #[tokio::test]
+    async fn test_success_no_liquidity_points() {
+        let db = Db::default();
+
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let campaign = ProcessableCampaign {
+            id: B256::ZERO,
+            from,
+            to,
+            dex: "amm".into(),
+            amm: Amm::ConcentratedLiquidityV3,
+            pool_address: Address::random(),
+            tick: Some("0".parse().unwrap()),
+            points: Some("10000000000000000000".parse().unwrap()), // 1 point
+            updated_at: Some(from),
+            specification: None,
+        };
+
+        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
+            1,
+            Arc::new(db),
+            campaign.clone(),
+            vec![],
+            vec![],
+            to,
+        )
+        .await
+        .unwrap();
+
+        let owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: FullRangePoolPositionUpdatePayload {
+                    id: Bytes::new(),
+                    owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
+            })
+            .unwrap();
+
+        let finalized = updater.finalize().unwrap();
+        let assignments = finalized.assignments;
+        let assignments = match assignments {
+            UpdatedAssignments::Points(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
+        let kpi_measurement = finalized.kpi_measurement;
+
+        assert_eq!(assignments.len(), 1);
+        assert!(kpi_measurement.is_none());
+
+        let assignment = assignments.first().unwrap();
+        assert_eq!(assignment.account, owner);
+        assert_eq!(assignment.amount, "5000000000000000000".parse().unwrap());
+    }
+
+    #[tokio::test]
     async fn test_success_multiple() {
         let db = Db::default();
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
@@ -589,6 +652,99 @@ mod test {
         let second_reward_assignment = reward_assignments.last().unwrap();
         assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(second_reward_assignment.token_address, reward_token.clone());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "2500000000000000000".parse().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_points() {
+        let db = Db::default();
+        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
+        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
+        let chain_id = 1;
+        let pool_address = Address::random();
+
+        let campaign = ProcessableCampaign {
+            id: B256::ZERO,
+            from,
+            to,
+            dex: "amm".into(),
+            amm: Amm::ConcentratedLiquidityV3,
+            pool_address,
+            tick: Some("0".parse().unwrap()),
+            points: Some("10000000000000000000".parse().unwrap()), // 1 point,
+            updated_at: Some(from),
+            specification: None,
+        };
+
+        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
+            chain_id,
+            Arc::new(db),
+            campaign.clone(),
+            vec![],
+            vec![],
+            to,
+        )
+        .await
+        .unwrap();
+
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        // simulate a position creation at second 0 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: FullRangePoolPositionUpdatePayload {
+                    id: Bytes::new(),
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
+            })
+            .unwrap();
+
+        // simulate a position creation at second 5 with 5 liquidity units
+
+        updater
+            .process_update(PoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: FullRangePoolPositionUpdatePayload {
+                    id: "0x02".parse().unwrap(),
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
+            })
+            .unwrap();
+
+        let finalized = updater.finalize().unwrap();
+        let assignments = finalized.assignments;
+        let mut assignments = match assignments {
+            UpdatedAssignments::Points(value) => value,
+            _ => panic!("unexpected updated assignments variant"),
+        };
+        let kpi_measurement = finalized.kpi_measurement;
+
+        assert_eq!(assignments.len(), 2);
+        assert!(kpi_measurement.is_none());
+
+        assignments.sort_by(|a, b| a.account.cmp(&b.account));
+
+        let first_reward_assignment = assignments.first().unwrap();
+        assert_eq!(first_reward_assignment.account, first_owner);
+        assert_eq!(
+            first_reward_assignment.amount,
+            "7500000000000000000".parse().unwrap()
+        );
+
+        let second_reward_assignment = assignments.last().unwrap();
+        assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(
             second_reward_assignment.amount,
             "2500000000000000000".parse().unwrap()
