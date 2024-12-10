@@ -260,10 +260,10 @@ impl MetromSubgraphClient {
                 .map_err(FetchNewCampaignsInRangeError::Query)?;
 
             if let Some(last) = new_campaigns.rewards_campaigns.last() {
-                last_rewards_campaigns_id = last.id.0.clone();
+                last_rewards_campaigns_id = last.id.0;
             }
             if let Some(last) = new_campaigns.points_campaigns.last() {
-                last_points_campaigns_id = last.id.0.clone();
+                last_points_campaigns_id = last.id.0;
             }
 
             let should_break = new_campaigns.rewards_campaigns.len() < page_size as usize
