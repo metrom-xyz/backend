@@ -8,7 +8,9 @@ use futures::TryFutureExt;
 use metrom_commons::types::amm::AmmLiquidity;
 use thiserror::Error;
 use tokio::task::JoinSet;
-use updates_processor::concentrated_liquidity::ConcentratedLiquidityUpdatesProcessor;
+use updates_processor::concentrated_liquidity::{
+    ConcentratedLiquidityUpdatesProcessor, ConsolidateRewardsError,
+};
 use updates_processor::full_range_liquidity::{
     FullRangeLiquidityUpdatesProcessor, NewFullRangeLiquidityUpdatesProcessorError,
 };
@@ -301,8 +303,10 @@ pub enum FetchAndProcessCampaignUpdatesInRangeError {
     FullRangeLiquidityProcessUpdate(
         #[source] updates_processor::full_range_liquidity::ProcessUpdateError,
     ),
-    #[error("Could not finalize updates processor")]
-    Finalize(#[source] PeriodRewardPercentageError),
+    #[error("Could not finalize concentrated liquidity updates processor")]
+    FinalizeConcentratedLiquidity(#[source] ConsolidateRewardsError),
+    #[error("Could not finalize full range liquidity updates processor")]
+    FinalizeFullRangeLiquidity(#[source] PeriodRewardPercentageError),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -356,7 +360,7 @@ pub async fn fetch_and_process_campaign_updates_in_range(
 
             updates_processor
                 .finalize()
-                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Finalize)
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::FinalizeConcentratedLiquidity)
         }
         AmmLiquidity::FullRange => {
             let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
@@ -385,7 +389,7 @@ pub async fn fetch_and_process_campaign_updates_in_range(
 
             updates_processor
                 .finalize()
-                .map_err(FetchAndProcessCampaignUpdatesInRangeError::Finalize)
+                .map_err(FetchAndProcessCampaignUpdatesInRangeError::FinalizeFullRangeLiquidity)
         }
     }
 }

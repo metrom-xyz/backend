@@ -55,7 +55,7 @@ pub struct Position {
     pub upper_tick: Option<I256>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct PointAssignment {
     pub account: Address,
     pub amount: U256,
@@ -91,7 +91,7 @@ pub struct UpdateClaimsParams {
     pub amounts: Vec<U256>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct KpiMeasurement {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use alloy::primitives::Address;
-use metrom_commons::types::specification::{KpiGoal, KpiSpecification, Specification};
+use metrom_commons::types::specification::{KpiGoal, KpiSpecification, PriceRange, Specification};
 use thiserror::Error;
 
 const MAX_WHITELIST_LENGTH: usize = 20;
@@ -15,6 +15,8 @@ pub enum ValidateRawCampaignSpecificationError {
     Blacklist(#[source] ValidateAddressListError),
     #[error("The given specification has an invalid KPI")]
     Kpi(#[source] ValidateKpiError),
+    #[error("The given specification has an invalid price range")]
+    PriceRange(#[source] ValidatePriceRangeError),
     #[error("The given specification has no fields")]
     Empty,
 }
@@ -33,7 +35,14 @@ impl SpecificationExt for Specification {
 
         validate_kpi(&self.kpi).map_err(ValidateRawCampaignSpecificationError::Kpi)?;
 
-        if self.whitelist.is_none() && self.blacklist.is_none() && self.kpi.is_none() {
+        validate_range(&self.price_range)
+            .map_err(ValidateRawCampaignSpecificationError::PriceRange)?;
+
+        if self.whitelist.is_none()
+            && self.blacklist.is_none()
+            && self.kpi.is_none()
+            && self.price_range.is_none()
+        {
             Err(ValidateRawCampaignSpecificationError::Empty)?;
         }
 
@@ -72,7 +81,7 @@ pub enum ValidateKpiError {
     #[error("The given minimum payout percentage is >= 100 ({0})")]
     MinimumPayoutPercentage(f64),
     #[error("The given range is inconsistent ({0} <= {1})")]
-    InconsistentRange(f64, f64),
+    Range(f64, f64),
 }
 
 fn validate_kpi(kpi: &Option<KpiSpecification>) -> Result<(), ValidateKpiError> {
@@ -91,13 +100,29 @@ fn validate_kpi(kpi: &Option<KpiSpecification>) -> Result<(), ValidateKpiError> 
                 upper_usd_target,
             } => {
                 if upper_usd_target <= lower_usd_target {
-                    Err(ValidateKpiError::InconsistentRange(
-                        lower_usd_target,
-                        upper_usd_target,
-                    ))?
+                    Err(ValidateKpiError::Range(upper_usd_target, lower_usd_target))?
                 }
             }
         };
+    }
+
+    Ok(())
+}
+
+#[derive(Error, Debug)]
+pub enum ValidatePriceRangeError {
+    #[error("The given range is inconsistent ({0} <= {1})")]
+    Inconsistent(f64, f64),
+}
+
+fn validate_range(price_range: &Option<PriceRange>) -> Result<(), ValidatePriceRangeError> {
+    if let Some(price_range) = price_range {
+        if price_range.to <= price_range.from {
+            Err(ValidatePriceRangeError::Inconsistent(
+                price_range.to,
+                price_range.from,
+            ))?
+        }
     }
 
     Ok(())
@@ -113,7 +138,8 @@ mod test {
         assert!(Specification {
             whitelist: None,
             blacklist: None,
-            kpi: None
+            kpi: None,
+            price_range: None,
         }
         .validate()
         .is_err_and(|err| matches!(err, ValidateRawCampaignSpecificationError::Empty)));
@@ -123,7 +149,8 @@ mod test {
         assert!(Specification {
             whitelist: Some(vec![Address::random(); whitelist_len]),
             blacklist: None,
-            kpi: None
+            kpi: None,
+            price_range: None,
         }
         .validate()
         .is_err_and(|err| {
@@ -144,7 +171,8 @@ mod test {
                     lower_usd_target: 0.0,
                     upper_usd_target: 100.0
                 }
-            })
+            }),
+            price_range: None,
         }
         .validate()
         .is_err_and(|err| {
@@ -167,13 +195,15 @@ mod test {
                     lower_usd_target: 101.0,
                     upper_usd_target: 100.0
                 }
-            })
+            }),
+            price_range: None,
         }
         .validate()
         .is_err_and(|err| {
-            if let ValidateRawCampaignSpecificationError::Kpi(
-                ValidateKpiError::InconsistentRange(lower, upper),
-            ) = err
+            if let ValidateRawCampaignSpecificationError::Kpi(ValidateKpiError::Range(
+                upper,
+                lower,
+            )) = err
             {
                 return lower == 101.0 && upper == 100.0;
             }
@@ -185,7 +215,8 @@ mod test {
         assert!(Specification {
             whitelist: None,
             blacklist: Some(vec![Address::random(); blacklist_len]),
-            kpi: None
+            kpi: None,
+            price_range: None,
         }
         .validate()
         .is_err_and(|err| {
@@ -204,14 +235,16 @@ mod test {
             Specification {
                 whitelist: Some(vec![address, address]),
                 blacklist: None,
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: Some(expected_whitelist),
                 blacklist: None,
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
         );
 
@@ -223,16 +256,56 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: Some(vec![address, address]),
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: None,
                 blacklist: Some(expected_blacklist),
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
         );
+
+        // inconsistent range (upper < lower)
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: Some(PriceRange {
+                from: 10.0,
+                to: 5.0
+            }),
+        }
+        .validate()
+        .is_err_and(|err| {
+            if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
+                let ValidatePriceRangeError::Inconsistent(to, from) = err;
+                return to == 5.0 && from == 10.0;
+            }
+            false
+        }));
+
+        // inconsistent range (upper == lower)
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: Some(PriceRange {
+                from: 10.0,
+                to: 10.0
+            }),
+        }
+        .validate()
+        .is_err_and(|err| {
+            if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
+                let ValidatePriceRangeError::Inconsistent(from, to) = err;
+                return to == 10.0 && from == 10.0;
+            }
+            false
+        }));
 
         // valid whitelist
         let address = Address::random();
@@ -242,14 +315,16 @@ mod test {
             Specification {
                 whitelist: Some(vec![address]),
                 blacklist: None,
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: Some(expected_whitelist),
                 blacklist: None,
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
         );
 
@@ -261,14 +336,16 @@ mod test {
             Specification {
                 whitelist: None,
                 blacklist: Some(vec![address]),
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
             .validate()
             .unwrap(),
             Specification {
                 whitelist: None,
                 blacklist: Some(expected_blacklist),
-                kpi: None
+                kpi: None,
+                price_range: None,
             }
         );
 
@@ -283,7 +360,8 @@ mod test {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0
                     }
-                })
+                }),
+                price_range: None,
             }
             .validate()
             .unwrap(),
@@ -296,7 +374,32 @@ mod test {
                         lower_usd_target: 0.0,
                         upper_usd_target: 100.0
                     }
-                })
+                }),
+                price_range: None,
+            }
+        );
+
+        // valid range
+        assert_eq!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: Some(PriceRange {
+                    from: 5.0,
+                    to: 10.0
+                }),
+            }
+            .validate()
+            .unwrap(),
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: Some(PriceRange {
+                    from: 5.0,
+                    to: 10.0
+                }),
             }
         );
     }

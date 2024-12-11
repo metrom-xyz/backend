@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use crate::subgraphs::SerdeU256;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RewardAssignment {
     pub account: Address,
     pub token_address: Address,

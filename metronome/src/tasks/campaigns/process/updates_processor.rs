@@ -159,3 +159,149 @@ fn get_elapsed_seconds(
         Ok(duration.num_seconds() as f64)
     }
 }
+
+#[cfg(test)]
+mod test {
+    #[macro_export]
+    macro_rules! test_updates_processor_scenario {
+        ({
+            processor_type: $processor_type:ty,
+            campaign: {
+                from: $campaign_from:expr,
+                to: $campaign_to:expr,
+                amm: $campaign_amm:expr,
+                tick: $campaign_tick:expr,
+                points: $campaign_points:expr,
+                specification: $campaign_specification:expr
+            },
+            positions: [$($position:expr),*],
+            rewards: [
+                $({
+                    token_address: $reward_token_address:expr,
+                    amount: $reward_amount:expr
+                }),*
+            ],
+            mocked_average_tvl: $mocked_average_tvl:expr,
+            updates: [
+                $($update:expr),*
+            ],
+            assertions: {
+                kpi_measurement_percentage: $kpi_measurement_percentage_assertion:expr,
+                rewards_assignments: {
+                    length: $rewards_assignment_length_assertion:expr,
+                    matches: [
+                        $({
+                            account: $rewards_assignment_account_assertion:expr,
+                            token_address: $rewards_assignment_token_address_assertion:expr,
+                            amount: $rewards_assignment_amount_assertion:expr
+                        }),*
+                    ]
+                },
+                points_assignments: {
+                    length: $points_assignment_length_assertion:expr,
+                    matches: [
+                        $({
+                            account: $points_assignment_account_assertion:expr,
+                            amount: $points_assignment_amount_assertion:expr
+                        }),*
+                    ]
+                }
+            }
+        }) => {
+            let mut db = Db::default();
+            let chain_id = 1;
+            let pool_address = Address::random();
+
+            if let Some(mocked_average_tvl) = $mocked_average_tvl {
+                db.expect_get_average_tvl_in_range()
+                    .times(1)
+                    .withf(move |arg_chain_id, arg_pool_address, arg_from, arg_to| {
+                        assert_eq!(*arg_chain_id, chain_id);
+                        assert_eq!(*arg_pool_address, pool_address);
+                        assert_eq!(*arg_from, $campaign_from);
+                        assert_eq!(*arg_to, $campaign_to);
+                        true
+                    })
+                    .return_once(move |_, _, _, _| Ok(mocked_average_tvl));
+            }
+
+            let campaign = ProcessableCampaign {
+                id: B256::ZERO,
+                from: $campaign_from,
+                to: $campaign_to,
+                dex: "amm".into(),
+                amm: $campaign_amm,
+                pool_address,
+                points: $campaign_points,
+                tick: $campaign_tick,
+                updated_at: Some($campaign_from),
+                specification: $campaign_specification,
+            };
+
+            let rewards = vec![
+                $(Reward {
+                    token_address: $reward_token_address,
+                    amount: $reward_amount,
+                }),*
+            ];
+
+            let positions = vec![$($position),*];
+
+            let mut updater = <$processor_type>::new(
+                chain_id,
+                Arc::new(db),
+                campaign.clone(),
+                rewards,
+                positions,
+                $campaign_to,
+            )
+            .await
+            .unwrap();
+
+            $(updater.process_update($update).unwrap();)*
+
+            let finalized = updater.finalize().unwrap();
+
+            if let Some(kpi_measurement_percentage) = $kpi_measurement_percentage_assertion {
+                assert_eq!(finalized.kpi_measurement.unwrap().percentage, kpi_measurement_percentage);
+            } else {
+                assert!(finalized.kpi_measurement.is_none());
+            }
+
+            if $campaign_points.is_none() {
+                match finalized.assignments {
+                    UpdatedAssignments::Rewards(assignments) => {
+                        assert_eq!(assignments.len(), $rewards_assignment_length_assertion);
+
+                        $(
+                            assert!(
+                                assignments.contains(&RewardAssignment {
+                                    account: $rewards_assignment_account_assertion,
+                                    token_address: $rewards_assignment_token_address_assertion,
+                                    amount: $rewards_assignment_amount_assertion
+                                })
+                            );
+                        )*
+                    },
+                    _ => panic!("unexpected updated assignments variant (expected rewards, got points)"),
+                };
+            } else {
+                match finalized.assignments {
+                    UpdatedAssignments::Points(assignments) => {
+                        assert_eq!(assignments.len(), $points_assignment_length_assertion);
+
+                        $(
+                            assert!(
+                                assignments.contains(&PointAssignment {
+                                    account: $points_assignment_account_assertion,
+                                    amount: $points_assignment_amount_assertion
+                                })
+                            );
+                        )*
+                    },
+                    _ => panic!("unexpected updated assignments variant (expected points, got rewards)"),
+                };
+            }
+        };
+    }
+}

@@ -4,6 +4,7 @@ use tokio_postgres::types::Type;
 
 use super::{Db, ReadDbError};
 
+#[derive(PartialEq)]
 pub struct KpiMeasurement {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
