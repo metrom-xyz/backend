@@ -247,7 +247,6 @@ mod test {
 
             let positions = vec![$($position),*];
 
-            #[allow(clippy::unused_mut)]
             #[allow(unused_mut)]
             let mut updater = <$processor_type>::new(
                 chain_id,
