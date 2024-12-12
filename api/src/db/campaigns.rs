@@ -1,6 +1,6 @@
 use std::collections::{hash_map::Entry, HashMap};
 
-use alloy::primitives::{Address, B256, U256};
+use alloy::primitives::{Address, FixedBytes, B256, U256};
 use chrono::Utc;
 use metrom_commons::types::specification::KpiGoal;
 use serde::{Deserialize, Serialize};
@@ -279,10 +279,15 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, tokio_postgr
             Entry::Occupied(entry) => entry.into_mut(),
         };
 
-        entry.rewards.push(Reward {
-            address: Address(row.try_get("reward_address")?),
-            amount: row.try_get("reward_amount")?,
-        });
+        let reward_address: Option<FixedBytes<20>> = row.try_get("reward_address")?;
+        if let Some(address) = reward_address {
+            entry.rewards.push(Reward {
+                address: Address(address),
+                amount: row.try_get("reward_amount")?,
+            });
+        } else {
+            break;
+        }
     }
 
     Ok(campaigns.into_values().collect())
