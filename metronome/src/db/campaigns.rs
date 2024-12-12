@@ -256,7 +256,7 @@ impl Db {
                     c.created_at
                 FROM campaigns c
                 WHERE c.chain_id = $1
-                    AND points IS NOT NULL
+                    AND points IS NULL
                     AND (
                            (c.valid = TRUE AND c.updated_at IS NOT NULL AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to))
                         OR (c.valid = FALSE AND c.snapshotted_at IS NULL)
