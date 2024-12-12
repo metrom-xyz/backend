@@ -211,8 +211,6 @@ pub async fn get_campaign(
 pub enum ProcessCampaignsError {
     #[error("Could not resolve reward tokens and targeted pools")]
     Resolve(#[source] ResolveError),
-    #[error("Could not find resolved reward tokens for chain with id {0}")]
-    NoResolvedRewardTokens(i32),
     #[error("Could not find resolved pools for chain with id {0}")]
     NoResolvedPools(i32),
     #[error("Could not process campaign")]
@@ -259,7 +257,7 @@ pub async fn process_campaigns(
                 campaign,
                 resolved_reward_tokens_by_chain
                     .get(&chain_id)
-                    .ok_or(ProcessCampaignsError::NoResolvedRewardTokens(chain_id))?,
+                    .unwrap_or(&HashMap::new()),
                 resolved_pools_by_chain
                     .get(&chain_id)
                     .ok_or(ProcessCampaignsError::NoResolvedPools(chain_id))?,
