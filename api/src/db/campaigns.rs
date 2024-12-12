@@ -285,8 +285,6 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, tokio_postgr
                 address: Address(address),
                 amount: row.try_get("reward_amount")?,
             });
-        } else {
-            break;
         }
     }
 
