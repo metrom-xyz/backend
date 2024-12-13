@@ -179,7 +179,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
         let (rewards, points) = match campaign.distributables {
             ProcessableCampaignDistributables::Rewards(ref rewards) => (
                 rewards
-                    .into_iter()
+                    .iter()
                     .map(|reward| {
                         let period_reward_amount =
                             reward.amount * period_rewards_percentage / ONE_MILLION;
