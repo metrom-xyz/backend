@@ -20,7 +20,10 @@ use updates_processor::{
 
 use crate::{
     db::{
-        campaigns::{Position, ProcessableCampaign, Reward, SaveProcessedCampaignsError},
+        campaigns::{
+            GetProcessableCampaignsError, Position, ProcessableCampaign,
+            SaveProcessedCampaignsError,
+        },
         ReadDbError,
     },
     subgraph::{
@@ -35,7 +38,7 @@ use crate::db::Db;
 #[derive(Error, Debug)]
 pub enum ProcessCampaignsError {
     #[error("Could not get prcoessable campaigns")]
-    GetProcessableCampaigns(#[source] ReadDbError),
+    GetProcessableCampaigns(#[source] GetProcessableCampaignsError),
     #[error("Error while processing campaign {0}")]
     ProcessCampaign(B256, #[source] ProcessCampaignError),
 }
@@ -106,8 +109,6 @@ pub enum ProcessCampaignError {
     ActivateCampaign(#[source] ActivateCampaignError),
     #[error("Could not get positions from database")]
     GetPositions(#[source] ReadDbError),
-    #[error("Could not fetch campaign rewards from the database")]
-    FetchRewards(#[source] ReadDbError),
     #[error("Could not fetch and process the on-chain events in range")]
     FetchAndProcessCampaignUpdatesInRange(#[source] FetchAndProcessCampaignUpdatesInRangeError),
     #[error("Could not update the campaign in the database")]
@@ -148,15 +149,9 @@ async fn process_campaign(
         return Ok(());
     }
 
-    let rewards = db
-        .get_campaign_rewards(chain_id, campaign.id)
-        .await
-        .map_err(ProcessCampaignError::FetchRewards)?;
-
     let finalized_updates_bundle = fetch_and_process_campaign_updates_in_range(
         chain_id,
         campaign,
-        rewards,
         positions,
         pool_updates_from_timestamp,
         to_timestamp,
@@ -203,14 +198,14 @@ async fn activate_campaign(
         .await
         .map_err(ActivateCampaignError::FetchActivationBlock)?;
 
-    if campaign.amm.liquidity_type() == AmmLiquidity::Concentrated {
+    if campaign.pool.amm.liquidity_type() == AmmLiquidity::Concentrated {
         let pool_tick = amm_subgraph_clients
-            .try_get_concentrated_liquidity(campaign.dex.clone(), campaign.amm)
+            .try_get_concentrated_liquidity(campaign.pool.dex.clone(), campaign.pool.amm)
             .map_err(ActivateCampaignError::NoSubgraphClient)?
-            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.pool_address)
+            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.pool.address)
             .await
             .map_err(ActivateCampaignError::FetchPoolTick)?;
-        campaign.tick = Some(pool_tick);
+        campaign.pool.tick = Some(pool_tick);
     }
 
     let positions = fetch_campaign_positions_at_block(
@@ -240,13 +235,13 @@ pub async fn fetch_campaign_positions_at_block(
     block_number: i64,
     amm_subgraph_clients: Arc<AmmSubgraphClients>,
 ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
-    match campaign.amm.liquidity_type() {
+    match campaign.pool.amm.liquidity_type() {
         AmmLiquidity::Concentrated => amm_subgraph_clients
-            .try_get_concentrated_liquidity(campaign.dex.clone(), campaign.amm)
+            .try_get_concentrated_liquidity(campaign.pool.dex.clone(), campaign.pool.amm)
             .map_err(FetchInitialCampaignPositionsError::NoSubgraphClient)?
             .fetch_initial_campaign_positions(
                 block_number,
-                campaign.pool_address,
+                campaign.pool.address,
                 campaign
                     .specification
                     .as_ref()
@@ -259,11 +254,11 @@ pub async fn fetch_campaign_positions_at_block(
             .await
             .map_err(FetchInitialCampaignPositionsError::Fetch),
         AmmLiquidity::FullRange => amm_subgraph_clients
-            .try_get_full_range_liquidity(campaign.dex.clone(), campaign.amm)
+            .try_get_full_range_liquidity(campaign.pool.dex.clone(), campaign.pool.amm)
             .map_err(FetchInitialCampaignPositionsError::NoSubgraphClient)?
             .fetch_initial_campaign_positions(
                 block_number,
-                campaign.pool_address,
+                campaign.pool.address,
                 campaign
                     .specification
                     .as_ref()
@@ -309,16 +304,15 @@ pub enum FetchAndProcessCampaignUpdatesInRangeError {
 pub async fn fetch_and_process_campaign_updates_in_range(
     chain_id: i32,
     campaign: ProcessableCampaign,
-    rewards: Vec<Reward>,
     positions: Vec<Position>,
     from: NaiveDateTime,
     to: NaiveDateTime,
     db: Arc<Db>,
     amm_subgraph_clients: Arc<AmmSubgraphClients>,
 ) -> Result<FinalizedUpdatesBundle, FetchAndProcessCampaignUpdatesInRangeError> {
-    let dex = campaign.dex.clone();
-    let amm = campaign.amm;
-    let pool_address = campaign.pool_address;
+    let dex = campaign.pool.dex.clone();
+    let amm = campaign.pool.amm;
+    let pool_address = campaign.pool.address;
     let whitelist = campaign
         .specification
         .as_ref()
@@ -328,13 +322,12 @@ pub async fn fetch_and_process_campaign_updates_in_range(
         .as_ref()
         .and_then(|spec| spec.blacklist.clone());
 
-    match campaign.amm.liquidity_type() {
+    match campaign.pool.amm.liquidity_type() {
         AmmLiquidity::Concentrated => {
             let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
                 chain_id,
                 db.clone(),
                 campaign,
-                rewards,
                 positions,
                 to,
             )
@@ -363,7 +356,6 @@ pub async fn fetch_and_process_campaign_updates_in_range(
                 chain_id,
                 db.clone(),
                 campaign,
-                rewards,
                 positions,
                 to,
             )

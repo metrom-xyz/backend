@@ -14,12 +14,14 @@ pub struct IndexedCampaign {
     pub id: B256,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub dex: String,
-    pub amm: Amm,
-    pub pool_address: Address,
-    pub points: Option<U256>,
     pub valid: bool,
     pub created_at: NaiveDateTime,
+}
+
+pub struct IndexedAmmPool {
+    pub address: Address,
+    pub dex: String,
+    pub amm: Amm,
 }
 
 pub struct IndexedReward {
@@ -29,25 +31,35 @@ pub struct IndexedReward {
 
 pub struct IndexingBundle {
     pub campaign: IndexedCampaign,
+    pub amm_pool: IndexedAmmPool,
     pub specification: Option<Specification>,
     pub rewards: Vec<IndexedReward>,
+    pub points: Option<U256>,
 }
 
 struct InsertCampaignsParams {
     pub ids: Vec<B256>,
     pub froms: Vec<NaiveDateTime>,
     pub tos: Vec<NaiveDateTime>,
+    pub valids: Vec<bool>,
+    pub created_ats: Vec<NaiveDateTime>,
+}
+
+struct InsertAmmPoolsParams {
+    pub campaign_ids: Vec<B256>,
+    pub addresses: Vec<FixedBytes<20>>,
     pub dexes: Vec<String>,
     pub amms: Vec<Amm>,
-    pub pool_addresses: Vec<FixedBytes<20>>,
-    pub valids: Vec<bool>,
-    pub points: Vec<Option<U256>>,
-    pub created_ats: Vec<NaiveDateTime>,
 }
 
 struct InsertRewardsParams {
     pub campaign_ids: Vec<B256>,
     pub token_addresses: Vec<FixedBytes<20>>,
+    pub amounts: Vec<U256>,
+}
+
+struct InsertPointsParams {
+    pub campaign_ids: Vec<B256>,
     pub amounts: Vec<U256>,
 }
 
@@ -60,7 +72,9 @@ struct AdvanceIndexingParams {
     pub valid_campaigns: usize,
     pub invalid_campaigns: usize,
     pub campaigns: InsertCampaignsParams,
+    pub amm_pools: InsertAmmPoolsParams,
     pub rewards: InsertRewardsParams,
+    pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
 }
 
@@ -126,16 +140,22 @@ impl Db {
                     ids: vec![],
                     froms: vec![],
                     tos: vec![],
+                    valids: vec![],
+                    created_ats: vec![],
+                },
+                amm_pools: InsertAmmPoolsParams {
+                    campaign_ids: vec![],
+                    addresses: vec![],
                     dexes: vec![],
                     amms: vec![],
-                    pool_addresses: vec![],
-                    valids: vec![],
-                    points: vec![],
-                    created_ats: vec![],
                 },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
                     token_addresses: vec![],
+                    amounts: vec![],
+                },
+                points: InsertPointsParams {
+                    campaign_ids: vec![],
                     amounts: vec![],
                 },
                 specifications: InsertSpecificationsParams {
@@ -153,19 +173,23 @@ impl Db {
                 acc.campaigns.ids.push(bundle.campaign.id);
                 acc.campaigns.froms.push(bundle.campaign.from);
                 acc.campaigns.tos.push(bundle.campaign.to);
-                acc.campaigns.dexes.push(bundle.campaign.dex);
-                acc.campaigns.amms.push(bundle.campaign.amm);
-                acc.campaigns
-                    .pool_addresses
-                    .push(bundle.campaign.pool_address.0);
                 acc.campaigns.valids.push(bundle.campaign.valid);
-                acc.campaigns.points.push(bundle.campaign.points);
                 acc.campaigns.created_ats.push(bundle.campaign.created_at);
+
+                acc.amm_pools.campaign_ids.push(bundle.campaign.id);
+                acc.amm_pools.addresses.push(bundle.amm_pool.address.0);
+                acc.amm_pools.dexes.push(bundle.amm_pool.dex);
+                acc.amm_pools.amms.push(bundle.amm_pool.amm);
 
                 for reward in bundle.rewards.into_iter() {
                     acc.rewards.campaign_ids.push(bundle.campaign.id);
                     acc.rewards.token_addresses.push(reward.token_address.0);
                     acc.rewards.amounts.push(reward.amount);
+                }
+
+                if let Some(points) = bundle.points {
+                    acc.points.campaign_ids.push(bundle.campaign.id);
+                    acc.points.amounts.push(points);
                 }
 
                 if let Some(specification) = bundle.specification {
@@ -190,11 +214,7 @@ impl Db {
                     id,
                     \"from\",
                     \"to\",
-                    dex,
-                    amm,
-                    pool_address,
                     valid,
-                    points,
                     created_at
                 )
                 SELECT 
@@ -202,31 +222,19 @@ impl Db {
                     id,
                     \"from\",
                     \"to\",
-                    dex,
-                    amm,
-                    pool_address,
                     valid,
-                    points,
                     created_at
                 FROM UNNEST(
                     $2::BYTEA[],
                     $3::TIMESTAMP[],
                     $4::TIMESTAMP[],
-                    $5::VARCHAR[],
-                    $6::VARCHAR[],
-                    $7::BYTEA[],
-                    $8::BOOLEAN[],
-                    $9::NUMERIC[],
-                    $10::TIMESTAMP[]
+                    $5::BOOLEAN[],
+                    $6::TIMESTAMP[]
                 ) AS t(
                     id,
                     \"from\",
                     \"to\",
-                    dex,
-                    amm,
-                    pool_address,
                     valid,
-                    points,
                     created_at
                 )",
                 &[
@@ -234,12 +242,45 @@ impl Db {
                     &params.campaigns.ids,
                     &params.campaigns.froms,
                     &params.campaigns.tos,
-                    &params.campaigns.dexes,
-                    &params.campaigns.amms,
-                    &params.campaigns.pool_addresses,
                     &params.campaigns.valids,
-                    &params.campaigns.points,
                     &params.campaigns.created_ats,
+                ],
+            )
+            .await
+            .map_err(AdvanceIndexingError::InsertCampaigns)?;
+
+        transaction
+            .execute(
+                "INSERT INTO amm_pools(
+                    chain_id,
+                    campaign_id,
+                    address,
+                    dex,
+                    amm
+                )
+                SELECT 
+                    $1,
+                    campaign_id,
+                    address,
+                    dex,
+                    amm
+                FROM UNNEST(
+                    $2::BYTEA[],
+                    $3::BYTEA[],
+                    $4::VARCHAR[],
+                    $5::VARCHAR[]
+                ) AS t(
+                    campaign_id,
+                    address,
+                    dex,
+                    amm
+                )",
+                &[
+                    &chain_id,
+                    &params.amm_pools.campaign_ids,
+                    &params.amm_pools.addresses,
+                    &params.amm_pools.dexes,
+                    &params.amm_pools.amms,
                 ],
             )
             .await
@@ -272,6 +313,20 @@ impl Db {
                     &params.rewards.campaign_ids,
                     &params.rewards.token_addresses,
                     &params.rewards.amounts,
+                ],
+            )
+            .await
+            .map_err(AdvanceIndexingError::InsertRewards)?;
+
+        transaction
+            .execute(
+                "INSERT INTO points(chain_id, campaign_id, amount)
+                SELECT $1, campaign_id, amount
+                FROM UNNEST($2::BYTEA[], $3::NUMERIC[]) AS t(campaign_id, amount)",
+                &[
+                    &chain_id,
+                    &params.points.campaign_ids,
+                    &params.points.amounts,
                 ],
             )
             .await

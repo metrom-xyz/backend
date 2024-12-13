@@ -10,8 +10,8 @@ use crate::db::Db;
 use crate::{
     db::{
         campaigns::{
-            KpiMeasurement, PointAssignment, Position, ProcessableCampaign, Reward,
-            UpdatedAssignments,
+            KpiMeasurement, PointAssignment, Position, ProcessableCampaign,
+            ProcessableCampaignDistributables, UpdatedAssignments,
         },
         ReadDbError,
     },
@@ -66,7 +66,6 @@ impl FullRangeLiquidityUpdatesProcessor {
         chain_id: i32,
         db: Arc<Db>,
         campaign: ProcessableCampaign,
-        rewards: Vec<Reward>,
         positions: Vec<Position>,
         updating_to: NaiveDateTime,
     ) -> Result<Self, NewFullRangeLiquidityUpdatesProcessorError> {
@@ -90,7 +89,7 @@ impl FullRangeLiquidityUpdatesProcessor {
             let processed_kpi = process_kpi(
                 db.clone(),
                 chain_id,
-                campaign.pool_address,
+                campaign.pool.address,
                 updating_from,
                 updating_to,
                 kpi_specification,
@@ -113,27 +112,35 @@ impl FullRangeLiquidityUpdatesProcessor {
         let distributable_rewards_percentage =
             f64_to_scaled_u256(distributable_rewards_percentage, 1_000_000.0);
 
-        let rewards = rewards
-            .into_iter()
-            .map(|reward| {
-                let period_reward_amount = reward.amount * period_rewards_percentage / ONE_MILLION;
-                let distributable_amount =
-                    period_reward_amount * distributable_rewards_percentage / ONE_MILLION;
-                let recoverable_amount = period_reward_amount - distributable_amount;
+        let (rewards, points) = match campaign.distributables {
+            ProcessableCampaignDistributables::Rewards(ref rewards) => (
+                rewards
+                    .into_iter()
+                    .map(|reward| {
+                        let period_reward_amount =
+                            reward.amount * period_rewards_percentage / ONE_MILLION;
+                        let distributable_amount =
+                            period_reward_amount * distributable_rewards_percentage / ONE_MILLION;
+                        let recoverable_amount = period_reward_amount - distributable_amount;
 
-                DistributableReward {
-                    token: reward.token_address,
-                    initial_amount: distributable_amount,
-                    recoverable: recoverable_amount,
+                        DistributableReward {
+                            token: reward.token_address,
+                            initial_amount: distributable_amount,
+                            recoverable: recoverable_amount,
+                            distributed: HashMap::new(),
+                        }
+                    })
+                    .collect::<Vec<DistributableReward>>(),
+                None,
+            ),
+            ProcessableCampaignDistributables::Points(amount) => (
+                vec![],
+                Some(DistributablePoints {
+                    amount,
                     distributed: HashMap::new(),
-                }
-            })
-            .collect::<Vec<DistributableReward>>();
-
-        let points = campaign.points.map(|points| DistributablePoints {
-            amount: points,
-            distributed: HashMap::new(),
-        });
+                }),
+            ),
+        };
 
         Ok(Self {
             kpi_measurement,
@@ -375,6 +382,8 @@ mod test {
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
+    use crate::db::campaigns::{AmmPool, Reward};
+
     use super::*;
 
     async fn mock_average_tvl(
@@ -405,36 +414,34 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
-            updated_at: Some(from),
-            specification: None,
-        };
-
-        let mut rewards: Vec<Reward> = vec![];
-
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Reward {
             token_address: reward_token,
             amount: reward_amount,
         };
-        rewards.push(reward);
+
+        let campaign = ProcessableCampaign {
+            id: B256::ZERO,
+            from,
+            to,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            updated_at: Some(from),
+            specification: None,
+        };
 
         let positions = vec![];
 
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -498,25 +505,24 @@ mod test {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address: Address::random(),
-            tick: Some("0".parse().unwrap()),
-            points: Some("10000000000000000000".parse().unwrap()), // 1 point
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: Address::random(),
+                tick: Some("0".parse().unwrap()),
+            },
+            // 1 point
+            distributables: ProcessableCampaignDistributables::Points(
+                "10000000000000000000".parse().unwrap(),
+            ),
             updated_at: Some(from),
             specification: None,
         };
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            1,
-            Arc::new(db),
-            campaign.clone(),
-            vec![],
-            vec![],
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater =
+            FullRangeLiquidityUpdatesProcessor::new(1, Arc::new(db), campaign, vec![], to)
+                .await
+                .unwrap();
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -559,36 +565,34 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
-            updated_at: Some(from),
-            specification: None,
-        };
-
-        let mut rewards: Vec<Reward> = vec![];
-
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
         let reward = Reward {
             token_address: reward_token,
             amount: reward_amount,
         };
-        rewards.push(reward);
+
+        let campaign = ProcessableCampaign {
+            id: B256::ZERO,
+            from,
+            to,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            updated_at: Some(from),
+            specification: None,
+        };
 
         let positions = vec![];
 
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -670,25 +674,24 @@ mod test {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: Some("10000000000000000000".parse().unwrap()), // 1 point,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            // 1 point
+            distributables: ProcessableCampaignDistributables::Points(
+                "10000000000000000000".parse().unwrap(),
+            ),
             updated_at: Some(from),
             specification: None,
         };
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign.clone(),
-            vec![],
-            vec![],
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater =
+            FullRangeLiquidityUpdatesProcessor::new(chain_id, Arc::new(db), campaign, vec![], to)
+                .await
+                .unwrap();
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -759,21 +762,6 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
-            updated_at: Some(from),
-            specification: None,
-        };
-
-        let mut rewards: Vec<Reward> = vec![];
-
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
             .unwrap();
@@ -782,7 +770,6 @@ mod test {
             token_address: reward_token_1,
             amount: reward_amount_1,
         };
-        rewards.push(reward_1);
 
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -792,15 +779,28 @@ mod test {
             token_address: reward_token_2,
             amount: reward_amount_2,
         };
-        rewards.push(reward_2);
+
+        let campaign = ProcessableCampaign {
+            id: B256::ZERO,
+            from,
+            to,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            updated_at: Some(from),
+            specification: None,
+        };
 
         let positions = vec![];
 
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -897,15 +897,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -920,16 +929,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
         let positions = vec![];
@@ -937,8 +936,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1027,15 +1025,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1050,16 +1057,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
         let positions = vec![];
@@ -1067,8 +1064,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1157,15 +1153,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1180,16 +1185,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
         let positions = vec![];
@@ -1197,8 +1192,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1280,15 +1274,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1303,16 +1306,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
         let positions = vec![];
@@ -1320,8 +1313,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1412,15 +1404,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1435,16 +1436,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
         let positions = vec![];
@@ -1452,8 +1443,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1528,15 +1518,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1551,16 +1550,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(100.0)).await;
 
         let positions = vec![];
@@ -1568,8 +1557,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1644,15 +1632,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1667,16 +1664,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(200.0)).await;
 
         let positions = vec![];
@@ -1684,8 +1671,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1766,15 +1752,24 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_token = Address::random();
+        let reward = Reward {
+            token_address: reward_token,
+            amount: reward_amount,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1789,16 +1784,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
-        rewards.push(reward);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(250.0)).await;
 
         let positions = vec![];
@@ -1806,8 +1791,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -1880,15 +1864,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1903,28 +1907,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
         let positions = vec![];
@@ -1932,8 +1914,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -2033,15 +2014,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2056,28 +2057,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
         let positions = vec![];
@@ -2085,8 +2064,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -2208,15 +2186,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2231,28 +2229,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
         let positions = vec![];
@@ -2260,8 +2236,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -2361,15 +2336,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2384,28 +2379,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
         let positions = vec![];
@@ -2413,8 +2386,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -2536,15 +2508,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2559,28 +2551,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
         let positions = vec![];
@@ -2588,8 +2558,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -2686,15 +2655,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2709,28 +2698,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(100.0)).await;
 
         let positions = vec![];
@@ -2738,8 +2705,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -2835,15 +2801,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2858,28 +2844,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(200.0)).await;
 
         let positions = vec![];
@@ -2887,8 +2851,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )
@@ -2988,15 +2951,35 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
+        let reward_token_1 = "0x1000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_1 = Reward {
+            token_address: reward_token_1,
+            amount: reward_amount_1,
+        };
+
+        let reward_token_2 = "0x2000000000000000000000000000000000000000"
+            .parse::<Address>()
+            .unwrap();
+        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_2 = Reward {
+            token_address: reward_token_2,
+            amount: reward_amount_2,
+        };
+
         let campaign = ProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            dex: "amm".into(),
-            amm: Amm::ConcentratedLiquidityV3,
-            pool_address,
-            tick: Some("0".parse().unwrap()),
-            points: None,
+            pool: AmmPool {
+                dex: "amm".into(),
+                amm: Amm::ConcentratedLiquidityV3,
+                address: pool_address,
+                tick: Some("0".parse().unwrap()),
+            },
+            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -3011,28 +2994,6 @@ mod test {
             }),
         };
 
-        let mut rewards: Vec<Reward> = vec![];
-
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-        rewards.push(reward_1);
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-        rewards.push(reward_2);
-
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(250.0)).await;
 
         let positions = vec![];
@@ -3040,8 +3001,7 @@ mod test {
         let mut updater = FullRangeLiquidityUpdatesProcessor::new(
             chain_id,
             Arc::new(db),
-            campaign.clone(),
-            rewards,
+            campaign,
             positions,
             to,
         )

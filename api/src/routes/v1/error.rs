@@ -7,7 +7,10 @@ use warp::reject::Reject;
 use super::{campaigns::ProcessCampaignsError, claims::ProcessClaimsError};
 
 use crate::{
-    db::{campaigns::GetCampaignByIdError, ReadDbError},
+    db::{
+        campaigns::{GetCampaignByIdError, GetCampaignsError as DbGetCampaignsError},
+        ReadDbError,
+    },
     subgraph::metrom::{FetchActivitiesError, FetchCampaignIdsByOwnerError},
 };
 
@@ -34,9 +37,9 @@ pub enum GetCampaignsError {
     #[error("Could not fetch campaign ids owned by address {0}")]
     FetchByOwner(Address, #[source] FetchCampaignIdsByOwnerError),
     #[error("Could not fetch campaign infos for address {0} from the database")]
-    ReadCampaignsByAddress(Address, #[source] ReadDbError),
+    ReadCampaignsByAddress(Address, #[source] DbGetCampaignsError),
     #[error("Could not fetch campaign infos from the database")]
-    ReadCampaigns(#[source] ReadDbError),
+    ReadCampaigns(#[source] DbGetCampaignsError),
     #[error("Could not process campaigns")]
     ProcessCampaigns(#[source] ProcessCampaignsError),
 }

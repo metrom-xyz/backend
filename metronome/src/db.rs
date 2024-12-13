@@ -11,9 +11,9 @@ use thiserror::Error;
 #[cfg(test)]
 use crate::db::{
     campaigns::{
-        KpiMeasurement, MeasurableCampaign, Position, ProcessableCampaign, Reward,
-        SaveProcessedCampaignsError, SnapshottableCampaign, UpdateSnapshotError,
-        UpdatedAssignments,
+        GetProcessableCampaignsError, KpiMeasurement, MeasurableCampaign, Position,
+        ProcessableCampaign, SaveProcessedCampaignsError, SnapshottableCampaign,
+        UpdateSnapshotError, UpdatedAssignments,
     },
     indexing::{AdvanceIndexingError, IndexingBundle},
     transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
@@ -88,18 +88,12 @@ mockall::mock! {
             &self,
             chain_id: i32,
             update_time: &NaiveDateTime,
-        ) -> Result<Vec<ProcessableCampaign>, ReadDbError>;
+        ) -> Result<Vec<ProcessableCampaign>, GetProcessableCampaignsError>;
 
         pub async fn get_snapshottable_campaigns(
             &self,
             chain_id: i32,
         ) -> Result<Vec<SnapshottableCampaign>, ReadDbError>;
-
-        pub async fn get_campaign_rewards(
-            &self,
-            chain_id: i32,
-            campaign_id: B256,
-        ) -> Result<Vec<Reward>, ReadDbError>;
 
         pub async fn get_campaign_positions(
             &self,

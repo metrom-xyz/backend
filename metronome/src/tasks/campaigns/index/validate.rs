@@ -6,7 +6,7 @@ use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 
 use crate::{
-    db::indexing::{IndexedCampaign, IndexedReward, IndexingBundle},
+    db::indexing::{IndexedAmmPool, IndexedCampaign, IndexedReward, IndexingBundle},
     s3::FetchSpecificationError,
     specification::{SpecificationExt, ValidateRawCampaignSpecificationError},
     subgraph::IndexedSubgraphCampaign,
@@ -77,12 +77,13 @@ pub async fn validate(
             id: indexed_campaign.id,
             from: indexed_campaign.from,
             to: indexed_campaign.to,
-            dex,
-            amm,
-            pool_address: indexed_campaign.pool_address,
             valid: true,
-            points: indexed_campaign.points(),
             created_at: indexed_campaign.created_at,
+        },
+        amm_pool: IndexedAmmPool {
+            address: indexed_campaign.pool_address,
+            amm,
+            dex,
         },
         rewards: indexed_campaign
             .rewards()
@@ -92,6 +93,7 @@ pub async fn validate(
                 amount: reward.amount,
             })
             .collect(),
+        points: indexed_campaign.points(),
         specification,
     }
 }
@@ -121,12 +123,13 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
             id: campaign.id,
             from: campaign.from,
             to: campaign.to,
+            valid: false,
+            created_at: campaign.created_at,
+        },
+        amm_pool: IndexedAmmPool {
+            address: campaign.pool_address,
             dex: "n/a".into(),
             amm: Amm::ConcentratedLiquidityV3, // just a placeholder value
-            pool_address: campaign.pool_address,
-            valid: false,
-            points: campaign.points(),
-            created_at: campaign.created_at,
         },
         rewards: campaign
             .rewards()
@@ -136,6 +139,7 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
                 amount: reward.amount,
             })
             .collect(),
+        points: campaign.points(),
         specification: None,
     }
 }

@@ -17,7 +17,9 @@ use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
-    db::campaigns::{Campaign, CampaignStatus, SpecificationWithKpiMeasurement},
+    db::campaigns::{
+        Campaign, CampaignDistributables, CampaignStatus, SpecificationWithKpiMeasurement,
+    },
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
     types::{CallContext, PoolWithTvlAndAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
@@ -53,19 +55,33 @@ pub struct ProcessedReward {
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessedCampaign {
-    pub chain_id: i32,
-    pub id: UtoipaB256,
-    pub from: i32,
-    pub to: i32,
-    pub created_at: i32,
-    pub snapshotted_at: Option<i32>,
-    pub pool: PoolWithTvlAndAddress,
-    pub points: Option<UtoipaU256>,
-    pub specification: Option<SpecificationWithKpiMeasurement>,
-    pub rewards: Vec<ProcessedReward>,
-    pub apr: Option<f64>,
+#[serde(untagged)]
+pub enum ProcessedCampaign {
+    #[serde(rename_all = "camelCase")]
+    Rewards {
+        chain_id: i32,
+        id: UtoipaB256,
+        from: i32,
+        to: i32,
+        created_at: i32,
+        snapshotted_at: Option<i32>,
+        pool: PoolWithTvlAndAddress,
+        specification: Option<SpecificationWithKpiMeasurement>,
+        rewards: Vec<ProcessedReward>,
+        apr: Option<f64>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Points {
+        chain_id: i32,
+        id: UtoipaB256,
+        from: i32,
+        to: i32,
+        created_at: i32,
+        updated_at: Option<i32>,
+        pool: PoolWithTvlAndAddress,
+        points: UtoipaU256,
+        specification: Option<SpecificationWithKpiMeasurement>,
+    },
 }
 
 /// Gets Metrom campaigns.
@@ -228,12 +244,20 @@ pub async fn process_campaigns(
             HashMap<i32, HashSet<Address>>,
         ),
          campaign| {
-            for reward in campaign.rewards.iter() {
-                acc.0
-                    .entry(campaign.chain_id)
-                    .or_default()
-                    .insert(reward.address);
+            match campaign.distributables {
+                CampaignDistributables::Rewards(ref rewards) => {
+                    for reward in rewards.iter() {
+                        acc.0
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(reward.address);
+                    }
+                }
+                CampaignDistributables::Points(_) => {
+                    // do nothing, no token to resolve for point campaigns
+                }
             }
+
             acc.1
                 .entry(campaign.chain_id)
                 .or_default()
@@ -294,76 +318,91 @@ pub fn process_campaign(
         .get(&campaign.pool_address)
         .ok_or(ProcessCampaignError::NoResolvedPool(campaign.pool_address))?;
 
-    let now = Utc::now().timestamp() as i32;
-    let full_duration = campaign.to - campaign.from;
-    let full_duration: U256 = full_duration
-        .try_into()
-        .map_err(|err| ProcessCampaignError::ConvertFullDuration(full_duration, err))?;
-    let remaining_duration = if now < campaign.from {
-        let remaining_duration = campaign.to - campaign.from;
-        remaining_duration.try_into().map_err(|err| {
-            ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
-        })?
-    } else if campaign.from <= now && now < campaign.to {
-        let remaining_duration = campaign.to - now;
-        remaining_duration.try_into().map_err(|err| {
-            ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
-        })?
-    } else {
-        U256::ZERO
-    };
+    match campaign.distributables {
+        CampaignDistributables::Rewards(rewards) => {
+            let now = Utc::now().timestamp() as i32;
+            let full_duration = campaign.to - campaign.from;
+            let full_duration: U256 = full_duration
+                .try_into()
+                .map_err(|err| ProcessCampaignError::ConvertFullDuration(full_duration, err))?;
+            let remaining_duration = if now < campaign.from {
+                let remaining_duration = campaign.to - campaign.from;
+                remaining_duration.try_into().map_err(|err| {
+                    ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
+                })?
+            } else if campaign.from <= now && now < campaign.to {
+                let remaining_duration = campaign.to - now;
+                remaining_duration.try_into().map_err(|err| {
+                    ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
+                })?
+            } else {
+                U256::ZERO
+            };
 
-    let mut rewards_usd_value = 0.0;
-    let mut processed_rewards = vec![];
-    for reward in campaign.rewards.into_iter() {
-        let resolved_reward = resolved_reward_tokens
-            .get(&reward.address)
-            .ok_or(ProcessCampaignError::NoResolvedReward(reward.address))?;
+            let mut rewards_usd_value = 0.0;
+            let mut processed_rewards = vec![];
+            for reward in rewards.into_iter() {
+                let resolved_reward = resolved_reward_tokens
+                    .get(&reward.address)
+                    .ok_or(ProcessCampaignError::NoResolvedReward(reward.address))?;
 
-        let humanized_amount: f64 = format_units(reward.amount, resolved_reward.decimals as u8)
-            .map_err(ProcessCampaignError::HumanizeRewardAmount)?
-            .parse()
-            .map_err(ProcessCampaignError::ParseHumanizedRewardAmount)?;
+                let humanized_amount: f64 =
+                    format_units(reward.amount, resolved_reward.decimals as u8)
+                        .map_err(ProcessCampaignError::HumanizeRewardAmount)?
+                        .parse()
+                        .map_err(ProcessCampaignError::ParseHumanizedRewardAmount)?;
 
-        rewards_usd_value += humanized_amount * resolved_reward.usd_price;
+                rewards_usd_value += humanized_amount * resolved_reward.usd_price;
 
-        processed_rewards.push(ProcessedReward {
-            address: reward.address.into(),
-            decimals: resolved_reward.decimals,
-            symbol: resolved_reward.symbol.clone(),
-            name: resolved_reward.name.clone(),
-            amount: reward.amount.into(),
-            remaining: (reward.amount * remaining_duration / full_duration).into(),
-            usd_price: resolved_reward.usd_price,
-        });
-    }
+                processed_rewards.push(ProcessedReward {
+                    address: reward.address.into(),
+                    decimals: resolved_reward.decimals,
+                    symbol: resolved_reward.symbol.clone(),
+                    name: resolved_reward.name.clone(),
+                    amount: reward.amount.into(),
+                    remaining: (reward.amount * remaining_duration / full_duration).into(),
+                    usd_price: resolved_reward.usd_price,
+                });
+            }
 
-    let rewards_tvl_ratio = rewards_usd_value / resolved_pool.usd_tvl;
+            let rewards_tvl_ratio = rewards_usd_value / resolved_pool.usd_tvl;
 
-    let apr = if remaining_duration.is_zero() {
-        None
-    } else {
-        let full_duration: f64 = full_duration.into();
-        let year_multiplier = SECONDS_IN_YEAR / full_duration;
-        let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED;
-        if apr > 0.0 {
-            Some(apr)
-        } else {
-            None
+            let apr = if remaining_duration.is_zero() {
+                None
+            } else {
+                let full_duration: f64 = full_duration.into();
+                let year_multiplier = SECONDS_IN_YEAR / full_duration;
+                let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED;
+                if apr > 0.0 {
+                    Some(apr)
+                } else {
+                    None
+                }
+            };
+
+            Ok(ProcessedCampaign::Rewards {
+                chain_id: campaign.chain_id,
+                id: campaign.id.into(),
+                from: campaign.from,
+                to: campaign.to,
+                created_at: campaign.created_at,
+                snapshotted_at: campaign.snapshotted_at,
+                pool: (campaign.pool_address, resolved_pool.clone()).into(),
+                specification: campaign.specification,
+                rewards: processed_rewards,
+                apr,
+            })
         }
-    };
-
-    Ok(ProcessedCampaign {
-        chain_id: campaign.chain_id,
-        id: campaign.id.into(),
-        from: campaign.from,
-        to: campaign.to,
-        created_at: campaign.created_at,
-        snapshotted_at: campaign.snapshotted_at,
-        pool: (campaign.pool_address, resolved_pool.clone()).into(),
-        points: campaign.points.map(|points| UtoipaU256(SerdeU256(points))),
-        specification: campaign.specification,
-        rewards: processed_rewards,
-        apr,
-    })
+        CampaignDistributables::Points(points) => Ok(ProcessedCampaign::Points {
+            chain_id: campaign.chain_id,
+            id: campaign.id.into(),
+            from: campaign.from,
+            to: campaign.to,
+            created_at: campaign.created_at,
+            updated_at: campaign.updated_at,
+            pool: (campaign.pool_address, resolved_pool.clone()).into(),
+            points: UtoipaU256(SerdeU256(points)),
+            specification: campaign.specification,
+        }),
+    }
 }

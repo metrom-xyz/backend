@@ -118,8 +118,6 @@ pub enum SnapshotCampaignError {
     NoUpdateTime(B256),
     #[error("Could not get reward assignments from the database")]
     GetRewardAssignments(#[source] ReadDbError),
-    #[error("Could not get rewards from the database")]
-    GetRewards(#[source] ReadDbError),
     #[error("Could not build a Merkle tree from a reward assignments array")]
     BuildMerkleTree(#[source] NewRawMerkleTreeError),
     #[error("Could not persist leaves data through the data manager API")]
@@ -157,10 +155,9 @@ async fn snapshot_campaign(
         // safety reasons
         (
             campaign.created_at,
-            db.get_campaign_rewards(chain_id, campaign.id)
-                .await
-                .map_err(SnapshotCampaignError::GetRewards)?
-                .into_iter()
+            campaign
+                .rewards
+                .iter()
                 .map(|reward| RewardAssignment {
                     token_address: reward.token_address,
                     account: Address::ZERO,
