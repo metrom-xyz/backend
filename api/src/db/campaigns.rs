@@ -111,11 +111,11 @@ impl Db {
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
                 JOIN amm_pools p ON p.chain_id = c.chain_id
-                    AND AND c.id = p.campaign_id
+                    AND c.id = p.campaign_id
                 LEFT JOIN rewards r ON r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
                 LEFT JOIN points po ON po.chain_id = c.chain_id
-                    AND AND c.id = po.campaign_id
+                    AND c.id = po.campaign_id
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
             WHERE c.valid = TRUE"
