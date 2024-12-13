@@ -11,7 +11,7 @@ use tokio_postgres::{
 };
 use utoipa::ToSchema;
 
-use crate::db::{Db, ReadDbError};
+use crate::db::Db;
 
 #[derive(Serialize, Deserialize, Debug, ToSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -45,17 +45,32 @@ pub struct SpecificationWithKpiMeasurement {
     pub kpi: Option<KpiSpecificationWithMeasurement>,
 }
 
+pub enum CampaignDistributables {
+    Rewards(Vec<Reward>),
+    Points(U256),
+}
+
 pub struct Campaign {
     pub chain_id: i32,
     pub id: B256,
     pub from: i32,
     pub to: i32,
     pub created_at: i32,
+    pub updated_at: Option<i32>,
     pub snapshotted_at: Option<i32>,
     pub pool_address: Address,
-    pub points: Option<U256>,
-    pub rewards: Vec<Reward>,
+    pub distributables: CampaignDistributables,
     pub specification: Option<SpecificationWithKpiMeasurement>,
+}
+
+#[derive(Error, Debug)]
+pub enum GetCampaignsError {
+    #[error("Could not get database connection")]
+    Connect(#[source] deadpool_postgres::PoolError),
+    #[error("Could not fetch entities from the database")]
+    Fetch(#[source] tokio_postgres::Error),
+    #[error("Could not deserialize the entities fetched from the database")]
+    Deserialize(#[source] CampaignsFromRowsError),
 }
 
 #[derive(Error, Debug)]
@@ -65,7 +80,7 @@ pub enum GetCampaignByIdError {
     #[error("Could not fetch entities from the database")]
     Fetch(#[source] tokio_postgres::Error),
     #[error("Could not deserialize the entities fetched from the database")]
-    Deserialize(#[source] tokio_postgres::Error),
+    Deserialize(#[source] CampaignsFromRowsError),
     #[error("Could not find campaign with id {0} in chain with id {1}")]
     NotFound(B256, i32),
 }
@@ -76,7 +91,7 @@ impl Db {
         chain_id: Option<i32>,
         dex: Option<String>,
         status: Option<CampaignStatus>,
-    ) -> Result<Vec<Campaign>, ReadDbError> {
+    ) -> Result<Vec<Campaign>, GetCampaignsError> {
         // in the following query we explicitly pick null as the kpi measurements as we
         // don't want to compute that when fetching multiple campaigns
         let mut query: String = "
@@ -86,16 +101,21 @@ impl Db {
                 EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
                 EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
                 EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
+                EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                 EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                c.pool_address,
-                c.points,
+                p.address AS pool_address,
+                po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
-            FROM campaigns c 
+            FROM campaigns c
+                JOIN amm_pools p ON p.chain_id = c.chain_id
+                    AND c.id = p.campaign_id
                 LEFT JOIN rewards r ON r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
+                LEFT JOIN points po ON po.chain_id = c.chain_id
+                    AND c.id = po.campaign_id
                 LEFT JOIN specifications s ON c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
             WHERE c.valid = TRUE"
@@ -110,7 +130,7 @@ impl Db {
 
         if let Some(dex) = dex.as_ref() {
             params.push((dex, Type::VARCHAR));
-            query.push_str(&format!(" AND c.dex = ${}", params.len()));
+            query.push_str(&format!(" AND p.dex = ${}", params.len()));
         }
 
         let now = Utc::now().naive_utc();
@@ -130,18 +150,18 @@ impl Db {
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .map_err(GetCampaignsError::Connect)?
             .query_typed(&query, &params)
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .map_err(GetCampaignsError::Fetch)?;
 
-        campaigns_from_rows(rows).map_err(ReadDbError::Deserialize)
+        campaigns_from_rows(rows).map_err(GetCampaignsError::Deserialize)
     }
 
     pub async fn get_campaigns_by_chain_id_and_id(
         &self,
         chain_id_and_ids: Vec<(i32, B256)>,
-    ) -> Result<Vec<Campaign>, ReadDbError> {
+    ) -> Result<Vec<Campaign>, GetCampaignsError> {
         let (chain_ids, campaign_ids) = chain_id_and_ids.into_iter().fold(
             (vec![], vec![]),
             |mut acc, (chain_id, campaign_id)| {
@@ -156,7 +176,7 @@ impl Db {
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .map_err(GetCampaignsError::Connect)?
             .query_typed(
                 // in the following query we explicitly pick null as the kpi measurements as we
                 // don't want to compute that when fetching multiple campaigns
@@ -166,15 +186,18 @@ impl Db {
                     EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
                     EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
                     EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
+                    EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                     EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                    c.pool_address,
-                    c.points,
+                    p.address AS pool_address,
+                    po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     s.body AS specification,
                     NULL::DOUBLE PRECISION AS kpi_measurement
                 FROM campaigns c
+                    JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
                     LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
+                    LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
                     LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
                 WHERE c.valid = TRUE
                     AND (c.chain_id, c.id) IN (SELECT UNNEST($1::INTEGER[]), UNNEST($2::BYTEA[]))",
@@ -184,9 +207,9 @@ impl Db {
                 ],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .map_err(GetCampaignsError::Fetch)?;
 
-        campaigns_from_rows(rows).map_err(ReadDbError::Deserialize)
+        campaigns_from_rows(rows).map_err(GetCampaignsError::Deserialize)
     }
 
     pub async fn get_campaign_by_id(
@@ -211,15 +234,18 @@ impl Db {
                         EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
                         EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
                         EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
+                        EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                        c.pool_address,
-                        c.points,
+                        p.address AS pool_address,
+                        po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
                         s.body AS specification,
                         a.percentage AS kpi_measurement
                     FROM campaigns c
+                        JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
                         LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
+                        LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
                         JOIN average_kpi_measurement a ON TRUE
                         LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
                     WHERE c.valid = TRUE 
@@ -238,29 +264,80 @@ impl Db {
     }
 }
 
-pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, tokio_postgres::Error> {
+#[derive(Error, Debug)]
+pub enum CampaignsFromRowsError {
+    #[error("Could not extract data from the query result")]
+    Extract(#[source] tokio_postgres::Error),
+    #[error("No points nor rewards are attached to the campaign with id {0}")]
+    NoDistributables(B256),
+    #[error("Row with no reward returned for rewards campaign with id {0}")]
+    NoReward(B256),
+}
+
+pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFromRowsError> {
     let mut campaigns = HashMap::new();
     for row in rows.into_iter() {
-        let chain_id: i32 = row.try_get("chain_id")?;
-        let id = row.try_get("id")?;
+        let chain_id: i32 = row
+            .try_get("chain_id")
+            .map_err(CampaignsFromRowsError::Extract)?;
+        let id = row.try_get("id").map_err(CampaignsFromRowsError::Extract)?;
 
-        let entry = campaigns.entry((chain_id, id));
-        let entry = match entry {
+        let points: Option<U256> = row
+            .try_get("points")
+            .map_err(CampaignsFromRowsError::Extract)?;
+
+        let reward = if let Some(address) = row
+            .try_get::<_, Option<FixedBytes<20>>>("reward_address")
+            .map_err(CampaignsFromRowsError::Extract)?
+        {
+            Some(Reward {
+                address: Address(address),
+                amount: row
+                    .try_get("reward_amount")
+                    .map_err(CampaignsFromRowsError::Extract)?,
+            })
+        } else {
+            None
+        };
+
+        match campaigns.entry((chain_id, id)) {
             Entry::Vacant(entry) => {
                 let specification: Option<metrom_commons::types::specification::Specification> =
-                    row.try_get("specification")?;
-                let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
+                    row.try_get("specification")
+                        .map_err(CampaignsFromRowsError::Extract)?;
+                let kpi_measurement: Option<f64> = row
+                    .try_get("kpi_measurement")
+                    .map_err(CampaignsFromRowsError::Extract)?;
+
+                let distributables = if let Some(points) = points {
+                    CampaignDistributables::Points(points)
+                } else if let Some(reward) = reward {
+                    CampaignDistributables::Rewards(vec![reward])
+                } else {
+                    return Err(CampaignsFromRowsError::NoDistributables(id));
+                };
 
                 entry.insert(Campaign {
                     chain_id,
                     id,
-                    from: row.try_get("from")?,
-                    to: row.try_get("to")?,
-                    created_at: row.try_get("created_at")?,
-                    snapshotted_at: row.try_get("snapshotted_at")?,
-                    pool_address: Address(row.try_get("pool_address")?),
-                    points: row.try_get("points")?,
-                    rewards: vec![],
+                    from: row
+                        .try_get("from")
+                        .map_err(CampaignsFromRowsError::Extract)?,
+                    to: row.try_get("to").map_err(CampaignsFromRowsError::Extract)?,
+                    created_at: row
+                        .try_get("created_at")
+                        .map_err(CampaignsFromRowsError::Extract)?,
+                    updated_at: row
+                        .try_get("updated_at")
+                        .map_err(CampaignsFromRowsError::Extract)?,
+                    snapshotted_at: row
+                        .try_get("snapshotted_at")
+                        .map_err(CampaignsFromRowsError::Extract)?,
+                    pool_address: Address(
+                        row.try_get("pool_address")
+                            .map_err(CampaignsFromRowsError::Extract)?,
+                    ),
+                    distributables,
                     specification: specification.map(|specification| {
                         SpecificationWithKpiMeasurement {
                             blacklist: specification.blacklist,
@@ -274,18 +351,25 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, tokio_postgr
                                 }),
                         }
                     }),
-                })
+                });
             }
-            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Occupied(entry) => {
+                // The points table is in a 1:1 relationship with the campaigns table,
+                // so if we arrive here it must be that we're dealing with a rewards
+                // campaign, as it means that multiple rows for a single campaign id were
+                // returned from the database (due to the join with the rewards table).
+                // That's why we throw if:
+                // 1. No reward was constructed from the now analyzed row
+                // 2. The given campaign has a points distributable
+                let reward = reward.ok_or(CampaignsFromRowsError::NoReward(id))?;
+                match entry.into_mut().distributables {
+                    CampaignDistributables::Rewards(ref mut rewards) => rewards.push(reward),
+                    CampaignDistributables::Points(_) => {
+                        return Err(CampaignsFromRowsError::NoReward(id))
+                    }
+                };
+            }
         };
-
-        let reward_address: Option<FixedBytes<20>> = row.try_get("reward_address")?;
-        if let Some(address) = reward_address {
-            entry.rewards.push(Reward {
-                address: Address(address),
-                amount: row.try_get("reward_amount")?,
-            });
-        }
     }
 
     Ok(campaigns.into_values().collect())

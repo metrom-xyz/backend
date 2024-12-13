@@ -1,0 +1,18 @@
+ALTER TABLE campaigns
+ADD COLUMN pool_address BYTEA NOT NULL DEFAULT '\x0000000000000000000000000000000000000000'::BYTEA;
+ALTER TABLE campaigns
+ADD CONSTRAINT pool_address_length CHECK (LENGTH(pool_address) = 20);
+---
+ALTER TABLE campaigns
+ADD COLUMN dex VARCHAR(64) NOT NULL DEFAULT 'n/a';
+---
+ALTER TABLE campaigns
+ADD COLUMN amm VARCHAR(64) NOT NULL DEFAULT 'n/a';
+---
+ALTER TABLE campaigns
+ADD COLUMN tick NUMERIC;
+---
+ALTER TABLE campaigns
+ADD COLUMN points NUMERIC;
+ALTER TABLE campaigns
+ADD CONSTRAINT positive_points CHECK(points > 0);

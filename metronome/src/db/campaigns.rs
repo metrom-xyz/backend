@@ -1,3 +1,5 @@
+use std::collections::{hash_map::Entry, HashMap};
+
 use alloy::primitives::{Address, Bytes, FixedBytes, B256, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
@@ -17,17 +19,34 @@ pub struct MeasurableCampaign {
 }
 
 #[derive(Clone, Debug)]
+pub struct AmmPool {
+    pub address: Address,
+    pub amm: Amm,
+    pub dex: String,
+    pub tick: Option<I256>,
+}
+
+#[derive(Debug)]
+pub struct Reward {
+    pub token_address: Address,
+    pub amount: U256,
+}
+
+#[derive(Debug)]
+pub enum ProcessableCampaignDistributables {
+    Rewards(Vec<Reward>),
+    Points(U256),
+}
+
+#[derive(Debug)]
 pub struct ProcessableCampaign {
     pub id: B256,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub dex: String,
-    pub amm: Amm,
-    pub pool_address: Address,
-    pub points: Option<U256>,
-    pub tick: Option<I256>,
+    pub pool: AmmPool,
     pub specification: Option<Specification>,
     pub updated_at: Option<NaiveDateTime>,
+    pub distributables: ProcessableCampaignDistributables,
 }
 
 #[derive(Debug)]
@@ -37,12 +56,7 @@ pub struct SnapshottableCampaign {
     pub to: NaiveDateTime,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-}
-
-#[derive(Debug)]
-pub struct Reward {
-    pub token_address: Address,
-    pub amount: U256,
+    pub rewards: Vec<Reward>,
 }
 
 #[derive(Debug)]
@@ -99,6 +113,20 @@ pub struct KpiMeasurement {
 }
 
 #[derive(Error, Debug)]
+pub enum GetProcessableCampaignsError {
+    #[error("Could not get database connection")]
+    Connect(#[source] deadpool_postgres::PoolError),
+    #[error("Could not fetch data from the database")]
+    Fetch(#[source] tokio_postgres::Error),
+    #[error("Could not extract data from the query result")]
+    Extract(#[source] tokio_postgres::Error),
+    #[error("No points nor rewards are attached to the campaign with id {0}")]
+    NoDistributables(B256),
+    #[error("Row with no reward returned for rewards campaign with id {0}")]
+    NoReward(B256),
+}
+
+#[derive(Error, Debug)]
 pub enum SaveProcessedCampaignsError {
     #[error("Could not get database connection")]
     Connect(#[source] deadpool_postgres::PoolError),
@@ -150,10 +178,12 @@ impl Db {
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
-                "SELECT 
-                    c.pool_address,
+                "SELECT
+                    p.address AS pool_address,
                     s.body -> 'kpi' AS kpi_specification
                 FROM campaigns c
+                    JOIN amm_pools p ON c.chain_id = p.chain_id
+                        AND c.id = p.campaign_id
                     JOIN specifications s ON c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                 WHERE c.chain_id = $1
@@ -187,25 +217,33 @@ impl Db {
         &self,
         chain_id: i32,
         update_time: &NaiveDateTime,
-    ) -> Result<Vec<ProcessableCampaign>, ReadDbError> {
+    ) -> Result<Vec<ProcessableCampaign>, GetProcessableCampaignsError> {
         let rows = self
             .0
             .get()
             .await
-            .map_err(ReadDbError::Connect)?
+            .map_err(GetProcessableCampaignsError::Connect)?
             .query_typed(
                 "SELECT 
                     c.id,
                     c.from,
                     c.to,
-                    c.dex,
-                    c.amm,
-                    c.pool_address,
-                    c.points,
-                    c.tick,
                     c.updated_at,
+                    p.amm,
+                    p.dex,
+                    p.address AS pool_address,
+                    p.tick,
+                    r.token_address AS reward_address,
+                    r.amount AS reward_amount,
+                    po.amount AS points_amount,
                     s.body AS specification
                 FROM campaigns c
+                    JOIN amm_pools p ON c.chain_id = p.chain_id
+                        AND c.id = p.campaign_id
+                    LEFT JOIN rewards r ON c.chain_id = r.chain_id
+                        AND c.id = r.campaign_id
+                    LEFT JOIN points po ON c.chain_id = po.chain_id
+                        AND c.id = po.campaign_id
                     LEFT JOIN specifications s ON c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                 WHERE c.chain_id = $1
@@ -215,25 +253,99 @@ impl Db {
                 &[(&chain_id, Type::INT4), (&update_time, Type::TIMESTAMP)],
             )
             .await
-            .map_err(ReadDbError::Fetch)?;
+            .map_err(GetProcessableCampaignsError::Fetch)?;
 
-        let mut campaigns = vec![];
+        let mut campaigns = HashMap::new();
         for row in rows.into_iter() {
-            campaigns.push(ProcessableCampaign {
-                id: row.try_get("id").map_err(ReadDbError::Extract)?,
-                from: row.try_get("from").map_err(ReadDbError::Extract)?,
-                to: row.try_get("to").map_err(ReadDbError::Extract)?,
-                dex: row.try_get("dex").map_err(ReadDbError::Extract)?,
-                amm: row.try_get("amm").map_err(ReadDbError::Extract)?,
-                pool_address: Address(row.try_get("pool_address").map_err(ReadDbError::Extract)?),
-                points: row.try_get("points").map_err(ReadDbError::Extract)?,
-                tick: row.try_get("tick").map_err(ReadDbError::Extract)?,
-                updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
-                specification: row.try_get("specification").map_err(ReadDbError::Extract)?,
-            })
+            let id = row
+                .try_get("id")
+                .map_err(GetProcessableCampaignsError::Extract)?;
+
+            let points: Option<U256> = row
+                .try_get("points_amount")
+                .map_err(GetProcessableCampaignsError::Extract)?;
+
+            let reward = if let Some(address) = row
+                .try_get::<_, Option<FixedBytes<20>>>("reward_address")
+                .map_err(GetProcessableCampaignsError::Extract)?
+            {
+                Some(Reward {
+                    token_address: Address(address),
+                    amount: row
+                        .try_get("reward_amount")
+                        .map_err(GetProcessableCampaignsError::Extract)?,
+                })
+            } else {
+                None
+            };
+
+            let entry = campaigns.entry(id);
+            match entry {
+                Entry::Vacant(entry) => {
+                    let specification: Option<metrom_commons::types::specification::Specification> =
+                        row.try_get("specification")
+                            .map_err(GetProcessableCampaignsError::Extract)?;
+
+                    let distributables = if let Some(points) = points {
+                        ProcessableCampaignDistributables::Points(points)
+                    } else if let Some(reward) = reward {
+                        ProcessableCampaignDistributables::Rewards(vec![reward])
+                    } else {
+                        return Err(GetProcessableCampaignsError::NoDistributables(id));
+                    };
+
+                    entry.insert(ProcessableCampaign {
+                        id,
+                        from: row
+                            .try_get("from")
+                            .map_err(GetProcessableCampaignsError::Extract)?,
+                        to: row
+                            .try_get("to")
+                            .map_err(GetProcessableCampaignsError::Extract)?,
+                        pool: AmmPool {
+                            address: Address(
+                                row.try_get("pool_address")
+                                    .map_err(GetProcessableCampaignsError::Extract)?,
+                            ),
+                            amm: row
+                                .try_get("amm")
+                                .map_err(GetProcessableCampaignsError::Extract)?,
+                            dex: row
+                                .try_get("dex")
+                                .map_err(GetProcessableCampaignsError::Extract)?,
+                            tick: row
+                                .try_get("tick")
+                                .map_err(GetProcessableCampaignsError::Extract)?,
+                        },
+                        specification,
+                        updated_at: row
+                            .try_get("updated_at")
+                            .map_err(GetProcessableCampaignsError::Extract)?,
+                        distributables,
+                    });
+                }
+                Entry::Occupied(entry) => {
+                    // The points table is in a 1:1 relationship with the campaigns table,
+                    // so if we arrive here it must be that we're dealing with a rewards
+                    // campaign, as it means that multiple rows for a single campaign id were
+                    // returned from the database (due to the join with the rewards table).
+                    // That's why we throw if:
+                    // 1. No reward was constructed from the now analyzed row
+                    // 2. The given campaign has a points distributable
+                    let reward = reward.ok_or(GetProcessableCampaignsError::NoReward(id))?;
+                    match entry.into_mut().distributables {
+                        ProcessableCampaignDistributables::Rewards(ref mut rewards) => {
+                            rewards.push(reward)
+                        }
+                        ProcessableCampaignDistributables::Points(_) => {
+                            return Err(GetProcessableCampaignsError::NoReward(id))
+                        }
+                    };
+                }
+            };
         }
 
-        Ok(campaigns)
+        Ok(campaigns.into_values().collect())
     }
 
     pub async fn get_snapshottable_campaigns(
@@ -253,10 +365,13 @@ impl Db {
                     c.valid,
                     c.to,
                     c.updated_at,
-                    c.created_at
+                    c.created_at,
+                    r.token_address AS reward_address,
+                    r.amount AS reward_amount
                 FROM campaigns c
+                    JOIN rewards r on c.chain_id = r.chain_id
+                        AND c.id = r.campaign_id
                 WHERE c.chain_id = $1
-                    AND points IS NULL
                     AND (
                            (c.valid = TRUE AND c.updated_at IS NOT NULL AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to))
                         OR (c.valid = FALSE AND c.snapshotted_at IS NULL)
@@ -266,46 +381,37 @@ impl Db {
             .await
             .map_err(ReadDbError::Fetch)?;
 
-        let mut campaigns = vec![];
+        let mut campaigns = HashMap::new();
         for row in rows.into_iter() {
-            campaigns.push(SnapshottableCampaign {
-                id: row.try_get("id").map_err(ReadDbError::Extract)?,
-                valid: row.try_get("valid").map_err(ReadDbError::Extract)?,
-                to: row.try_get("to").map_err(ReadDbError::Extract)?,
-                updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
-                created_at: row.try_get("created_at").map_err(ReadDbError::Extract)?,
-            })
+            let id = row.try_get("id").map_err(ReadDbError::Extract)?;
+
+            let reward = Reward {
+                token_address: Address(
+                    row.try_get("reward_address")
+                        .map_err(ReadDbError::Extract)?,
+                ),
+                amount: row.try_get("reward_amount").map_err(ReadDbError::Extract)?,
+            };
+
+            let entry = campaigns.entry(id);
+            match entry {
+                Entry::Vacant(entry) => {
+                    entry.insert(SnapshottableCampaign {
+                        id,
+                        valid: row.try_get("valid").map_err(ReadDbError::Extract)?,
+                        to: row.try_get("to").map_err(ReadDbError::Extract)?,
+                        created_at: row.try_get("created_at").map_err(ReadDbError::Extract)?,
+                        updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
+                        rewards: vec![reward],
+                    });
+                }
+                Entry::Occupied(entry) => {
+                    entry.into_mut().rewards.push(reward);
+                }
+            };
         }
 
-        Ok(campaigns)
-    }
-
-    pub async fn get_campaign_rewards(
-        &self,
-        chain_id: i32,
-        campaign_id: B256,
-    ) -> Result<Vec<Reward>, ReadDbError> {
-        let rows = self
-            .0
-            .get()
-            .await
-            .map_err(ReadDbError::Connect)?
-            .query_typed(
-                "SELECT token_address, amount FROM rewards WHERE chain_id = $1 AND campaign_id = $2",
-                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
-            )
-            .await
-            .map_err(ReadDbError::Fetch)?;
-
-        let mut rewards = vec![];
-        for row in rows.into_iter() {
-            rewards.push(Reward {
-                token_address: Address(row.try_get("token_address").map_err(ReadDbError::Extract)?),
-                amount: row.try_get("amount").map_err(ReadDbError::Extract)?,
-            })
-        }
-
-        Ok(rewards)
+        Ok(campaigns.into_values().collect())
     }
 
     pub async fn get_campaign_positions(
@@ -544,13 +650,16 @@ impl Db {
         let updated_at = updated_campaign.updated_at;
         transaction
             .execute(
-                "UPDATE campaigns SET updated_at = $1, tick = $2 WHERE chain_id = $3 AND id = $4",
-                &[
-                    &updated_at,
-                    &updated_campaign.tick,
-                    &chain_id,
-                    &updated_campaign.id,
-                ],
+                "UPDATE amm_pools SET tick = $1 WHERE chain_id = $2 AND campaign_id = $3",
+                &[&updated_campaign.pool.tick, &chain_id, &updated_campaign.id],
+            )
+            .await
+            .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
+
+        transaction
+            .execute(
+                "UPDATE campaigns SET updated_at = $1 WHERE chain_id = $2 AND id = $3",
+                &[&updated_at, &chain_id, &updated_campaign.id],
             )
             .await
             .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
