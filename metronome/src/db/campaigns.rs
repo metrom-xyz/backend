@@ -184,11 +184,13 @@ impl Db {
                 FROM campaigns c
                     JOIN amm_pools p ON c.chain_id = p.chain_id
                         AND c.id = p.campaign_id
+                    LEFT JOIN points po ON c.chain_id = po.chain_id
+                        AND c.id = po.campaign_id
                     JOIN specifications s ON c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                 WHERE c.chain_id = $1
                     AND c.valid = TRUE
-                    AND c.points IS NULL
+                    AND po.amount IS NULL
                     AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)
                     AND s.body ? 'kpi' IS NOT NULL",
