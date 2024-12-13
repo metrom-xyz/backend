@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    sync::Arc,
+};
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
 use chrono::NaiveDateTime;
@@ -15,7 +18,7 @@ use crate::{
         },
         ReadDbError,
     },
-    types::{FullRangePoolPositionUpdatePayload, PoolUpdate},
+    types::{FullRangePoolUpdatePayload, PoolUpdate},
 };
 
 use super::{
@@ -23,6 +26,39 @@ use super::{
     DistributablePoints, DistributableReward, FinalizedUpdatesBundle, PeriodRewardPercentageError,
     ProcessPeriodError, ONE_MILLION,
 };
+
+#[derive(Debug)]
+pub struct FullRangePosition {
+    pub id: Bytes,
+    pub owner: Address,
+    pub liquidity: U256,
+}
+
+impl FullRangePosition {
+    pub fn is_active(
+        &self,
+        whitelist: &Option<&Vec<Address>>,
+        blacklist: &Option<&Vec<Address>>,
+    ) -> bool {
+        if let Some(whitelist) = whitelist {
+            whitelist.contains(&self.owner)
+        } else if let Some(blacklist) = blacklist {
+            !blacklist.contains(&self.owner)
+        } else {
+            true
+        }
+    }
+}
+
+impl From<Position> for FullRangePosition {
+    fn from(value: Position) -> Self {
+        Self {
+            id: value.id,
+            owner: value.owner,
+            liquidity: value.liquidity,
+        }
+    }
+}
 
 #[derive(Error, Debug)]
 pub enum NewFullRangeLiquidityUpdatesProcessorError {
@@ -57,8 +93,7 @@ pub struct FullRangeLiquidityUpdatesProcessor {
     campaign: ProcessableCampaign,
     rewards: Vec<DistributableReward>,
     points: Option<DistributablePoints>,
-    positions_by_id: HashMap<Bytes, Position>,
-    total_active_liquidity: U256,
+    positions_by_account: HashMap<Address, FullRangePosition>,
 }
 
 impl FullRangeLiquidityUpdatesProcessor {
@@ -69,12 +104,13 @@ impl FullRangeLiquidityUpdatesProcessor {
         positions: Vec<Position>,
         updating_to: NaiveDateTime,
     ) -> Result<Self, NewFullRangeLiquidityUpdatesProcessorError> {
-        let mut total_active_liquidity = U256::ZERO;
-        let mut positions_by_id = HashMap::new();
-        for position in positions.into_iter() {
-            total_active_liquidity += &position.liquidity;
-            positions_by_id.insert(position.id.clone(), position);
-        }
+        let positions_by_account =
+            positions
+                .into_iter()
+                .fold(HashMap::new(), |mut acc, position| {
+                    acc.insert(position.owner, position.into());
+                    acc
+                });
 
         let (updating_from, updating_to, update_period_duration, period_rewards_percentage) =
             process_period(&campaign, updating_to)
@@ -149,8 +185,7 @@ impl FullRangeLiquidityUpdatesProcessor {
             update_period_duration: f64_to_u256(update_period_duration),
             rewards,
             points,
-            positions_by_id,
-            total_active_liquidity,
+            positions_by_account,
         })
     }
 
@@ -181,13 +216,35 @@ impl FullRangeLiquidityUpdatesProcessor {
         let resolved_period_to = self.resolve_period_to(timestamp);
         let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
 
+        let whitelist = self
+            .campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.whitelist.as_ref());
+        let blacklist = self
+            .campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.blacklist.as_ref());
+
+        let (total_active_liquidity, active_positions) = self.positions_by_account.values().fold(
+            (U256::ZERO, vec![]),
+            |(mut total_active_liquidity, mut active_positions), position| {
+                if position.is_active(&whitelist, &blacklist) {
+                    total_active_liquidity += position.liquidity;
+                    active_positions.push(position);
+                }
+                (total_active_liquidity, active_positions)
+            },
+        );
+
         if let Some(points) = &mut self.points {
             let assignable_points_amount = points.amount * period_rewards_percentage / ONE_MILLION;
 
-            if !self.total_active_liquidity.is_zero() {
-                for position in self.positions_by_id.values_mut() {
+            for position in active_positions.iter() {
+                if position.is_active(&whitelist, &blacklist) {
                     let liquidity_percentage =
-                        position.liquidity * ONE_MILLION / self.total_active_liquidity;
+                        position.liquidity * ONE_MILLION / total_active_liquidity;
                     let earned = assignable_points_amount * liquidity_percentage / ONE_MILLION;
                     let distributed = points
                         .distributed
@@ -201,18 +258,21 @@ impl FullRangeLiquidityUpdatesProcessor {
                 let assignable_reward_amount =
                     reward.initial_amount * period_rewards_percentage / ONE_MILLION;
 
-                if self.total_active_liquidity.is_zero() {
+                if total_active_liquidity.is_zero() {
                     reward.recoverable += assignable_reward_amount;
                 } else {
-                    for position in self.positions_by_id.values_mut() {
-                        let liquidity_percentage =
-                            position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                        let earned = assignable_reward_amount * liquidity_percentage / ONE_MILLION;
-                        let distributed = reward
-                            .distributed
-                            .entry(position.owner)
-                            .or_insert_with(|| U256::ZERO);
-                        *distributed += earned;
+                    for position in active_positions.iter() {
+                        if position.is_active(&whitelist, &blacklist) {
+                            let liquidity_percentage =
+                                position.liquidity * ONE_MILLION / total_active_liquidity;
+                            let earned =
+                                assignable_reward_amount * liquidity_percentage / ONE_MILLION;
+                            let distributed = reward
+                                .distributed
+                                .entry(position.owner)
+                                .or_insert_with(|| U256::ZERO);
+                            *distributed += earned;
+                        }
                     }
                 }
             }
@@ -225,28 +285,34 @@ impl FullRangeLiquidityUpdatesProcessor {
 
     pub fn process_update(
         &mut self,
-        update: PoolUpdate<FullRangePoolPositionUpdatePayload>,
+        update: PoolUpdate<FullRangePoolUpdatePayload>,
     ) -> Result<(), ProcessUpdateError> {
         self.consolidate_rewards(update.timestamp)
             .map_err(ProcessUpdateError::ConsolidateRewards)?;
 
-        self.process_position_update(
-            update.payload.id,
-            update.payload.owner,
-            update.payload.delta,
-        )
-        .map_err(ProcessUpdateError::PositionUpdate)?;
+        match update.payload {
+            FullRangePoolUpdatePayload::Liquidity { owner, delta } => {
+                self.process_liquidity_update(owner, delta)
+                    .map_err(ProcessUpdateError::PositionUpdate)?;
+            }
+            FullRangePoolUpdatePayload::Transfer { from, to } => {
+                // here we don't throw if we don't find the position as it might have been blacklisted
+                // for example
+                if let Entry::Occupied(entry) = self.positions_by_account.entry(from) {
+                    entry.into_mut().owner = to;
+                }
+            }
+        };
 
         Ok(())
     }
 
-    fn process_position_update(
+    fn process_liquidity_update(
         &mut self,
-        id: Bytes,
         owner: Address,
         delta: I256,
     ) -> Result<(), ProcessPositionUpdateError> {
-        if let Some(position) = self.positions_by_id.get_mut(&id) {
+        if let Some(position) = self.positions_by_account.get_mut(&owner) {
             let absolute_delta: U256 = delta
                 .abs()
                 .try_into()
@@ -259,29 +325,19 @@ impl FullRangeLiquidityUpdatesProcessor {
             } else {
                 position.liquidity += absolute_delta;
             }
-
-            if delta.is_negative() {
-                self.total_active_liquidity -= absolute_delta;
-            } else {
-                self.total_active_liquidity += absolute_delta;
-            }
         } else {
             let resolved_delta: U256 = delta
                 .try_into()
                 .map_err(ProcessPositionUpdateError::NegativeBurn)?;
 
-            let position = Position {
-                id: id.clone(),
+            self.positions_by_account.insert(
                 owner,
-                liquidity: resolved_delta,
-                direct: None,
-                lower_tick: None,
-                upper_tick: None,
-            };
-
-            self.total_active_liquidity += resolved_delta;
-
-            self.positions_by_id.insert(id, position);
+                FullRangePosition {
+                    id: owner.0.into(),
+                    owner,
+                    liquidity: resolved_delta,
+                },
+            );
         }
 
         Ok(())
@@ -354,7 +410,7 @@ impl FullRangeLiquidityUpdatesProcessor {
         Ok(FinalizedUpdatesBundle {
             campaign: self.campaign,
             positions: self
-                .positions_by_id
+                .positions_by_account
                 .into_values()
                 .map(|position| Position {
                     id: position.id,
@@ -457,8 +513,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -533,8 +588,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -611,8 +665,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -624,8 +677,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -705,8 +757,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -718,8 +769,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -819,8 +869,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -832,8 +881,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -955,8 +1003,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -968,8 +1015,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1083,8 +1129,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1096,8 +1141,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1211,8 +1255,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1224,8 +1267,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1332,8 +1374,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1345,8 +1386,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1462,8 +1502,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1475,8 +1514,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1576,8 +1614,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1589,8 +1626,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1690,8 +1726,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1703,8 +1738,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1810,8 +1844,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1823,8 +1856,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1933,8 +1965,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -1946,8 +1977,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2083,8 +2113,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2096,8 +2125,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2255,8 +2283,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2268,8 +2295,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2405,8 +2431,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2418,8 +2443,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2577,8 +2601,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2590,8 +2613,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2724,8 +2746,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2737,8 +2758,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2870,8 +2890,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -2883,8 +2902,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -3020,8 +3038,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },
@@ -3033,8 +3050,7 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
+                payload: FullRangePoolUpdatePayload::Liquidity {
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                 },

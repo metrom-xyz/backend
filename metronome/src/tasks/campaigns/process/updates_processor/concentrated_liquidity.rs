@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{hash_map::Entry, HashMap},
+    sync::Arc,
+};
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
 use chrono::NaiveDateTime;
@@ -35,7 +38,24 @@ pub struct ConcentratedPosition {
 }
 
 impl ConcentratedPosition {
-    pub fn is_active(&self, tick: I256) -> bool {
+    pub fn is_active(
+        &self,
+        whitelist: &Option<&Vec<Address>>,
+        blacklist: &Option<&Vec<Address>>,
+        tick: I256,
+    ) -> bool {
+        if let Some(whitelist) = whitelist {
+            if !whitelist.contains(&self.owner) {
+                return false;
+            }
+        }
+
+        if let Some(blacklist) = blacklist {
+            if blacklist.contains(&self.owner) {
+                return false;
+            }
+        }
+
         !self.liquidity.is_zero() && self.lower_tick <= tick && self.upper_tick >= tick
     }
 }
@@ -87,12 +107,12 @@ pub enum NewConcentratedLiquidityUpdatesProcessorError {
 pub enum ProcessUpdateError {
     #[error("Could not consolidate rewards")]
     ConsolidateRewards(#[source] PeriodRewardPercentageError),
-    #[error("Could not process position update")]
-    PositionUpdate(#[source] ProcessPositionUpdateError),
+    #[error("Could not process liquidity update")]
+    LiquidityUpdate(#[source] ProcessLiquidityUpdateError),
 }
 
 #[derive(Error, Debug)]
-pub enum ProcessPositionUpdateError {
+pub enum ProcessLiquidityUpdateError {
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -110,7 +130,6 @@ pub struct ConcentratedLiquidityUpdatesProcessor {
     points: Option<DistributablePoints>,
     current_pool_tick: I256,
     positions_by_id: HashMap<Bytes, ConcentratedPosition>,
-    total_active_liquidity: U256,
 }
 
 impl ConcentratedLiquidityUpdatesProcessor {
@@ -126,18 +145,14 @@ impl ConcentratedLiquidityUpdatesProcessor {
             .tick
             .ok_or(NewConcentratedLiquidityUpdatesProcessorError::NoPoolTick)?;
 
-        let mut total_active_liquidity = U256::ZERO;
         let mut positions_by_id = HashMap::new();
         for position in positions.into_iter() {
-            let position: ConcentratedPosition = position
-                .try_into()
-                .map_err(NewConcentratedLiquidityUpdatesProcessorError::ConvertPosition)?;
-
-            if position.is_active(current_pool_tick) {
-                total_active_liquidity += &position.liquidity;
-            }
-
-            positions_by_id.insert(position.id.clone(), position);
+            positions_by_id.insert(
+                position.id.clone(),
+                position
+                    .try_into()
+                    .map_err(NewConcentratedLiquidityUpdatesProcessorError::ConvertPosition)?,
+            );
         }
 
         let (updating_from, updating_to, update_period_duration, period_rewards_percentage) =
@@ -215,7 +230,6 @@ impl ConcentratedLiquidityUpdatesProcessor {
             points,
             current_pool_tick,
             positions_by_id,
-            total_active_liquidity,
         })
     }
 
@@ -246,43 +260,58 @@ impl ConcentratedLiquidityUpdatesProcessor {
         let resolved_period_to = self.resolve_period_to(timestamp);
         let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
 
+        let whitelist = self
+            .campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.whitelist.as_ref());
+        let blacklist = self
+            .campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.blacklist.as_ref());
+
+        let (total_active_liquidity, active_positions) = self.positions_by_id.values().fold(
+            (U256::ZERO, vec![]),
+            |(mut total_active_liquidity, mut active_positions), position| {
+                if position.is_active(&whitelist, &blacklist, self.current_pool_tick) {
+                    total_active_liquidity += position.liquidity;
+                    active_positions.push(position);
+                }
+                (total_active_liquidity, active_positions)
+            },
+        );
+
         if let Some(points) = &mut self.points {
             let assignable_points_amount = points.amount * period_rewards_percentage / ONE_MILLION;
 
-            if !self.total_active_liquidity.is_zero() {
-                for position in self.positions_by_id.values_mut() {
-                    if position.is_active(self.current_pool_tick) {
-                        let liquidity_percentage =
-                            position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                        let earned = assignable_points_amount * liquidity_percentage / ONE_MILLION;
-                        let distributed = points
-                            .distributed
-                            .entry(position.owner)
-                            .or_insert_with(|| U256::ZERO);
-                        *distributed += earned;
-                    }
-                }
+            for position in active_positions.iter() {
+                let liquidity_percentage =
+                    position.liquidity * ONE_MILLION / total_active_liquidity;
+                let earned = assignable_points_amount * liquidity_percentage / ONE_MILLION;
+                let distributed = points
+                    .distributed
+                    .entry(position.owner)
+                    .or_insert_with(|| U256::ZERO);
+                *distributed += earned;
             }
         } else {
             for reward in self.rewards.iter_mut() {
                 let assignable_reward_amount =
                     reward.initial_amount * period_rewards_percentage / ONE_MILLION;
 
-                if self.total_active_liquidity.is_zero() {
+                if total_active_liquidity.is_zero() {
                     reward.recoverable += assignable_reward_amount;
                 } else {
-                    for position in self.positions_by_id.values_mut() {
-                        if position.is_active(self.current_pool_tick) {
-                            let liquidity_percentage =
-                                position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                            let earned =
-                                assignable_reward_amount * liquidity_percentage / ONE_MILLION;
-                            let distributed = reward
-                                .distributed
-                                .entry(position.owner)
-                                .or_insert_with(|| U256::ZERO);
-                            *distributed += earned;
-                        }
+                    for position in active_positions.iter() {
+                        let liquidity_percentage =
+                            position.liquidity * ONE_MILLION / total_active_liquidity;
+                        let earned = assignable_reward_amount * liquidity_percentage / ONE_MILLION;
+                        let distributed = reward
+                            .distributed
+                            .entry(position.owner)
+                            .or_insert_with(|| U256::ZERO);
+                        *distributed += earned;
                     }
                 }
             }
@@ -301,89 +330,75 @@ impl ConcentratedLiquidityUpdatesProcessor {
             .map_err(ProcessUpdateError::ConsolidateRewards)?;
 
         match update.payload {
-            ConcentratedPoolUpdatePayload::Position {
-                id,
+            ConcentratedPoolUpdatePayload::Liquidity {
+                position_id,
                 owner,
                 lower_tick,
                 upper_tick,
                 direct,
                 delta,
             } => {
-                self.process_position_update(id, owner, lower_tick, upper_tick, direct, delta)
-                    .map_err(ProcessUpdateError::PositionUpdate)?;
+                self.process_liquidity_update(
+                    position_id,
+                    owner,
+                    lower_tick,
+                    upper_tick,
+                    direct,
+                    delta,
+                )
+                .map_err(ProcessUpdateError::LiquidityUpdate)?;
             }
-            ConcentratedPoolUpdatePayload::Tick(new_tick) => {
-                self.process_tick_update(new_tick);
+            ConcentratedPoolUpdatePayload::Transfer { position_id, to } => {
+                // here we don't throw if we don't find the position as it might have been blacklisted
+                // for example
+                if let Entry::Occupied(entry) = self.positions_by_id.entry(position_id) {
+                    entry.into_mut().owner = to;
+                }
             }
+            ConcentratedPoolUpdatePayload::Tick(new_tick) => self.current_pool_tick = new_tick,
         };
 
         Ok(())
     }
 
-    fn process_tick_update(&mut self, new_tick: I256) {
-        for position in self.positions_by_id.values_mut() {
-            let active_pre_update = position.is_active(self.current_pool_tick);
-            let active_post_update = position.is_active(new_tick);
-
-            if active_pre_update && !active_post_update {
-                self.total_active_liquidity -= position.liquidity;
-            } else if !active_pre_update && active_post_update {
-                self.total_active_liquidity += position.liquidity;
-            }
-        }
-
-        self.current_pool_tick = new_tick;
-    }
-
-    fn process_position_update(
+    fn process_liquidity_update(
         &mut self,
-        id: Bytes,
+        position_id: Bytes,
         owner: Address,
         lower_tick: I256,
         upper_tick: I256,
         direct: bool,
         delta: I256,
-    ) -> Result<(), ProcessPositionUpdateError> {
-        if let Some(position) = self.positions_by_id.get_mut(&id) {
+    ) -> Result<(), ProcessLiquidityUpdateError> {
+        if let Some(position) = self.positions_by_id.get_mut(&position_id) {
             let absolute_delta: U256 = delta
                 .abs()
                 .try_into()
-                .map_err(|err| ProcessPositionUpdateError::InvalidDelta(delta, err))?;
+                .map_err(|err| ProcessLiquidityUpdateError::InvalidDelta(delta, err))?;
             if delta.is_negative() {
                 position.liquidity = position
                     .liquidity
                     .checked_sub(absolute_delta)
-                    .ok_or(ProcessPositionUpdateError::BurnMoreThanAllowed)?;
+                    .ok_or(ProcessLiquidityUpdateError::BurnMoreThanAllowed)?;
             } else {
                 position.liquidity += absolute_delta;
-            }
-
-            if position.is_active(self.current_pool_tick) {
-                if delta.is_negative() {
-                    self.total_active_liquidity -= absolute_delta;
-                } else {
-                    self.total_active_liquidity += absolute_delta;
-                }
             }
         } else {
             let resolved_delta: U256 = delta
                 .try_into()
-                .map_err(ProcessPositionUpdateError::NegativeBurn)?;
+                .map_err(ProcessLiquidityUpdateError::NegativeBurn)?;
 
-            let position = ConcentratedPosition {
-                id: id.clone(),
-                owner,
-                liquidity: resolved_delta,
-                direct,
-                lower_tick,
-                upper_tick,
-            };
-
-            if position.is_active(self.current_pool_tick) {
-                self.total_active_liquidity += resolved_delta;
-            }
-
-            self.positions_by_id.insert(id, position);
+            self.positions_by_id.insert(
+                position_id.clone(),
+                ConcentratedPosition {
+                    id: position_id,
+                    owner,
+                    liquidity: resolved_delta,
+                    direct,
+                    lower_tick,
+                    upper_tick,
+                },
+            );
         }
 
         Ok(())
@@ -561,8 +576,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -640,8 +655,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -721,8 +736,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -737,8 +752,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -826,8 +841,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -842,8 +857,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -946,8 +961,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -962,8 +977,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1088,8 +1103,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1104,8 +1119,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1222,8 +1237,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1238,8 +1253,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1356,8 +1371,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1372,8 +1387,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1483,8 +1498,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1499,8 +1514,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1619,8 +1634,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1635,8 +1650,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1739,8 +1754,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1755,8 +1770,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1859,8 +1874,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1875,8 +1890,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -1985,8 +2000,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2001,8 +2016,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2114,8 +2129,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2130,8 +2145,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2270,8 +2285,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2286,8 +2301,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2448,8 +2463,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2464,8 +2479,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2604,8 +2619,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2620,8 +2635,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2782,8 +2797,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2798,8 +2813,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2935,8 +2950,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -2951,8 +2966,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -3087,8 +3102,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -3103,8 +3118,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -3243,8 +3258,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: Bytes::new(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,
@@ -3259,8 +3274,8 @@ mod test {
         updater
             .process_update(PoolUpdate {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
+                payload: ConcentratedPoolUpdatePayload::Liquidity {
+                    position_id: "0x02".parse().unwrap(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     lower_tick: I256::MINUS_ONE,

@@ -49,7 +49,7 @@ struct PoolTickAtBlockQuery {
     pool: Option<PoolTickAtBlock>,
 }
 
-// initial campaign positions unrestricted query struct
+// initial campaign positions query struct
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
@@ -65,7 +65,7 @@ struct InitialCampaignPosition {
 }
 
 #[derive(QueryVariables, Debug)]
-struct UnrestrictedInitialCampaignPositionsVariables {
+struct InitialCampaignPositionsVariables {
     block: i32,
     page_size: i32,
     pool: String,
@@ -77,9 +77,9 @@ struct UnrestrictedInitialCampaignPositionsVariables {
 #[cynic(
     schema = "concentrated-liquidity-amm-subgraph",
     graphql_type = "Query",
-    variables = "UnrestrictedInitialCampaignPositionsVariables"
+    variables = "InitialCampaignPositionsVariables"
 )]
-struct UnrestrictedInitialCampaignPositionsQuery {
+struct InitialCampaignPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
@@ -95,84 +95,14 @@ struct UnrestrictedInitialCampaignPositionsQuery {
     positions: Vec<InitialCampaignPosition>,
 }
 
-// initial campaign positions with whitelist query struct
-
-#[derive(QueryVariables, Debug)]
-struct WhitelistedInitialCampaignPositionsVariables {
-    block: i32,
-    page_size: i32,
-    pool: String,
-    last_id: Option<SerdeBytes>,
-    liquidity_gt: Option<SerdeU256>,
-    whitelist: Option<Vec<SerdeAddress>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Query",
-    variables = "WhitelistedInitialCampaignPositionsVariables"
-)]
-struct WhitelistedInitialCampaignPositionsQuery {
-    #[arguments(
-        block: { number: $block },
-        first: $page_size,
-        where: {
-            pool: $pool,
-            id_gt: $last_id,
-            liquidity_gt: $liquidity_gt,
-            // FIXME: for now direct positions are ignored, address this once direct
-            // positions are supported
-            direct: false,
-            owner_in: $whitelist
-        }
-    )]
-    positions: Vec<InitialCampaignPosition>,
-}
-
-// initial campaign positions with blacklist query struct
-
-#[derive(QueryVariables, Debug)]
-struct BlacklistedInitialCampaignPositionsVariables {
-    block: i32,
-    page_size: i32,
-    pool: String,
-    last_id: Option<SerdeBytes>,
-    liquidity_gt: Option<SerdeU256>,
-    blacklist: Option<Vec<SerdeAddress>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Query",
-    variables = "BlacklistedInitialCampaignPositionsVariables"
-)]
-struct BlacklistedInitialCampaignPositionsQuery {
-    #[arguments(
-        block: { number: $block },
-        first: $page_size,
-        where: {
-            pool: $pool,
-            id_gt: $last_id,
-            liquidity_gt: $liquidity_gt,
-            // FIXME: for now direct positions are ignored, address this once direct
-            // positions are supported
-            direct: false,
-            owner_not_in: $blacklist
-        }
-    )]
-    positions: Vec<InitialCampaignPosition>,
-}
-
-// unrestricted pool updates in range query struct
+// pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "concentrated-liquidity-amm-subgraph",
     graphql_type = "Position"
 )]
-struct PoolEventPosition {
+struct LiquidityChangeEventPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
     direct: bool,
@@ -189,7 +119,29 @@ struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
     delta: SerdeI256,
-    position: PoolEventPosition,
+    position: LiquidityChangeEventPosition,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "concentrated-liquidity-amm-subgraph",
+    graphql_type = "Position"
+)]
+struct LiquidityTransferEventPosition {
+    id: SerdeBytes,
+    direct: bool,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "concentrated-liquidity-amm-subgraph",
+    graphql_type = "LiquidityTransfer"
+)]
+struct LiquidityTransfer {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    position: LiquidityTransferEventPosition,
+    to: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -204,12 +156,13 @@ struct TickMovingSwap {
 }
 
 #[derive(QueryVariables, Debug)]
-struct UnrestrictedPoolEventsInRangeVariables {
+struct PoolEventsInRangeVariables {
     from: Option<SerdeU256>,
     to: Option<SerdeU256>,
     page_size: i32,
     pool: String,
-    last_liquidity_update_id: Option<SerdeBytes>,
+    last_liquidity_change_id: Option<SerdeBytes>,
+    last_liquidity_transfer_id: Option<SerdeBytes>,
     last_tick_update_id: Option<SerdeBytes>,
 }
 
@@ -217,13 +170,13 @@ struct UnrestrictedPoolEventsInRangeVariables {
 #[cynic(
     schema = "concentrated-liquidity-amm-subgraph",
     graphql_type = "Query",
-    variables = "UnrestrictedPoolEventsInRangeVariables"
+    variables = "PoolEventsInRangeVariables"
 )]
-struct UnrestrictedPoolEventsInRangeQuery {
+struct PoolEventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_liquidity_update_id,
+            id_gt: $last_liquidity_change_id,
             position_: { pool: $pool },
             timestamp_gt: $from,
             timestamp_lte: $to
@@ -233,87 +186,13 @@ struct UnrestrictedPoolEventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_tick_update_id,
-            pool: $pool,
+            id_gt: $last_liquidity_transfer_id,
+            position_: { pool: $pool },
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    tick_moving_swaps: Vec<TickMovingSwap>,
-}
-
-// whitelisted pool updates in range query struct
-
-#[derive(QueryVariables, Debug)]
-struct WhitelistedPoolEventsInRangeVariables {
-    from: Option<SerdeU256>,
-    to: Option<SerdeU256>,
-    page_size: i32,
-    pool: String,
-    last_liquidity_update_id: Option<SerdeBytes>,
-    last_tick_update_id: Option<SerdeBytes>,
-    whitelist: Option<Vec<SerdeAddress>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Query",
-    variables = "WhitelistedPoolEventsInRangeVariables"
-)]
-struct WhitelistedPoolEventsInRangeQuery {
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_liquidity_update_id,
-            position_: { pool: $pool, owner_in: $whitelist },
-            timestamp_gt: $from,
-            timestamp_lte: $to,
-        }
-    )]
-    liquidity_changes: Vec<LiquidityChange>,
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_tick_update_id,
-            pool: $pool,
-            timestamp_gt: $from,
-            timestamp_lte: $to,
-        }
-    )]
-    tick_moving_swaps: Vec<TickMovingSwap>,
-}
-
-// blacklisted pool updates in range query struct
-
-#[derive(QueryVariables, Debug)]
-struct BlacklistedPoolEventsInRangeVariables {
-    from: Option<SerdeU256>,
-    to: Option<SerdeU256>,
-    page_size: i32,
-    pool: String,
-    last_liquidity_update_id: Option<SerdeBytes>,
-    last_tick_update_id: Option<SerdeBytes>,
-    blacklist: Option<Vec<SerdeAddress>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Query",
-    variables = "BlacklistedPoolEventsInRangeVariables"
-)]
-struct BlacklistedPoolEventsInRangeQuery {
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_liquidity_update_id,
-            position_: { pool: $pool, owner_not_in: $blacklist },
-            timestamp_gt: $from,
-            timestamp_lte: $to,
-        }
-    )]
-    liquidity_changes: Vec<LiquidityChange>,
+    liquidity_transfers: Vec<LiquidityTransfer>,
     #[arguments(
         first: $page_size,
         where: {
@@ -377,71 +256,25 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         &self,
         block_number: i64,
         pool_address: Address,
-        whitelist: Option<&'a Vec<Address>>,
-        blacklist: Option<&'a Vec<Address>>,
     ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
         let mut last_id = Bytes::new();
 
-        let whitelist: Option<Vec<SerdeAddress>> = whitelist.map(|whitelist| {
-            whitelist
-                .iter()
-                .map(|address| SerdeAddress(*address))
-                .collect()
-        });
-        let blacklist: Option<Vec<SerdeAddress>> = blacklist.map(|blacklist| {
-            blacklist
-                .iter()
-                .map(|address| SerdeAddress(*address))
-                .collect()
-        });
-
         let mut positions = vec![];
         loop {
-            let initial_positions = if let Some(ref whitelist) = whitelist {
-                self.client
-                    .query(WhitelistedInitialCampaignPositionsQuery::build(
-                        WhitelistedInitialCampaignPositionsVariables {
-                            block: block_number as i32,
-                            page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool_address.encode_hex_with_prefix(),
-                            last_id: Some(last_id.into()),
-                            liquidity_gt: Some(U256::ZERO.into()),
-                            whitelist: Some(whitelist.clone()),
-                        },
-                    ))
-                    .await
-                    .map_err(FetchInitialCampaignPositionsError::Query)?
-                    .positions
-            } else if let Some(ref blacklist) = blacklist {
-                self.client
-                    .query(BlacklistedInitialCampaignPositionsQuery::build(
-                        BlacklistedInitialCampaignPositionsVariables {
-                            block: block_number as i32,
-                            page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool_address.encode_hex_with_prefix(),
-                            last_id: Some(last_id.into()),
-                            liquidity_gt: Some(U256::ZERO.into()),
-                            blacklist: Some(blacklist.clone()),
-                        },
-                    ))
-                    .await
-                    .map_err(FetchInitialCampaignPositionsError::Query)?
-                    .positions
-            } else {
-                self.client
-                    .query(UnrestrictedInitialCampaignPositionsQuery::build(
-                        UnrestrictedInitialCampaignPositionsVariables {
-                            block: block_number as i32,
-                            page_size: SUBGRAPH_PAGE_SIZE,
-                            pool: pool_address.encode_hex_with_prefix(),
-                            last_id: Some(last_id.into()),
-                            liquidity_gt: Some(U256::ZERO.into()),
-                        },
-                    ))
-                    .await
-                    .map_err(FetchInitialCampaignPositionsError::Query)?
-                    .positions
-            };
+            let initial_positions = self
+                .client
+                .query(InitialCampaignPositionsQuery::build(
+                    InitialCampaignPositionsVariables {
+                        block: block_number as i32,
+                        page_size: SUBGRAPH_PAGE_SIZE,
+                        pool: pool_address.encode_hex_with_prefix(),
+                        last_id: Some(last_id.into()),
+                        liquidity_gt: Some(U256::ZERO.into()),
+                    },
+                ))
+                .await
+                .map_err(FetchInitialCampaignPositionsError::Query)?
+                .positions;
 
             last_id = if initial_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
                 Bytes::new()
@@ -473,123 +306,89 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        whitelist: Option<Vec<Address>>,
-        blacklist: Option<Vec<Address>>,
     ) -> Result<Vec<PoolUpdate<ConcentratedPoolUpdatePayload>>, FetchPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
         }
 
-        let page_size = SUBGRAPH_PAGE_SIZE / 2;
+        let page_size = SUBGRAPH_PAGE_SIZE / 3;
 
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
-        let whitelist: Option<Vec<SerdeAddress>> =
-            whitelist.map(|whitelist| whitelist.into_iter().map(SerdeAddress).collect());
-        let blacklist: Option<Vec<SerdeAddress>> =
-            blacklist.map(|blacklist| blacklist.into_iter().map(SerdeAddress).collect());
 
+        let mut last_liquidity_transfer_id = Bytes::new();
+        let mut last_liquidity_change_id = Bytes::new();
         let mut last_tick_update_id = Bytes::new();
-        let mut last_liquidity_update_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
-            let mut tick_updates_in_range = vec![];
-            let mut liquidity_updates_in_range = vec![];
+            let response = self
+                .client
+                .query(PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
+                    from,
+                    to,
+                    page_size,
+                    pool: pool_address.encode_hex_with_prefix(),
+                    last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
+                    last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
+                    last_tick_update_id: Some(last_tick_update_id.clone().into()),
+                }))
+                .await
+                .map_err(FetchPoolUpdatesInRangeError::Query)?;
 
-            if let Some(ref whitelist) = whitelist {
-                let response = self
-                    .client
-                    .query(WhitelistedPoolEventsInRangeQuery::build(
-                        WhitelistedPoolEventsInRangeVariables {
-                            from,
-                            to,
-                            page_size,
-                            pool: pool_address.encode_hex_with_prefix(),
-                            last_liquidity_update_id: Some(last_liquidity_update_id.clone().into()),
-                            last_tick_update_id: Some(last_tick_update_id.clone().into()),
-                            whitelist: Some(whitelist.clone()),
-                        },
-                    ))
-                    .await
-                    .map_err(FetchPoolUpdatesInRangeError::Query)?;
-                tick_updates_in_range.extend(response.tick_moving_swaps.into_iter());
-                liquidity_updates_in_range.extend(response.liquidity_changes.into_iter());
-            } else if let Some(ref blacklist) = blacklist {
-                let response = self
-                    .client
-                    .query(BlacklistedPoolEventsInRangeQuery::build(
-                        BlacklistedPoolEventsInRangeVariables {
-                            from,
-                            to,
-                            page_size,
-                            pool: pool_address.encode_hex_with_prefix(),
-                            last_liquidity_update_id: Some(last_liquidity_update_id.clone().into()),
-                            last_tick_update_id: Some(last_tick_update_id.clone().into()),
-                            blacklist: Some(blacklist.clone()),
-                        },
-                    ))
-                    .await
-                    .map_err(FetchPoolUpdatesInRangeError::Query)?;
-                tick_updates_in_range.extend(response.tick_moving_swaps.into_iter());
-                liquidity_updates_in_range.extend(response.liquidity_changes.into_iter());
-            } else {
-                let response = self
-                    .client
-                    .query(UnrestrictedPoolEventsInRangeQuery::build(
-                        UnrestrictedPoolEventsInRangeVariables {
-                            from,
-                            to,
-                            page_size,
-                            pool: pool_address.encode_hex_with_prefix(),
-                            last_liquidity_update_id: Some(last_liquidity_update_id.clone().into()),
-                            last_tick_update_id: Some(last_tick_update_id.clone().into()),
-                        },
-                    ))
-                    .await
-                    .map_err(FetchPoolUpdatesInRangeError::Query)?;
-                tick_updates_in_range.extend(response.tick_moving_swaps.into_iter());
-                liquidity_updates_in_range.extend(response.liquidity_changes.into_iter());
-            };
-
-            if let Some(last) = tick_updates_in_range.last() {
+            if let Some(last) = response.liquidity_changes.last() {
+                last_liquidity_change_id = last.id.0.clone();
+            }
+            if let Some(last) = response.liquidity_transfers.last() {
+                last_liquidity_transfer_id = last.id.0.clone();
+            }
+            if let Some(last) = response.tick_moving_swaps.last() {
                 last_tick_update_id = last.id.0.clone();
             }
-            if let Some(last) = liquidity_updates_in_range.last() {
-                last_liquidity_update_id = last.id.0.clone();
-            }
 
-            let should_break = tick_updates_in_range.len() < page_size as usize
-                && liquidity_updates_in_range.len() < page_size as usize;
+            let should_break = response.liquidity_changes.len() < page_size as usize
+                && response.liquidity_transfers.len() < page_size as usize
+                && response.tick_moving_swaps.len() < page_size as usize;
 
-            for tick_update in tick_updates_in_range.into_iter() {
-                updates.push(SortablePoolUpdate {
-                    id: tick_update.id.0,
-                    timestamp: u256_to_naive_date_time(tick_update.timestamp.0)
-                        .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                    payload: ConcentratedPoolUpdatePayload::Tick(tick_update.new_tick.0),
-                });
-            }
-
-            for liquidity_update in liquidity_updates_in_range.into_iter() {
-                let timestamp: NaiveDateTime =
-                    u256_to_naive_date_time(liquidity_update.timestamp.0)
-                        .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?;
-
-                if !liquidity_update.position.direct {
+            for liquidity_change in response.liquidity_changes.into_iter() {
+                if !liquidity_change.position.direct {
                     updates.push(SortablePoolUpdate {
-                        id: liquidity_update.id.0,
-                        timestamp,
-                        payload: ConcentratedPoolUpdatePayload::Position {
-                            id: liquidity_update.position.id.0,
-                            owner: liquidity_update.position.owner.0,
-                            lower_tick: liquidity_update.position.lower_tick.0,
-                            upper_tick: liquidity_update.position.upper_tick.0,
+                        id: liquidity_change.id.0,
+                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)
+                            .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
+                        payload: ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: liquidity_change.position.id.0,
+                            owner: liquidity_change.position.owner.0,
+                            lower_tick: liquidity_change.position.lower_tick.0,
+                            upper_tick: liquidity_change.position.upper_tick.0,
                             direct: false,
-                            delta: liquidity_update.delta.0,
+                            delta: liquidity_change.delta.0,
                         },
                     });
                 }
+            }
+
+            for liquidity_transfer in response.liquidity_transfers.into_iter() {
+                if !liquidity_transfer.position.direct {
+                    updates.push(SortablePoolUpdate {
+                        id: liquidity_transfer.id.0,
+                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)
+                            .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
+                        payload: ConcentratedPoolUpdatePayload::Transfer {
+                            position_id: liquidity_transfer.position.id.0,
+                            to: liquidity_transfer.to.0,
+                        },
+                    });
+                }
+            }
+
+            for tick_moving_swap in response.tick_moving_swaps.into_iter() {
+                updates.push(SortablePoolUpdate {
+                    id: tick_moving_swap.id.0,
+                    timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)
+                        .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
+                    payload: ConcentratedPoolUpdatePayload::Tick(tick_moving_swap.new_tick.0),
+                });
             }
 
             if should_break {
@@ -653,6 +452,17 @@ mod test {
                                 }
                             },
                         ],
+                        "liquidityTransfers": [
+                            {
+                                "id": "0x03",
+                                "timestamp": "1728016367",
+                                "to": "0x0000000000000000000000000000000000000090",
+                                "position": {
+                                    "id": "0x01",
+                                    "direct": false,
+                                }
+                            },
+                        ],
                         "tickMovingSwaps": [
                             {
                                 "id": "0x02",
@@ -682,18 +492,16 @@ mod test {
             Address::ZERO,
             Utc::now().naive_utc(),
             Utc::now().naive_utc(),
-            None,
-            None,
         )
         .await
         .unwrap();
 
-        assert_eq!(updates.len(), 4);
+        assert_eq!(updates.len(), 5);
 
         let mut updates = updates.into_iter();
         assert!(matches!(
             updates.next().unwrap().payload,
-            ConcentratedPoolUpdatePayload::Position { id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ } if id == "0x01".parse::<Bytes>().unwrap()
+            ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ } if id == "0x01".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
@@ -701,7 +509,12 @@ mod test {
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            ConcentratedPoolUpdatePayload::Position { id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ } if id == "0x02".parse::<Bytes>().unwrap()
+            ConcentratedPoolUpdatePayload::Transfer { position_id, to } 
+                if position_id == "0x01".parse::<Bytes>().unwrap() && to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
+        ));
+        assert!(matches!(
+            updates.next().unwrap().payload,
+            ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ } if id == "0x02".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
@@ -727,163 +540,45 @@ mod test {
 
     #[test]
     fn test_initial_campaign_positions_query() {
-        let operation = UnrestrictedInitialCampaignPositionsQuery::build(
-            UnrestrictedInitialCampaignPositionsVariables {
-                pool: "0x0000000000000000000000000000000000000001".into(),
-                block: 123,
-                page_size: 10,
-                last_id: Some(SerdeBytes(
-                    "0x0000000000000000000000000000000000000000000000000000000000000000"
-                        .parse::<Bytes>()
-                        .unwrap(),
-                )),
-                liquidity_gt: Some(U256::ZERO.into()),
-            },
-        );
+        let operation = InitialCampaignPositionsQuery::build(InitialCampaignPositionsVariables {
+            pool: "0x0000000000000000000000000000000000000001".into(),
+            block: 123,
+            page_size: 10,
+            last_id: Some(SerdeBytes(
+                "0x0000000000000000000000000000000000000000000000000000000000000000"
+                    .parse::<Bytes>()
+                    .unwrap(),
+            )),
+            liquidity_gt: Some(U256::ZERO.into()),
+        });
         assert_eq!(
             operation.query,
-            "query UnrestrictedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block}, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false}) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n  }\n}\n"
+            "query InitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block}, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false}) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
             "{\"block\":123,\"pageSize\":10,\"pool\":\"0x0000000000000000000000000000000000000001\",\"liquidityGt\":\"0\",\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
         );
-
-        let operation = WhitelistedInitialCampaignPositionsQuery::build(
-            WhitelistedInitialCampaignPositionsVariables {
-                pool: "0x0000000000000000000000000000000000000001".into(),
-                block: 123,
-                page_size: 10,
-                last_id: Some(SerdeBytes(
-                    "0x0000000000000000000000000000000000000000000000000000000000000000"
-                        .parse::<Bytes>()
-                        .unwrap(),
-                )),
-                liquidity_gt: Some(U256::ZERO.into()),
-                whitelist: Some(vec![SerdeAddress(
-                    "0x0000000000000000000000000000000000000002"
-                        .parse::<Address>()
-                        .unwrap(),
-                )]),
-            },
-        );
-        assert_eq!(
-            operation.query,
-            "query WhitelistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $whitelist: [Bytes!]) {\n  positions(block: {number: $block}, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_in: $whitelist}) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"block\":123,\"pageSize\":10,\"pool\":\"0x0000000000000000000000000000000000000001\",\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"liquidityGt\":\"0\",\"whitelist\":[\"0x0000000000000000000000000000000000000002\"]}"
-        );
-
-        let operation = BlacklistedInitialCampaignPositionsQuery::build(
-            BlacklistedInitialCampaignPositionsVariables {
-                pool: "0x0000000000000000000000000000000000000042".into(),
-                block: 123,
-                page_size: 10,
-                last_id: Some(SerdeBytes(
-                    "0x0000000000000000000000000000000000000000000000000000000000000000"
-                        .parse::<Bytes>()
-                        .unwrap(),
-                )),
-                liquidity_gt: Some(U256::ZERO.into()),
-                blacklist: Some(vec![SerdeAddress(
-                    "0x0000000000000000000000000000000000000003"
-                        .parse::<Address>()
-                        .unwrap(),
-                )]),
-            },
-        );
-        assert_eq!(
-            operation.query,
-            "query BlacklistedInitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $lastId: Bytes, $liquidityGt: BigInt, $blacklist: [Bytes!]) {\n  positions(block: {number: $block}, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false, owner_not_in: $blacklist}) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"block\":123,\"pageSize\":10,\"pool\":\"0x0000000000000000000000000000000000000042\",\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"liquidityGt\":\"0\",\"blacklist\":[\"0x0000000000000000000000000000000000000003\"]}"
-        );
     }
 
     #[test]
     fn test_pool_updates_in_range_query() {
-        let operation =
-            UnrestrictedPoolEventsInRangeQuery::build(UnrestrictedPoolEventsInRangeVariables {
-                pool: "0x0000000000000000000000000000000000000001".into(),
-                from: Some(SerdeU256("123".parse::<U256>().unwrap())),
-                to: Some(SerdeU256("125".parse::<U256>().unwrap())),
-                page_size: 10,
-                last_liquidity_update_id: Some(SerdeBytes(Bytes::new())),
-                last_tick_update_id: Some(SerdeBytes(Bytes::new())),
-            });
+        let operation = PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
+            pool: "0x0000000000000000000000000000000000000001".into(),
+            from: Some(SerdeU256("123".parse::<U256>().unwrap())),
+            to: Some(SerdeU256("125".parse::<U256>().unwrap())),
+            page_size: 10,
+            last_liquidity_change_id: Some(SerdeBytes(Bytes::new())),
+            last_liquidity_transfer_id: Some(SerdeBytes(Bytes::new())),
+            last_tick_update_id: Some(SerdeBytes(Bytes::new())),
+        });
         assert_eq!(
             operation.query,
-            "query UnrestrictedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
+            "query PoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityChangeId: Bytes, $lastLiquidityTransferId: Bytes, $lastTickUpdateId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityChangeId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  liquidityTransfers(first: $pageSize, where: {id_gt: $lastLiquidityTransferId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    position {\n      id\n      direct\n    }\n    to\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
-            "{\"from\":\"123\",\"to\":\"125\",\"pageSize\":10,\"pool\":\"0x0000000000000000000000000000000000000001\",\"lastLiquidityUpdateId\":\"0x\",\"lastTickUpdateId\":\"0x\"}"
-        );
-
-        let operation =
-            WhitelistedPoolEventsInRangeQuery::build(WhitelistedPoolEventsInRangeVariables {
-                pool: "0x0000000000000000000000000000000000000002".into(),
-                from: Some(SerdeU256("223".parse::<U256>().unwrap())),
-                to: Some(SerdeU256("225".parse::<U256>().unwrap())),
-                page_size: 12,
-                last_liquidity_update_id: Some(SerdeBytes(
-                    "0x0000000000000000000000000000000000000000000000000000000000000031"
-                        .parse::<Bytes>()
-                        .unwrap(),
-                )),
-                last_tick_update_id: Some(SerdeBytes(
-                    "0x1200000000000000000000000000000000000000000000000000000000000031"
-                        .parse::<Bytes>()
-                        .unwrap(),
-                )),
-                whitelist: Some(vec![SerdeAddress(
-                    "0x0000000000000000000000000000000000000091"
-                        .parse::<Address>()
-                        .unwrap(),
-                )]),
-            });
-        assert_eq!(
-            operation.query,
-            "query WhitelistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes, $whitelist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool, owner_in: $whitelist}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"from\":\"223\",\"to\":\"225\",\"pageSize\":12,\"pool\":\"0x0000000000000000000000000000000000000002\",\"lastLiquidityUpdateId\":\"0x0000000000000000000000000000000000000000000000000000000000000031\",\"lastTickUpdateId\":\"0x1200000000000000000000000000000000000000000000000000000000000031\",\"whitelist\":[\"0x0000000000000000000000000000000000000091\"]}"
-        );
-
-        let operation =
-            BlacklistedPoolEventsInRangeQuery::build(BlacklistedPoolEventsInRangeVariables {
-                pool: "0x0000000000000000000000000000000000000003".into(),
-                from: Some(SerdeU256("253".parse::<U256>().unwrap())),
-                to: Some(SerdeU256("275".parse::<U256>().unwrap())),
-                page_size: 17,
-                last_liquidity_update_id: Some(SerdeBytes(
-                    "0x0000000000000000000000000000000000000000000000000000000000000972"
-                        .parse::<Bytes>()
-                        .unwrap(),
-                )),
-                last_tick_update_id: Some(SerdeBytes(
-                    "0x1251000000000000000000000000000000000000000000000000000000000031"
-                        .parse::<Bytes>()
-                        .unwrap(),
-                )),
-                blacklist: Some(vec![SerdeAddress(
-                    "0x0000000000000000000000000000000000000191"
-                        .parse::<Address>()
-                        .unwrap(),
-                )]),
-            });
-        assert_eq!(
-            operation.query,
-            "query BlacklistedPoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityUpdateId: Bytes, $lastTickUpdateId: Bytes, $blacklist: [Bytes!]) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityUpdateId, position_: {pool: $pool, owner_not_in: $blacklist}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"from\":\"253\",\"to\":\"275\",\"pageSize\":17,\"pool\":\"0x0000000000000000000000000000000000000003\",\"lastLiquidityUpdateId\":\"0x0000000000000000000000000000000000000000000000000000000000000972\",\"lastTickUpdateId\":\"0x1251000000000000000000000000000000000000000000000000000000000031\",\"blacklist\":[\"0x0000000000000000000000000000000000000191\"]}"
+            "{\"from\":\"123\",\"to\":\"125\",\"pageSize\":10,\"pool\":\"0x0000000000000000000000000000000000000001\",\"lastLiquidityChangeId\":\"0x\",\"lastLiquidityTransferId\":\"0x\",\"lastTickUpdateId\":\"0x\"}"
         );
     }
 }

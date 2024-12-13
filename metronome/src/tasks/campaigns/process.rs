@@ -239,35 +239,13 @@ pub async fn fetch_campaign_positions_at_block(
         AmmLiquidity::Concentrated => amm_subgraph_clients
             .try_get_concentrated_liquidity(campaign.pool.dex.clone(), campaign.pool.amm)
             .map_err(FetchInitialCampaignPositionsError::NoSubgraphClient)?
-            .fetch_initial_campaign_positions(
-                block_number,
-                campaign.pool.address,
-                campaign
-                    .specification
-                    .as_ref()
-                    .and_then(|spec| spec.whitelist.as_ref()),
-                campaign
-                    .specification
-                    .as_ref()
-                    .and_then(|spec| spec.blacklist.as_ref()),
-            )
+            .fetch_initial_campaign_positions(block_number, campaign.pool.address)
             .await
             .map_err(FetchInitialCampaignPositionsError::Fetch),
         AmmLiquidity::FullRange => amm_subgraph_clients
             .try_get_full_range_liquidity(campaign.pool.dex.clone(), campaign.pool.amm)
             .map_err(FetchInitialCampaignPositionsError::NoSubgraphClient)?
-            .fetch_initial_campaign_positions(
-                block_number,
-                campaign.pool.address,
-                campaign
-                    .specification
-                    .as_ref()
-                    .and_then(|spec| spec.whitelist.as_ref()),
-                campaign
-                    .specification
-                    .as_ref()
-                    .and_then(|spec| spec.blacklist.as_ref()),
-            )
+            .fetch_initial_campaign_positions(block_number, campaign.pool.address)
             .await
             .map_err(FetchInitialCampaignPositionsError::Fetch),
     }
@@ -313,14 +291,6 @@ pub async fn fetch_and_process_campaign_updates_in_range(
     let dex = campaign.pool.dex.clone();
     let amm = campaign.pool.amm;
     let pool_address = campaign.pool.address;
-    let whitelist = campaign
-        .specification
-        .as_ref()
-        .and_then(|spec| spec.whitelist.clone());
-    let blacklist = campaign
-        .specification
-        .as_ref()
-        .and_then(|spec| spec.blacklist.clone());
 
     match campaign.pool.amm.liquidity_type() {
         AmmLiquidity::Concentrated => {
@@ -337,7 +307,7 @@ pub async fn fetch_and_process_campaign_updates_in_range(
             let updates = amm_subgraph_clients
                 .try_get_concentrated_liquidity(dex, amm)
                 .map_err(FetchAndProcessCampaignUpdatesInRangeError::NoSubgraphClient)?
-                .fetch_pool_updates_in_range(pool_address, from, to, whitelist, blacklist)
+                .fetch_pool_updates_in_range(pool_address, from, to)
                 .await
                 .map_err(FetchAndProcessCampaignUpdatesInRangeError::Fetch)?;
 
@@ -365,7 +335,7 @@ pub async fn fetch_and_process_campaign_updates_in_range(
             let updates = amm_subgraph_clients
                 .try_get_full_range_liquidity(dex.clone(), amm)
                 .map_err(FetchAndProcessCampaignUpdatesInRangeError::NoSubgraphClient)?
-                .fetch_pool_updates_in_range(pool_address, from, to, whitelist, blacklist)
+                .fetch_pool_updates_in_range(pool_address, from, to)
                 .await
                 .map_err(FetchAndProcessCampaignUpdatesInRangeError::Fetch)?;
 

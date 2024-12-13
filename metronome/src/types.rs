@@ -100,21 +100,24 @@ pub type MetromUpdaterProvider = FillProvider<
 >;
 
 pub enum ConcentratedPoolUpdatePayload {
-    Position {
-        id: Bytes,
+    Liquidity {
+        position_id: Bytes,
         owner: Address,
         lower_tick: I256,
         upper_tick: I256,
         direct: bool,
         delta: I256,
     },
+    Transfer {
+        position_id: Bytes,
+        to: Address,
+    },
     Tick(I256),
 }
 
-pub struct FullRangePoolPositionUpdatePayload {
-    pub id: Bytes,
-    pub owner: Address,
-    pub delta: I256,
+pub enum FullRangePoolUpdatePayload {
+    Liquidity { owner: Address, delta: I256 },
+    Transfer { from: Address, to: Address },
 }
 
 pub struct PoolUpdate<P> {

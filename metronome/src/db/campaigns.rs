@@ -633,7 +633,10 @@ impl Db {
                         id
                     )
                     DO UPDATE
-                    SET liquidity = EXCLUDED.liquidity",
+                    SET
+                        liquidity = EXCLUDED.liquidity,
+                        owner = EXCLUDED.owner
+                    ",
                     &[
                         &chain_id,
                         &updated_campaign.id,
