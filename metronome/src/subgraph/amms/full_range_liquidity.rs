@@ -1,6 +1,6 @@
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, Bytes, U256},
+    primitives::{Address, Bytes, I256, U256},
 };
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
@@ -16,8 +16,11 @@ use metrom_commons::{
 
 use crate::{
     db::campaigns::Position,
-    subgraph::{FetchInitialCampaignPositionsError, FetchPoolUpdatesInRangeError},
-    types::{FullRangePoolUpdatePayload, PoolUpdate},
+    subgraph::{
+        AmmSubgraph, FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
+        FetchPoolUpdatesInRangeError,
+    },
+    types::{FullRangePoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
 use super::super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
@@ -161,9 +164,20 @@ impl FullRangeLiquidityAmmSubgraphClient {
             client: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
         })
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    pub async fn fetch_initial_campaign_positions<'a>(
+#[async_trait::async_trait]
+impl AmmSubgraph for FullRangeLiquidityAmmSubgraphClient {
+    async fn fetch_pool_tick_at_block(
+        &self,
+        _block_number: i64,
+        _pool_address: Address,
+    ) -> Result<Option<I256>, FetchPoolTickAtBlockError> {
+        // no tick for full range pools
+        Ok(None)
+    }
+
+    async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
         pool_address: Address,
@@ -212,12 +226,12 @@ impl FullRangeLiquidityAmmSubgraphClient {
         Ok(positions)
     }
 
-    pub async fn fetch_pool_updates_in_range(
+    async fn fetch_pool_updates_in_range(
         &self,
         pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<PoolUpdate<FullRangePoolUpdatePayload>>, FetchPoolUpdatesInRangeError> {
+    ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
         }
@@ -292,7 +306,7 @@ impl FullRangeLiquidityAmmSubgraphClient {
             .into_iter()
             .map(|update| PoolUpdate {
                 timestamp: update.timestamp,
-                payload: update.payload,
+                payload: PoolUpdatePayload::FullRange(update.payload),
             })
             .collect())
     }
@@ -369,19 +383,22 @@ mod test {
         let mut updates = updates.into_iter();
         assert!(matches!(
             updates.next().unwrap().payload,
-            FullRangePoolUpdatePayload::Liquidity { owner, delta: _ }
-                if owner == "0x0000000000000000000000000000000000000001".parse::<Address>().unwrap()
+            PoolUpdatePayload::FullRange(
+                FullRangePoolUpdatePayload::Liquidity { owner, delta: _ }
+            ) if owner == "0x0000000000000000000000000000000000000001".parse::<Address>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            FullRangePoolUpdatePayload::Transfer { from, to }
-                if from == "0x0000000000000000000000000000000000000009".parse::<Address>().unwrap() &&
+            PoolUpdatePayload::FullRange(
+                FullRangePoolUpdatePayload::Transfer { from, to }
+            ) if from == "0x0000000000000000000000000000000000000009".parse::<Address>().unwrap() &&
                     to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
         ));
         matches!(
             updates.next().unwrap().payload,
-            FullRangePoolUpdatePayload::Liquidity { owner, delta: _ }
-                if owner == "0x0000000000000000000000000000000000000002".parse::<Address>().unwrap()
+            PoolUpdatePayload::FullRange(
+                FullRangePoolUpdatePayload::Liquidity { owner, delta: _ }
+            ) if owner == "0x0000000000000000000000000000000000000002".parse::<Address>().unwrap()
         );
     }
 

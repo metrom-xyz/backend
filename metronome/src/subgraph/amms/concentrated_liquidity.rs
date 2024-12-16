@@ -17,9 +17,10 @@ use metrom_commons::{
 use crate::{
     db::campaigns::Position,
     subgraph::{
-        FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError, FetchPoolUpdatesInRangeError,
+        AmmSubgraph, FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
+        FetchPoolUpdatesInRangeError,
     },
-    types::{ConcentratedPoolUpdatePayload, PoolUpdate},
+    types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
 use super::super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
@@ -229,30 +230,33 @@ impl ConcentratedLiquidityAmmSubgraphClient {
             client: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
         })
     }
+}
 
-    pub async fn fetch_pool_tick_at_block(
+#[async_trait::async_trait]
+impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
+    async fn fetch_pool_tick_at_block(
         &self,
         block_number: i64,
         pool_address: Address,
-    ) -> Result<I256, FetchPoolTickAtBlockError> {
+    ) -> Result<Option<I256>, FetchPoolTickAtBlockError> {
         let pool = pool_address.encode_hex_with_prefix();
 
-        Ok(self
-            .client
-            .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
-                block: block_number as i32,
-                pool: pool.clone().into(),
-            }))
-            .await
-            .map_err(FetchPoolTickAtBlockError::Query)?
-            .pool
-            .ok_or(FetchPoolTickAtBlockError::NoPool(pool))?
-            .tick
-            .0)
+        Ok(Some(
+            self.client
+                .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
+                    block: block_number as i32,
+                    pool: pool.clone().into(),
+                }))
+                .await
+                .map_err(FetchPoolTickAtBlockError::Query)?
+                .pool
+                .ok_or(FetchPoolTickAtBlockError::NoPool(pool))?
+                .tick
+                .0,
+        ))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub async fn fetch_initial_campaign_positions<'a>(
+    async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
         pool_address: Address,
@@ -301,12 +305,12 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         Ok(positions)
     }
 
-    pub async fn fetch_pool_updates_in_range(
+    async fn fetch_pool_updates_in_range(
         &self,
         pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<PoolUpdate<ConcentratedPoolUpdatePayload>>, FetchPoolUpdatesInRangeError> {
+    ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
         }
@@ -402,7 +406,7 @@ impl ConcentratedLiquidityAmmSubgraphClient {
             .into_iter()
             .map(|update| PoolUpdate {
                 timestamp: update.timestamp,
-                payload: update.payload,
+                payload: PoolUpdatePayload::Concentrated(update.payload),
             })
             .collect())
     }
@@ -501,24 +505,33 @@ mod test {
         let mut updates = updates.into_iter();
         assert!(matches!(
             updates.next().unwrap().payload,
-            ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ } if id == "0x01".parse::<Bytes>().unwrap()
+            PoolUpdatePayload::Concentrated(
+                ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+            ) if id == "0x01".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            ConcentratedPoolUpdatePayload::Tick(new_tick) if new_tick == I256::from_dec_str("276224").unwrap()
+            PoolUpdatePayload::Concentrated(
+                ConcentratedPoolUpdatePayload::Tick(new_tick)
+            ) if new_tick == I256::from_dec_str("276224").unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            ConcentratedPoolUpdatePayload::Transfer { position_id, to } 
-                if position_id == "0x01".parse::<Bytes>().unwrap() && to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
+            PoolUpdatePayload::Concentrated(
+                ConcentratedPoolUpdatePayload::Transfer { position_id, to }
+            ) if position_id == "0x01".parse::<Bytes>().unwrap() && to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ } if id == "0x02".parse::<Bytes>().unwrap()
+            PoolUpdatePayload::Concentrated(
+                ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+            ) if id == "0x02".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            ConcentratedPoolUpdatePayload::Tick(new_tick) if new_tick == I256::from_dec_str("73263").unwrap()
+            PoolUpdatePayload::Concentrated(
+                ConcentratedPoolUpdatePayload::Tick(new_tick)
+            ) if new_tick == I256::from_dec_str("73263").unwrap()
         ));
     }
 

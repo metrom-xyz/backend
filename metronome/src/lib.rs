@@ -1,3 +1,4 @@
+pub mod amms_registry;
 pub mod data_manager;
 pub mod db;
 pub mod s3;
@@ -14,6 +15,7 @@ use alloy::{
     providers::{fillers::ChainIdFiller, ProviderBuilder},
     signers::local::PrivateKeySigner,
 };
+use amms_registry::AmmsRegistry;
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
 use metrom_commons::{
@@ -22,7 +24,6 @@ use metrom_commons::{
     cron_scheduler::CronScheduler,
 };
 use metrom_resolver_client::ResolverClient;
-use subgraph::AmmSubgraphClients;
 use tasks::{
     MeasureParams, SnapshotCampaignsParams, UpdateCampaignsParams, UpdateTokenRatesParams,
 };
@@ -39,14 +40,14 @@ use crate::{
 
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
-fn get_amm_subgraph_clients(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmSubgraphClients {
-    let mut amm_subgraph_clients = AmmSubgraphClients::default();
+fn get_amms_registry(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmsRegistry {
+    let mut amm_subgraph_clients = AmmsRegistry::default();
 
     for (dex, amm_configs) in dexes_config.into_iter() {
         for amm_config in amm_configs.into_iter() {
             let amm = amm_config.amm;
             let url = amm_config.subgraph_url;
-            amm_subgraph_clients.add(dex.clone(), amm, url.clone()).unwrap_or_else(|_| {
+            amm_subgraph_clients.add(dex.clone(), amm, url.clone(), amm_config.staking_contracts).unwrap_or_else(|_| {
                 panic!(
                     "Could not build AMM subgraph client for dex {dex} using AMM {amm} with URL {url}"
                 )
@@ -61,7 +62,7 @@ pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
-    let amm_subgraph_clients = Arc::new(get_amm_subgraph_clients(config.dexes));
+    let amms_registry = Arc::new(get_amms_registry(config.dexes));
 
     let data_manager_client =
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
@@ -174,7 +175,7 @@ pub async fn start() {
             reorg_offset: config.reorg_offset,
             blocks_subgraph_client: blocks_subgraph_client.clone(),
             metrom_subgraph_client: metrom_subgraph_client.clone(),
-            amm_subgraph_clients: amm_subgraph_clients.clone(),
+            amms_registry: amms_registry.clone(),
             resolver: resolver_client.clone(),
         }),
         move |_, params| {

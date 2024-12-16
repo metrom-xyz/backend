@@ -3,7 +3,7 @@ pub mod full_range_liquidity;
 
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::{address, Address, U256};
 use chrono::{NaiveDateTime, TimeDelta};
 use metrom_commons::types::specification::{KpiGoal, KpiSpecification};
 use ruint::uint;
@@ -11,18 +11,38 @@ use thiserror::Error;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
-use crate::db::{
-    campaigns::{KpiMeasurement, Position, ProcessableCampaign, UpdatedAssignments},
-    ReadDbError,
+use crate::{
+    db::{
+        campaigns::{KpiMeasurement, Position, ProcessableCampaign, UpdatedAssignments},
+        ReadDbError,
+    },
+    types::PoolUpdate,
 };
 
 static ONE_MILLION: U256 = uint!(1_000_000_U256);
+static DEFAULT_BLACKLISTED_ADDRESS: [Address; 2] = [
+    address!("0000000000000000000000000000000000000000"),
+    address!("000000000000000000000000000000000000dead"),
+];
 
 pub struct FinalizedUpdatesBundle {
     pub campaign: ProcessableCampaign,
     pub positions: Vec<Position>,
     pub assignments: UpdatedAssignments,
     pub kpi_measurement: Option<KpiMeasurement>,
+}
+
+#[async_trait::async_trait]
+pub trait UpdatesProcessor: Send + Sync + 'static {
+    fn process_update(
+        &mut self,
+        update: PoolUpdate,
+        staking_contracts: &[Address],
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    fn finalize(
+        self: Box<Self>,
+    ) -> Result<FinalizedUpdatesBundle, Box<dyn std::error::Error + Send + Sync>>;
 }
 
 #[derive(Error, Debug)]

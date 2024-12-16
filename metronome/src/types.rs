@@ -63,6 +63,7 @@ pub struct WhitelistedToken {
 pub struct AmmConfig {
     pub amm: Amm,
     pub subgraph_url: String,
+    pub staking_contracts: Vec<Address>,
 }
 
 #[derive(Deserialize)]
@@ -120,7 +121,12 @@ pub enum FullRangePoolUpdatePayload {
     Transfer { from: Address, to: Address },
 }
 
-pub struct PoolUpdate<P> {
+pub enum PoolUpdatePayload {
+    Concentrated(ConcentratedPoolUpdatePayload),
+    FullRange(FullRangePoolUpdatePayload),
+}
+
+pub struct PoolUpdate {
     pub timestamp: NaiveDateTime,
-    pub payload: P,
+    pub payload: PoolUpdatePayload,
 }
