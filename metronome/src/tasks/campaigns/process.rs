@@ -1,18 +1,18 @@
+mod distributor;
 mod updates_processor;
 
 use std::sync::Arc;
 
 use alloy::primitives::B256;
 use chrono::NaiveDateTime;
+use distributor::NewDistributorError;
 use futures::TryFutureExt;
 use metrom_commons::types::amm::Amm;
 use thiserror::Error;
 use tokio::task::JoinSet;
 use updates_processor::concentrated_liquidity::ConcentratedLiquidityUpdatesProcessor;
 use updates_processor::concentrated_liquidity::NewConcentratedLiquidityUpdatesProcessorError;
-use updates_processor::full_range_liquidity::{
-    FullRangeLiquidityUpdatesProcessor, NewFullRangeLiquidityUpdatesProcessorError,
-};
+use updates_processor::full_range_liquidity::FullRangeLiquidityUpdatesProcessor;
 use updates_processor::UpdatesProcessor;
 
 use crate::{
@@ -114,7 +114,7 @@ pub enum ProcessCampaignError {
         #[source] NewConcentratedLiquidityUpdatesProcessorError,
     ),
     #[error("Could not instantiate full range liquidity updates processor")]
-    NewFullRangeLiquidityUpdatesProcessor(#[source] NewFullRangeLiquidityUpdatesProcessorError),
+    NewFullRangeLiquidityUpdatesProcessor(#[source] NewDistributorError),
     #[error("Could not fetch the on-chain events in range")]
     FetchPoolUpdatesInRange(#[source] FetchPoolUpdatesInRangeError),
     #[error("Could not process an on-chain event")]
@@ -209,7 +209,7 @@ async fn process_campaign(
     db.save_processed_campaign(
         chain_id,
         finalized_updates_bundle.campaign,
-        finalized_updates_bundle.assignments,
+        finalized_updates_bundle.distributions,
         finalized_updates_bundle.positions,
         finalized_updates_bundle.kpi_measurement,
     )

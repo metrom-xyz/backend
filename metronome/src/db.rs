@@ -13,7 +13,7 @@ use crate::db::{
     campaigns::{
         GetProcessableCampaignsError, KpiMeasurement, MeasurableCampaign, Position,
         ProcessableCampaign, SaveProcessedCampaignsError, SnapshottableCampaign,
-        UpdateSnapshotError, UpdatedAssignments,
+        UpdateSnapshotError, UpdatedDistributions,
     },
     indexing::{AdvanceIndexingError, IndexingBundle},
     transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
@@ -111,7 +111,7 @@ mockall::mock! {
             &self,
             chain_id: i32,
             updated_campaign: ProcessableCampaign,
-            updated_assignments: UpdatedAssignments,
+            updated_distributions: UpdatedDistributions,
             updated_positions: Vec<Position>,
             kpi_measurement: Option<KpiMeasurement>,
         ) -> Result<(), SaveProcessedCampaignsError>;

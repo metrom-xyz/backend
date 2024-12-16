@@ -1,31 +1,27 @@
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    sync::Arc,
-};
+use std::{collections::hash_map::Entry, sync::Arc};
 
-use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
+use alloy::primitives::{Address, BigIntConversionError, Bytes, B256, I256, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::merkle_tree::RewardAssignment;
 use thiserror::Error;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 use crate::{
-    db::{
-        campaigns::{
-            KpiMeasurement, PointAssignment, Position, ProcessableCampaign,
-            ProcessableCampaignDistributables, UpdatedAssignments,
-        },
-        ReadDbError,
+    db::campaigns::{Position, ProcessableCampaign},
+    tasks::campaigns::process::distributor::{
+        DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
+        NewDistributorError,
     },
     types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
-use super::{
-    f64_to_scaled_u256, f64_to_u256, get_elapsed_seconds, process_kpi, process_period,
-    DistributablePoints, DistributableReward, FinalizedUpdatesBundle, PeriodRewardPercentageError,
-    ProcessPeriodError, UpdatesProcessor, DEFAULT_BLACKLISTED_ADDRESS, ONE_MILLION,
-};
+use super::UpdatesProcessor;
+
+#[derive(Error, Debug)]
+pub enum ActiveLiquidityError {
+    #[error("No tick present in the pool targeted by campaign with id {0}")]
+    NoTick(B256),
+}
 
 #[derive(Debug)]
 pub struct ConcentratedPosition {
@@ -37,30 +33,46 @@ pub struct ConcentratedPosition {
     pub upper_tick: I256,
 }
 
-impl ConcentratedPosition {
-    pub fn is_active(
+impl Into<Position> for ConcentratedPosition {
+    fn into(self) -> Position {
+        Position {
+            id: self.id,
+            owner: self.owner,
+            liquidity: self.liquidity,
+            direct: Some(self.direct),
+            lower_tick: Some(self.lower_tick),
+            upper_tick: Some(self.upper_tick),
+        }
+    }
+}
+
+impl DistributablePosition for ConcentratedPosition {
+    type Id = Bytes;
+
+    fn id(&self) -> Self::Id {
+        self.id.clone()
+    }
+
+    fn owner(&self) -> Address {
+        self.owner
+    }
+
+    fn active_liquidity(
         &self,
-        whitelist: &Option<&Vec<Address>>,
-        blacklist: &Option<&Vec<Address>>,
-        tick: I256,
-    ) -> bool {
-        if DEFAULT_BLACKLISTED_ADDRESS.contains(&self.owner) {
-            return false;
-        }
+        campaign: &ProcessableCampaign,
+    ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
+        let current_tick = campaign
+            .pool
+            .tick
+            .ok_or(ActiveLiquidityError::NoTick(campaign.id))?;
 
-        if let Some(whitelist) = whitelist {
-            if !whitelist.contains(&self.owner) {
-                return false;
-            }
-        }
-
-        if let Some(blacklist) = blacklist {
-            if blacklist.contains(&self.owner) {
-                return false;
-            }
-        }
-
-        !self.liquidity.is_zero() && self.lower_tick <= tick && self.upper_tick >= tick
+        Ok(
+            if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
+                self.liquidity
+            } else {
+                U256::ZERO
+            },
+        )
     }
 }
 
@@ -97,45 +109,28 @@ impl TryFrom<Position> for ConcentratedPosition {
 
 #[derive(Error, Debug)]
 pub enum NewConcentratedLiquidityUpdatesProcessorError {
-    #[error("Pool tick is not set: cannot determine the amount of currently active positions")]
-    NoPoolTick,
     #[error("Could not convert position to concentrated liquidity position")]
     ConvertPosition(#[source] ConcentratedPositionFromPositionError),
-    #[error("Could not process the campaign's update period")]
-    ProcessPeriod(#[source] ProcessPeriodError),
-    #[error("Could not process the campaign's KPI specification")]
-    ProcessKpi(#[source] ReadDbError),
+    #[error("Could not instantiate a new distributor")]
+    NewDistributor(#[source] NewDistributorError),
 }
 
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
-    #[error("Could not consolidate rewards")]
-    ConsolidateRewards(#[source] PeriodRewardPercentageError),
-    #[error("Could not process liquidity update")]
-    LiquidityUpdate(#[source] ProcessLiquidityUpdateError),
-    #[error("Full range pool update passed to concentrated liquidity updates processor")]
-    FullRangePoolUpdate,
-}
-
-#[derive(Error, Debug)]
-pub enum ProcessLiquidityUpdateError {
+    #[error("Could not distribute rewards")]
+    Distribute(#[source] DistributeError<ConcentratedPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
     NegativeBurn(#[source] BigIntConversionError),
     #[error("Tried to burn more than allowed on position")]
     BurnMoreThanAllowed,
+    #[error("Full range pool update passed to concentrated liquidity updates processor")]
+    FullRangePoolUpdate,
 }
 
 pub struct ConcentratedLiquidityUpdatesProcessor {
-    kpi_measurement: Option<KpiMeasurement>,
-    updating_to: NaiveDateTime,
-    update_period_duration: U256,
-    campaign: ProcessableCampaign,
-    rewards: Vec<DistributableReward>,
-    points: Option<DistributablePoints>,
-    current_pool_tick: I256,
-    positions_by_id: HashMap<Bytes, ConcentratedPosition>,
+    distributor: Distributor<ConcentratedPosition>,
 }
 
 impl ConcentratedLiquidityUpdatesProcessor {
@@ -146,229 +141,26 @@ impl ConcentratedLiquidityUpdatesProcessor {
         positions: Vec<Position>,
         updating_to: NaiveDateTime,
     ) -> Result<Self, NewConcentratedLiquidityUpdatesProcessorError> {
-        let current_pool_tick = campaign
-            .pool
-            .tick
-            .ok_or(NewConcentratedLiquidityUpdatesProcessorError::NoPoolTick)?;
-
-        let mut positions_by_id = HashMap::new();
+        let mut converted_positions = vec![];
         for position in positions.into_iter() {
-            positions_by_id.insert(
-                position.id.clone(),
+            converted_positions.push(
                 position
                     .try_into()
                     .map_err(NewConcentratedLiquidityUpdatesProcessorError::ConvertPosition)?,
             );
         }
 
-        let (updating_from, updating_to, update_period_duration, period_rewards_percentage) =
-            process_period(&campaign, updating_to)
-                .map_err(NewConcentratedLiquidityUpdatesProcessorError::ProcessPeriod)?;
-
-        let (kpi_measurement, distributable_rewards_percentage) = if let Some(kpi_specification) =
-            campaign
-                .specification
-                .as_ref()
-                .and_then(|specification| specification.kpi.as_ref())
-        {
-            let processed_kpi = process_kpi(
-                db.clone(),
+        Ok(Self {
+            distributor: Distributor::new(
                 chain_id,
-                campaign.pool.address,
-                updating_from,
+                db.clone(),
+                campaign,
                 updating_to,
-                kpi_specification,
+                converted_positions,
             )
             .await
-            .map_err(NewConcentratedLiquidityUpdatesProcessorError::ProcessKpi)?;
-            (
-                Some(KpiMeasurement {
-                    from: updating_from,
-                    to: updating_to,
-                    percentage: processed_kpi.goal_reached_percentage,
-                }),
-                processed_kpi.distributable_rewards_percentage,
-            )
-        } else {
-            (None, 1.0)
-        };
-
-        let period_rewards_percentage = f64_to_scaled_u256(period_rewards_percentage, 1_000_000.0);
-        let distributable_rewards_percentage =
-            f64_to_scaled_u256(distributable_rewards_percentage, 1_000_000.0);
-
-        let (rewards, points) = match campaign.distributables {
-            ProcessableCampaignDistributables::Rewards(ref rewards) => (
-                rewards
-                    .iter()
-                    .map(|reward| {
-                        let period_reward_amount =
-                            reward.amount * period_rewards_percentage / ONE_MILLION;
-                        let distributable_amount =
-                            period_reward_amount * distributable_rewards_percentage / ONE_MILLION;
-                        let recoverable_amount = period_reward_amount - distributable_amount;
-
-                        DistributableReward {
-                            token: reward.token_address,
-                            initial_amount: distributable_amount,
-                            recoverable: recoverable_amount,
-                            distributed: HashMap::new(),
-                        }
-                    })
-                    .collect::<Vec<DistributableReward>>(),
-                None,
-            ),
-            ProcessableCampaignDistributables::Points(amount) => (
-                vec![],
-                Some(DistributablePoints {
-                    amount,
-                    distributed: HashMap::new(),
-                }),
-            ),
-        };
-
-        Ok(Self {
-            kpi_measurement,
-            updating_to,
-            campaign,
-            update_period_duration: f64_to_u256(update_period_duration),
-            rewards,
-            points,
-            current_pool_tick,
-            positions_by_id,
+            .map_err(NewConcentratedLiquidityUpdatesProcessorError::NewDistributor)?,
         })
-    }
-
-    fn resolve_period_to(&mut self, timestamp: NaiveDateTime) -> NaiveDateTime {
-        timestamp.min(self.campaign.to)
-    }
-
-    fn period_reward_percentage(
-        &mut self,
-        resolved_to: NaiveDateTime,
-    ) -> Result<U256, PeriodRewardPercentageError> {
-        let last_updated_at = self
-            .campaign
-            .updated_at
-            .ok_or(PeriodRewardPercentageError::UndefinedUpdateBlockTimestamp)?;
-
-        let update_period_duration = get_elapsed_seconds(last_updated_at, resolved_to)
-            .map_err(PeriodRewardPercentageError::GetLastUpdateIntervalDuration)?;
-        let update_period_duration = f64_to_u256(update_period_duration);
-
-        Ok(update_period_duration * ONE_MILLION / self.update_period_duration)
-    }
-
-    fn consolidate_rewards(
-        &mut self,
-        timestamp: NaiveDateTime,
-    ) -> Result<(), PeriodRewardPercentageError> {
-        let resolved_period_to = self.resolve_period_to(timestamp);
-        let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
-
-        let whitelist = self
-            .campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.whitelist.as_ref());
-        let blacklist = self
-            .campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.blacklist.as_ref());
-
-        let (total_active_liquidity, active_positions) = self.positions_by_id.values().fold(
-            (U256::ZERO, vec![]),
-            |(mut total_active_liquidity, mut active_positions), position| {
-                if position.is_active(&whitelist, &blacklist, self.current_pool_tick) {
-                    total_active_liquidity += position.liquidity;
-                    active_positions.push(position);
-                }
-                (total_active_liquidity, active_positions)
-            },
-        );
-
-        if let Some(points) = &mut self.points {
-            let assignable_points_amount = points.amount * period_rewards_percentage / ONE_MILLION;
-
-            for position in active_positions.iter() {
-                let liquidity_percentage =
-                    position.liquidity * ONE_MILLION / total_active_liquidity;
-                let earned = assignable_points_amount * liquidity_percentage / ONE_MILLION;
-                let distributed = points
-                    .distributed
-                    .entry(position.owner)
-                    .or_insert_with(|| U256::ZERO);
-                *distributed += earned;
-            }
-        } else {
-            for reward in self.rewards.iter_mut() {
-                let assignable_reward_amount =
-                    reward.initial_amount * period_rewards_percentage / ONE_MILLION;
-
-                if total_active_liquidity.is_zero() {
-                    reward.recoverable += assignable_reward_amount;
-                } else {
-                    for position in active_positions.iter() {
-                        let liquidity_percentage =
-                            position.liquidity * ONE_MILLION / total_active_liquidity;
-                        let earned = assignable_reward_amount * liquidity_percentage / ONE_MILLION;
-                        let distributed = reward
-                            .distributed
-                            .entry(position.owner)
-                            .or_insert_with(|| U256::ZERO);
-                        *distributed += earned;
-                    }
-                }
-            }
-        }
-
-        self.campaign.updated_at = Some(resolved_period_to);
-
-        Ok(())
-    }
-
-    fn process_liquidity_update(
-        &mut self,
-        position_id: Bytes,
-        owner: Address,
-        lower_tick: I256,
-        upper_tick: I256,
-        direct: bool,
-        delta: I256,
-    ) -> Result<(), ProcessLiquidityUpdateError> {
-        if let Some(position) = self.positions_by_id.get_mut(&position_id) {
-            let absolute_delta: U256 = delta
-                .abs()
-                .try_into()
-                .map_err(|err| ProcessLiquidityUpdateError::InvalidDelta(delta, err))?;
-            if delta.is_negative() {
-                position.liquidity = position
-                    .liquidity
-                    .checked_sub(absolute_delta)
-                    .ok_or(ProcessLiquidityUpdateError::BurnMoreThanAllowed)?;
-            } else {
-                position.liquidity += absolute_delta;
-            }
-        } else {
-            let resolved_delta: U256 = delta
-                .try_into()
-                .map_err(ProcessLiquidityUpdateError::NegativeBurn)?;
-
-            self.positions_by_id.insert(
-                position_id.clone(),
-                ConcentratedPosition {
-                    id: position_id,
-                    owner,
-                    liquidity: resolved_delta,
-                    direct,
-                    lower_tick,
-                    upper_tick,
-                },
-            );
-        }
-
-        Ok(())
     }
 }
 
@@ -378,8 +170,9 @@ impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
         update: PoolUpdate,
         staking_contracts: &[Address],
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.consolidate_rewards(update.timestamp)
-            .map_err(ProcessUpdateError::ConsolidateRewards)?;
+        self.distributor
+            .distribute(update.timestamp)
+            .map_err(ProcessUpdateError::Distribute)?;
 
         match update.payload {
             PoolUpdatePayload::FullRange(_) => Err(ProcessUpdateError::FullRangePoolUpdate)?,
@@ -390,17 +183,36 @@ impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
                 upper_tick,
                 direct,
                 delta,
-            }) => {
-                self.process_liquidity_update(
-                    position_id,
-                    owner,
-                    lower_tick,
-                    upper_tick,
-                    direct,
-                    delta,
-                )
-                .map_err(ProcessUpdateError::LiquidityUpdate)?;
-            }
+            }) => match self.distributor.position(position_id.clone()) {
+                Entry::Occupied(mut entry) => {
+                    let position = entry.get_mut();
+                    let absolute_delta: U256 = delta
+                        .abs()
+                        .try_into()
+                        .map_err(|err| ProcessUpdateError::InvalidDelta(delta, err))?;
+                    if delta.is_negative() {
+                        position.liquidity = position
+                            .liquidity
+                            .checked_sub(absolute_delta)
+                            .ok_or(ProcessUpdateError::BurnMoreThanAllowed)?;
+                    } else {
+                        position.liquidity += absolute_delta;
+                    }
+                }
+                Entry::Vacant(entry) => {
+                    let resolved_delta: U256 =
+                        delta.try_into().map_err(ProcessUpdateError::NegativeBurn)?;
+
+                    entry.insert(ConcentratedPosition {
+                        id: position_id,
+                        owner,
+                        liquidity: resolved_delta,
+                        direct,
+                        lower_tick,
+                        upper_tick,
+                    });
+                }
+            },
             PoolUpdatePayload::Concentrated(ConcentratedPoolUpdatePayload::Transfer {
                 position_id,
                 to,
@@ -410,13 +222,13 @@ impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
                 if !staking_contracts.contains(&to) {
                     // here we don't throw if we don't find the position as it might have been blacklisted
                     // for example
-                    if let Entry::Occupied(entry) = self.positions_by_id.entry(position_id) {
+                    if let Entry::Occupied(entry) = self.distributor.position(position_id) {
                         entry.into_mut().owner = to;
                     }
                 }
             }
             PoolUpdatePayload::Concentrated(ConcentratedPoolUpdatePayload::Tick(new_tick)) => {
-                self.current_pool_tick = new_tick
+                self.distributor.campaign().pool.tick = Some(new_tick);
             }
         };
 
@@ -424,90 +236,9 @@ impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
     }
 
     fn finalize(
-        mut self: Box<Self>,
-    ) -> Result<FinalizedUpdatesBundle, Box<dyn std::error::Error + Send + Sync>> {
-        self.consolidate_rewards(self.updating_to)?;
-
-        let assignments = if let Some(points) = self.points {
-            let mut point_assignments: HashMap<Address, PointAssignment> = HashMap::new();
-
-            for (account, earned) in points.distributed.into_iter() {
-                if !earned.is_zero() {
-                    point_assignments
-                        .entry(account)
-                        .or_insert_with(|| PointAssignment {
-                            account,
-                            amount: U256::ZERO,
-                        })
-                        .amount += earned;
-                }
-            }
-
-            UpdatedAssignments::Points(
-                point_assignments
-                    .into_values()
-                    .collect::<Vec<PointAssignment>>(),
-            )
-        } else {
-            let mut reward_assignments =
-                HashMap::<Address, HashMap<Address, RewardAssignment>>::new();
-            for reward in self.rewards.into_iter() {
-                if !reward.recoverable.is_zero() {
-                    reward_assignments
-                        .entry(Address::ZERO)
-                        .or_default()
-                        .entry(reward.token)
-                        .or_insert_with(|| RewardAssignment {
-                            account: Address::ZERO,
-                            token_address: reward.token,
-                            amount: U256::ZERO,
-                        })
-                        .amount += reward.recoverable;
-                }
-
-                for (account, earned) in reward.distributed.into_iter() {
-                    if !earned.is_zero() {
-                        reward_assignments
-                            .entry(account)
-                            .or_default()
-                            .entry(reward.token)
-                            .or_insert_with(|| RewardAssignment {
-                                account,
-                                token_address: reward.token,
-                                amount: U256::ZERO,
-                            })
-                            .amount += earned;
-                    }
-                }
-            }
-
-            UpdatedAssignments::Rewards(
-                reward_assignments
-                    .into_values()
-                    .flat_map(|reward_assignment_by_lp| reward_assignment_by_lp.into_values())
-                    .collect::<Vec<RewardAssignment>>(),
-            )
-        };
-
-        self.campaign.pool.tick = Some(self.current_pool_tick);
-
-        Ok(FinalizedUpdatesBundle {
-            campaign: self.campaign,
-            positions: self
-                .positions_by_id
-                .into_values()
-                .map(|position| Position {
-                    id: position.id,
-                    owner: position.owner,
-                    liquidity: position.liquidity,
-                    direct: Some(position.direct),
-                    lower_tick: Some(position.lower_tick),
-                    upper_tick: Some(position.upper_tick),
-                })
-                .collect(),
-            assignments,
-            kpi_measurement: self.kpi_measurement,
-        })
+        self: Box<Self>,
+    ) -> Result<FinalizedDistributionsBundle, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.distributor.finalize()?)
     }
 }
 
@@ -522,7 +253,9 @@ mod test {
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
-    use crate::db::campaigns::{AmmPool, Reward};
+    use crate::db::campaigns::{
+        AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions,
+    };
 
     use super::*;
 
@@ -616,9 +349,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -701,9 +434,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let assignments = match assignments {
-            UpdatedAssignments::Points(value) => value,
+            UpdatedDistributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -810,9 +543,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -927,9 +660,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut assignments = match assignments {
-            UpdatedAssignments::Points(value) => value,
+            UpdatedDistributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1059,9 +792,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1213,9 +946,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1359,9 +1092,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1505,9 +1238,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1644,9 +1377,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1792,9 +1525,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1924,9 +1657,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2056,9 +1789,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2194,9 +1927,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2335,9 +2068,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2503,9 +2236,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2693,9 +2426,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2861,9 +2594,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3051,9 +2784,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3216,9 +2949,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3380,9 +3113,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3548,9 +3281,9 @@ mod test {
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;

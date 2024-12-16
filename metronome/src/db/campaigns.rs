@@ -76,7 +76,7 @@ pub struct PointAssignment {
 }
 
 #[derive(Debug)]
-pub enum UpdatedAssignments {
+pub enum UpdatedDistributions {
     Rewards(Vec<RewardAssignment>),
     Points(Vec<PointAssignment>),
 }
@@ -491,7 +491,7 @@ impl Db {
         &self,
         chain_id: i32,
         updated_campaign: ProcessableCampaign,
-        updated_assignments: UpdatedAssignments,
+        updated_distributions: UpdatedDistributions,
         updated_positions: Vec<Position>,
         kpi_reward_distribution: Option<KpiMeasurement>,
     ) -> Result<(), SaveProcessedCampaignsError> {
@@ -505,8 +505,8 @@ impl Db {
             .await
             .map_err(SaveProcessedCampaignsError::Transaction)?;
 
-        match updated_assignments {
-            UpdatedAssignments::Rewards(assignments) => {
+        match updated_distributions {
+            UpdatedDistributions::Rewards(assignments) => {
                 for updates in assignments.chunks(RECORDS_CHUNK_SIZE) {
                     let params = updates.iter().fold(
                         UpdateRewardAssignmentsParams {
@@ -544,7 +544,7 @@ impl Db {
                         .map_err(SaveProcessedCampaignsError::UpdateRewardAssignments)?;
                 }
             }
-            UpdatedAssignments::Points(assignments) => {
+            UpdatedDistributions::Points(assignments) => {
                 for updates in assignments.chunks(RECORDS_CHUNK_SIZE) {
                     let params = updates.iter().fold((vec![], vec![]), |mut acc, update| {
                         acc.0.push(update.account.0);
