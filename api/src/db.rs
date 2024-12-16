@@ -1,3 +1,4 @@
+pub mod assignments;
 pub mod campaigns;
 pub mod claims;
 pub mod kpi_measurements;

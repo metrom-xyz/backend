@@ -121,6 +121,18 @@ pub enum GetKpiMeasurementsError {
 }
 
 #[derive(Error, Debug)]
+pub enum GetLeaderboardError {
+    #[error("Could not fetch leaderboard data from the database")]
+    ReadDb(#[source] ReadDbError),
+    #[error("Could not resolve priced reward tokens")]
+    Resolve(#[source] ResolveError),
+    #[error("Missing resolved tokens")]
+    MissingResolvedTokens,
+    #[error("No resolved token with address {0}")]
+    MissingResolvedToken(Address),
+}
+
+#[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
@@ -141,6 +153,8 @@ pub enum ApiError {
     GetFeeTokens(i32, #[source] GetFeeTokensError),
     #[error("Could not get KPI measurements in chain with id {0} for campaign with id {1}")]
     GetKpiMeasurements(i32, B256, #[source] GetKpiMeasurementsError),
+    #[error("Could not get leaderboard in chain with id {0} for campaign with id {1}")]
+    GetLeaderboard(i32, B256, #[source] GetLeaderboardError),
 }
 
 impl Reject for ApiError {}
