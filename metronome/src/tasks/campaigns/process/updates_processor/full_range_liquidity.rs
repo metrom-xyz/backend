@@ -78,6 +78,8 @@ pub enum ProcessUpdateError {
     BurnMoreThanAllowed,
     #[error("Concentrated pool update passed to full range liquidity updates processor")]
     ConcentratedPoolUpdate,
+    #[error("No source position owned by {0} while processing a liquidity transfer event")]
+    NoSourcePosition(Address),
 }
 
 pub struct FullRangeLiquidityUpdatesProcessor {
@@ -150,15 +152,35 @@ impl UpdatesProcessor for FullRangeLiquidityUpdatesProcessor {
                     });
                 }
             },
-            PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Transfer { from, to }) => {
-                // this is a staking operation. Ignore it so that the liquidity is still owed by the staker
-                // in our system
+            PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Transfer {
+                from,
+                to,
+                amount,
+            }) => {
+                // If this is a staking operation, ignore it so that the liquidity is still
+                // owed by the staker in our system
                 if !staking_contracts.contains(&to) {
-                    // here we don't throw if we don't find the position as it might have been blacklisted
-                    // for example
-                    if let Entry::Occupied(entry) = self.distributor.position(from) {
-                        entry.into_mut().owner = to;
+                    match self.distributor.position(from) {
+                        Entry::Vacant(_) => Err(ProcessUpdateError::NoSourcePosition(from))?,
+                        Entry::Occupied(entry) => {
+                            entry.into_mut().liquidity -= amount;
+                        }
                     }
+
+                    let pool_address = self.distributor.campaign().pool.address;
+                    self.distributor
+                        .position(to)
+                        .or_insert_with(|| {
+                            let pool_address: Bytes = pool_address.0.into();
+                            let to_bytes: Bytes = to.0.into();
+                            FullRangePosition {
+                                // replicate the subgraph's id structure
+                                id: [pool_address, to_bytes].concat().into(),
+                                owner: to,
+                                liquidity: U256::ZERO,
+                            }
+                        })
+                        .liquidity += amount
                 }
             }
         };

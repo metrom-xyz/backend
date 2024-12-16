@@ -1,6 +1,6 @@
 use alloy::{
     network::Ethereum,
-    primitives::{Address, Bytes, I256},
+    primitives::{Address, Bytes, I256, U256},
     providers::{
         fillers::{ChainIdFiller, FillProvider, JoinFill},
         Identity,
@@ -117,8 +117,15 @@ pub enum ConcentratedPoolUpdatePayload {
 }
 
 pub enum FullRangePoolUpdatePayload {
-    Liquidity { owner: Address, delta: I256 },
-    Transfer { from: Address, to: Address },
+    Liquidity {
+        owner: Address,
+        delta: I256,
+    },
+    Transfer {
+        from: Address,
+        to: Address,
+        amount: U256,
+    },
 }
 
 pub enum PoolUpdatePayload {

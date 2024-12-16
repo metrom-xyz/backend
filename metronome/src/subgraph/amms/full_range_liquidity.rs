@@ -99,6 +99,7 @@ struct LiquidityTransfer {
     timestamp: SerdeU256,
     from: SerdeAddress,
     to: SerdeAddress,
+    amount: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -291,6 +292,7 @@ impl AmmSubgraph for FullRangeLiquidityAmmSubgraphClient {
                     payload: FullRangePoolUpdatePayload::Transfer {
                         from: liquidity_transfer.from.0,
                         to: liquidity_transfer.to.0,
+                        amount: liquidity_transfer.amount.0,
                     },
                 });
             }
@@ -354,6 +356,7 @@ mod test {
                                 "timestamp": "1728016367",
                                 "from": "0x0000000000000000000000000000000000000009",
                                 "to": "0x0000000000000000000000000000000000000090",
+                                "amount": "1000000",
                                 "position": {
                                     "id": "0x01",
                                 }
@@ -390,9 +393,10 @@ mod test {
         assert!(matches!(
             updates.next().unwrap().payload,
             PoolUpdatePayload::FullRange(
-                FullRangePoolUpdatePayload::Transfer { from, to }
+                FullRangePoolUpdatePayload::Transfer { from, to, amount }
             ) if from == "0x0000000000000000000000000000000000000009".parse::<Address>().unwrap() &&
-                    to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
+                    to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap() &&
+                    amount == ruint::uint!(1_000_000_U256)
         ));
         matches!(
             updates.next().unwrap().payload,
@@ -445,7 +449,7 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query PoolUpdatesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityChangeId: Bytes, $lastLiquidityTransferId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityChangeId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      owner\n    }\n  }\n  liquidityTransfers(first: $pageSize, where: {id_gt: $lastLiquidityTransferId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    from\n    to\n  }\n}\n"
+            "query PoolUpdatesInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityChangeId: Bytes, $lastLiquidityTransferId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityChangeId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      owner\n    }\n  }\n  liquidityTransfers(first: $pageSize, where: {id_gt: $lastLiquidityTransferId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    from\n    to\n    amount\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),
