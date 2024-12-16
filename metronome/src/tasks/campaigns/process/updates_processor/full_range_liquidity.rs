@@ -24,12 +24,12 @@ pub struct FullRangePosition {
     pub liquidity: U256,
 }
 
-impl Into<Position> for FullRangePosition {
-    fn into(self) -> Position {
+impl From<FullRangePosition> for Position {
+    fn from(value: FullRangePosition) -> Self {
         Position {
-            id: self.id,
-            owner: self.owner,
-            liquidity: self.liquidity,
+            id: value.id,
+            owner: value.owner,
+            liquidity: value.liquidity,
             direct: None,
             lower_tick: None,
             upper_tick: None,

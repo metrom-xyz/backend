@@ -33,15 +33,15 @@ pub struct ConcentratedPosition {
     pub upper_tick: I256,
 }
 
-impl Into<Position> for ConcentratedPosition {
-    fn into(self) -> Position {
+impl From<ConcentratedPosition> for Position {
+    fn from(value: ConcentratedPosition) -> Self {
         Position {
-            id: self.id,
-            owner: self.owner,
-            liquidity: self.liquidity,
-            direct: Some(self.direct),
-            lower_tick: Some(self.lower_tick),
-            upper_tick: Some(self.upper_tick),
+            id: value.id,
+            owner: value.owner,
+            liquidity: value.liquidity,
+            direct: Some(value.direct),
+            lower_tick: Some(value.lower_tick),
+            upper_tick: Some(value.upper_tick),
         }
     }
 }
