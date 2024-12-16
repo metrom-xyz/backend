@@ -2,19 +2,11 @@ pub mod amms;
 mod blocks;
 mod metrom;
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
-use alloy::primitives::U256;
-use amms::{
-    concentrated_liquidity::ConcentratedLiquidityAmmSubgraphClient,
-    full_range_liquidity::FullRangeLiquidityAmmSubgraphClient,
-};
+use alloy::primitives::{Address, I256, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    clients::subgraph::{SubgraphClientError, SubgraphQueryError},
-    types::amm::{Amm, AmmLiquidity},
-    utils::NaiveDateTimeFromU256Error,
-};
+use metrom_commons::{clients::subgraph::SubgraphQueryError, utils::NaiveDateTimeFromU256Error};
 use thiserror::Error;
 
 #[cfg(test)]
@@ -27,6 +19,8 @@ pub use metrom::{
     FetchMetromDeploymentBlockError, FetchNewCampaignsInRangeError, IndexedSubgraphCampaign,
     MetromSubgraphClient,
 };
+
+use crate::{db::campaigns::Position, types::PoolUpdate};
 
 const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBGRAPH_MAX_RPS: u32 = 3;
@@ -62,61 +56,24 @@ pub enum FetchPoolUpdatesInRangeError {
     UnknownUpdate,
 }
 
-#[derive(Error, Debug)]
-pub enum SubgraphClientsError {
-    #[error("The AMM {0} given for the client is invalid")]
-    InvalidAmm(Amm),
-    #[error("Could not find a concentrated liquidity v3 client for dex {0}")]
-    ConcentratedLiquidityV3Dex(String),
-    #[error("Could not find a stable swap 2 liquidity client for dex {0}")]
-    StableSwap2Dex(String),
-    #[error("Could not find a stable swap 3 liquidity client for dex {0}")]
-    StableSwap3Dex(String),
-}
-
-#[derive(Default)]
-pub struct AmmSubgraphClients {
-    concentrated_liquidity: Vec<Arc<ConcentratedLiquidityAmmSubgraphClient>>,
-    full_range: Vec<Arc<FullRangeLiquidityAmmSubgraphClient>>,
-}
-
-impl AmmSubgraphClients {
-    pub fn add(&mut self, dex: String, amm: Amm, url: String) -> Result<(), SubgraphClientError> {
-        match amm.liquidity_type() {
-            AmmLiquidity::Concentrated => self.concentrated_liquidity.push(Arc::new(
-                ConcentratedLiquidityAmmSubgraphClient::new(dex, amm, url)?,
-            )),
-            AmmLiquidity::FullRange => {
-                self.full_range
-                    .push(Arc::new(FullRangeLiquidityAmmSubgraphClient::new(
-                        dex, amm, url,
-                    )?))
-            }
-        };
-        Ok(())
-    }
-
-    pub fn try_get_concentrated_liquidity(
+#[async_trait::async_trait]
+pub trait AmmSubgraph: Send + Sync + 'static {
+    async fn fetch_pool_tick_at_block(
         &self,
-        dex: String,
-        amm: Amm,
-    ) -> Result<Arc<ConcentratedLiquidityAmmSubgraphClient>, SubgraphClientsError> {
-        self.concentrated_liquidity
-            .iter()
-            .find(|client| client.dex == dex && client.amm == amm)
-            .cloned()
-            .ok_or(SubgraphClientsError::ConcentratedLiquidityV3Dex(dex))
-    }
+        block_number: i64,
+        pool_address: Address,
+    ) -> Result<Option<I256>, FetchPoolTickAtBlockError>;
 
-    pub fn try_get_full_range_liquidity(
+    async fn fetch_initial_campaign_positions(
         &self,
-        dex: String,
-        amm: Amm,
-    ) -> Result<Arc<FullRangeLiquidityAmmSubgraphClient>, SubgraphClientsError> {
-        self.full_range
-            .iter()
-            .find(|client| client.dex == dex && client.amm == amm)
-            .cloned()
-            .ok_or(SubgraphClientsError::StableSwap2Dex(dex))
-    }
+        block_number: i64,
+        pool_address: Address,
+    ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError>;
+
+    async fn fetch_pool_updates_in_range(
+        &self,
+        pool_address: Address,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError>;
 }

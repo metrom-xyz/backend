@@ -1,64 +1,89 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::hash_map::Entry, sync::Arc};
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::merkle_tree::RewardAssignment;
 use thiserror::Error;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 use crate::{
-    db::{
-        campaigns::{
-            KpiMeasurement, PointAssignment, Position, ProcessableCampaign,
-            ProcessableCampaignDistributables, UpdatedAssignments,
-        },
-        ReadDbError,
+    db::campaigns::{Position, ProcessableCampaign},
+    tasks::campaigns::process::distributor::{
+        DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
+        NewDistributorError,
     },
-    types::{FullRangePoolPositionUpdatePayload, PoolUpdate},
+    types::{FullRangePoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
-use super::{
-    f64_to_scaled_u256, f64_to_u256, get_elapsed_seconds, process_kpi, process_period,
-    DistributablePoints, DistributableReward, FinalizedUpdatesBundle, PeriodRewardPercentageError,
-    ProcessPeriodError, ONE_MILLION,
-};
+use super::UpdatesProcessor;
 
-#[derive(Error, Debug)]
-pub enum NewFullRangeLiquidityUpdatesProcessorError {
-    #[error("Could not process the campaign's update period")]
-    ProcessPeriod(#[source] ProcessPeriodError),
-    #[error("Could not process the campaign's KPI specification")]
-    ProcessKpi(#[source] ReadDbError),
+#[derive(Debug)]
+pub struct FullRangePosition {
+    pub id: Bytes,
+    pub owner: Address,
+    pub liquidity: U256,
+}
+
+impl From<FullRangePosition> for Position {
+    fn from(value: FullRangePosition) -> Self {
+        Position {
+            id: value.id,
+            owner: value.owner,
+            liquidity: value.liquidity,
+            direct: None,
+            lower_tick: None,
+            upper_tick: None,
+        }
+    }
+}
+
+impl DistributablePosition for FullRangePosition {
+    type Id = Address;
+
+    fn id(&self) -> Self::Id {
+        self.owner
+    }
+
+    fn owner(&self) -> Address {
+        self.owner
+    }
+
+    fn active_liquidity(
+        &self,
+        _campaign: &ProcessableCampaign,
+    ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.liquidity)
+    }
+}
+
+impl From<Position> for FullRangePosition {
+    fn from(value: Position) -> Self {
+        Self {
+            id: value.id,
+            owner: value.owner,
+            liquidity: value.liquidity,
+        }
+    }
 }
 
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
-    #[error("Could not consolidate rewards")]
-    ConsolidateRewards(#[source] PeriodRewardPercentageError),
-    #[error("Could not process position update")]
-    PositionUpdate(#[source] ProcessPositionUpdateError),
-}
-
-#[derive(Error, Debug)]
-pub enum ProcessPositionUpdateError {
+    #[error("Could not distribute rewards")]
+    Distribute(#[source] DistributeError<FullRangePosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
     NegativeBurn(#[source] BigIntConversionError),
     #[error("Tried to burn more than allowed on position")]
     BurnMoreThanAllowed,
+    #[error("Concentrated pool update passed to full range liquidity updates processor")]
+    ConcentratedPoolUpdate,
+    #[error("No source position owned by {0} while processing a liquidity transfer event")]
+    NoSourcePosition(Address),
 }
 
 pub struct FullRangeLiquidityUpdatesProcessor {
-    kpi_measurement: Option<KpiMeasurement>,
-    updating_to: NaiveDateTime,
-    update_period_duration: U256,
-    campaign: ProcessableCampaign,
-    rewards: Vec<DistributableReward>,
-    points: Option<DistributablePoints>,
-    positions_by_id: HashMap<Bytes, Position>,
-    total_active_liquidity: U256,
+    distributor: Distributor<FullRangePosition>,
 }
 
 impl FullRangeLiquidityUpdatesProcessor {
@@ -68,306 +93,105 @@ impl FullRangeLiquidityUpdatesProcessor {
         campaign: ProcessableCampaign,
         positions: Vec<Position>,
         updating_to: NaiveDateTime,
-    ) -> Result<Self, NewFullRangeLiquidityUpdatesProcessorError> {
-        let mut total_active_liquidity = U256::ZERO;
-        let mut positions_by_id = HashMap::new();
-        for position in positions.into_iter() {
-            total_active_liquidity += &position.liquidity;
-            positions_by_id.insert(position.id.clone(), position);
-        }
-
-        let (updating_from, updating_to, update_period_duration, period_rewards_percentage) =
-            process_period(&campaign, updating_to)
-                .map_err(NewFullRangeLiquidityUpdatesProcessorError::ProcessPeriod)?;
-
-        let (kpi_measurement, distributable_rewards_percentage) = if let Some(kpi_specification) =
-            campaign
-                .specification
-                .as_ref()
-                .and_then(|specification| specification.kpi.as_ref())
-        {
-            let processed_kpi = process_kpi(
-                db.clone(),
-                chain_id,
-                campaign.pool.address,
-                updating_from,
-                updating_to,
-                kpi_specification,
-            )
-            .await
-            .map_err(NewFullRangeLiquidityUpdatesProcessorError::ProcessKpi)?;
-            (
-                Some(KpiMeasurement {
-                    from: updating_from,
-                    to: updating_to,
-                    percentage: processed_kpi.goal_reached_percentage,
-                }),
-                processed_kpi.distributable_rewards_percentage,
-            )
-        } else {
-            (None, 1.0)
-        };
-
-        let period_rewards_percentage = f64_to_scaled_u256(period_rewards_percentage, 1_000_000.0);
-        let distributable_rewards_percentage =
-            f64_to_scaled_u256(distributable_rewards_percentage, 1_000_000.0);
-
-        let (rewards, points) = match campaign.distributables {
-            ProcessableCampaignDistributables::Rewards(ref rewards) => (
-                rewards
-                    .iter()
-                    .map(|reward| {
-                        let period_reward_amount =
-                            reward.amount * period_rewards_percentage / ONE_MILLION;
-                        let distributable_amount =
-                            period_reward_amount * distributable_rewards_percentage / ONE_MILLION;
-                        let recoverable_amount = period_reward_amount - distributable_amount;
-
-                        DistributableReward {
-                            token: reward.token_address,
-                            initial_amount: distributable_amount,
-                            recoverable: recoverable_amount,
-                            distributed: HashMap::new(),
-                        }
-                    })
-                    .collect::<Vec<DistributableReward>>(),
-                None,
-            ),
-            ProcessableCampaignDistributables::Points(amount) => (
-                vec![],
-                Some(DistributablePoints {
-                    amount,
-                    distributed: HashMap::new(),
-                }),
-            ),
-        };
-
+    ) -> Result<Self, NewDistributorError> {
         Ok(Self {
-            kpi_measurement,
-            updating_to,
-            campaign,
-            update_period_duration: f64_to_u256(update_period_duration),
-            rewards,
-            points,
-            positions_by_id,
-            total_active_liquidity,
+            distributor: Distributor::new(
+                chain_id,
+                db.clone(),
+                campaign,
+                updating_to,
+                positions
+                    .into_iter()
+                    .map(|position| position.into())
+                    .collect(),
+            )
+            .await?,
         })
     }
+}
 
-    fn resolve_period_to(&mut self, timestamp: NaiveDateTime) -> NaiveDateTime {
-        timestamp.min(self.campaign.to)
-    }
-
-    fn period_reward_percentage(
+impl UpdatesProcessor for FullRangeLiquidityUpdatesProcessor {
+    fn process_update(
         &mut self,
-        resolved_to: NaiveDateTime,
-    ) -> Result<U256, PeriodRewardPercentageError> {
-        let last_updated_at = self
-            .campaign
-            .updated_at
-            .ok_or(PeriodRewardPercentageError::UndefinedUpdateBlockTimestamp)?;
+        update: PoolUpdate,
+        staking_contracts: &[Address],
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.distributor
+            .distribute(update.timestamp)
+            .map_err(ProcessUpdateError::Distribute)?;
 
-        let update_period_duration = get_elapsed_seconds(last_updated_at, resolved_to)
-            .map_err(PeriodRewardPercentageError::GetLastUpdateIntervalDuration)?;
-        let update_period_duration = f64_to_u256(update_period_duration);
-
-        Ok(update_period_duration * ONE_MILLION / self.update_period_duration)
-    }
-
-    fn consolidate_rewards(
-        &mut self,
-        timestamp: NaiveDateTime,
-    ) -> Result<(), PeriodRewardPercentageError> {
-        let resolved_period_to = self.resolve_period_to(timestamp);
-        let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
-
-        if let Some(points) = &mut self.points {
-            let assignable_points_amount = points.amount * period_rewards_percentage / ONE_MILLION;
-
-            if !self.total_active_liquidity.is_zero() {
-                for position in self.positions_by_id.values_mut() {
-                    let liquidity_percentage =
-                        position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                    let earned = assignable_points_amount * liquidity_percentage / ONE_MILLION;
-                    let distributed = points
-                        .distributed
-                        .entry(position.owner)
-                        .or_insert_with(|| U256::ZERO);
-                    *distributed += earned;
-                }
-            }
-        } else {
-            for reward in self.rewards.iter_mut() {
-                let assignable_reward_amount =
-                    reward.initial_amount * period_rewards_percentage / ONE_MILLION;
-
-                if self.total_active_liquidity.is_zero() {
-                    reward.recoverable += assignable_reward_amount;
-                } else {
-                    for position in self.positions_by_id.values_mut() {
-                        let liquidity_percentage =
-                            position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                        let earned = assignable_reward_amount * liquidity_percentage / ONE_MILLION;
-                        let distributed = reward
-                            .distributed
-                            .entry(position.owner)
-                            .or_insert_with(|| U256::ZERO);
-                        *distributed += earned;
-                    }
-                }
-            }
-        }
-
-        self.campaign.updated_at = Some(resolved_period_to);
-
-        Ok(())
-    }
-
-    pub fn process_update(
-        &mut self,
-        update: PoolUpdate<FullRangePoolPositionUpdatePayload>,
-    ) -> Result<(), ProcessUpdateError> {
-        self.consolidate_rewards(update.timestamp)
-            .map_err(ProcessUpdateError::ConsolidateRewards)?;
-
-        self.process_position_update(
-            update.payload.id,
-            update.payload.owner,
-            update.payload.delta,
-        )
-        .map_err(ProcessUpdateError::PositionUpdate)?;
-
-        Ok(())
-    }
-
-    fn process_position_update(
-        &mut self,
-        id: Bytes,
-        owner: Address,
-        delta: I256,
-    ) -> Result<(), ProcessPositionUpdateError> {
-        if let Some(position) = self.positions_by_id.get_mut(&id) {
-            let absolute_delta: U256 = delta
-                .abs()
-                .try_into()
-                .map_err(|err| ProcessPositionUpdateError::InvalidDelta(delta, err))?;
-            if delta.is_negative() {
-                position.liquidity = position
-                    .liquidity
-                    .checked_sub(absolute_delta)
-                    .ok_or(ProcessPositionUpdateError::BurnMoreThanAllowed)?;
-            } else {
-                position.liquidity += absolute_delta;
-            }
-
-            if delta.is_negative() {
-                self.total_active_liquidity -= absolute_delta;
-            } else {
-                self.total_active_liquidity += absolute_delta;
-            }
-        } else {
-            let resolved_delta: U256 = delta
-                .try_into()
-                .map_err(ProcessPositionUpdateError::NegativeBurn)?;
-
-            let position = Position {
-                id: id.clone(),
+        match update.payload {
+            PoolUpdatePayload::Concentrated(_) => Err(ProcessUpdateError::ConcentratedPoolUpdate)?,
+            PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
                 owner,
-                liquidity: resolved_delta,
-                direct: None,
-                lower_tick: None,
-                upper_tick: None,
-            };
-
-            self.total_active_liquidity += resolved_delta;
-
-            self.positions_by_id.insert(id, position);
-        }
-
-        Ok(())
-    }
-
-    pub fn finalize(mut self) -> Result<FinalizedUpdatesBundle, PeriodRewardPercentageError> {
-        self.consolidate_rewards(self.updating_to)?;
-
-        let assignments = if let Some(points) = self.points {
-            let mut point_assignments: HashMap<Address, PointAssignment> = HashMap::new();
-
-            for (account, earned) in points.distributed.into_iter() {
-                if !earned.is_zero() {
-                    point_assignments
-                        .entry(account)
-                        .or_insert_with(|| PointAssignment {
-                            account,
-                            amount: U256::ZERO,
-                        })
-                        .amount += earned;
-                }
-            }
-
-            UpdatedAssignments::Points(
-                point_assignments
-                    .into_values()
-                    .collect::<Vec<PointAssignment>>(),
-            )
-        } else {
-            let mut reward_assignments =
-                HashMap::<Address, HashMap<Address, RewardAssignment>>::new();
-            for reward in self.rewards.into_iter() {
-                if !reward.recoverable.is_zero() {
-                    reward_assignments
-                        .entry(Address::ZERO)
-                        .or_default()
-                        .entry(reward.token)
-                        .or_insert_with(|| RewardAssignment {
-                            account: Address::ZERO,
-                            token_address: reward.token,
-                            amount: U256::ZERO,
-                        })
-                        .amount += reward.recoverable;
-                }
-
-                for (account, earned) in reward.distributed.into_iter() {
-                    if !earned.is_zero() {
-                        reward_assignments
-                            .entry(account)
-                            .or_default()
-                            .entry(reward.token)
-                            .or_insert_with(|| RewardAssignment {
-                                account,
-                                token_address: reward.token,
-                                amount: U256::ZERO,
-                            })
-                            .amount += earned;
+                delta,
+            }) => match self.distributor.position(owner) {
+                Entry::Occupied(mut entry) => {
+                    let position = entry.get_mut();
+                    let absolute_delta: U256 = delta
+                        .abs()
+                        .try_into()
+                        .map_err(|err| ProcessUpdateError::InvalidDelta(delta, err))?;
+                    if delta.is_negative() {
+                        position.liquidity = position
+                            .liquidity
+                            .checked_sub(absolute_delta)
+                            .ok_or(ProcessUpdateError::BurnMoreThanAllowed)?;
+                    } else {
+                        position.liquidity += absolute_delta;
                     }
                 }
-            }
+                Entry::Vacant(entry) => {
+                    let resolved_delta: U256 =
+                        delta.try_into().map_err(ProcessUpdateError::NegativeBurn)?;
 
-            UpdatedAssignments::Rewards(
-                reward_assignments
-                    .into_values()
-                    .flat_map(|reward_assignment_by_lp| reward_assignment_by_lp.into_values())
-                    .collect::<Vec<RewardAssignment>>(),
-            )
+                    entry.insert(FullRangePosition {
+                        id: owner.0.into(),
+                        owner,
+                        liquidity: resolved_delta,
+                    });
+                }
+            },
+            PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Transfer {
+                from,
+                to,
+                amount,
+            }) => {
+                // If this is a staking operation, ignore it so that the liquidity is still
+                // owed by the staker in our system
+                if !staking_contracts.contains(&to) {
+                    match self.distributor.position(from) {
+                        Entry::Vacant(_) => Err(ProcessUpdateError::NoSourcePosition(from))?,
+                        Entry::Occupied(entry) => {
+                            entry.into_mut().liquidity -= amount;
+                        }
+                    }
+
+                    let pool_address = self.distributor.campaign().pool.address;
+                    self.distributor
+                        .position(to)
+                        .or_insert_with(|| {
+                            let pool_address: Bytes = pool_address.0.into();
+                            let to_bytes: Bytes = to.0.into();
+                            FullRangePosition {
+                                // replicate the subgraph's id structure
+                                id: [pool_address, to_bytes].concat().into(),
+                                owner: to,
+                                liquidity: U256::ZERO,
+                            }
+                        })
+                        .liquidity += amount
+                }
+            }
         };
 
-        Ok(FinalizedUpdatesBundle {
-            campaign: self.campaign,
-            positions: self
-                .positions_by_id
-                .into_values()
-                .map(|position| Position {
-                    id: position.id,
-                    owner: position.owner,
-                    liquidity: position.liquidity,
-                    direct: None,
-                    upper_tick: None,
-                    lower_tick: None,
-                })
-                .collect(),
-            assignments,
-            kpi_measurement: self.kpi_measurement,
-        })
+        Ok(())
+    }
+
+    fn finalize(
+        self: Box<Self>,
+    ) -> Result<FinalizedDistributionsBundle, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.distributor.finalize()?)
     }
 }
 
@@ -382,7 +206,9 @@ mod test {
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
-    use crate::db::campaigns::{AmmPool, Reward};
+    use crate::db::campaigns::{
+        AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions,
+    };
 
     use super::*;
 
@@ -438,15 +264,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -455,23 +283,27 @@ mod test {
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
+
+        println!("{reward_assignments:?}");
 
         assert_eq!(reward_assignments.len(), 2);
         assert!(kpi_measurement.is_none());
@@ -519,10 +351,11 @@ mod test {
             specification: None,
         };
 
-        let mut updater =
+        let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(1, Arc::new(db), campaign, vec![], to)
                 .await
-                .unwrap();
+                .unwrap(),
+        );
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -531,20 +364,22 @@ mod test {
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let assignments = match assignments {
-            UpdatedAssignments::Points(value) => value,
+            UpdatedDistributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -589,15 +424,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -609,33 +446,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -688,10 +529,11 @@ mod test {
             specification: None,
         };
 
-        let mut updater =
+        let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(chain_id, Arc::new(db), campaign, vec![], to)
                 .await
-                .unwrap();
+                .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -703,33 +545,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut assignments = match assignments {
-            UpdatedAssignments::Points(value) => value,
+            UpdatedDistributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -797,15 +643,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -817,33 +665,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -933,15 +785,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -953,33 +807,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1061,15 +919,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1081,33 +941,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1189,15 +1053,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1209,33 +1075,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1310,15 +1180,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1330,33 +1202,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1440,15 +1316,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1460,33 +1338,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1554,15 +1436,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1574,33 +1458,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1668,15 +1556,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1688,33 +1578,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1788,15 +1682,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1808,33 +1704,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1911,15 +1811,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1931,33 +1833,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2061,15 +1967,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2081,33 +1989,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2233,15 +2145,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2253,33 +2167,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2383,15 +2301,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2403,33 +2323,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2555,15 +2479,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2575,33 +2501,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2702,15 +2632,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2722,33 +2654,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2848,15 +2784,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2868,33 +2806,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2998,15 +2940,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = FullRangeLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            FullRangeLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -3018,33 +2962,37 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: FullRangePoolPositionUpdatePayload {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    }),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;

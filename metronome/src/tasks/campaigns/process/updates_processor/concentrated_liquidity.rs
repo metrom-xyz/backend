@@ -1,28 +1,27 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::hash_map::Entry, sync::Arc};
 
-use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
+use alloy::primitives::{Address, BigIntConversionError, Bytes, B256, I256, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::merkle_tree::RewardAssignment;
 use thiserror::Error;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 use crate::{
-    db::{
-        campaigns::{
-            KpiMeasurement, PointAssignment, Position, ProcessableCampaign,
-            ProcessableCampaignDistributables, UpdatedAssignments,
-        },
-        ReadDbError,
+    db::campaigns::{Position, ProcessableCampaign},
+    tasks::campaigns::process::distributor::{
+        DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
+        NewDistributorError,
     },
-    types::{ConcentratedPoolUpdatePayload, PoolUpdate},
+    types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
-use super::{
-    f64_to_scaled_u256, f64_to_u256, get_elapsed_seconds, process_kpi, process_period,
-    DistributablePoints, DistributableReward, FinalizedUpdatesBundle, PeriodRewardPercentageError,
-    ProcessPeriodError, ONE_MILLION,
-};
+use super::UpdatesProcessor;
+
+#[derive(Error, Debug)]
+pub enum ActiveLiquidityError {
+    #[error("No tick present in the pool targeted by campaign with id {0}")]
+    NoTick(B256),
+}
 
 #[derive(Debug)]
 pub struct ConcentratedPosition {
@@ -34,9 +33,46 @@ pub struct ConcentratedPosition {
     pub upper_tick: I256,
 }
 
-impl ConcentratedPosition {
-    pub fn is_active(&self, tick: I256) -> bool {
-        !self.liquidity.is_zero() && self.lower_tick <= tick && self.upper_tick >= tick
+impl From<ConcentratedPosition> for Position {
+    fn from(value: ConcentratedPosition) -> Self {
+        Position {
+            id: value.id,
+            owner: value.owner,
+            liquidity: value.liquidity,
+            direct: Some(value.direct),
+            lower_tick: Some(value.lower_tick),
+            upper_tick: Some(value.upper_tick),
+        }
+    }
+}
+
+impl DistributablePosition for ConcentratedPosition {
+    type Id = Bytes;
+
+    fn id(&self) -> Self::Id {
+        self.id.clone()
+    }
+
+    fn owner(&self) -> Address {
+        self.owner
+    }
+
+    fn active_liquidity(
+        &self,
+        campaign: &ProcessableCampaign,
+    ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
+        let current_tick = campaign
+            .pool
+            .tick
+            .ok_or(ActiveLiquidityError::NoTick(campaign.id))?;
+
+        Ok(
+            if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
+                self.liquidity
+            } else {
+                U256::ZERO
+            },
+        )
     }
 }
 
@@ -73,44 +109,28 @@ impl TryFrom<Position> for ConcentratedPosition {
 
 #[derive(Error, Debug)]
 pub enum NewConcentratedLiquidityUpdatesProcessorError {
-    #[error("Pool tick is not set: cannot determine the amount of currently active positions")]
-    NoPoolTick,
     #[error("Could not convert position to concentrated liquidity position")]
     ConvertPosition(#[source] ConcentratedPositionFromPositionError),
-    #[error("Could not process the campaign's update period")]
-    ProcessPeriod(#[source] ProcessPeriodError),
-    #[error("Could not process the campaign's KPI specification")]
-    ProcessKpi(#[source] ReadDbError),
+    #[error("Could not instantiate a new distributor")]
+    NewDistributor(#[source] NewDistributorError),
 }
 
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
-    #[error("Could not consolidate rewards")]
-    ConsolidateRewards(#[source] PeriodRewardPercentageError),
-    #[error("Could not process position update")]
-    PositionUpdate(#[source] ProcessPositionUpdateError),
-}
-
-#[derive(Error, Debug)]
-pub enum ProcessPositionUpdateError {
+    #[error("Could not distribute rewards")]
+    Distribute(#[source] DistributeError<ConcentratedPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
     NegativeBurn(#[source] BigIntConversionError),
     #[error("Tried to burn more than allowed on position")]
     BurnMoreThanAllowed,
+    #[error("Full range pool update passed to concentrated liquidity updates processor")]
+    FullRangePoolUpdate,
 }
 
 pub struct ConcentratedLiquidityUpdatesProcessor {
-    kpi_measurement: Option<KpiMeasurement>,
-    updating_to: NaiveDateTime,
-    update_period_duration: U256,
-    campaign: ProcessableCampaign,
-    rewards: Vec<DistributableReward>,
-    points: Option<DistributablePoints>,
-    current_pool_tick: I256,
-    positions_by_id: HashMap<Bytes, ConcentratedPosition>,
-    total_active_liquidity: U256,
+    distributor: Distributor<ConcentratedPosition>,
 }
 
 impl ConcentratedLiquidityUpdatesProcessor {
@@ -121,357 +141,104 @@ impl ConcentratedLiquidityUpdatesProcessor {
         positions: Vec<Position>,
         updating_to: NaiveDateTime,
     ) -> Result<Self, NewConcentratedLiquidityUpdatesProcessorError> {
-        let current_pool_tick = campaign
-            .pool
-            .tick
-            .ok_or(NewConcentratedLiquidityUpdatesProcessorError::NoPoolTick)?;
-
-        let mut total_active_liquidity = U256::ZERO;
-        let mut positions_by_id = HashMap::new();
+        let mut converted_positions = vec![];
         for position in positions.into_iter() {
-            let position: ConcentratedPosition = position
-                .try_into()
-                .map_err(NewConcentratedLiquidityUpdatesProcessorError::ConvertPosition)?;
-
-            if position.is_active(current_pool_tick) {
-                total_active_liquidity += &position.liquidity;
-            }
-
-            positions_by_id.insert(position.id.clone(), position);
+            converted_positions.push(
+                position
+                    .try_into()
+                    .map_err(NewConcentratedLiquidityUpdatesProcessorError::ConvertPosition)?,
+            );
         }
-
-        let (updating_from, updating_to, update_period_duration, period_rewards_percentage) =
-            process_period(&campaign, updating_to)
-                .map_err(NewConcentratedLiquidityUpdatesProcessorError::ProcessPeriod)?;
-
-        let (kpi_measurement, distributable_rewards_percentage) = if let Some(kpi_specification) =
-            campaign
-                .specification
-                .as_ref()
-                .and_then(|specification| specification.kpi.as_ref())
-        {
-            let processed_kpi = process_kpi(
-                db.clone(),
-                chain_id,
-                campaign.pool.address,
-                updating_from,
-                updating_to,
-                kpi_specification,
-            )
-            .await
-            .map_err(NewConcentratedLiquidityUpdatesProcessorError::ProcessKpi)?;
-            (
-                Some(KpiMeasurement {
-                    from: updating_from,
-                    to: updating_to,
-                    percentage: processed_kpi.goal_reached_percentage,
-                }),
-                processed_kpi.distributable_rewards_percentage,
-            )
-        } else {
-            (None, 1.0)
-        };
-
-        let period_rewards_percentage = f64_to_scaled_u256(period_rewards_percentage, 1_000_000.0);
-        let distributable_rewards_percentage =
-            f64_to_scaled_u256(distributable_rewards_percentage, 1_000_000.0);
-
-        let (rewards, points) = match campaign.distributables {
-            ProcessableCampaignDistributables::Rewards(ref rewards) => (
-                rewards
-                    .iter()
-                    .map(|reward| {
-                        let period_reward_amount =
-                            reward.amount * period_rewards_percentage / ONE_MILLION;
-                        let distributable_amount =
-                            period_reward_amount * distributable_rewards_percentage / ONE_MILLION;
-                        let recoverable_amount = period_reward_amount - distributable_amount;
-
-                        DistributableReward {
-                            token: reward.token_address,
-                            initial_amount: distributable_amount,
-                            recoverable: recoverable_amount,
-                            distributed: HashMap::new(),
-                        }
-                    })
-                    .collect::<Vec<DistributableReward>>(),
-                None,
-            ),
-            ProcessableCampaignDistributables::Points(amount) => (
-                vec![],
-                Some(DistributablePoints {
-                    amount,
-                    distributed: HashMap::new(),
-                }),
-            ),
-        };
 
         Ok(Self {
-            kpi_measurement,
-            updating_to,
-            campaign,
-            update_period_duration: f64_to_u256(update_period_duration),
-            rewards,
-            points,
-            current_pool_tick,
-            positions_by_id,
-            total_active_liquidity,
+            distributor: Distributor::new(
+                chain_id,
+                db.clone(),
+                campaign,
+                updating_to,
+                converted_positions,
+            )
+            .await
+            .map_err(NewConcentratedLiquidityUpdatesProcessorError::NewDistributor)?,
         })
     }
+}
 
-    fn resolve_period_to(&mut self, timestamp: NaiveDateTime) -> NaiveDateTime {
-        timestamp.min(self.campaign.to)
-    }
-
-    fn period_reward_percentage(
+impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
+    fn process_update(
         &mut self,
-        resolved_to: NaiveDateTime,
-    ) -> Result<U256, PeriodRewardPercentageError> {
-        let last_updated_at = self
-            .campaign
-            .updated_at
-            .ok_or(PeriodRewardPercentageError::UndefinedUpdateBlockTimestamp)?;
-
-        let update_period_duration = get_elapsed_seconds(last_updated_at, resolved_to)
-            .map_err(PeriodRewardPercentageError::GetLastUpdateIntervalDuration)?;
-        let update_period_duration = f64_to_u256(update_period_duration);
-
-        Ok(update_period_duration * ONE_MILLION / self.update_period_duration)
-    }
-
-    fn consolidate_rewards(
-        &mut self,
-        timestamp: NaiveDateTime,
-    ) -> Result<(), PeriodRewardPercentageError> {
-        let resolved_period_to = self.resolve_period_to(timestamp);
-        let period_rewards_percentage = self.period_reward_percentage(resolved_period_to)?;
-
-        if let Some(points) = &mut self.points {
-            let assignable_points_amount = points.amount * period_rewards_percentage / ONE_MILLION;
-
-            if !self.total_active_liquidity.is_zero() {
-                for position in self.positions_by_id.values_mut() {
-                    if position.is_active(self.current_pool_tick) {
-                        let liquidity_percentage =
-                            position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                        let earned = assignable_points_amount * liquidity_percentage / ONE_MILLION;
-                        let distributed = points
-                            .distributed
-                            .entry(position.owner)
-                            .or_insert_with(|| U256::ZERO);
-                        *distributed += earned;
-                    }
-                }
-            }
-        } else {
-            for reward in self.rewards.iter_mut() {
-                let assignable_reward_amount =
-                    reward.initial_amount * period_rewards_percentage / ONE_MILLION;
-
-                if self.total_active_liquidity.is_zero() {
-                    reward.recoverable += assignable_reward_amount;
-                } else {
-                    for position in self.positions_by_id.values_mut() {
-                        if position.is_active(self.current_pool_tick) {
-                            let liquidity_percentage =
-                                position.liquidity * ONE_MILLION / self.total_active_liquidity;
-                            let earned =
-                                assignable_reward_amount * liquidity_percentage / ONE_MILLION;
-                            let distributed = reward
-                                .distributed
-                                .entry(position.owner)
-                                .or_insert_with(|| U256::ZERO);
-                            *distributed += earned;
-                        }
-                    }
-                }
-            }
-        }
-
-        self.campaign.updated_at = Some(resolved_period_to);
-
-        Ok(())
-    }
-
-    pub fn process_update(
-        &mut self,
-        update: PoolUpdate<ConcentratedPoolUpdatePayload>,
-    ) -> Result<(), ProcessUpdateError> {
-        self.consolidate_rewards(update.timestamp)
-            .map_err(ProcessUpdateError::ConsolidateRewards)?;
+        update: PoolUpdate,
+        staking_contracts: &[Address],
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.distributor
+            .distribute(update.timestamp)
+            .map_err(ProcessUpdateError::Distribute)?;
 
         match update.payload {
-            ConcentratedPoolUpdatePayload::Position {
-                id,
+            PoolUpdatePayload::FullRange(_) => Err(ProcessUpdateError::FullRangePoolUpdate)?,
+            PoolUpdatePayload::Concentrated(ConcentratedPoolUpdatePayload::Liquidity {
+                position_id,
                 owner,
                 lower_tick,
                 upper_tick,
                 direct,
                 delta,
-            } => {
-                self.process_position_update(id, owner, lower_tick, upper_tick, direct, delta)
-                    .map_err(ProcessUpdateError::PositionUpdate)?;
-            }
-            ConcentratedPoolUpdatePayload::Tick(new_tick) => {
-                self.process_tick_update(new_tick);
-            }
-        };
-
-        Ok(())
-    }
-
-    fn process_tick_update(&mut self, new_tick: I256) {
-        for position in self.positions_by_id.values_mut() {
-            let active_pre_update = position.is_active(self.current_pool_tick);
-            let active_post_update = position.is_active(new_tick);
-
-            if active_pre_update && !active_post_update {
-                self.total_active_liquidity -= position.liquidity;
-            } else if !active_pre_update && active_post_update {
-                self.total_active_liquidity += position.liquidity;
-            }
-        }
-
-        self.current_pool_tick = new_tick;
-    }
-
-    fn process_position_update(
-        &mut self,
-        id: Bytes,
-        owner: Address,
-        lower_tick: I256,
-        upper_tick: I256,
-        direct: bool,
-        delta: I256,
-    ) -> Result<(), ProcessPositionUpdateError> {
-        if let Some(position) = self.positions_by_id.get_mut(&id) {
-            let absolute_delta: U256 = delta
-                .abs()
-                .try_into()
-                .map_err(|err| ProcessPositionUpdateError::InvalidDelta(delta, err))?;
-            if delta.is_negative() {
-                position.liquidity = position
-                    .liquidity
-                    .checked_sub(absolute_delta)
-                    .ok_or(ProcessPositionUpdateError::BurnMoreThanAllowed)?;
-            } else {
-                position.liquidity += absolute_delta;
-            }
-
-            if position.is_active(self.current_pool_tick) {
-                if delta.is_negative() {
-                    self.total_active_liquidity -= absolute_delta;
-                } else {
-                    self.total_active_liquidity += absolute_delta;
+            }) => match self.distributor.position(position_id.clone()) {
+                Entry::Occupied(mut entry) => {
+                    let position = entry.get_mut();
+                    let absolute_delta: U256 = delta
+                        .abs()
+                        .try_into()
+                        .map_err(|err| ProcessUpdateError::InvalidDelta(delta, err))?;
+                    if delta.is_negative() {
+                        position.liquidity = position
+                            .liquidity
+                            .checked_sub(absolute_delta)
+                            .ok_or(ProcessUpdateError::BurnMoreThanAllowed)?;
+                    } else {
+                        position.liquidity += absolute_delta;
+                    }
                 }
-            }
-        } else {
-            let resolved_delta: U256 = delta
-                .try_into()
-                .map_err(ProcessPositionUpdateError::NegativeBurn)?;
+                Entry::Vacant(entry) => {
+                    let resolved_delta: U256 =
+                        delta.try_into().map_err(ProcessUpdateError::NegativeBurn)?;
 
-            let position = ConcentratedPosition {
-                id: id.clone(),
-                owner,
-                liquidity: resolved_delta,
-                direct,
-                lower_tick,
-                upper_tick,
-            };
-
-            if position.is_active(self.current_pool_tick) {
-                self.total_active_liquidity += resolved_delta;
-            }
-
-            self.positions_by_id.insert(id, position);
-        }
-
-        Ok(())
-    }
-
-    pub fn finalize(mut self) -> Result<FinalizedUpdatesBundle, PeriodRewardPercentageError> {
-        self.consolidate_rewards(self.updating_to)?;
-
-        let assignments = if let Some(points) = self.points {
-            let mut point_assignments: HashMap<Address, PointAssignment> = HashMap::new();
-
-            for (account, earned) in points.distributed.into_iter() {
-                if !earned.is_zero() {
-                    point_assignments
-                        .entry(account)
-                        .or_insert_with(|| PointAssignment {
-                            account,
-                            amount: U256::ZERO,
-                        })
-                        .amount += earned;
+                    entry.insert(ConcentratedPosition {
+                        id: position_id,
+                        owner,
+                        liquidity: resolved_delta,
+                        direct,
+                        lower_tick,
+                        upper_tick,
+                    });
                 }
-            }
-
-            UpdatedAssignments::Points(
-                point_assignments
-                    .into_values()
-                    .collect::<Vec<PointAssignment>>(),
-            )
-        } else {
-            let mut reward_assignments =
-                HashMap::<Address, HashMap<Address, RewardAssignment>>::new();
-            for reward in self.rewards.into_iter() {
-                if !reward.recoverable.is_zero() {
-                    reward_assignments
-                        .entry(Address::ZERO)
-                        .or_default()
-                        .entry(reward.token)
-                        .or_insert_with(|| RewardAssignment {
-                            account: Address::ZERO,
-                            token_address: reward.token,
-                            amount: U256::ZERO,
-                        })
-                        .amount += reward.recoverable;
-                }
-
-                for (account, earned) in reward.distributed.into_iter() {
-                    if !earned.is_zero() {
-                        reward_assignments
-                            .entry(account)
-                            .or_default()
-                            .entry(reward.token)
-                            .or_insert_with(|| RewardAssignment {
-                                account,
-                                token_address: reward.token,
-                                amount: U256::ZERO,
-                            })
-                            .amount += earned;
+            },
+            PoolUpdatePayload::Concentrated(ConcentratedPoolUpdatePayload::Transfer {
+                position_id,
+                to,
+            }) => {
+                // if the following statement is true is a staking operation. Ignore it so that the liquidity
+                // is still owned by the staker in our system
+                if !staking_contracts.contains(&to) {
+                    // here we don't throw if we don't find the position as it might have been blacklisted
+                    // for example
+                    if let Entry::Occupied(entry) = self.distributor.position(position_id) {
+                        entry.into_mut().owner = to;
                     }
                 }
             }
-
-            UpdatedAssignments::Rewards(
-                reward_assignments
-                    .into_values()
-                    .flat_map(|reward_assignment_by_lp| reward_assignment_by_lp.into_values())
-                    .collect::<Vec<RewardAssignment>>(),
-            )
+            PoolUpdatePayload::Concentrated(ConcentratedPoolUpdatePayload::Tick(new_tick)) => {
+                self.distributor.campaign().pool.tick = Some(new_tick);
+            }
         };
 
-        self.campaign.pool.tick = Some(self.current_pool_tick);
+        Ok(())
+    }
 
-        Ok(FinalizedUpdatesBundle {
-            campaign: self.campaign,
-            positions: self
-                .positions_by_id
-                .into_values()
-                .map(|position| Position {
-                    id: position.id,
-                    owner: position.owner,
-                    liquidity: position.liquidity,
-                    direct: Some(position.direct),
-                    lower_tick: Some(position.lower_tick),
-                    upper_tick: Some(position.upper_tick),
-                })
-                .collect(),
-            assignments,
-            kpi_measurement: self.kpi_measurement,
-        })
+    fn finalize(
+        self: Box<Self>,
+    ) -> Result<FinalizedDistributionsBundle, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.distributor.finalize()?)
     }
 }
 
@@ -486,7 +253,9 @@ mod test {
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
-    use crate::db::campaigns::{AmmPool, Reward};
+    use crate::db::campaigns::{
+        AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions,
+    };
 
     use super::*;
 
@@ -542,15 +311,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -559,23 +330,28 @@ mod test {
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -626,10 +402,11 @@ mod test {
             specification: None,
         };
 
-        let mut updater =
+        let mut updater = Box::new(
             ConcentratedLiquidityUpdatesProcessor::new(1, Arc::new(db), campaign, vec![], to)
                 .await
-                .unwrap();
+                .unwrap(),
+        );
 
         let owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -638,23 +415,28 @@ mod test {
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let assignments = match assignments {
-            UpdatedAssignments::Points(value) => value,
+            UpdatedDistributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -699,15 +481,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -719,39 +503,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -804,15 +598,17 @@ mod test {
             specification: None,
         };
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            vec![],
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                vec![],
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -824,39 +620,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut assignments = match assignments {
-            UpdatedAssignments::Points(value) => value,
+            UpdatedDistributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -924,15 +730,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -944,39 +752,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1066,15 +884,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1086,39 +906,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1200,15 +1030,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1220,39 +1052,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1334,15 +1176,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1354,39 +1198,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1461,15 +1315,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1481,39 +1337,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1597,15 +1463,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1617,39 +1485,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1717,15 +1595,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1737,39 +1617,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1837,15 +1727,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1857,39 +1749,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1963,15 +1865,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -1983,39 +1887,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2092,15 +2006,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2112,39 +2028,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2248,15 +2174,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2268,39 +2196,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2426,15 +2364,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2446,39 +2386,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2582,15 +2532,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2602,39 +2554,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2760,15 +2722,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2780,39 +2744,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2913,15 +2887,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -2933,39 +2909,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3065,15 +3051,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -3085,39 +3073,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3221,15 +3219,17 @@ mod test {
 
         let positions = vec![];
 
-        let mut updater = ConcentratedLiquidityUpdatesProcessor::new(
-            chain_id,
-            Arc::new(db),
-            campaign,
-            positions,
-            to,
-        )
-        .await
-        .unwrap();
+        let mut updater = Box::new(
+            ConcentratedLiquidityUpdatesProcessor::new(
+                chain_id,
+                Arc::new(db),
+                campaign,
+                positions,
+                to,
+            )
+            .await
+            .unwrap(),
+        );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
@@ -3241,39 +3241,49 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: Bytes::new(),
-                    owner: first_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(PoolUpdate {
-                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: ConcentratedPoolUpdatePayload::Position {
-                    id: "0x02".parse().unwrap(),
-                    owner: second_owner,
-                    delta: "5000000000000000000".parse().unwrap(),
-                    lower_tick: I256::MINUS_ONE,
-                    upper_tick: I256::ONE,
-                    direct: false,
+            .process_update(
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: I256::MINUS_ONE,
+                            upper_tick: I256::ONE,
+                            direct: false,
+                        },
+                    ),
                 },
-            })
+                &[],
+            )
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
-        let assignments = finalized.assignments;
+        let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedAssignments::Rewards(value) => value,
+            UpdatedDistributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
