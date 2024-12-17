@@ -33,6 +33,7 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: B256,
+        account: Option<Address>,
     ) -> Result<Leaderboard, ReadDbError> {
         let row = self
             .0
@@ -73,37 +74,44 @@ impl Db {
                 .query_typed(
                     "WITH total_rewards AS (
                         SELECT
+                            chain_id,
+                            campaign_id,
                             token_address,
-                            SUM(amount) AS total_amount
+                            SUM(amount) AS amount
                         FROM claims
-                        WHERE chain_id = $1 
+                        WHERE chain_id = $1
                             AND campaign_id = $2
                             AND account != '\\x0000000000000000000000000000000000000000'
-                        GROUP BY token_address
-                    ), top_claims AS (
+                        GROUP BY chain_id, campaign_id, token_address
+                    ), ranked_claims AS (
                         SELECT
                             c.account,
                             c.token_address,
                             c.amount,
-                            tr.total_amount,
+                            ROUND((c.amount / tr.amount), 4)::DOUBLE PRECISION AS weight,
                             ROW_NUMBER() OVER (
                                 PARTITION BY c.token_address
-                                ORDER BY amount DESC
+                                ORDER BY c.amount DESC
                             ) AS rank
-                        FROM claims c JOIN total_rewards tr
-                            ON c.token_address = tr.token_address
-                        WHERE c.chain_id = $1 
-                            AND c.campaign_id = $2
-                            AND c.account != '\\x0000000000000000000000000000000000000000'
+                        FROM claims c
+                            JOIN total_rewards tr
+                                ON c.chain_id = tr.chain_id
+                                AND c.campaign_id = tr.campaign_id
+                                AND c.token_address = tr.token_address
                     )
                     SELECT
                         account,
                         token_address,
                         amount,
-                        ROUND((amount / total_amount), 4)::DOUBLE PRECISION AS weight
-                    FROM top_claims
-                    WHERE rank <= 5",
-                    &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+                        weight
+                    FROM ranked_claims
+                    WHERE rank <= 5
+                        OR (account = $3 AND $3 IS NOT NULL)",
+                    &[
+                        (&chain_id, Type::INT4),
+                        (&campaign_id, Type::BYTEA),
+                        (&account.map(|account| account.0), Type::BYTEA),
+                    ],
                 )
                 .await
                 .map_err(ReadDbError::Fetch)?;
@@ -143,7 +151,7 @@ impl Db {
                 .await
                 .map_err(ReadDbError::Connect)?
                 .query_typed(
-                    "WITH distributed_points AS (
+                    "WITH total_points AS (
                         SELECT
                             chain_id,
                             campaign_id,
@@ -153,20 +161,33 @@ impl Db {
                             AND campaign_id = $2
                             AND account != '\\x0000000000000000000000000000000000000000'
                         GROUP BY chain_id, campaign_id
+                    ),
+                    ranked_point_assignments AS (
+                        SELECT
+                            pa.account,
+                            pa.amount,
+                            ROUND((pa.amount / dp.total_amount), 4)::DOUBLE PRECISION AS weight,
+                            ROW_NUMBER() OVER (ORDER BY pa.amount DESC) AS rank
+                        FROM point_assignments pa
+                            JOIN total_points dp
+                                ON pa.chain_id = dp.chain_id
+                                AND pa.campaign_id = dp.campaign_id
+                        WHERE pa.chain_id = $1
+                            AND pa.campaign_id = $2
+                            AND pa.account != '\\x0000000000000000000000000000000000000000'
                     )
                     SELECT
-                        pa.account,
-                        pa.amount,
-                        ROUND((pa.amount / dp.total_amount), 4)::DOUBLE PRECISION AS weight
-                    FROM point_assignments pa JOIN distributed_points dp
-                        ON pa.chain_id = dp.chain_id
-                        AND pa.campaign_id = dp.campaign_id
-                    WHERE pa.chain_id = $1
-                        AND pa.campaign_id = $2
-                        AND pa.account != '\\x0000000000000000000000000000000000000000'
-                    ORDER BY pa.amount DESC
-                    LIMIT 5",
-                    &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+                        account,
+                        amount,
+                        weight
+                    FROM ranked_point_assignments
+                    WHERE rank <= 5
+                        OR (account = $3 AND $3 IS NOT NULL)",
+                    &[
+                        (&chain_id, Type::INT4),
+                        (&campaign_id, Type::BYTEA),
+                        (&account.map(|account| account.0), Type::BYTEA),
+                    ],
                 )
                 .await
                 .map_err(ReadDbError::Fetch)?;

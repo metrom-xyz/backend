@@ -1,8 +1,8 @@
 use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::{Address, B256};
-use serde::Serialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
@@ -11,6 +11,14 @@ use crate::{
 };
 
 use super::error::{ApiError, GetLeaderboardError};
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct Query {
+    /// An optional specific account for which to fetch distribution data of.
+    pub account: Option<UtoipaAddress>,
+}
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +70,8 @@ pub struct Response {
     tag = "Leaderboards",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
-        ("campaignId" = UtoipaB256, Path, description = "The id of the targeted campaign.")
+        ("campaignId" = UtoipaB256, Path, description = "The id of the targeted campaign."),
+        Query
     ),
     responses(
         (status = 200, description = "The top 5 accounts that have received the most rewards, along with a breakdown for each reward.", body = Response)
@@ -72,10 +81,15 @@ pub async fn get_leaderboards(
     call_context: Arc<CallContext>,
     chain_id: i32,
     campaign_id: B256,
+    query: Query,
 ) -> Result<impl Reply, Rejection> {
     let raw_leaderboard = call_context
         .db
-        .get_leaderboard(chain_id, campaign_id)
+        .get_leaderboard(
+            chain_id,
+            campaign_id,
+            query.account.map(|account| account.0),
+        )
         .await
         .map_err(|err| {
             ApiError::GetLeaderboard(chain_id, campaign_id, GetLeaderboardError::ReadDb(err))
