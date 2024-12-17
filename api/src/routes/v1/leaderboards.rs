@@ -35,12 +35,14 @@ pub struct ReceivedReward {
 pub struct RewardsRank {
     pub account: UtoipaAddress,
     pub weight: f64,
+    pub position: i32,
     pub distributed: Vec<ReceivedReward>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct PointsRank {
     pub account: UtoipaAddress,
     pub weight: f64,
+    pub position: i32,
     pub distributed: UtoipaU256,
 }
 
@@ -150,6 +152,7 @@ pub async fn get_leaderboards(
                 ranks.push(RewardsRank {
                     account: raw_rank.account.into(),
                     weight: raw_rank.weight,
+                    position: raw_rank.position,
                     distributed: distributions,
                 });
             }
@@ -162,6 +165,7 @@ pub async fn get_leaderboards(
                 .map(|raw_rank| PointsRank {
                     account: raw_rank.account.into(),
                     weight: raw_rank.weight,
+                    position: raw_rank.position,
                     distributed: raw_rank.distributed.into(),
                 })
                 .collect(),
