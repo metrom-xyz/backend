@@ -13,5 +13,4 @@ SELECT chain_id,
     amm,
     tick
 FROM campaigns
-WHERE valid = TRUE
-    AND points IS NULL;
+WHERE valid = TRUE;
