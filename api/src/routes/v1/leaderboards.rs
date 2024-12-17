@@ -173,7 +173,7 @@ pub async fn get_leaderboards(
     };
 
     Ok(warp::reply::json(&Response {
-        updated_at: raw_leaderboard.updated_at.and_utc().timestamp() as i32,
+        updated_at: raw_leaderboard.updated_at.unwrap().and_utc().timestamp() as i32,
         ranks,
     }))
 }
