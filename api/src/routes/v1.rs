@@ -6,6 +6,7 @@ pub mod claims;
 pub mod error;
 pub mod fee_tokens;
 pub mod kpi_measurements;
+pub mod leaderboards;
 pub mod pools;
 pub mod reward_tokens;
 
@@ -19,7 +20,8 @@ pub mod reward_tokens;
         activities::get_activities,
         claims::get_claims,
         claims::get_reimbursements,
-        kpi_measurements::get_kpi_measurements
+        kpi_measurements::get_kpi_measurements,
+        leaderboards::get_leaderboards
     ),
     tags((name = "v1", description = "V1 APIs"))
 )]

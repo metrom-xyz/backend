@@ -141,6 +141,14 @@ pub async fn start() {
             "/v1/kpi-measurements/{chainId}/{campaignId}",
         ));
 
+    let get_leaderboards = v1_filter
+        .clone()
+        .and(warp::path!("leaderboards" / i32 / B256))
+        .and_then(routes::v1::leaderboards::get_leaderboards)
+        .with(trace_route_success(
+            "/v1/leaderboards/{chainId}/{campaignId}",
+        ));
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -159,6 +167,7 @@ pub async fn start() {
             .or(get_claims)
             .or(get_reimbursements)
             .or(get_kpi_measurements)
+            .or(get_leaderboards)
             .recover(handle_rejection)
             .with(cors),
     )
