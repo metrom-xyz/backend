@@ -76,15 +76,13 @@ impl Db {
                 .query_typed(
                     "WITH total_rewards AS (
                         SELECT
-                            chain_id,
-                            campaign_id,
                             token_address,
                             SUM(amount) AS amount
                         FROM claims
                         WHERE chain_id = $1
                             AND campaign_id = $2
-                            AND account != '\\x0000000000000000000000000000000000000000'
-                        GROUP BY chain_id, campaign_id, token_address
+                            AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                        GROUP BY token_address
                     ), ranked_claims AS (
                         SELECT
                             c.account,
@@ -96,10 +94,8 @@ impl Db {
                                 ORDER BY c.amount DESC
                             ) AS rank
                         FROM claims c
-                            JOIN total_rewards tr
-                                ON c.chain_id = tr.chain_id
-                                AND c.campaign_id = tr.campaign_id
-                                AND c.token_address = tr.token_address
+                            JOIN total_rewards tr ON c.token_address = tr.token_address
+                        WHERE c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                     )
                     SELECT
                         account,
@@ -157,15 +153,11 @@ impl Db {
                 .map_err(ReadDbError::Connect)?
                 .query_typed(
                     "WITH total_points AS (
-                        SELECT
-                            chain_id,
-                            campaign_id,
-                            SUM(amount) AS total_amount
+                        SELECT SUM(amount) AS total_amount
                         FROM point_assignments
                         WHERE chain_id = $1 
                             AND campaign_id = $2
-                            AND account != '\\x0000000000000000000000000000000000000000'
-                        GROUP BY chain_id, campaign_id
+                            AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
                     ),
                     ranked_point_assignments AS (
                         SELECT
@@ -173,13 +165,10 @@ impl Db {
                             pa.amount,
                             ROUND((pa.amount / dp.total_amount), 4)::DOUBLE PRECISION AS weight,
                             ROW_NUMBER() OVER (ORDER BY pa.amount DESC) AS rank
-                        FROM point_assignments pa
-                            JOIN total_points dp
-                                ON pa.chain_id = dp.chain_id
-                                AND pa.campaign_id = dp.campaign_id
+                        FROM point_assignments pa, total_points dp
                         WHERE pa.chain_id = $1
                             AND pa.campaign_id = $2
-                            AND pa.account != '\\x0000000000000000000000000000000000000000'
+                            AND pa.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                     )
                     SELECT
                         account,
