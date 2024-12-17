@@ -63,6 +63,14 @@ impl Db {
         let snapshotted_at: Option<NaiveDateTime> = row
             .try_get("snapshotted_at")
             .map_err(ReadDbError::Deserialize)?;
+
+        if updated_at.is_none() && snapshotted_at.is_none() {
+            return Ok(Leaderboard {
+                updated_at: None,
+                ranks: LeaderboardRanks::Points(vec![]),
+            });
+        }
+
         let points: Option<U256> = row.try_get("points").map_err(ReadDbError::Deserialize)?;
 
         let leaderboard = if points.is_none() {

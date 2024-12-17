@@ -58,7 +58,7 @@ pub enum LeaderboardRanks {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Response {
-    pub updated_at: i32,
+    pub updated_at: Option<i32>,
     pub ranks: LeaderboardRanks,
 }
 
@@ -173,7 +173,9 @@ pub async fn get_leaderboards(
     };
 
     Ok(warp::reply::json(&Response {
-        updated_at: raw_leaderboard.updated_at.unwrap().and_utc().timestamp() as i32,
+        updated_at: raw_leaderboard
+            .updated_at
+            .map(|updated_at| updated_at.and_utc().timestamp() as i32),
         ranks,
     }))
 }
