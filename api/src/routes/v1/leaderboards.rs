@@ -35,14 +35,14 @@ pub struct ReceivedReward {
 pub struct RewardsRank {
     pub account: UtoipaAddress,
     pub weight: f64,
-    pub position: i32,
+    pub position: i64,
     pub distributed: Vec<ReceivedReward>,
 }
 #[derive(Serialize, ToSchema)]
 pub struct PointsRank {
     pub account: UtoipaAddress,
     pub weight: f64,
-    pub position: i32,
+    pub position: i64,
     pub distributed: UtoipaU256,
 }
 

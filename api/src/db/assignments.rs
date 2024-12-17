@@ -9,14 +9,14 @@ use super::{Db, ReadDbError};
 pub struct RewardsRank {
     pub account: Address,
     pub weight: f64,
-    pub position: i32,
+    pub position: i64,
     pub distributed: HashMap<Address, U256>,
 }
 
 pub struct PointsRank {
     pub account: Address,
     pub weight: f64,
-    pub position: i32,
+    pub position: i64,
     pub distributed: U256,
 }
 
@@ -128,14 +128,14 @@ impl Db {
                 );
                 let amount: U256 = row.try_get("amount").map_err(ReadDbError::Deserialize)?;
                 let weight: f64 = row.try_get("weight").map_err(ReadDbError::Deserialize)?;
-                let rank: i32 = row.try_get("rank").map_err(ReadDbError::Deserialize)?;
+                let position: i64 = row.try_get("rank").map_err(ReadDbError::Deserialize)?;
 
                 *reward_ranks
                     .entry(account)
                     .or_insert_with(|| RewardsRank {
                         account,
                         weight,
-                        position: rank,
+                        position,
                         distributed: HashMap::new(),
                     })
                     .distributed
