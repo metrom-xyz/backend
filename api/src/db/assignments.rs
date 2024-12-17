@@ -6,24 +6,26 @@ use tokio_postgres::types::Type;
 
 use super::{Db, ReadDbError};
 
-pub struct RewardsReceiver {
-    pub address: Address,
-    pub received: Vec<(Address, U256)>,
+pub struct RewardsRank {
+    pub account: Address,
+    pub weight: f64,
+    pub distributed: HashMap<Address, U256>,
 }
 
-pub struct PointsReceiver {
-    pub address: Address,
-    pub received: U256,
+pub struct PointsRank {
+    pub account: Address,
+    pub weight: f64,
+    pub distributed: U256,
 }
 
-pub enum LeaderboardItems {
-    Points(Vec<PointsReceiver>),
-    Rewards(Vec<RewardsReceiver>),
+pub enum LeaderboardRanks {
+    Points(Vec<PointsRank>),
+    Rewards(Vec<RewardsRank>),
 }
 
 pub struct Leaderboard {
     pub updated_at: NaiveDateTime,
-    pub items: LeaderboardItems,
+    pub ranks: LeaderboardRanks,
 }
 
 impl Db {
@@ -69,24 +71,36 @@ impl Db {
                 .await
                 .map_err(ReadDbError::Connect)?
                 .query_typed(
-                    "WITH top_claims AS (
+                    "WITH total_rewards AS (
                         SELECT
-                            account,
                             token_address,
-                            amount,
-                            ROW_NUMBER() OVER (
-                                PARTITION BY token_address
-                                ORDER BY amount DESC
-                            ) AS rank
+                            SUM(amount) AS total_amount
                         FROM claims
                         WHERE chain_id = $1 
                             AND campaign_id = $2
                             AND account != '\\x0000000000000000000000000000000000000000'
+                        GROUP BY token_address
+                    ), top_claims AS (
+                        SELECT
+                            c.account,
+                            c.token_address,
+                            c.amount,
+                            tr.total_amount,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY c.token_address
+                                ORDER BY amount DESC
+                            ) AS rank
+                        FROM claims c JOIN total_rewards tr
+                            ON c.token_address = tr.token_address
+                        WHERE c.chain_id = $1 
+                            AND c.campaign_id = $2
+                            AND c.account != '\\x0000000000000000000000000000000000000000'
                     )
                     SELECT
                         account,
                         token_address,
-                        amount
+                        amount,
+                        ROUND((amount / total_amount), 4)::DOUBLE PRECISION AS weight
                     FROM top_claims
                     WHERE rank <= 5",
                     &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
@@ -94,7 +108,7 @@ impl Db {
                 .await
                 .map_err(ReadDbError::Fetch)?;
 
-            let mut reward_receivers: HashMap<Address, HashMap<Address, U256>> = HashMap::new();
+            let mut reward_ranks: HashMap<Address, RewardsRank> = HashMap::new();
             for row in rows.into_iter() {
                 let account = Address(row.try_get("account").map_err(ReadDbError::Deserialize)?);
                 let token_address = Address(
@@ -102,25 +116,23 @@ impl Db {
                         .map_err(ReadDbError::Deserialize)?,
                 );
                 let amount: U256 = row.try_get("amount").map_err(ReadDbError::Deserialize)?;
+                let weight: f64 = row.try_get("weight").map_err(ReadDbError::Deserialize)?;
 
-                *reward_receivers
+                *reward_ranks
                     .entry(account)
-                    .or_default()
+                    .or_insert_with(|| RewardsRank {
+                        account,
+                        weight,
+                        distributed: HashMap::new(),
+                    })
+                    .distributed
                     .entry(token_address)
-                    .or_default() = amount;
+                    .or_default() += amount;
             }
 
             Leaderboard {
                 updated_at: snapshotted_at,
-                items: LeaderboardItems::Rewards(
-                    reward_receivers
-                        .into_iter()
-                        .map(|(account, token_amounts)| RewardsReceiver {
-                            address: account,
-                            received: token_amounts.into_iter().collect(),
-                        })
-                        .collect(),
-                ),
+                ranks: LeaderboardRanks::Rewards(reward_ranks.into_values().collect()),
             }
         } else {
             // dealing with a points campaign
@@ -131,27 +143,46 @@ impl Db {
                 .await
                 .map_err(ReadDbError::Connect)?
                 .query_typed(
-                    "SELECT account, amount
-                    FROM point_assignments
-                    WHERE chain_id = $1
-                        AND campaign_id = $2
-                        AND account != '\\x0000000000000000000000000000000000000000'",
+                    "WITH distributed_points AS (
+                        SELECT
+                            chain_id,
+                            campaign_id,
+                            SUM(amount) AS total_amount
+                        FROM point_assignments
+                        WHERE chain_id = $1 
+                            AND campaign_id = $2
+                            AND account != '\\x0000000000000000000000000000000000000000'
+                        GROUP BY chain_id, campaign_id
+                    )
+                    SELECT
+                        pa.account,
+                        pa.amount,
+                        ROUND((pa.amount / dp.total_amount), 4)::DOUBLE PRECISION AS weight
+                    FROM point_assignments pa JOIN distributed_points dp
+                        ON pa.chain_id = dp.chain_id
+                        AND pa.campaign_id = dp.campaign_id
+                    WHERE pa.chain_id = $1
+                        AND pa.campaign_id = $2
+                        AND pa.account != '\\x0000000000000000000000000000000000000000'
+                    ORDER BY pa.amount DESC
+                    LIMIT 5",
                     &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
                 )
                 .await
                 .map_err(ReadDbError::Fetch)?;
 
             // dealing with a points campaign
-            let mut point_receivers = vec![];
+            let mut point_ranks = vec![];
             for row in rows.into_iter() {
-                point_receivers.push(PointsReceiver {
-                    address: Address(row.try_get("account").map_err(ReadDbError::Deserialize)?),
-                    received: row.try_get("amount").map_err(ReadDbError::Deserialize)?,
+                point_ranks.push(PointsRank {
+                    account: Address(row.try_get("account").map_err(ReadDbError::Deserialize)?),
+                    weight: row.try_get("weight").map_err(ReadDbError::Deserialize)?,
+                    distributed: row.try_get("amount").map_err(ReadDbError::Deserialize)?,
                 });
             }
             Leaderboard {
                 updated_at,
-                items: LeaderboardItems::Points(point_receivers),
+                ranks: LeaderboardRanks::Points(point_ranks),
             }
         };
 

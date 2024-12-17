@@ -6,7 +6,7 @@ use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
 use crate::{
-    db::assignments::LeaderboardItems as DbLeaderboardItems,
+    db::assignments::LeaderboardRanks as DbLeaderboardRanks,
     types::{CallContext, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
@@ -24,30 +24,32 @@ pub struct ReceivedReward {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct RewardsReceiver {
-    pub address: UtoipaAddress,
-    pub received: Vec<ReceivedReward>,
+pub struct RewardsRank {
+    pub account: UtoipaAddress,
+    pub weight: f64,
+    pub distributed: Vec<ReceivedReward>,
 }
 #[derive(Serialize, ToSchema)]
-pub struct PointsReceiver {
-    pub address: UtoipaAddress,
-    pub received: UtoipaU256,
+pub struct PointsRank {
+    pub account: UtoipaAddress,
+    pub weight: f64,
+    pub distributed: UtoipaU256,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(untagged)]
-pub enum Leaderboard {
+pub enum LeaderboardRanks {
     #[serde(rename_all = "camelCase")]
-    Points(Vec<PointsReceiver>),
+    Points(Vec<PointsRank>),
     #[serde(rename_all = "camelCase")]
-    Rewards(Vec<RewardsReceiver>),
+    Rewards(Vec<RewardsRank>),
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Response {
     pub updated_at: i32,
-    pub leaderboard: Leaderboard,
+    pub ranks: LeaderboardRanks,
 }
 
 /// Gets a campaign rewards/points leaderboard.
@@ -63,7 +65,7 @@ pub struct Response {
         ("campaignId" = UtoipaB256, Path, description = "The id of the targeted campaign.")
     ),
     responses(
-        (status = 200, description = "The top 5 accounts that have received the most rewards, along with a breakdown for each reward.", body = Vec<RewardsReceiver>)
+        (status = 200, description = "The top 5 accounts that have received the most rewards, along with a breakdown for each reward.", body = Response)
     ),
 )]
 pub async fn get_leaderboards(
@@ -79,21 +81,14 @@ pub async fn get_leaderboards(
             ApiError::GetLeaderboard(chain_id, campaign_id, GetLeaderboardError::ReadDb(err))
         })?;
 
-    let leaderboard = match raw_leaderboard.items {
-        DbLeaderboardItems::Rewards(raw_receivers) => {
+    let ranks = match raw_leaderboard.ranks {
+        DbLeaderboardRanks::Rewards(raw_ranks) => {
             let mut resolve_reward_tokens_params = HashMap::new();
             resolve_reward_tokens_params.insert(
                 chain_id,
-                raw_receivers
+                raw_ranks
                     .iter()
-                    .flat_map(|receiver| {
-                        receiver
-                            .received
-                            .iter()
-                            .copied()
-                            .map(|(token_address, _)| token_address)
-                            .collect::<Vec<Address>>()
-                    })
+                    .flat_map(|rank| rank.distributed.keys().copied().collect::<Vec<Address>>())
                     .collect(),
             );
 
@@ -115,10 +110,10 @@ pub async fn get_leaderboards(
                     GetLeaderboardError::MissingResolvedTokens,
                 ))?;
 
-            let mut receivers = Vec::with_capacity(5);
-            for raw_receiver in raw_receivers.into_iter() {
-                let mut receiveds = Vec::with_capacity(5);
-                for (token_address, amount) in raw_receiver.received.into_iter() {
+            let mut ranks = Vec::with_capacity(5);
+            for raw_rank in raw_ranks.into_iter() {
+                let mut distributions = Vec::with_capacity(5);
+                for (token_address, amount) in raw_rank.distributed.into_iter() {
                     let resolved_token =
                         resolved_tokens
                             .get(&token_address)
@@ -128,7 +123,7 @@ pub async fn get_leaderboards(
                                 GetLeaderboardError::MissingResolvedToken(token_address),
                             ))?;
 
-                    receiveds.push(ReceivedReward {
+                    distributions.push(ReceivedReward {
                         address: token_address.into(),
                         decimals: resolved_token.decimals,
                         symbol: resolved_token.symbol.clone(),
@@ -138,20 +133,22 @@ pub async fn get_leaderboards(
                     });
                 }
 
-                receivers.push(RewardsReceiver {
-                    address: raw_receiver.address.into(),
-                    received: receiveds,
+                ranks.push(RewardsRank {
+                    account: raw_rank.account.into(),
+                    weight: raw_rank.weight,
+                    distributed: distributions,
                 });
             }
 
-            Leaderboard::Rewards(receivers)
+            LeaderboardRanks::Rewards(ranks)
         }
-        DbLeaderboardItems::Points(raw_receivers) => Leaderboard::Points(
-            raw_receivers
+        DbLeaderboardRanks::Points(raw_ranks) => LeaderboardRanks::Points(
+            raw_ranks
                 .into_iter()
-                .map(|receiver| PointsReceiver {
-                    address: receiver.address.into(),
-                    received: receiver.received.into(),
+                .map(|raw_rank| PointsRank {
+                    account: raw_rank.account.into(),
+                    weight: raw_rank.weight,
+                    distributed: raw_rank.distributed.into(),
                 })
                 .collect(),
         ),
@@ -159,6 +156,6 @@ pub async fn get_leaderboards(
 
     Ok(warp::reply::json(&Response {
         updated_at: raw_leaderboard.updated_at.and_utc().timestamp() as i32,
-        leaderboard,
+        ranks,
     }))
 }
