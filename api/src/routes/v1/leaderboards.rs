@@ -63,7 +63,7 @@ pub struct Response {
         ("campaignId" = UtoipaB256, Path, description = "The id of the targeted campaign.")
     ),
     responses(
-        (status = 200, description = "The top 5 account that have received the most rewards, along with a breakdown for each reward.", body = Vec<RewardsReceiver>)
+        (status = 200, description = "The top 5 accounts that have received the most rewards, along with a breakdown for each reward.", body = Vec<RewardsReceiver>)
     ),
 )]
 pub async fn get_leaderboards(
