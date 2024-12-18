@@ -84,13 +84,18 @@ impl Db {
                 .query_typed(
                     "WITH total_rewards AS (
                         SELECT
+                            chain_id,
+                            campaign_id,
                             token_address,
                             SUM(amount) AS amount
                         FROM claims
                         WHERE chain_id = $1
                             AND campaign_id = $2
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
-                        GROUP BY token_address
+                        GROUP BY
+                            chain_id,
+                            campaign_id,
+                            token_address
                     ), ranked_claims AS (
                         SELECT
                             c.account,
@@ -102,7 +107,10 @@ impl Db {
                                 ORDER BY c.amount DESC
                             ) AS rank
                         FROM claims c
-                            JOIN total_rewards tr ON c.token_address = tr.token_address
+                            JOIN total_rewards tr
+                                ON c.chain_id = tr.chain_id
+                                AND c.campaign_id = tr.campaign_id
+                                AND c.token_address = tr.token_address
                         WHERE c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                     )
                     SELECT
