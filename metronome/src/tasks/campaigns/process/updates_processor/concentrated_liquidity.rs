@@ -140,6 +140,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
         campaign: ProcessableCampaign,
         positions: Vec<Position>,
         updating_to: NaiveDateTime,
+        staking_contracts: Vec<Address>,
     ) -> Result<Self, NewConcentratedLiquidityUpdatesProcessorError> {
         let mut converted_positions = vec![];
         for position in positions.into_iter() {
@@ -157,6 +158,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
                 campaign,
                 updating_to,
                 converted_positions,
+                staking_contracts,
             )
             .await
             .map_err(NewConcentratedLiquidityUpdatesProcessorError::NewDistributor)?,
@@ -318,6 +320,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -403,9 +406,16 @@ mod test {
         };
 
         let mut updater = Box::new(
-            ConcentratedLiquidityUpdatesProcessor::new(1, Arc::new(db), campaign, vec![], to)
-                .await
-                .unwrap(),
+            ConcentratedLiquidityUpdatesProcessor::new(
+                1,
+                Arc::new(db),
+                campaign,
+                vec![],
+                to,
+                vec![],
+            )
+            .await
+            .unwrap(),
         );
 
         let owner = "0x0000000000000000000000000000000000000001"
@@ -488,6 +498,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -605,6 +616,7 @@ mod test {
                 campaign,
                 vec![],
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -737,6 +749,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -891,6 +904,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -1037,6 +1051,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -1183,6 +1198,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -1322,6 +1338,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -1470,6 +1487,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -1602,6 +1620,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -1734,6 +1753,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -1872,6 +1892,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -2013,6 +2034,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -2181,6 +2203,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -2371,6 +2394,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -2539,6 +2563,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -2729,6 +2754,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -2894,6 +2920,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -3058,6 +3085,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),
@@ -3226,6 +3254,7 @@ mod test {
                 campaign,
                 positions,
                 to,
+                vec![],
             )
             .await
             .unwrap(),

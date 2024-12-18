@@ -169,6 +169,7 @@ async fn process_campaign(
                 campaign,
                 positions,
                 updating_to,
+                amm_info.staking_contracts.clone(),
             )
             .await
             .map_err(ProcessCampaignError::NewConcentratedLiquidityUpdatesProcessor)?,
@@ -180,6 +181,7 @@ async fn process_campaign(
                 campaign,
                 positions,
                 updating_to,
+                amm_info.staking_contracts.clone(),
             )
             .await
             .map_err(ProcessCampaignError::NewFullRangeLiquidityUpdatesProcessor)?,

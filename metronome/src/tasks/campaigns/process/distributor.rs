@@ -178,6 +178,7 @@ pub struct Distributor<P: DistributablePosition> {
     distribution_period: DistributionPeriod,
     distributables: Distributables,
     positions_by_id: HashMap<P::Id, P>,
+    staking_contracts: Vec<Address>,
 }
 
 impl<P: DistributablePosition> Distributor<P> {
@@ -187,6 +188,7 @@ impl<P: DistributablePosition> Distributor<P> {
         campaign: ProcessableCampaign,
         updating_to: NaiveDateTime,
         positions: Vec<P>,
+        staking_contracts: Vec<Address>,
     ) -> Result<Self, NewDistributorError> {
         // process distribution period
         let distribution_period = process_distribution_period(&campaign, updating_to)
@@ -252,6 +254,7 @@ impl<P: DistributablePosition> Distributor<P> {
                     acc.insert(position.id(), position);
                     acc
                 }),
+            staking_contracts,
         })
     }
 
@@ -297,6 +300,12 @@ impl<P: DistributablePosition> Distributor<P> {
         let mut active_positions = vec![];
         for position in self.positions_by_id.values() {
             let owner = position.owner();
+
+            if self.staking_contracts.contains(&owner) {
+                // deling with a staking contract, definitely not an active position
+                continue;
+            }
+
             let active_liquidity = position.active_liquidity(&self.campaign).map_err(|err| {
                 DistributeError::ActiveLiquidity(position.id(), self.campaign.id, err)
             })?;
