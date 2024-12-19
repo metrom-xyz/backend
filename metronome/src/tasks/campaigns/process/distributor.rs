@@ -208,9 +208,9 @@ impl<P: DistributablePosition> Distributor<P> {
 
         // get distributables from
         let distributables = match campaign.distributables {
-            ProcessableCampaignDistributables::Points(ref amount) => {
+            ProcessableCampaignDistributables::Points(amount) => {
                 Distributables::Points(DistributablePoints {
-                    amount: *amount,
+                    amount: amount * distribution_period.distributable_percentage / ONE_MILLION,
                     distributed: HashMap::new(),
                 })
             }
