@@ -208,8 +208,9 @@ mod test {
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
-    use crate::db::campaigns::{
-        AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions,
+    use crate::{
+        db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions},
+        test_updates_processor_scenario,
     };
 
     use super::*;
@@ -236,98 +237,63 @@ mod test {
 
     #[tokio::test]
     async fn test_success_no_liquidity() {
-        let db = Db::default();
-        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
-        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
-        let pool_address = Address::random();
-
-        let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
-        let reward = Reward {
-            token_address: reward_token,
-            amount: reward_amount,
-        };
+        let owner = Address::random();
 
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            pool: AmmPool {
-                dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
-                tick: Some("0".parse().unwrap()),
+        test_updates_processor_scenario!({
+            processor_type: FullRangeLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::StableSwap,
+                    tick: Some("0".parse().unwrap())
+                }
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
-            updated_at: Some(from),
-            specification: None,
-        };
-
-        let positions = vec![];
-
-        let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
-                campaign,
-                positions,
-                to,
-                vec![],
-            )
-            .await
-            .unwrap(),
-        );
-
-        let owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-
-        // simulate a position creation at second 5 with 5 liquidity units
-
-        updater
-            .process_update(
+            positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 5 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: PoolUpdatePayload::FullRange(
+                        FullRangePoolUpdatePayload::Liquidity {
+                            owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        }
+                    ),
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO,
+                            token_address: reward_token,
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: owner,
+                            token_address: reward_token,
+                            amount: "5000000000000000000".parse().unwrap()
+                        }
+                    ]
                 },
-                &[],
-            )
-            .unwrap();
-
-        let finalized = updater.finalize().unwrap();
-        let assignments = finalized.distributions;
-        let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
-            _ => panic!("unexpected updated assignments variant"),
-        };
-        let kpi_measurement = finalized.kpi_measurement;
-
-        println!("{reward_assignments:?}");
-
-        assert_eq!(reward_assignments.len(), 2);
-        assert!(kpi_measurement.is_none());
-
-        reward_assignments.sort_by(|a, b| a.account.cmp(&b.account));
-
-        let first_reward_assignment = reward_assignments.first().unwrap();
-        assert_eq!(first_reward_assignment.account, Address::ZERO);
-        assert_eq!(first_reward_assignment.token_address, reward_token);
-        assert_eq!(
-            first_reward_assignment.amount,
-            "5000000000000000000".parse().unwrap()
-        );
-
-        let second_reward_assignment = reward_assignments.last().unwrap();
-        assert_eq!(second_reward_assignment.account, owner);
-        assert_eq!(second_reward_assignment.token_address, reward_token.clone());
-        assert_eq!(
-            second_reward_assignment.amount,
-            "5000000000000000000".parse().unwrap()
-        );
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
     }
 
     #[tokio::test]

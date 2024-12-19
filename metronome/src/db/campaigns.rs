@@ -69,7 +69,7 @@ pub struct Position {
     pub upper_tick: Option<I256>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct PointAssignment {
     pub account: Address,
     pub amount: U256,
