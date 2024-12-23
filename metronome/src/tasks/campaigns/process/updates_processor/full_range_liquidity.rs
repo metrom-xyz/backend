@@ -161,29 +161,32 @@ impl UpdatesProcessor for FullRangeLiquidityUpdatesProcessor {
             }) => {
                 // If this is a staking operation, ignore it so that the liquidity is still
                 // owed by the staker in our system
-                if !staking_contracts.contains(&to) {
-                    match self.distributor.position(from) {
-                        Entry::Vacant(_) => Err(ProcessUpdateError::NoSourcePosition(from))?,
-                        Entry::Occupied(entry) => {
-                            entry.into_mut().liquidity -= amount;
-                        }
-                    }
 
-                    let pool_address = self.distributor.campaign().pool.address;
-                    self.distributor
-                        .position(to)
-                        .or_insert_with(|| {
-                            let pool_address: Bytes = pool_address.0.into();
-                            let to_bytes: Bytes = to.0.into();
-                            FullRangePosition {
-                                // replicate the subgraph's id structure
-                                id: [pool_address, to_bytes].concat().into(),
-                                owner: to,
-                                liquidity: U256::ZERO,
-                            }
-                        })
-                        .liquidity += amount
-                }
+                // TODO: uncomment this once the Panko campaign finishes
+
+                // if !staking_contracts.contains(&to) {
+                //     match self.distributor.position(from) {
+                //         Entry::Vacant(_) => Err(ProcessUpdateError::NoSourcePosition(from))?,
+                //         Entry::Occupied(entry) => {
+                //             entry.into_mut().liquidity -= amount;
+                //         }
+                //     }
+
+                //     let pool_address = self.distributor.campaign().pool.address;
+                //     self.distributor
+                //         .position(to)
+                //         .or_insert_with(|| {
+                //             let pool_address: Bytes = pool_address.0.into();
+                //             let to_bytes: Bytes = to.0.into();
+                //             FullRangePosition {
+                //                 // replicate the subgraph's id structure
+                //                 id: [pool_address, to_bytes].concat().into(),
+                //                 owner: to,
+                //                 liquidity: U256::ZERO,
+                //             }
+                //         })
+                //         .liquidity += amount
+                // }
             }
         };
 
