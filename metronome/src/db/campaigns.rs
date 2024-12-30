@@ -105,7 +105,7 @@ pub struct UpdateClaimsParams {
     pub amounts: Vec<U256>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct KpiMeasurement {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,

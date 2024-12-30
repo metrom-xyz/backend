@@ -756,6 +756,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -891,6 +892,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1026,6 +1028,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1154,6 +1157,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1291,6 +1295,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1412,6 +1417,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1533,6 +1539,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1660,6 +1667,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1790,6 +1798,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1947,6 +1956,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2126,6 +2136,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2283,6 +2294,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2462,6 +2474,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2616,6 +2629,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2769,6 +2783,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2926,6 +2941,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 

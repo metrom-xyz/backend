@@ -24,7 +24,7 @@ use crate::db::{
     ReadDbError,
 };
 
-static ONE_MILLION: U256 = uint!(1_000_000_U256);
+pub static ONE_MILLION: U256 = uint!(1_000_000_U256);
 static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
     address!("0000000000000000000000000000000000000000"),
     address!("000000000000000000000000000000000000dead"),

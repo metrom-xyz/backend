@@ -10,17 +10,45 @@ use crate::{
     db::campaigns::{Position, ProcessableCampaign},
     tasks::campaigns::process::distributor::{
         DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
-        NewDistributorError,
+        NewDistributorError, ONE_MILLION,
     },
     types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
 use super::UpdatesProcessor;
 
+fn price_to_tick(price: f64) -> Result<I256, BigIntConversionError> {
+    let tick = (price.ln() / 1.0001f64.ln()).round() as i128;
+    tick.try_into()
+}
+
+fn process_incentivized_tick_range(
+    campaign: &ProcessableCampaign,
+) -> Result<Option<(I256, I256)>, BigIntConversionError> {
+    let range = if let Some(price_range) = campaign
+        .specification
+        .as_ref()
+        .and_then(|specification| specification.price_range.as_ref())
+    {
+        Some((
+            price_to_tick(price_range.from)?,
+            price_to_tick(price_range.to)?,
+        ))
+    } else {
+        None
+    };
+
+    Ok(range)
+}
+
 #[derive(Error, Debug)]
 pub enum ActiveLiquidityError {
     #[error("No tick present in the pool targeted by campaign with id {0}")]
     NoTick(B256),
+    #[error("Could not process incentivized tick range")]
+    ProcessIncentivizedTickRange(#[source] BigIntConversionError),
+    #[error("Could not compute tick range")]
+    ComputeTickRange(#[source] BigIntConversionError),
 }
 
 #[derive(Debug)]
@@ -66,13 +94,29 @@ impl DistributablePosition for ConcentratedPosition {
             .tick
             .ok_or(ActiveLiquidityError::NoTick(campaign.id))?;
 
-        Ok(
-            if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
-                self.liquidity
-            } else {
-                U256::ZERO
-            },
-        )
+        let multiplier = if let Some((range_from, range_to)) =
+            process_incentivized_tick_range(campaign)
+                .map_err(ActiveLiquidityError::ProcessIncentivizedTickRange)?
+        {
+            let lower_bound = range_from.max(self.lower_tick);
+            let upper_bound = range_to.min(self.upper_tick);
+
+            let intersecting_range: U256 = (upper_bound - lower_bound)
+                .try_into()
+                .map_err(ActiveLiquidityError::ComputeTickRange)?;
+
+            let full_range: U256 = (self.upper_tick - self.lower_tick)
+                .try_into()
+                .map_err(ActiveLiquidityError::ComputeTickRange)?;
+
+            intersecting_range * ONE_MILLION / full_range
+        } else if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
+            ONE_MILLION
+        } else {
+            U256::ZERO
+        };
+
+        Ok(self.liquidity * multiplier / ONE_MILLION)
     }
 }
 
@@ -672,6 +716,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -761,6 +806,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -855,6 +901,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -944,6 +991,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1039,6 +1087,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1124,6 +1173,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1214,6 +1264,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1304,6 +1355,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1395,6 +1447,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1500,6 +1553,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1615,6 +1669,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1746,6 +1801,7 @@ mod test {
                         upper_usd_target: 100.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -1937,6 +1993,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2103,6 +2160,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2268,6 +2326,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
@@ -2437,6 +2496,7 @@ mod test {
                         upper_usd_target: 200.0,
                     },
                 }),
+                price_range: None,
             }),
         };
 
