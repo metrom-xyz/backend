@@ -4,7 +4,8 @@ db:
 api:
   host: 0.0.0.0
   port: 10000
-  stale_measurements_seconds: 120
-  min_tvl_usd: 10
-  subgraphs:
-    metrom: https://api.studio.thegraph.com/query/68570/metrom-holesky-dev/version/latest
+resolver_endpoint: http://localhost:10000
+chains:
+  17000:
+    pools_minimum_usd_tvl: 1
+    metrom_subgraph_url: https://api.studio.thegraph.com/query/68570/metrom-holesky-dev/version/latest
