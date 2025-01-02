@@ -123,8 +123,6 @@ impl ConcentratedLiquidityAmmSubgraphClient {
             .await
             .map_err(FetchPoolTicksError::Query)?;
 
-        // println!("{ticks:?}");
-
         ticks.lower_range.extend(ticks.upper_range);
 
         Ok(ticks.lower_range)
