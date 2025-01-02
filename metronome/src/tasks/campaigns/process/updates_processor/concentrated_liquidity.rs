@@ -10,17 +10,45 @@ use crate::{
     db::campaigns::{Position, ProcessableCampaign},
     tasks::campaigns::process::distributor::{
         DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
-        NewDistributorError,
+        NewDistributorError, ONE_MILLION,
     },
     types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
 use super::UpdatesProcessor;
 
+fn price_to_tick(price: f64) -> Result<I256, BigIntConversionError> {
+    let tick = (price.ln() / 1.0001f64.ln()).round() as i128;
+    tick.try_into()
+}
+
+fn process_incentivized_tick_range(
+    campaign: &ProcessableCampaign,
+) -> Result<Option<(I256, I256)>, BigIntConversionError> {
+    let range = if let Some(price_range) = campaign
+        .specification
+        .as_ref()
+        .and_then(|specification| specification.price_range.as_ref())
+    {
+        Some((
+            price_to_tick(price_range.from)?,
+            price_to_tick(price_range.to)?,
+        ))
+    } else {
+        None
+    };
+
+    Ok(range)
+}
+
 #[derive(Error, Debug)]
 pub enum ActiveLiquidityError {
     #[error("No tick present in the pool targeted by campaign with id {0}")]
     NoTick(B256),
+    #[error("Could not process incentivized tick range")]
+    ProcessIncentivizedTickRange(#[source] BigIntConversionError),
+    #[error("Could not compute tick range")]
+    ComputeTickRange(#[source] BigIntConversionError),
 }
 
 #[derive(Debug)]
@@ -66,13 +94,29 @@ impl DistributablePosition for ConcentratedPosition {
             .tick
             .ok_or(ActiveLiquidityError::NoTick(campaign.id))?;
 
-        Ok(
-            if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
-                self.liquidity
-            } else {
-                U256::ZERO
-            },
-        )
+        let multiplier = if let Some((range_from, range_to)) =
+            process_incentivized_tick_range(campaign)
+                .map_err(ActiveLiquidityError::ProcessIncentivizedTickRange)?
+        {
+            let lower_bound = range_from.max(self.lower_tick);
+            let upper_bound = range_to.min(self.upper_tick);
+
+            let intersecting_range: U256 = (upper_bound - lower_bound)
+                .try_into()
+                .map_err(ActiveLiquidityError::ComputeTickRange)?;
+
+            let full_range: U256 = (self.upper_tick - self.lower_tick)
+                .try_into()
+                .map_err(ActiveLiquidityError::ComputeTickRange)?;
+
+            intersecting_range * ONE_MILLION / full_range
+        } else if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
+            ONE_MILLION
+        } else {
+            U256::ZERO
+        };
+
+        Ok(self.liquidity * multiplier / ONE_MILLION)
     }
 }
 
@@ -246,41 +290,19 @@ impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
 
 #[cfg(test)]
 mod test {
-    use std::cmp::Ordering;
-
     use alloy::primitives::B256;
     use chrono::DateTime;
     use metrom_commons::types::{
         amm::Amm,
-        specification::{KpiGoal, KpiSpecification, Specification},
+        specification::{KpiGoal, KpiSpecification, PriceRange, Specification},
     };
 
     use crate::{
-        db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions},
+        db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward},
         test_updates_processor_scenario,
     };
 
     use super::*;
-
-    async fn mock_average_tvl(
-        db: &mut Db,
-        chain_id: i32,
-        pool_address: Address,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        tvl: Option<f64>,
-    ) {
-        db.expect_get_average_tvl_in_range()
-            .times(1)
-            .withf(move |arg_chain_id, arg_pool_address, arg_from, arg_to| {
-                assert_eq!(*arg_chain_id, chain_id);
-                assert_eq!(*arg_pool_address, pool_address);
-                assert_eq!(*arg_from, from);
-                assert_eq!(*arg_to, to);
-                true
-            })
-            .return_once(move |_, _, _, _| Ok(tvl));
-    }
 
     #[tokio::test]
     async fn test_success_no_liquidity() {
@@ -672,6 +694,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -761,6 +784,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -855,6 +879,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -944,6 +969,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1039,6 +1065,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1124,6 +1151,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1214,6 +1242,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1304,6 +1333,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1395,6 +1425,7 @@ mod test {
                             upper_usd_target: 200.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1500,6 +1531,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1615,6 +1647,7 @@ mod test {
                             upper_usd_target: 100.0,
                         },
                     }),
+                    price_range: None,
                 }),
                 staking_contracts: vec![],
                 pool: {
@@ -1699,84 +1732,50 @@ mod test {
     #[tokio::test]
     async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_with_measurements_multiple_review(
     ) {
-        let mut db = Db::default();
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
 
-        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
-        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
-        let pool_address = Address::random();
+        let first_owner = Address::random();
+        let second_owner = Address::random();
 
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            pool: AmmPool {
-                dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
-                tick: Some("0".parse().unwrap()),
-            },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
-            updated_at: Some(from),
-            specification: Some(Specification {
-                whitelist: None,
-                blacklist: None,
-                kpi: Some(KpiSpecification {
-                    minimum_payout_percentage: Some(0.5),
-                    goal: KpiGoal::RangePoolTvl {
-                        lower_usd_target: 0.0,
-                        upper_usd_target: 100.0,
-                    },
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
                 }),
-            }),
-        };
-
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
-
-        let positions = vec![];
-
-        let mut updater = Box::new(
-            ConcentratedLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
-                campaign,
-                positions,
-                to,
-                vec![],
-            )
-            .await
-            .unwrap(),
-        );
-
-        let first_owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-        let second_owner = "0x0000000000000000000000000000000000000002"
-            .parse::<Address>()
-            .unwrap();
-
-        // simulate a position creation at second 0 with 5 liquidity units
-
-        updater
-            .process_update(
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: first_reward_token,
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: second_reward_token,
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -1790,14 +1789,7 @@ mod test {
                         },
                     ),
                 },
-                &[],
-            )
-            .unwrap();
-
-        // simulate a position creation at second 5 with 5 liquidity units
-
-        updater
-            .process_update(
+                // simulate a position creation at second 5 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -1810,164 +1802,100 @@ mod test {
                             direct: false,
                         },
                     ),
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(0.5),
+                rewards_distributions: {
+                    length: 6,
+                    matches: [
+                        {
+                            account: Address::ZERO,
+                            token_address: first_reward_token,
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: Address::ZERO,
+                            token_address: second_reward_token,
+                            amount: "500000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: first_reward_token,
+                            amount: "5625000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: second_reward_token,
+                            amount: "1125000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: first_reward_token,
+                            amount: "1875000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: second_reward_token,
+                            amount: "375000".parse().unwrap()
+                        }
+                    ]
                 },
-                &[],
-            )
-            .unwrap();
-
-        let finalized = updater.finalize().unwrap();
-        let distributions = finalized.distributions;
-        let mut reward_distributions = match distributions {
-            UpdatedDistributions::Rewards(value) => value,
-            _ => panic!("unexpected updated distributions variant"),
-        };
-        let kpi_measurement = finalized.kpi_measurement;
-
-        assert_eq!(reward_distributions.len(), 6);
-        assert!(kpi_measurement.is_some());
-
-        reward_distributions.sort_by(|a, b| {
-            let ordering = a.account.cmp(&b.account);
-            if ordering == Ordering::Equal {
-                a.token_address.cmp(&b.token_address)
-            } else {
-                ordering
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
             }
         });
-        let mut reward_distributions_iter = reward_distributions.into_iter();
-
-        let first_recoverable_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(first_recoverable_reward_assignment.account, Address::ZERO);
-        assert_eq!(
-            first_recoverable_reward_assignment.token_address,
-            reward_token_1
-        );
-        assert_eq!(
-            first_recoverable_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
-        );
-
-        let second_recoverable_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(second_recoverable_reward_assignment.account, Address::ZERO);
-        assert_eq!(
-            second_recoverable_reward_assignment.token_address,
-            reward_token_2
-        );
-        assert_eq!(
-            second_recoverable_reward_assignment.amount,
-            "500000".parse().unwrap()
-        );
-
-        let first_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(first_reward_assignment.account, first_owner);
-        assert_eq!(first_reward_assignment.token_address, reward_token_1);
-        assert_eq!(
-            first_reward_assignment.amount,
-            "5625000000000000000".parse().unwrap()
-        );
-
-        let second_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(second_reward_assignment.account, first_owner);
-        assert_eq!(second_reward_assignment.token_address, reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1125000".parse().unwrap());
-
-        let third_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(third_reward_assignment.account, second_owner);
-        assert_eq!(third_reward_assignment.token_address, reward_token_1);
-        assert_eq!(
-            third_reward_assignment.amount,
-            "1875000000000000000".parse().unwrap()
-        );
-
-        let fourth_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(fourth_reward_assignment.account, second_owner);
-        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "375000".parse().unwrap());
-
-        assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
 
     #[tokio::test]
     async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound_multiple_rewards(
     ) {
-        let mut db = Db::default();
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
 
-        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
-        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
-        let pool_address = Address::random();
+        let first_owner = Address::random();
+        let second_owner = Address::random();
 
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            pool: AmmPool {
-                dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
-                tick: Some("0".parse().unwrap()),
-            },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
-            updated_at: Some(from),
-            specification: Some(Specification {
-                whitelist: None,
-                blacklist: None,
-                kpi: Some(KpiSpecification {
-                    minimum_payout_percentage: None,
-                    goal: KpiGoal::RangePoolTvl {
-                        lower_usd_target: 100.0,
-                        upper_usd_target: 200.0,
-                    },
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
                 }),
-            }),
-        };
-
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
-
-        let positions = vec![];
-
-        let mut updater = Box::new(
-            ConcentratedLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
-                campaign,
-                positions,
-                to,
-                vec![],
-            )
-            .await
-            .unwrap(),
-        );
-
-        let first_owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-        let second_owner = "0x0000000000000000000000000000000000000002"
-            .parse::<Address>()
-            .unwrap();
-
-        // simulate a position creation at second 0 with 5 liquidity units
-
-        updater
-            .process_update(
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: first_reward_token,
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: second_reward_token,
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -1981,14 +1909,7 @@ mod test {
                         },
                     ),
                 },
-                &[],
-            )
-            .unwrap();
-
-        // simulate a position creation at second 5 with 5 liquidity units
-
-        updater
-            .process_update(
+                // simulate a position creation at second 5 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -2001,139 +1922,80 @@ mod test {
                             direct: false,
                         },
                     ),
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(-0.5),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO,
+                            token_address: first_reward_token,
+                            amount: "10000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: Address::ZERO,
+                            token_address: second_reward_token,
+                            amount: "2000000".parse().unwrap()
+                        }
+                    ]
                 },
-                &[],
-            )
-            .unwrap();
-
-        let finalized = updater.finalize().unwrap();
-        let distributions = finalized.distributions;
-        let mut reward_distributions = match distributions {
-            UpdatedDistributions::Rewards(value) => value,
-            _ => panic!("unexpected updated distributions variant"),
-        };
-        let kpi_measurement = finalized.kpi_measurement;
-
-        reward_distributions.sort_by(|a, b| {
-            let ordering = a.account.cmp(&b.account);
-            if ordering == Ordering::Equal {
-                a.token_address.cmp(&b.token_address)
-            } else {
-                ordering
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
             }
         });
-        assert_eq!(reward_distributions.len(), 2);
-        assert!(kpi_measurement.is_some());
-
-        reward_distributions.sort_by(|a, b| a.account.cmp(&b.account));
-        let mut reward_distributions_iter = reward_distributions.into_iter();
-
-        let first_recoverable_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(first_recoverable_reward_assignment.account, Address::ZERO);
-        assert_eq!(
-            first_recoverable_reward_assignment.token_address,
-            reward_token_1
-        );
-        assert_eq!(
-            first_recoverable_reward_assignment.amount,
-            "10000000000000000000".parse().unwrap()
-        );
-
-        let second_recoverable_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(second_recoverable_reward_assignment.account, Address::ZERO);
-        assert_eq!(
-            second_recoverable_reward_assignment.token_address,
-            reward_token_2
-        );
-        assert_eq!(
-            second_recoverable_reward_assignment.amount,
-            "2000000".parse().unwrap()
-        );
-
-        assert_eq!(kpi_measurement.unwrap().percentage, -0.5);
     }
 
     #[tokio::test]
     async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound_multiple_rewards(
     ) {
-        let mut db = Db::default();
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
 
-        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
-        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
-        let pool_address = Address::random();
+        let first_owner = Address::random();
+        let second_owner = Address::random();
 
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            pool: AmmPool {
-                dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
-                tick: Some("0".parse().unwrap()),
-            },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
-            updated_at: Some(from),
-            specification: Some(Specification {
-                whitelist: None,
-                blacklist: None,
-                kpi: Some(KpiSpecification {
-                    minimum_payout_percentage: None,
-                    goal: KpiGoal::RangePoolTvl {
-                        lower_usd_target: 100.0,
-                        upper_usd_target: 200.0,
-                    },
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
                 }),
-            }),
-        };
-
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(100.0)).await;
-
-        let positions = vec![];
-
-        let mut updater = Box::new(
-            ConcentratedLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
-                campaign,
-                positions,
-                to,
-                vec![],
-            )
-            .await
-            .unwrap(),
-        );
-
-        let first_owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-        let second_owner = "0x0000000000000000000000000000000000000002"
-            .parse::<Address>()
-            .unwrap();
-
-        // simulate a position creation at second 0 with 5 liquidity units
-
-        updater
-            .process_update(
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: first_reward_token,
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: second_reward_token,
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(100.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -2147,14 +2009,7 @@ mod test {
                         },
                     ),
                 },
-                &[],
-            )
-            .unwrap();
-
-        // simulate a position creation at second 5 with 5 liquidity units
-
-        updater
-            .process_update(
+                // simulate a position creation at second 5 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -2167,138 +2022,80 @@ mod test {
                             direct: false,
                         },
                     ),
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(0.0),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO,
+                            token_address: first_reward_token,
+                            amount: "10000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: Address::ZERO,
+                            token_address: second_reward_token,
+                            amount: "2000000".parse().unwrap()
+                        }
+                    ]
                 },
-                &[],
-            )
-            .unwrap();
-
-        let finalized = updater.finalize().unwrap();
-        let distributions = finalized.distributions;
-        let mut reward_distributions = match distributions {
-            UpdatedDistributions::Rewards(value) => value,
-            _ => panic!("unexpected updated distributions variant"),
-        };
-        let kpi_measurement = finalized.kpi_measurement;
-
-        assert_eq!(reward_distributions.len(), 2);
-        assert!(kpi_measurement.is_some());
-
-        reward_distributions.sort_by(|a, b| {
-            let ordering = a.account.cmp(&b.account);
-            if ordering == Ordering::Equal {
-                a.token_address.cmp(&b.token_address)
-            } else {
-                ordering
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
             }
         });
-        let mut reward_distributions_iter = reward_distributions.into_iter();
-
-        let first_recoverable_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(first_recoverable_reward_assignment.account, Address::ZERO);
-        assert_eq!(
-            first_recoverable_reward_assignment.token_address,
-            reward_token_1
-        );
-        assert_eq!(
-            first_recoverable_reward_assignment.amount,
-            "10000000000000000000".parse().unwrap()
-        );
-
-        let second_recoverable_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(second_recoverable_reward_assignment.account, Address::ZERO);
-        assert_eq!(
-            second_recoverable_reward_assignment.token_address,
-            reward_token_2
-        );
-        assert_eq!(
-            second_recoverable_reward_assignment.amount,
-            "2000000".parse().unwrap()
-        );
-
-        assert_eq!(kpi_measurement.unwrap().percentage, 0.0);
     }
 
     #[tokio::test]
     async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound_multiple_rewards(
     ) {
-        let mut db = Db::default();
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
 
-        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
-        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
-        let pool_address = Address::random();
+        let first_owner = Address::random();
+        let second_owner = Address::random();
 
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            pool: AmmPool {
-                dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
-                tick: Some("0".parse().unwrap()),
-            },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
-            updated_at: Some(from),
-            specification: Some(Specification {
-                whitelist: None,
-                blacklist: None,
-                kpi: Some(KpiSpecification {
-                    minimum_payout_percentage: None,
-                    goal: KpiGoal::RangePoolTvl {
-                        lower_usd_target: 100.0,
-                        upper_usd_target: 200.0,
-                    },
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
                 }),
-            }),
-        };
-
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(200.0)).await;
-
-        let positions = vec![];
-
-        let mut updater = Box::new(
-            ConcentratedLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
-                campaign,
-                positions,
-                to,
-                vec![],
-            )
-            .await
-            .unwrap(),
-        );
-
-        let first_owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-        let second_owner = "0x0000000000000000000000000000000000000002"
-            .parse::<Address>()
-            .unwrap();
-
-        // simulate a position creation at second 0 with 5 liquidity units
-
-        updater
-            .process_update(
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: first_reward_token,
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: second_reward_token,
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(200.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -2312,14 +2109,7 @@ mod test {
                         },
                     ),
                 },
-                &[],
-            )
-            .unwrap();
-
-        // simulate a position creation at second 5 with 5 liquidity units
-
-        updater
-            .process_update(
+                // simulate a position creation at second 5 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -2332,142 +2122,90 @@ mod test {
                             direct: false,
                         },
                     ),
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 4,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: first_reward_token,
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: second_reward_token,
+                            amount: "1500000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: first_reward_token,
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: second_reward_token,
+                            amount: "500000".parse().unwrap()
+                        }
+                    ]
                 },
-                &[],
-            )
-            .unwrap();
-
-        let finalized = updater.finalize().unwrap();
-        let distributions = finalized.distributions;
-        let mut reward_distributions = match distributions {
-            UpdatedDistributions::Rewards(value) => value,
-            _ => panic!("unexpected updated distributions variant"),
-        };
-        let kpi_measurement = finalized.kpi_measurement;
-
-        assert_eq!(reward_distributions.len(), 4);
-        assert!(kpi_measurement.is_some());
-
-        reward_distributions.sort_by(|a, b| {
-            let ordering = a.account.cmp(&b.account);
-            if ordering == Ordering::Equal {
-                a.token_address.cmp(&b.token_address)
-            } else {
-                ordering
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
             }
         });
-        let mut reward_distributions_iter = reward_distributions.into_iter();
-
-        let first_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(first_reward_assignment.account, first_owner);
-        assert_eq!(first_reward_assignment.token_address, reward_token_1);
-        assert_eq!(
-            first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
-        );
-
-        let second_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(second_reward_assignment.account, first_owner);
-        assert_eq!(second_reward_assignment.token_address, reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
-
-        let third_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(third_reward_assignment.account, second_owner);
-        assert_eq!(third_reward_assignment.token_address, reward_token_1);
-        assert_eq!(
-            third_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
-        );
-
-        let fourth_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(fourth_reward_assignment.account, second_owner);
-        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
-
-        assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
 
     #[tokio::test]
     async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound_multiple_rewards(
     ) {
-        let mut db = Db::default();
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
 
-        let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
-        let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let chain_id = 1;
-        let pool_address = Address::random();
+        let first_owner = Address::random();
+        let second_owner = Address::random();
 
-        let reward_token_1 = "0x1000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
-        let reward_1 = Reward {
-            token_address: reward_token_1,
-            amount: reward_amount_1,
-        };
-
-        let reward_token_2 = "0x2000000000000000000000000000000000000000"
-            .parse::<Address>()
-            .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
-        let reward_2 = Reward {
-            token_address: reward_token_2,
-            amount: reward_amount_2,
-        };
-
-        let campaign = ProcessableCampaign {
-            id: B256::ZERO,
-            from,
-            to,
-            pool: AmmPool {
-                dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
-                tick: Some("0".parse().unwrap()),
-            },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
-            updated_at: Some(from),
-            specification: Some(Specification {
-                whitelist: None,
-                blacklist: None,
-                kpi: Some(KpiSpecification {
-                    minimum_payout_percentage: None,
-                    goal: KpiGoal::RangePoolTvl {
-                        lower_usd_target: 100.0,
-                        upper_usd_target: 200.0,
-                    },
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
                 }),
-            }),
-        };
-
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(250.0)).await;
-
-        let positions = vec![];
-
-        let mut updater = Box::new(
-            ConcentratedLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
-                campaign,
-                positions,
-                to,
-                vec![],
-            )
-            .await
-            .unwrap(),
-        );
-
-        let first_owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-        let second_owner = "0x0000000000000000000000000000000000000002"
-            .parse::<Address>()
-            .unwrap();
-
-        // simulate a position creation at second 0 with 5 liquidity units
-
-        updater
-            .process_update(
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: first_reward_token,
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: second_reward_token,
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(250.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -2481,14 +2219,7 @@ mod test {
                         },
                     ),
                 },
-                &[],
-            )
-            .unwrap();
-
-        // simulate a position creation at second 5 with 5 liquidity units
-
-        updater
-            .process_update(
+                // simulate a position creation at second 5 with 5 liquidity units
                 PoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     payload: PoolUpdatePayload::Concentrated(
@@ -2501,59 +2232,302 @@ mod test {
                             direct: false,
                         },
                     ),
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.5),
+                rewards_distributions: {
+                    length: 4,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: first_reward_token,
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: second_reward_token,
+                            amount: "1500000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: first_reward_token,
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: second_reward_token,
+                            amount: "500000".parse().unwrap()
+                        }
+                    ]
                 },
-                &[],
-            )
-            .unwrap();
-
-        let finalized = updater.finalize().unwrap();
-        let distributions = finalized.distributions;
-        let mut reward_distributions = match distributions {
-            UpdatedDistributions::Rewards(value) => value,
-            _ => panic!("unexpected updated distributions variant"),
-        };
-        let kpi_measurement = finalized.kpi_measurement;
-
-        reward_distributions.sort_by(|a, b| {
-            let ordering = a.account.cmp(&b.account);
-            if ordering == Ordering::Equal {
-                a.token_address.cmp(&b.token_address)
-            } else {
-                ordering
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
             }
         });
+    }
 
-        assert_eq!(reward_distributions.len(), 4);
-        assert!(kpi_measurement.is_some());
+    #[tokio::test]
+    async fn test_success_multiple_price_range_rewards() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
 
-        let mut reward_distributions_iter = reward_distributions.into_iter();
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0.999900009999, // resolves to tick -1
+                        to: 1.0001 // resolves to tick 1
+                    })
+                }),
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [
+                // this one should have full weight as the range matches with
+                // the incentivized subrange
+                Position {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(I256::MINUS_ONE),
+                    upper_tick: Some(I256::ONE),
+                    direct: Some(false),
+                },
+                // this one should have reduced weight due to the wide range
+                Position {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(-10i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(10i32).unwrap()),
+                    direct: Some(false),
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: reward_token,
+                            amount: "9090909090909090909".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: reward_token,
+                            amount: "909090909090909090".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
 
-        let first_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(first_reward_assignment.account, first_owner);
-        assert_eq!(first_reward_assignment.token_address, reward_token_1);
-        assert_eq!(
-            first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
-        );
+    #[tokio::test]
+    async fn test_success_multiple_price_range_rewards_not_fully_contained_range() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
 
-        let second_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(second_reward_assignment.account, first_owner);
-        assert_eq!(second_reward_assignment.token_address, reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 1.0, // resolves to tick 0
+                        to: 1.0100496620928754 // resolves to tick 100
+                    })
+                }),
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [
+                // this position is only 50% into the range
+                Position {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(-25i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(25i32).unwrap()),
+                    direct: Some(false),
+                },
+                // this position is only 75% into the range
+                Position {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(25i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(125i32).unwrap()),
+                    direct: Some(false),
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: reward_token,
+                            amount: "4000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: reward_token,
+                            amount: "6000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
 
-        let third_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(third_reward_assignment.account, second_owner);
-        assert_eq!(third_reward_assignment.token_address, reward_token_1);
-        assert_eq!(
-            third_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
-        );
+    #[tokio::test]
+    async fn test_success_multiple_price_range_rewards_not_fully_contained_range_remove_event() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
 
-        let fourth_reward_assignment = reward_distributions_iter.next().unwrap();
-        assert_eq!(fourth_reward_assignment.account, second_owner);
-        assert_eq!(fourth_reward_assignment.token_address, reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
-
-        assert_eq!(kpi_measurement.unwrap().percentage, 1.5);
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 1.0, // resolves to tick 0
+                        to: 1.0100496620928754 // resolves to tick 100
+                    })
+                }),
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [
+                // this position is only 50% into the range
+                Position {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(-25i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(25i32).unwrap()),
+                    direct: Some(false),
+                },
+                // this position is only 75% into the range
+                Position {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(25i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(125i32).unwrap()),
+                    direct: Some(false),
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a full liq removal at second 5 for the second position
+                PoolUpdate {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    payload: PoolUpdatePayload::Concentrated(
+                        ConcentratedPoolUpdatePayload::Liquidity {
+                            position_id: Bytes::from_static(&[1u8]),
+                            owner: second_owner,
+                            delta: "-5000000000000000000".parse().unwrap(),
+                            lower_tick: <i32 as TryInto<I256>>::try_into(25i32).unwrap(),
+                            upper_tick: <i32 as TryInto<I256>>::try_into(125i32).unwrap(),
+                            direct: false,
+                        }
+                    ),
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: reward_token,
+                            amount: "7000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: reward_token,
+                            amount: "3000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
     }
 }

@@ -59,10 +59,20 @@ impl_from_to_sql_serde!(KpiSpecification);
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct PriceRange {
+    pub from: f64,
+    pub to: f64,
+}
+
+impl_from_to_sql_serde!(PriceRange);
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct Specification {
     pub whitelist: Option<Vec<Address>>,
     pub blacklist: Option<Vec<Address>>,
     pub kpi: Option<KpiSpecification>,
+    pub price_range: Option<PriceRange>,
 }
 
 impl_from_to_sql_serde!(Specification);

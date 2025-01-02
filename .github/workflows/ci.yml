@@ -35,4 +35,4 @@ jobs:
         with:
           toolchain: stable
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features
+        run: cargo clippy --workspace

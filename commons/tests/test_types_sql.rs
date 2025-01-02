@@ -4,7 +4,7 @@ use alloy::{
 };
 use metrom_commons::types::{
     merkle_tree::MerkleTree,
-    specification::{KpiGoal, KpiSpecification, Specification},
+    specification::{KpiGoal, KpiSpecification, PriceRange, Specification},
     tx::Tx,
 };
 
@@ -85,6 +85,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         whitelist: None,
         blacklist: None,
         kpi: None,
+        price_range: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -99,6 +100,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         whitelist: Some(vec![Address::random()]),
         blacklist: None,
         kpi: None,
+        price_range: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -113,6 +115,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         whitelist: None,
         blacklist: Some(vec![Address::random()]),
         kpi: None,
+        price_range: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -127,6 +130,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         whitelist: Some(vec![Address::random()]),
         blacklist: Some(vec![Address::random()]),
         kpi: None,
+        price_range: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -147,6 +151,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
                 upper_usd_target: 10000.0,
             },
         }),
+        price_range: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -166,6 +171,31 @@ async fn test_specification(client: &tokio_postgres::Client) {
                 lower_usd_target: 0.0,
                 upper_usd_target: 10000.0,
             },
+        }),
+        price_range: None,
+    };
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+
+    // price range
+    let value = Specification {
+        whitelist: Some(vec![Address::random()]),
+        blacklist: Some(vec![Address::random()]),
+        kpi: Some(KpiSpecification {
+            minimum_payout_percentage: Some(90.0),
+            goal: KpiGoal::RangePoolTvl {
+                lower_usd_target: 0.0,
+                upper_usd_target: 10000.0,
+            },
+        }),
+        price_range: Some(PriceRange {
+            from: 0.0,
+            to: 10.0,
         }),
     };
     let from_db: Specification = client
