@@ -1,4 +1,4 @@
-use alloy::primitives::{Address, B256};
+use alloy::primitives::{Address, BigIntConversionError, B256};
 use metrom_commons::clients::subgraph::SubgraphQueryError;
 use metrom_resolver_client::ResolveError;
 use thiserror::Error;
@@ -11,7 +11,10 @@ use crate::{
         campaigns::{GetCampaignByIdError, GetCampaignsError as DbGetCampaignsError},
         ReadDbError,
     },
-    subgraph::metrom::{FetchActivitiesError, FetchCampaignIdsByOwnerError},
+    subgraph::{
+        concentrated_liquidity_amm::FetchPoolTicksError,
+        metrom::{FetchActivitiesError, FetchCampaignIdsByOwnerError},
+    },
 };
 
 #[derive(Error, Debug)]
@@ -133,6 +136,22 @@ pub enum GetLeaderboardError {
 }
 
 #[derive(Error, Debug)]
+pub enum GetLiquidityDensityBreakdownsError {
+    #[error("Could not get subgraph client")]
+    GetSubgraphClient,
+    #[error("Could not get current pool tick")]
+    GetCurrentTick(#[source] SubgraphQueryError),
+    #[error("Missing current tick")]
+    NoCurrentTick,
+    #[error("Could not get surrounding ticks")]
+    GetSurroundingTicks(#[source] FetchPoolTicksError),
+    #[error("Could not convert tick from i256 to i32")]
+    ConvertSurroundingTick(#[source] BigIntConversionError),
+    #[error("Could not convert current tick from i256 to i32")]
+    ConvertCurrentTick(#[source] BigIntConversionError),
+}
+
+#[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
@@ -155,6 +174,15 @@ pub enum ApiError {
     GetKpiMeasurements(i32, B256, #[source] GetKpiMeasurementsError),
     #[error("Could not get leaderboard in chain with id {0} for campaign with id {1}")]
     GetLeaderboard(i32, B256, #[source] GetLeaderboardError),
+    #[error(
+        "Could not get liquidity density breakdown in chain with id {0} for dex {1} and pool {2}"
+    )]
+    GetLiquidityDensityBreakdowns(
+        i32,
+        String,
+        Address,
+        #[source] GetLiquidityDensityBreakdownsError,
+    ),
 }
 
 impl Reject for ApiError {}

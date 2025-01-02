@@ -1,7 +1,10 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
-use alloy::primitives::{Address, B256, U256};
-use metrom_commons::{subgraphs::SerdeU256, types::amm::Amm};
+use alloy::primitives::{Address, B256, I256, U256};
+use metrom_commons::{
+    subgraphs::{SerdeI256, SerdeU256},
+    types::amm::Amm,
+};
 use metrom_resolver_client::{PoolWithTvl, ResolverClient, Token};
 use serde::{Deserialize, Serialize};
 use utoipa::{
@@ -12,12 +15,21 @@ use utoipa::{
 pub const B256_PATTERN: &str = "^0x[a-fA-F0-9]{64}$";
 pub const ADDRESS_PATTERN: &str = "^0x[a-fA-F0-9]{40}$";
 pub const U256_PATTERN: &str = "^[0-9]+$";
+pub const I256_PATTERN: &str = "^-?[0-9]+$";
 
-use crate::{db::Db, subgraph::metrom::MetromSubgraphClient};
+use crate::{
+    db::Db,
+    subgraph::{
+        concentrated_liquidity_amm::ConcentratedLiquidityAmmSubgraphClient,
+        metrom::MetromSubgraphClient,
+    },
+};
 
 pub struct ChainContext {
     pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
+    pub concentrated_liquidity_amm_subgraph_clients:
+        Arc<HashMap<String, ConcentratedLiquidityAmmSubgraphClient>>,
 }
 
 pub struct CallContext {
@@ -42,6 +54,7 @@ pub struct ApiConfig {
 pub struct ChainConfig {
     pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_url: String,
+    pub concentrated_liquidity_dexes: HashMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,5 +246,31 @@ impl PartialSchema for UtoipaU256 {
 impl ToSchema for UtoipaU256 {
     fn name() -> std::borrow::Cow<'static, str> {
         "Unsigned 256-bit integer".into()
+    }
+}
+
+#[derive(Serialize)]
+pub struct UtoipaI256(pub SerdeI256);
+
+impl From<I256> for UtoipaI256 {
+    fn from(value: I256) -> Self {
+        Self(SerdeI256(value))
+    }
+}
+
+impl PartialSchema for UtoipaI256 {
+    fn schema() -> RefOr<Schema> {
+        Object::builder()
+            .schema_type(SchemaType::Type(Type::String))
+            .pattern(Some(I256_PATTERN))
+            .description(Some("A signed 256 bit integer"))
+            .examples(["-10"])
+            .into()
+    }
+}
+
+impl ToSchema for UtoipaI256 {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "Signed 256-bit integer".into()
     }
 }

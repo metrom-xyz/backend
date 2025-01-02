@@ -8,7 +8,10 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use alloy::primitives::{Address, B256};
 use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
 use metrom_resolver_client::ResolverClient;
-use subgraph::metrom::MetromSubgraphClient;
+use subgraph::{
+    concentrated_liquidity_amm::ConcentratedLiquidityAmmSubgraphClient,
+    metrom::MetromSubgraphClient,
+};
 use types::{ChainContext, Config};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
@@ -42,6 +45,17 @@ pub async fn start() {
 
     let mut chain_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
+        let mut concentrated_liquidity_amm_subgraph_clients = HashMap::new();
+        for (dex, subgraph_url) in chain_config.concentrated_liquidity_dexes.into_iter() {
+            concentrated_liquidity_amm_subgraph_clients.insert(
+                dex.clone(),
+                ConcentratedLiquidityAmmSubgraphClient::new(subgraph_url)
+                    .unwrap_or_else(|err| panic!("Could not instantiate AMM subgraph client for concentrated liquidity dex {dex}: {err:?}")),
+            );
+        }
+        let concentrated_liquidity_amm_subgraph_clients =
+            Arc::new(concentrated_liquidity_amm_subgraph_clients);
+
         chain_context.insert(
             chain_id,
             ChainContext {
@@ -52,6 +66,7 @@ pub async fn start() {
                 )
                 .map(Arc::new)
                 .expect("Could not instantiate Metrom subgraph client"),
+                concentrated_liquidity_amm_subgraph_clients,
             },
         );
     }
@@ -150,6 +165,17 @@ pub async fn start() {
             "/v1/leaderboards/{chainId}/{campaignId}",
         ));
 
+    let get_liquidity_density_breakdowns = v1_filter
+        .clone()
+        .and(warp::path!(
+            "liquidity-density-breakdowns" / i32 / String / Address
+        ))
+        .and(warp::query::<routes::v1::liquidity_density_breakdowns::Query>())
+        .and_then(routes::v1::liquidity_density_breakdowns::get_liquidity_density_breakdowns)
+        .with(trace_route_success(
+            "/v1/liquidity-density-breakdowns/{chainId}/{dex}/{poolAddress}",
+        ));
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -169,6 +195,7 @@ pub async fn start() {
             .or(get_reimbursements)
             .or(get_kpi_measurements)
             .or(get_leaderboards)
+            .or(get_liquidity_density_breakdowns)
             .recover(handle_rejection)
             .with(cors),
     )
