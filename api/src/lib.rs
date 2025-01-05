@@ -165,13 +165,11 @@ pub async fn start() {
             "/v1/leaderboards/{chainId}/{campaignId}",
         ));
 
-    let get_liquidity_density_breakdowns = v1_filter
+    let get_initialized_ticks = v1_filter
         .clone()
-        .and(warp::path!(
-            "liquidity-density-breakdowns" / i32 / String / Address
-        ))
-        .and(warp::query::<routes::v1::liquidity_density_breakdowns::Query>())
-        .and_then(routes::v1::liquidity_density_breakdowns::get_liquidity_density_breakdowns)
+        .and(warp::path!("initialized-ticks" / i32 / Address))
+        .and(warp::query::<routes::v1::initialized_ticks::Query>())
+        .and_then(routes::v1::initialized_ticks::get_initialized_ticks)
         .with(trace_route_success(
             "/v1/liquidity-density-breakdowns/{chainId}/{dex}/{poolAddress}",
         ));
@@ -195,7 +193,7 @@ pub async fn start() {
             .or(get_reimbursements)
             .or(get_kpi_measurements)
             .or(get_leaderboards)
-            .or(get_liquidity_density_breakdowns)
+            .or(get_initialized_ticks)
             .recover(handle_rejection)
             .with(cors),
     )

@@ -254,6 +254,7 @@ type Pool {
   ): [PoolToken!]!
   tick: BigInt!
   fee: BigInt!
+  liquidity: BigInt!
   positions(
     skip: Int = 0
     first: Int = 100
@@ -368,6 +369,14 @@ input Pool_filter {
   fee_lte: BigInt
   fee_in: [BigInt!]
   fee_not_in: [BigInt!]
+  liquidity: BigInt
+  liquidity_not: BigInt
+  liquidity_gt: BigInt
+  liquidity_lt: BigInt
+  liquidity_gte: BigInt
+  liquidity_lte: BigInt
+  liquidity_in: [BigInt!]
+  liquidity_not_in: [BigInt!]
   positions_: Position_filter
   tickMovingSwaps_: TickMovingSwap_filter
   """
@@ -383,6 +392,7 @@ enum Pool_orderBy {
   tokens
   tick
   fee
+  liquidity
   positions
   tickMovingSwaps
 }
@@ -494,6 +504,7 @@ enum Position_orderBy {
   pool__id
   pool__tick
   pool__fee
+  pool__liquidity
   liquidityChanges
 }
 
@@ -1027,6 +1038,7 @@ enum TickMovingSwap_orderBy {
   pool__id
   pool__tick
   pool__fee
+  pool__liquidity
   newTick
 }
 
@@ -1101,6 +1113,7 @@ enum Tick_orderBy {
   pool__id
   pool__tick
   pool__fee
+  pool__liquidity
   liquidityGross
   liquidityNet
 }

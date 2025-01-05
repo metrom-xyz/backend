@@ -1,4 +1,4 @@
-use alloy::primitives::{Address, BigIntConversionError, B256};
+use alloy::primitives::{Address, BigIntConversionError, B256, I256};
 use metrom_commons::clients::subgraph::SubgraphQueryError;
 use metrom_resolver_client::ResolveError;
 use thiserror::Error;
@@ -12,7 +12,7 @@ use crate::{
         ReadDbError,
     },
     subgraph::{
-        concentrated_liquidity_amm::FetchPoolTicksError,
+        concentrated_liquidity_amm::{FetchPoolTickError, FetchPoolTicksInRangeError},
         metrom::{FetchActivitiesError, FetchCampaignIdsByOwnerError},
     },
 };
@@ -137,18 +137,20 @@ pub enum GetLeaderboardError {
 
 #[derive(Error, Debug)]
 pub enum GetLiquidityDensityBreakdownsError {
+    #[error("Invalid surrounding ticks amount provided: {0}")]
+    InvalidSurroundingTicksAmount(i32),
+    #[error("Unsupported chain")]
+    UnsupportedChain,
+    #[error("Could not resolve pool")]
+    ResolvePool(#[source] ResolveError),
     #[error("Could not get subgraph client")]
     GetSubgraphClient,
     #[error("Could not get current pool tick")]
-    GetCurrentTick(#[source] SubgraphQueryError),
-    #[error("Missing current tick")]
-    NoCurrentTick,
+    FetchCurrentTick(#[source] FetchPoolTickError),
     #[error("Could not get surrounding ticks")]
-    GetSurroundingTicks(#[source] FetchPoolTicksError),
-    #[error("Could not convert tick from i256 to i32")]
-    ConvertSurroundingTick(#[source] BigIntConversionError),
-    #[error("Could not convert current tick from i256 to i32")]
-    ConvertCurrentTick(#[source] BigIntConversionError),
+    GetSurroundingTicks(#[source] FetchPoolTicksInRangeError),
+    #[error("Could not convert tick idx {0} from i256 to i32")]
+    ConvertTickIdx(I256, #[source] BigIntConversionError),
 }
 
 #[derive(Error, Debug)]
@@ -177,12 +179,7 @@ pub enum ApiError {
     #[error(
         "Could not get liquidity density breakdown in chain with id {0} for dex {1} and pool {2}"
     )]
-    GetLiquidityDensityBreakdowns(
-        i32,
-        String,
-        Address,
-        #[source] GetLiquidityDensityBreakdownsError,
-    ),
+    GetLiquidityDensityBreakdowns(i32, Address, #[source] GetLiquidityDensityBreakdownsError),
 }
 
 impl Reject for ApiError {}

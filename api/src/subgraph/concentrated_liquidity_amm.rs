@@ -1,6 +1,6 @@
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, I256},
+    primitives::{Address, BigIntConversionError, U256},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -15,8 +15,9 @@ use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Pool")]
-struct PoolTick {
+struct SubgraphPoolTick {
     tick: SerdeI256,
+    liquidity: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -32,14 +33,14 @@ struct PoolTickVariables {
 )]
 struct PoolTickQuery {
     #[arguments(id: $pool)]
-    pool: Option<PoolTick>,
+    pool: Option<SubgraphPoolTick>,
 }
 
 // ticks in range query
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Tick")]
-pub struct TickInRange {
+pub struct SubgraphTickInRange {
     pub idx: SerdeI256,
     pub liquidity_gross: SerdeU256,
     pub liquidity_net: SerdeI256,
@@ -48,8 +49,8 @@ pub struct TickInRange {
 #[derive(QueryVariables, Debug)]
 struct PoolTicksInRangeVariables {
     pool: Option<String>,
-    half_range: i32,
-    current_tick: Option<SerdeI256>,
+    lower_idx: Option<SerdeI256>,
+    upper_idx: Option<SerdeI256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -60,26 +61,34 @@ struct PoolTicksInRangeVariables {
 )]
 struct PoolTicksInRangeQuery {
     #[arguments(
-        first: $half_range,
-        orderBy: idx,
-        orderDirection: desc,
-        where: { pool: $pool, idx_lte: $current_tick }
-    )]
-    #[cynic(rename = "ticks")]
-    lower_range: Vec<TickInRange>,
-    #[arguments(
-        first: $half_range,
+        first: 1000,
         orderBy: idx,
         orderDirection: asc,
-        where: { pool: $pool, idx_gt: $current_tick }
+        where: { pool: $pool, idx_gte: $lower_idx, idx_lte: $upper_idx }
     )]
-    #[cynic(rename = "ticks")]
-    upper_range: Vec<TickInRange>,
+    ticks: Vec<SubgraphTickInRange>,
+}
+
+pub struct ActiveTick {
+    pub idx: i32,
+    pub liquidity: U256,
 }
 
 #[derive(Error, Debug)]
-pub enum FetchPoolTicksError {
-    #[error("An error occurred when executing the subgraph query")]
+pub enum FetchPoolTickError {
+    #[error("Could not fetch pool tick")]
+    Query(#[source] SubgraphQueryError),
+    #[error("Could not convert tick to i32")]
+    Convert(#[source] BigIntConversionError),
+    #[error("No tick was returned for the pool")]
+    InvalidPool,
+}
+
+#[derive(Error, Debug)]
+pub enum FetchPoolTicksInRangeError {
+    #[error("Could not convert tick range bound to i256")]
+    ConvertTickRangeBound(#[source] BigIntConversionError),
+    #[error("Could not fetch pool tick")]
     Query(#[source] SubgraphQueryError),
 }
 
@@ -95,36 +104,59 @@ impl ConcentratedLiquidityAmmSubgraphClient {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn fetch_pool_tick(&self, pool: Address) -> Result<Option<I256>, SubgraphQueryError> {
-        Ok(self
+    pub async fn fetch_pool_active_tick(
+        &self,
+        pool: Address,
+    ) -> Result<ActiveTick, FetchPoolTickError> {
+        let pool = self
             .client
             .query(PoolTickQuery::build(PoolTickVariables {
                 pool: pool.encode_hex_with_prefix().into(),
             }))
-            .await?
-            .pool
-            .map(|pool| pool.tick.0))
+            .await
+            .map_err(FetchPoolTickError::Query)?
+            .pool;
+
+        if let Some(pool) = pool {
+            Ok(ActiveTick {
+                idx: pool
+                    .tick
+                    .0
+                    .try_into()
+                    .map_err(FetchPoolTickError::Convert)?,
+                liquidity: pool.liquidity.0,
+            })
+        } else {
+            Err(FetchPoolTickError::InvalidPool)
+        }
     }
 
     #[tracing::instrument(skip_all)]
     pub async fn fetch_pool_ticks_in_range(
         &self,
         pool: Address,
-        current_tick: I256,
-        surrounding_ticks_amount: i32,
-    ) -> Result<Vec<TickInRange>, FetchPoolTicksError> {
-        let mut ticks = self
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> Result<Vec<SubgraphTickInRange>, FetchPoolTicksInRangeError> {
+        let ticks = self
             .client
             .query(PoolTicksInRangeQuery::build(PoolTicksInRangeVariables {
                 pool: pool.encode_hex_with_prefix().into(),
-                current_tick: Some(current_tick.into()),
-                half_range: surrounding_ticks_amount / 2,
+                lower_idx: Some(SerdeI256(
+                    lower_idx
+                        .try_into()
+                        .map_err(FetchPoolTicksInRangeError::ConvertTickRangeBound)?,
+                )),
+                upper_idx: Some(SerdeI256(
+                    upper_idx
+                        .try_into()
+                        .map_err(FetchPoolTicksInRangeError::ConvertTickRangeBound)?,
+                )),
             }))
             .await
-            .map_err(FetchPoolTicksError::Query)?;
+            .map(|response| response.ticks)
+            .map_err(FetchPoolTicksInRangeError::Query)?;
 
-        ticks.lower_range.extend(ticks.upper_range);
-
-        Ok(ticks.lower_range)
+        Ok(ticks)
     }
 }
