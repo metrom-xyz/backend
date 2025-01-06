@@ -188,7 +188,6 @@ impl Db {
                         AND c.id = po.campaign_id
                     JOIN specifications s ON c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
-                        AND s.body 
                 WHERE c.chain_id = $1
                     AND c.valid = TRUE
                     AND po.amount IS NULL
