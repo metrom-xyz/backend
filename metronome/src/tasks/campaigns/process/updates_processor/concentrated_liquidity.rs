@@ -47,8 +47,10 @@ pub enum ActiveLiquidityError {
     NoTick(B256),
     #[error("Could not process incentivized tick range")]
     ProcessIncentivizedTickRange(#[source] BigIntConversionError),
-    #[error("Could not compute tick range")]
-    ComputeTickRange(#[source] BigIntConversionError),
+    #[error("Could not compute intersecting tick range ({0} -> {1})")]
+    ComputeIntersectingTickRange(I256, I256, #[source] BigIntConversionError),
+    #[error("Could not compute full tick range ({0} -> {1})")]
+    ComputeFullTickRange(I256, I256, #[source] BigIntConversionError),
 }
 
 #[derive(Debug)]
@@ -101,13 +103,25 @@ impl DistributablePosition for ConcentratedPosition {
             let lower_bound = range_from.max(self.lower_tick);
             let upper_bound = range_to.min(self.upper_tick);
 
-            let intersecting_range: U256 = (upper_bound - lower_bound)
-                .try_into()
-                .map_err(ActiveLiquidityError::ComputeTickRange)?;
+            let intersecting_range: U256 =
+                (upper_bound - lower_bound).try_into().map_err(|err| {
+                    ActiveLiquidityError::ComputeIntersectingTickRange(
+                        lower_bound,
+                        upper_bound,
+                        err,
+                    )
+                })?;
 
-            let full_range: U256 = (self.upper_tick - self.lower_tick)
-                .try_into()
-                .map_err(ActiveLiquidityError::ComputeTickRange)?;
+            let full_range: U256 =
+                (self.upper_tick - self.lower_tick)
+                    .try_into()
+                    .map_err(|err| {
+                        ActiveLiquidityError::ComputeFullTickRange(
+                            self.lower_tick,
+                            self.upper_tick,
+                            err,
+                        )
+                    })?;
 
             intersecting_range * ONE_MILLION / full_range
         } else if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
