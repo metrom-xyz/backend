@@ -171,7 +171,7 @@ pub async fn start() {
         .and(warp::query::<routes::v1::initialized_ticks::Query>())
         .and_then(routes::v1::initialized_ticks::get_initialized_ticks)
         .with(trace_route_success(
-            "/v1/liquidity-density-breakdowns/{chainId}/{dex}/{poolAddress}",
+            "/v1/liquidity-density-breakdowns/{chainId}/{poolAddress}",
         ));
 
     let cors = warp::cors()

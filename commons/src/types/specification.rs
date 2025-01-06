@@ -51,6 +51,7 @@ pub enum KpiGoal {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiSpecification {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_payout_percentage: Option<f64>,
     pub goal: KpiGoal,
 }
@@ -69,9 +70,13 @@ impl_from_to_sql_serde!(PriceRange);
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Specification {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub whitelist: Option<Vec<Address>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blacklist: Option<Vec<Address>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub kpi: Option<KpiSpecification>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub price_range: Option<PriceRange>,
 }
 

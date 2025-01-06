@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use alloy::primitives::Address;
+use alloy::primitives::{Address, BigIntConversionError};
 use metrom_commons::types::specification::{KpiGoal, KpiSpecification, PriceRange, Specification};
 use thiserror::Error;
 
@@ -111,12 +111,28 @@ fn validate_kpi(kpi: &Option<KpiSpecification>) -> Result<(), ValidateKpiError> 
 
 #[derive(Error, Debug)]
 pub enum ValidatePriceRangeError {
+    #[error("{0} is negative")]
+    NegativeFrom(f64),
+    #[error("{0} is negative")]
+    NegativeTo(f64),
     #[error("The given range is inconsistent ({0} <= {1})")]
     Inconsistent(f64, f64),
+    #[error("{0} translates to an invalid tick")]
+    InvalidFromTick(f64, #[source] BigIntConversionError),
+    #[error("{0} translates to an invalid tick")]
+    InvalidToTick(f64, #[source] BigIntConversionError),
 }
 
 fn validate_range(price_range: &Option<PriceRange>) -> Result<(), ValidatePriceRangeError> {
     if let Some(price_range) = price_range {
+        if price_range.from < 0.0 {
+            Err(ValidatePriceRangeError::NegativeFrom(price_range.from))?
+        }
+
+        if price_range.to < 0.0 {
+            Err(ValidatePriceRangeError::NegativeTo(price_range.to))?
+        }
+
         if price_range.to <= price_range.from {
             Err(ValidatePriceRangeError::Inconsistent(
                 price_range.to,
@@ -269,6 +285,48 @@ mod test {
             }
         );
 
+        // negative from
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: Some(PriceRange {
+                from: -10.0,
+                to: 5.0
+            }),
+        }
+        .validate()
+        .is_err_and(|err| {
+            if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
+                if let ValidatePriceRangeError::NegativeFrom(from) = err {
+                    return from == -10.0;
+                }
+                return false;
+            }
+            false
+        }));
+
+        // negative to
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: Some(PriceRange {
+                from: 10.0,
+                to: -5.0
+            }),
+        }
+        .validate()
+        .is_err_and(|err| {
+            if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
+                if let ValidatePriceRangeError::NegativeTo(to) = err {
+                    return to == -5.0;
+                }
+                return false;
+            }
+            false
+        }));
+
         // inconsistent range (upper < lower)
         assert!(Specification {
             whitelist: None,
@@ -282,8 +340,10 @@ mod test {
         .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
-                let ValidatePriceRangeError::Inconsistent(to, from) = err;
-                return to == 5.0 && from == 10.0;
+                if let ValidatePriceRangeError::Inconsistent(to, from) = err {
+                    return to == 5.0 && from == 10.0;
+                }
+                return false;
             }
             false
         }));
@@ -301,8 +361,10 @@ mod test {
         .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
-                let ValidatePriceRangeError::Inconsistent(from, to) = err;
-                return to == 10.0 && from == 10.0;
+                if let ValidatePriceRangeError::Inconsistent(from, to) = err {
+                    return to == 10.0 && from == 10.0;
+                }
+                return false;
             }
             false
         }));
