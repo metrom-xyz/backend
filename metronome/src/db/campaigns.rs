@@ -188,13 +188,16 @@ impl Db {
                         AND c.id = po.campaign_id
                     JOIN specifications s ON c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
+                        AND s.body 
                 WHERE c.chain_id = $1
                     AND c.valid = TRUE
                     AND po.amount IS NULL
                     AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)
+                    AND s.body IS NOT NULL
                     AND s.body ? 'kpi'
-                    AND s.body -> 'kpi' IS NOT NULL",
+                    AND s.body -> 'kpi' IS NOT NULL
+                    AND s.body -> 'kpi' != 'null'",
                 &[
                     (&chain_id, Type::INT4),
                     (&measurement_time, Type::TIMESTAMP),
