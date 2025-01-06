@@ -103,27 +103,31 @@ impl DistributablePosition for ConcentratedPosition {
             let lower_bound = range_from.max(self.lower_tick);
             let upper_bound = range_to.min(self.upper_tick);
 
-            let intersecting_range: U256 =
-                (upper_bound - lower_bound).try_into().map_err(|err| {
-                    ActiveLiquidityError::ComputeIntersectingTickRange(
-                        lower_bound,
-                        upper_bound,
-                        err,
-                    )
-                })?;
-
-            let full_range: U256 =
-                (self.upper_tick - self.lower_tick)
-                    .try_into()
-                    .map_err(|err| {
-                        ActiveLiquidityError::ComputeFullTickRange(
-                            self.lower_tick,
-                            self.upper_tick,
+            if lower_bound > upper_bound {
+                U256::ZERO
+            } else {
+                let intersecting_range: U256 =
+                    (upper_bound - lower_bound).try_into().map_err(|err| {
+                        ActiveLiquidityError::ComputeIntersectingTickRange(
+                            lower_bound,
+                            upper_bound,
                             err,
                         )
                     })?;
 
-            intersecting_range * ONE_MILLION / full_range
+                let full_range: U256 =
+                    (self.upper_tick - self.lower_tick)
+                        .try_into()
+                        .map_err(|err| {
+                            ActiveLiquidityError::ComputeFullTickRange(
+                                self.lower_tick,
+                                self.upper_tick,
+                                err,
+                            )
+                        })?;
+
+                intersecting_range * ONE_MILLION / full_range
+            }
         } else if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
             ONE_MILLION
         } else {
