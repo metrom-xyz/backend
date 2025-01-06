@@ -195,9 +195,7 @@ impl Db {
                     AND c.from <= $2
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)
                     AND s.body IS NOT NULL
-                    AND s.body ? 'kpi'
-                    AND s.body -> 'kpi' IS NOT NULL
-                    AND s.body -> 'kpi' != 'null'",
+                    AND s.body ->> 'kpi' IS NOT NULL",
                 &[
                     (&chain_id, Type::INT4),
                     (&measurement_time, Type::TIMESTAMP),
