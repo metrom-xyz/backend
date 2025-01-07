@@ -25,6 +25,15 @@ pub enum LeaderboardRanks {
     Rewards(Vec<RewardsRank>),
 }
 
+impl LeaderboardRanks {
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Points(ranks) => ranks.is_empty(),
+            Self::Rewards(ranks) => ranks.is_empty(),
+        }
+    }
+}
+
 pub struct Leaderboard {
     pub updated_at: Option<NaiveDateTime>,
     pub ranks: LeaderboardRanks,
