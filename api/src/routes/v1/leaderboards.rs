@@ -97,6 +97,13 @@ pub async fn get_leaderboards(
             ApiError::GetLeaderboard(chain_id, campaign_id, GetLeaderboardError::ReadDb(err))
         })?;
 
+    if raw_leaderboard.ranks.is_empty() {
+        return Ok(warp::reply::json(&Response {
+            updated_at: None,
+            ranks: LeaderboardRanks::Points(vec![]),
+        }));
+    }
+
     let ranks = match raw_leaderboard.ranks {
         DbLeaderboardRanks::Rewards(raw_ranks) => {
             let mut resolve_reward_tokens_params = HashMap::new();
