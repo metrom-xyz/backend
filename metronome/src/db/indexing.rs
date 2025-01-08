@@ -6,6 +6,8 @@ use metrom_commons::types::{amm::Amm, specification::Specification};
 use thiserror::Error;
 use tokio_postgres::types::Type;
 
+use crate::subgraph::IndexedSubgraphCampaignDistributables;
+
 use super::{Db, ReadDbError};
 
 pub const CAMPAIGNS_CHECKPOINT_ID: i32 = 1;
@@ -24,17 +26,42 @@ pub struct IndexedAmmPool {
     pub amm: Amm,
 }
 
+pub enum IndexedGoal {
+    AmmPoolLiquidity(IndexedAmmPool),
+}
+
 pub struct IndexedReward {
     pub token_address: Address,
     pub amount: U256,
 }
 
+pub enum IndexedDistributables {
+    Rewards(Vec<IndexedReward>),
+    Points(U256),
+}
+
+impl From<IndexedSubgraphCampaignDistributables> for IndexedDistributables {
+    fn from(value: IndexedSubgraphCampaignDistributables) -> Self {
+        match value {
+            IndexedSubgraphCampaignDistributables::Rewards(rewards) => Self::Rewards(
+                rewards
+                    .into_iter()
+                    .map(|reward| IndexedReward {
+                        token_address: reward.token,
+                        amount: reward.amount,
+                    })
+                    .collect(),
+            ),
+            IndexedSubgraphCampaignDistributables::Points(points) => Self::Points(points),
+        }
+    }
+}
+
 pub struct IndexingBundle {
     pub campaign: IndexedCampaign,
-    pub amm_pool: IndexedAmmPool,
+    pub goal: Option<IndexedGoal>, // None if the campaign is invalid
     pub specification: Option<Specification>,
-    pub rewards: Vec<IndexedReward>,
-    pub points: Option<U256>,
+    pub distributables: IndexedDistributables,
 }
 
 struct InsertCampaignsParams {
@@ -176,20 +203,29 @@ impl Db {
                 acc.campaigns.valids.push(bundle.campaign.valid);
                 acc.campaigns.created_ats.push(bundle.campaign.created_at);
 
-                acc.amm_pools.campaign_ids.push(bundle.campaign.id);
-                acc.amm_pools.addresses.push(bundle.amm_pool.address.0);
-                acc.amm_pools.dexes.push(bundle.amm_pool.dex);
-                acc.amm_pools.amms.push(bundle.amm_pool.amm);
-
-                for reward in bundle.rewards.into_iter() {
-                    acc.rewards.campaign_ids.push(bundle.campaign.id);
-                    acc.rewards.token_addresses.push(reward.token_address.0);
-                    acc.rewards.amounts.push(reward.amount);
+                if let Some(goal) = bundle.goal {
+                    match goal {
+                        IndexedGoal::AmmPoolLiquidity(pool) => {
+                            acc.amm_pools.campaign_ids.push(bundle.campaign.id);
+                            acc.amm_pools.addresses.push(pool.address.0);
+                            acc.amm_pools.dexes.push(pool.dex);
+                            acc.amm_pools.amms.push(pool.amm);
+                        }
+                    }
                 }
 
-                if let Some(points) = bundle.points {
-                    acc.points.campaign_ids.push(bundle.campaign.id);
-                    acc.points.amounts.push(points);
+                match bundle.distributables {
+                    IndexedDistributables::Rewards(rewards) => {
+                        for reward in rewards.into_iter() {
+                            acc.rewards.campaign_ids.push(bundle.campaign.id);
+                            acc.rewards.token_addresses.push(reward.token_address.0);
+                            acc.rewards.amounts.push(reward.amount);
+                        }
+                    }
+                    IndexedDistributables::Points(points) => {
+                        acc.points.campaign_ids.push(bundle.campaign.id);
+                        acc.points.amounts.push(points);
+                    }
                 }
 
                 if let Some(specification) = bundle.specification {

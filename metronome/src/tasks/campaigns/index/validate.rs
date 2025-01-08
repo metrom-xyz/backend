@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use alloy::primitives::B256;
-use metrom_commons::types::{amm::Amm, specification::Specification};
+use alloy::{primitives::B256, sol_types::SolType};
+use metrom_commons::types::specification::Specification;
 use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 
 use crate::{
-    db::indexing::{IndexedAmmPool, IndexedCampaign, IndexedReward, IndexingBundle},
+    db::indexing::{IndexedAmmPool, IndexedCampaign, IndexedGoal, IndexingBundle},
     s3::FetchSpecificationError,
     specification::{SpecificationExt, ValidateRawCampaignSpecificationError},
     subgraph::IndexedSubgraphCampaign,
@@ -23,16 +23,47 @@ pub async fn validate(
     data_manager_client: Arc<DataManagerClient>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexingBundle {
-    let (dex, amm) = match resolver
-        .resolve_pool_without_tvl(chain_id, indexed_campaign.pool_address)
-        .await
-    {
-        Ok(resolved_pool) => (resolved_pool.dex, resolved_pool.amm),
-        Err(err) => {
+    let goal = match indexed_campaign.kind {
+        1 => {
+            let pool_address = match alloy::sol_types::sol_data::Address::abi_decode(
+                &indexed_campaign.data.0,
+                true,
+            ) {
+                Ok(address) => address,
+                Err(err) => {
+                    tracing::error!(
+                            "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
+                            indexed_campaign.id,
+                            err
+                        );
+                    return mark_indexed_campaign_invalid(indexed_campaign);
+                }
+            };
+
+            match resolver
+                .resolve_pool_without_tvl(chain_id, pool_address)
+                .await
+            {
+                Ok(resolved_pool) => IndexedGoal::AmmPoolLiquidity(IndexedAmmPool {
+                    address: pool_address,
+                    dex: resolved_pool.dex,
+                    amm: resolved_pool.amm,
+                }),
+                Err(err) => {
+                    tracing::error!(
+                        "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
+                        indexed_campaign.id,
+                        err
+                    );
+                    return mark_indexed_campaign_invalid(indexed_campaign);
+                }
+            }
+        }
+        kind => {
             tracing::error!(
-                "Could not resolve pool to determine whether it's valid for campaign with id {}, marking the campaign as invalid: {:?}",
-                indexed_campaign.id,
-                err
+                "Unsupported kind {} for campaign with id {}, marking the campaign as invalid",
+                kind,
+                indexed_campaign.id
             );
             return mark_indexed_campaign_invalid(indexed_campaign);
         }
@@ -40,14 +71,14 @@ pub async fn validate(
 
     let mut specification = None;
 
-    if !indexed_campaign.specification.is_zero() {
+    if !indexed_campaign.specification_hash.is_zero() {
         tracing::info!(
-            "Validating specification with key {} for campaign with id {}",
-            indexed_campaign.specification,
+            "Validating specification with hash {} for campaign with id {}",
+            indexed_campaign.specification_hash,
             indexed_campaign.id
         );
 
-        match resolve_specification(s3, indexed_campaign.specification).await {
+        match resolve_specification(s3, indexed_campaign.specification_hash).await {
             Ok(resolved_specification) => specification = Some(resolved_specification),
             Err(err) => {
                 tracing::error!(
@@ -60,12 +91,12 @@ pub async fn validate(
         };
 
         if let Err(err) = data_manager_client
-            .persist_hash(indexed_campaign.specification)
+            .persist_hash(indexed_campaign.specification_hash)
             .await
         {
             tracing::error!(
                 "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately: {:?}",
-                indexed_campaign.specification,
+                indexed_campaign.specification_hash,
                 indexed_campaign.id,
                 err
             );
@@ -80,20 +111,8 @@ pub async fn validate(
             valid: true,
             created_at: indexed_campaign.created_at,
         },
-        amm_pool: IndexedAmmPool {
-            address: indexed_campaign.pool_address,
-            amm,
-            dex,
-        },
-        rewards: indexed_campaign
-            .rewards()
-            .into_iter()
-            .map(|reward| IndexedReward {
-                token_address: reward.token,
-                amount: reward.amount,
-            })
-            .collect(),
-        points: indexed_campaign.points(),
+        goal: Some(goal),
+        distributables: indexed_campaign.distributables.into(),
         specification,
     }
 }
@@ -126,20 +145,8 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
             valid: false,
             created_at: campaign.created_at,
         },
-        amm_pool: IndexedAmmPool {
-            address: campaign.pool_address,
-            dex: "n/a".into(),
-            amm: Amm::ConcentratedLiquidityV3, // just a placeholder value
-        },
-        rewards: campaign
-            .rewards()
-            .into_iter()
-            .map(|reward| IndexedReward {
-                token_address: reward.token,
-                amount: reward.amount,
-            })
-            .collect(),
-        points: campaign.points(),
+        goal: None,
+        distributables: campaign.distributables.into(),
         specification: None,
     }
 }
