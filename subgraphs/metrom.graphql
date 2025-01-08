@@ -219,10 +219,12 @@ enum AcceptPointsCampaignOwnershipEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
+  campaign__kind
+  campaign__data
+  campaign__specificationHash
+  campaign__dataHash
   campaign__points
   owner
 }
@@ -350,12 +352,13 @@ enum AcceptRewardsCampaignOwnershipEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
-  campaign__root
+  campaign__kind
   campaign__data
+  campaign__specificationHash
+  campaign__dataHash
+  campaign__root
   owner
 }
 
@@ -669,12 +672,13 @@ enum ClaimRewardEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
-  campaign__root
+  campaign__kind
   campaign__data
+  campaign__specificationHash
+  campaign__dataHash
+  campaign__root
   token
   token__id
   token__symbol
@@ -862,10 +866,11 @@ type CreatePointsCampaignEvent {
   metrom: Metrom!
   campaign: PointsCampaign!
   owner: Bytes!
-  pool: Bytes!
   from: BigInt!
   to: BigInt!
-  specification: Bytes!
+  kind: BigInt!
+  data: Bytes!
+  specificationHash: Bytes!
   points: BigInt!
   feeToken: WhitelistedFeeToken!
   fee: BigInt!
@@ -955,16 +960,6 @@ input CreatePointsCampaignEvent_filter {
   owner_not_in: [Bytes!]
   owner_contains: Bytes
   owner_not_contains: Bytes
-  pool: Bytes
-  pool_not: Bytes
-  pool_gt: Bytes
-  pool_lt: Bytes
-  pool_gte: Bytes
-  pool_lte: Bytes
-  pool_in: [Bytes!]
-  pool_not_in: [Bytes!]
-  pool_contains: Bytes
-  pool_not_contains: Bytes
   from: BigInt
   from_not: BigInt
   from_gt: BigInt
@@ -981,16 +976,34 @@ input CreatePointsCampaignEvent_filter {
   to_lte: BigInt
   to_in: [BigInt!]
   to_not_in: [BigInt!]
-  specification: Bytes
-  specification_not: Bytes
-  specification_gt: Bytes
-  specification_lt: Bytes
-  specification_gte: Bytes
-  specification_lte: Bytes
-  specification_in: [Bytes!]
-  specification_not_in: [Bytes!]
-  specification_contains: Bytes
-  specification_not_contains: Bytes
+  kind: BigInt
+  kind_not: BigInt
+  kind_gt: BigInt
+  kind_lt: BigInt
+  kind_gte: BigInt
+  kind_lte: BigInt
+  kind_in: [BigInt!]
+  kind_not_in: [BigInt!]
+  data: Bytes
+  data_not: Bytes
+  data_gt: Bytes
+  data_lt: Bytes
+  data_gte: Bytes
+  data_lte: Bytes
+  data_in: [Bytes!]
+  data_not_in: [Bytes!]
+  data_contains: Bytes
+  data_not_contains: Bytes
+  specificationHash: Bytes
+  specificationHash_not: Bytes
+  specificationHash_gt: Bytes
+  specificationHash_lt: Bytes
+  specificationHash_gte: Bytes
+  specificationHash_lte: Bytes
+  specificationHash_in: [Bytes!]
+  specificationHash_not_in: [Bytes!]
+  specificationHash_contains: Bytes
+  specificationHash_not_contains: Bytes
   points: BigInt
   points_not: BigInt
   points_gt: BigInt
@@ -1059,16 +1072,19 @@ enum CreatePointsCampaignEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
+  campaign__kind
+  campaign__data
+  campaign__specificationHash
+  campaign__dataHash
   campaign__points
   owner
-  pool
   from
   to
-  specification
+  kind
+  data
+  specificationHash
   points
   feeToken
   feeToken__id
@@ -1082,10 +1098,11 @@ type CreateRewardsCampaignEvent {
   metrom: Metrom!
   campaign: RewardsCampaign!
   owner: Bytes!
-  pool: Bytes!
   from: BigInt!
   to: BigInt!
-  specification: Bytes!
+  kind: BigInt!
+  data: Bytes!
+  specificationHash: Bytes!
   rewards(
     skip: Int = 0
     first: Int = 100
@@ -1179,16 +1196,6 @@ input CreateRewardsCampaignEvent_filter {
   owner_not_in: [Bytes!]
   owner_contains: Bytes
   owner_not_contains: Bytes
-  pool: Bytes
-  pool_not: Bytes
-  pool_gt: Bytes
-  pool_lt: Bytes
-  pool_gte: Bytes
-  pool_lte: Bytes
-  pool_in: [Bytes!]
-  pool_not_in: [Bytes!]
-  pool_contains: Bytes
-  pool_not_contains: Bytes
   from: BigInt
   from_not: BigInt
   from_gt: BigInt
@@ -1205,16 +1212,34 @@ input CreateRewardsCampaignEvent_filter {
   to_lte: BigInt
   to_in: [BigInt!]
   to_not_in: [BigInt!]
-  specification: Bytes
-  specification_not: Bytes
-  specification_gt: Bytes
-  specification_lt: Bytes
-  specification_gte: Bytes
-  specification_lte: Bytes
-  specification_in: [Bytes!]
-  specification_not_in: [Bytes!]
-  specification_contains: Bytes
-  specification_not_contains: Bytes
+  kind: BigInt
+  kind_not: BigInt
+  kind_gt: BigInt
+  kind_lt: BigInt
+  kind_gte: BigInt
+  kind_lte: BigInt
+  kind_in: [BigInt!]
+  kind_not_in: [BigInt!]
+  data: Bytes
+  data_not: Bytes
+  data_gt: Bytes
+  data_lt: Bytes
+  data_gte: Bytes
+  data_lte: Bytes
+  data_in: [Bytes!]
+  data_not_in: [Bytes!]
+  data_contains: Bytes
+  data_not_contains: Bytes
+  specificationHash: Bytes
+  specificationHash_not: Bytes
+  specificationHash_gt: Bytes
+  specificationHash_lt: Bytes
+  specificationHash_gte: Bytes
+  specificationHash_lte: Bytes
+  specificationHash_in: [Bytes!]
+  specificationHash_not_in: [Bytes!]
+  specificationHash_contains: Bytes
+  specificationHash_not_contains: Bytes
   rewards_: CreatedCampaignReward_filter
   """
   Filter for the block changed event.
@@ -1247,17 +1272,19 @@ enum CreateRewardsCampaignEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
-  campaign__root
+  campaign__kind
   campaign__data
+  campaign__specificationHash
+  campaign__dataHash
+  campaign__root
   owner
-  pool
   from
   to
-  specification
+  kind
+  data
+  specificationHash
   rewards
 }
 
@@ -1351,10 +1378,11 @@ enum CreatedCampaignReward_orderBy {
   createRewardsCampaignEvent
   createRewardsCampaignEvent__id
   createRewardsCampaignEvent__owner
-  createRewardsCampaignEvent__pool
   createRewardsCampaignEvent__from
   createRewardsCampaignEvent__to
-  createRewardsCampaignEvent__specification
+  createRewardsCampaignEvent__kind
+  createRewardsCampaignEvent__data
+  createRewardsCampaignEvent__specificationHash
   token
   token__id
   token__symbol
@@ -1498,12 +1526,13 @@ enum DistributeRewardEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
-  campaign__root
+  campaign__kind
   campaign__data
+  campaign__specificationHash
+  campaign__dataHash
+  campaign__root
   root
   data
 }
@@ -2207,10 +2236,12 @@ type PointsCampaign {
   creationTimestamp: BigInt!
   owner: Bytes!
   pendingOwner: Bytes!
-  pool: Bytes!
   from: BigInt!
   to: BigInt!
-  specification: Bytes!
+  kind: BigInt!
+  data: Bytes!
+  specificationHash: Bytes!
+  dataHash: Bytes!
   points: BigInt!
   createEvent: CreatePointsCampaignEvent!
   transferOwnershipEvents(
@@ -2318,16 +2349,6 @@ input PointsCampaign_filter {
   pendingOwner_not_in: [Bytes!]
   pendingOwner_contains: Bytes
   pendingOwner_not_contains: Bytes
-  pool: Bytes
-  pool_not: Bytes
-  pool_gt: Bytes
-  pool_lt: Bytes
-  pool_gte: Bytes
-  pool_lte: Bytes
-  pool_in: [Bytes!]
-  pool_not_in: [Bytes!]
-  pool_contains: Bytes
-  pool_not_contains: Bytes
   from: BigInt
   from_not: BigInt
   from_gt: BigInt
@@ -2344,16 +2365,44 @@ input PointsCampaign_filter {
   to_lte: BigInt
   to_in: [BigInt!]
   to_not_in: [BigInt!]
-  specification: Bytes
-  specification_not: Bytes
-  specification_gt: Bytes
-  specification_lt: Bytes
-  specification_gte: Bytes
-  specification_lte: Bytes
-  specification_in: [Bytes!]
-  specification_not_in: [Bytes!]
-  specification_contains: Bytes
-  specification_not_contains: Bytes
+  kind: BigInt
+  kind_not: BigInt
+  kind_gt: BigInt
+  kind_lt: BigInt
+  kind_gte: BigInt
+  kind_lte: BigInt
+  kind_in: [BigInt!]
+  kind_not_in: [BigInt!]
+  data: Bytes
+  data_not: Bytes
+  data_gt: Bytes
+  data_lt: Bytes
+  data_gte: Bytes
+  data_lte: Bytes
+  data_in: [Bytes!]
+  data_not_in: [Bytes!]
+  data_contains: Bytes
+  data_not_contains: Bytes
+  specificationHash: Bytes
+  specificationHash_not: Bytes
+  specificationHash_gt: Bytes
+  specificationHash_lt: Bytes
+  specificationHash_gte: Bytes
+  specificationHash_lte: Bytes
+  specificationHash_in: [Bytes!]
+  specificationHash_not_in: [Bytes!]
+  specificationHash_contains: Bytes
+  specificationHash_not_contains: Bytes
+  dataHash: Bytes
+  dataHash_not: Bytes
+  dataHash_gt: Bytes
+  dataHash_lt: Bytes
+  dataHash_gte: Bytes
+  dataHash_lte: Bytes
+  dataHash_in: [Bytes!]
+  dataHash_not_in: [Bytes!]
+  dataHash_contains: Bytes
+  dataHash_not_contains: Bytes
   points: BigInt
   points_not: BigInt
   points_gt: BigInt
@@ -2394,18 +2443,21 @@ enum PointsCampaign_orderBy {
   creationTimestamp
   owner
   pendingOwner
-  pool
   from
   to
-  specification
+  kind
+  data
+  specificationHash
+  dataHash
   points
   createEvent
   createEvent__id
   createEvent__owner
-  createEvent__pool
   createEvent__from
   createEvent__to
-  createEvent__specification
+  createEvent__kind
+  createEvent__data
+  createEvent__specificationHash
   createEvent__points
   createEvent__fee
   transferOwnershipEvents
@@ -3457,12 +3509,13 @@ enum RecoverRewardEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
-  campaign__root
+  campaign__kind
   campaign__data
+  campaign__specificationHash
+  campaign__dataHash
+  campaign__root
   token
   token__id
   token__symbol
@@ -3666,12 +3719,13 @@ enum Reward_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
-  campaign__root
+  campaign__kind
   campaign__data
+  campaign__specificationHash
+  campaign__dataHash
+  campaign__root
   token
   token__id
   token__symbol
@@ -3692,12 +3746,13 @@ type RewardsCampaign {
   creationTimestamp: BigInt!
   owner: Bytes!
   pendingOwner: Bytes!
-  pool: Bytes!
   from: BigInt!
   to: BigInt!
-  specification: Bytes!
-  root: Bytes!
+  kind: BigInt!
   data: Bytes!
+  specificationHash: Bytes!
+  dataHash: Bytes!
+  root: Bytes!
   rewards(
     skip: Int = 0
     first: Int = 100
@@ -3832,16 +3887,6 @@ input RewardsCampaign_filter {
   pendingOwner_not_in: [Bytes!]
   pendingOwner_contains: Bytes
   pendingOwner_not_contains: Bytes
-  pool: Bytes
-  pool_not: Bytes
-  pool_gt: Bytes
-  pool_lt: Bytes
-  pool_gte: Bytes
-  pool_lte: Bytes
-  pool_in: [Bytes!]
-  pool_not_in: [Bytes!]
-  pool_contains: Bytes
-  pool_not_contains: Bytes
   from: BigInt
   from_not: BigInt
   from_gt: BigInt
@@ -3858,26 +3903,14 @@ input RewardsCampaign_filter {
   to_lte: BigInt
   to_in: [BigInt!]
   to_not_in: [BigInt!]
-  specification: Bytes
-  specification_not: Bytes
-  specification_gt: Bytes
-  specification_lt: Bytes
-  specification_gte: Bytes
-  specification_lte: Bytes
-  specification_in: [Bytes!]
-  specification_not_in: [Bytes!]
-  specification_contains: Bytes
-  specification_not_contains: Bytes
-  root: Bytes
-  root_not: Bytes
-  root_gt: Bytes
-  root_lt: Bytes
-  root_gte: Bytes
-  root_lte: Bytes
-  root_in: [Bytes!]
-  root_not_in: [Bytes!]
-  root_contains: Bytes
-  root_not_contains: Bytes
+  kind: BigInt
+  kind_not: BigInt
+  kind_gt: BigInt
+  kind_lt: BigInt
+  kind_gte: BigInt
+  kind_lte: BigInt
+  kind_in: [BigInt!]
+  kind_not_in: [BigInt!]
   data: Bytes
   data_not: Bytes
   data_gt: Bytes
@@ -3888,6 +3921,36 @@ input RewardsCampaign_filter {
   data_not_in: [Bytes!]
   data_contains: Bytes
   data_not_contains: Bytes
+  specificationHash: Bytes
+  specificationHash_not: Bytes
+  specificationHash_gt: Bytes
+  specificationHash_lt: Bytes
+  specificationHash_gte: Bytes
+  specificationHash_lte: Bytes
+  specificationHash_in: [Bytes!]
+  specificationHash_not_in: [Bytes!]
+  specificationHash_contains: Bytes
+  specificationHash_not_contains: Bytes
+  dataHash: Bytes
+  dataHash_not: Bytes
+  dataHash_gt: Bytes
+  dataHash_lt: Bytes
+  dataHash_gte: Bytes
+  dataHash_lte: Bytes
+  dataHash_in: [Bytes!]
+  dataHash_not_in: [Bytes!]
+  dataHash_contains: Bytes
+  dataHash_not_contains: Bytes
+  root: Bytes
+  root_not: Bytes
+  root_gt: Bytes
+  root_lt: Bytes
+  root_gte: Bytes
+  root_lte: Bytes
+  root_in: [Bytes!]
+  root_not_in: [Bytes!]
+  root_contains: Bytes
+  root_not_contains: Bytes
   rewards_: Reward_filter
   createEvent_: CreateRewardsCampaignEvent_filter
   transferOwnershipEvents_: TransferRewardsCampaignOwnershipEvent_filter
@@ -3924,20 +3987,22 @@ enum RewardsCampaign_orderBy {
   creationTimestamp
   owner
   pendingOwner
-  pool
   from
   to
-  specification
-  root
+  kind
   data
+  specificationHash
+  dataHash
+  root
   rewards
   createEvent
   createEvent__id
   createEvent__owner
-  createEvent__pool
   createEvent__from
   createEvent__to
-  createEvent__specification
+  createEvent__kind
+  createEvent__data
+  createEvent__specificationHash
   transferOwnershipEvents
   acceptOwnershipEvents
   distributeRewardEvents
@@ -6123,10 +6188,12 @@ enum TransferPointsCampaignOwnershipEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
+  campaign__kind
+  campaign__data
+  campaign__specificationHash
+  campaign__dataHash
   campaign__points
   owner
 }
@@ -6254,12 +6321,13 @@ enum TransferRewardsCampaignOwnershipEvent_orderBy {
   campaign__creationTimestamp
   campaign__owner
   campaign__pendingOwner
-  campaign__pool
   campaign__from
   campaign__to
-  campaign__specification
-  campaign__root
+  campaign__kind
   campaign__data
+  campaign__specificationHash
+  campaign__dataHash
+  campaign__root
   owner
 }
 

@@ -17,7 +17,7 @@ pub use blocks::{BlocksSubgraphClient, FetchBlockAtError, FetchLatestBlockError}
 pub use metrom::MockMetromSubgraphClient;
 pub use metrom::{
     FetchMetromDeploymentBlockError, FetchNewCampaignsInRangeError, IndexedSubgraphCampaign,
-    MetromSubgraphClient,
+    IndexedSubgraphCampaignDistributables, IndexedSubgraphReward, MetromSubgraphClient,
 };
 
 use crate::{db::campaigns::Position, types::PoolUpdate};

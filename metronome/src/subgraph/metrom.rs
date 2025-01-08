@@ -1,9 +1,9 @@
-use alloy::primitives::{ruint::FromUintError, Address, B256, U256};
+use alloy::primitives::{ruint::FromUintError, Address, Bytes, B256, U256};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError, SubgraphQueryError},
-    subgraphs::{metrom_subgraph_schema as schema, SerdeAddress, SerdeB256, SerdeU256},
+    subgraphs::{metrom_subgraph_schema as schema, SerdeAddress, SerdeB256, SerdeBytes, SerdeU256},
     types::LightBlock,
     utils::{u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
@@ -63,8 +63,9 @@ struct NewRewardsCampaignCreateEvent {
     transaction: NewCampaignCreateTransaction,
     from: SerdeU256,
     to: SerdeU256,
-    pool: SerdeAddress,
-    specification: SerdeB256,
+    kind: SerdeU256,
+    data: SerdeBytes,
+    specification_hash: SerdeB256,
     rewards: Vec<NewCampaignReward>,
 }
 
@@ -81,8 +82,9 @@ struct NewPointsCampaignCreateEvent {
     transaction: NewCampaignCreateTransaction,
     from: SerdeU256,
     to: SerdeU256,
-    pool: SerdeAddress,
-    specification: SerdeB256,
+    kind: SerdeU256,
+    data: SerdeBytes,
+    specification_hash: SerdeB256,
     points: SerdeU256,
 }
 
@@ -140,7 +142,7 @@ pub struct IndexedSubgraphReward {
 }
 
 #[derive(Clone, Debug)]
-pub enum IndexedSubgraphCampaignDistributable {
+pub enum IndexedSubgraphCampaignDistributables {
     Rewards(Vec<IndexedSubgraphReward>),
     Points(U256),
 }
@@ -151,14 +153,15 @@ pub struct IndexedSubgraphCampaign {
     pub created_at: NaiveDateTime,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub specification: B256,
-    pub pool_address: Address,
-    pub distributed: IndexedSubgraphCampaignDistributable,
+    pub kind: u32,
+    pub data: Bytes,
+    pub specification_hash: B256,
+    pub distributables: IndexedSubgraphCampaignDistributables,
 }
 
 impl IndexedSubgraphCampaign {
     pub fn points(&self) -> Option<U256> {
-        if let IndexedSubgraphCampaignDistributable::Points(points) = self.distributed {
+        if let IndexedSubgraphCampaignDistributables::Points(points) = self.distributables {
             Some(points)
         } else {
             None
@@ -166,7 +169,7 @@ impl IndexedSubgraphCampaign {
     }
 
     pub fn rewards(&self) -> Vec<IndexedSubgraphReward> {
-        if let IndexedSubgraphCampaignDistributable::Rewards(rewards) = &self.distributed {
+        if let IndexedSubgraphCampaignDistributables::Rewards(rewards) = &self.distributables {
             rewards.clone()
         } else {
             vec![]
@@ -193,9 +196,11 @@ pub enum FetchNewCampaignsInRangeError {
     #[error("No rewards for campaign")]
     NoRewards,
     #[error("Error while converting block number to i64")]
-    ConvertBlocknumber(FromUintError<i64>),
+    ConvertBlocknumber(#[source] FromUintError<i64>),
     #[error("Error while converting timestamp to i64")]
-    ConvertTimestamp(NaiveDateTimeFromU256Error),
+    ConvertTimestamp(#[source] NaiveDateTimeFromU256Error),
+    #[error("Error while converting kind to u32")]
+    ConvertKind(#[source] FromUintError<u32>),
 }
 
 pub struct MetromSubgraphClient(SubgraphClient);
@@ -284,9 +289,15 @@ impl MetromSubgraphClient {
                         .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
                     to: u256_to_naive_date_time(new_campaign.create_event.to.0)
                         .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
-                    specification: new_campaign.create_event.specification.0,
-                    pool_address: new_campaign.create_event.pool.0,
-                    distributed: IndexedSubgraphCampaignDistributable::Rewards(
+                    kind: new_campaign
+                        .create_event
+                        .kind
+                        .0
+                        .try_into()
+                        .map_err(FetchNewCampaignsInRangeError::ConvertKind)?,
+                    data: new_campaign.create_event.data.0,
+                    specification_hash: new_campaign.create_event.specification_hash.0,
+                    distributables: IndexedSubgraphCampaignDistributables::Rewards(
                         new_campaign
                             .create_event
                             .rewards
@@ -311,9 +322,15 @@ impl MetromSubgraphClient {
                         .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
                     to: u256_to_naive_date_time(new_campaign.create_event.to.0)
                         .map_err(FetchNewCampaignsInRangeError::ConvertTimestamp)?,
-                    specification: new_campaign.create_event.specification.0,
-                    pool_address: new_campaign.create_event.pool.0,
-                    distributed: IndexedSubgraphCampaignDistributable::Points(
+                    kind: new_campaign
+                        .create_event
+                        .kind
+                        .0
+                        .try_into()
+                        .map_err(FetchNewCampaignsInRangeError::ConvertKind)?,
+                    data: new_campaign.create_event.data.0,
+                    specification_hash: new_campaign.create_event.specification_hash.0,
+                    distributables: IndexedSubgraphCampaignDistributables::Points(
                         new_campaign.create_event.points.0,
                     ),
                 });
