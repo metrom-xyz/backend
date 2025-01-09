@@ -2,7 +2,7 @@ use std::collections::{hash_map::Entry, HashMap};
 
 use alloy::primitives::{Address, FixedBytes, B256, U256};
 use chrono::Utc;
-use metrom_commons::types::specification::KpiGoal;
+use metrom_commons::types::specification::{KpiGoal, PriceRange};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio_postgres::{
@@ -42,6 +42,7 @@ pub struct SpecificationWithKpiMeasurement {
     pub whitelist: Option<Vec<Address>>,
     #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub blacklist: Option<Vec<Address>>,
+    pub price_range: Option<PriceRange>,
     pub kpi: Option<KpiSpecificationWithMeasurement>,
 }
 
@@ -342,6 +343,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                         SpecificationWithKpiMeasurement {
                             blacklist: specification.blacklist,
                             whitelist: specification.whitelist,
+                            price_range: specification.price_range,
                             kpi: specification
                                 .kpi
                                 .map(|kpi| KpiSpecificationWithMeasurement {
