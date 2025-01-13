@@ -1,21 +1,18 @@
-use std::{collections::hash_map::Entry, sync::Arc};
+use std::collections::hash_map::Entry;
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, B256, I256, U256};
-use chrono::NaiveDateTime;
 use thiserror::Error;
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
 use crate::{
-    db::campaigns::{Position, ProcessableCampaign},
-    tasks::campaigns::process::distributor::{
-        DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
-        NewDistributorError, ONE_MILLION,
+    db::campaigns::{AmmPool, Position, TargetedProcessableCampaign},
+    tasks::campaigns::process::{
+        distribution_period::DistributionPeriod, distributor::{
+            DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
+            ProcessedKpi, ONE_MILLION,
+        }, updates_processor::UpdatesProcessor
     },
     types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
-
-use super::UpdatesProcessor;
 
 fn price_to_tick(price: f64) -> Result<I256, BigIntConversionError> {
     let tick = (price.ln() / 1.0001f64.ln()).round() as i128;
@@ -23,7 +20,7 @@ fn price_to_tick(price: f64) -> Result<I256, BigIntConversionError> {
 }
 
 fn process_incentivized_tick_range(
-    campaign: &ProcessableCampaign,
+    campaign: &TargetedProcessableCampaign<AmmPool>,
 ) -> Result<Option<(I256, I256)>, BigIntConversionError> {
     let range = if let Some(price_range) = campaign
         .specification
@@ -76,7 +73,7 @@ impl From<ConcentratedPosition> for Position {
     }
 }
 
-impl DistributablePosition for ConcentratedPosition {
+impl DistributablePosition<AmmPool> for ConcentratedPosition {
     type Id = Bytes;
 
     fn id(&self) -> Self::Id {
@@ -87,12 +84,12 @@ impl DistributablePosition for ConcentratedPosition {
         self.owner
     }
 
-    fn active_liquidity(
+    fn active_weight(
         &self,
-        campaign: &ProcessableCampaign,
+        campaign: &TargetedProcessableCampaign<AmmPool>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
         let current_tick = campaign
-            .pool
+            .target
             .tick
             .ok_or(ActiveLiquidityError::NoTick(campaign.id))?;
 
@@ -170,17 +167,9 @@ impl TryFrom<Position> for ConcentratedPosition {
 }
 
 #[derive(Error, Debug)]
-pub enum NewConcentratedLiquidityUpdatesProcessorError {
-    #[error("Could not convert position to concentrated liquidity position")]
-    ConvertPosition(#[source] ConcentratedPositionFromPositionError),
-    #[error("Could not instantiate a new distributor")]
-    NewDistributor(#[source] NewDistributorError),
-}
-
-#[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<ConcentratedPosition>),
+    Distribute(#[source] DistributeError<AmmPool, ConcentratedPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -192,43 +181,36 @@ pub enum ProcessUpdateError {
 }
 
 pub struct ConcentratedLiquidityUpdatesProcessor {
-    distributor: Distributor<ConcentratedPosition>,
+    distributor: Distributor<AmmPool, ConcentratedPosition>,
 }
 
 impl ConcentratedLiquidityUpdatesProcessor {
     pub async fn new(
-        chain_id: i32,
-        db: Arc<Db>,
-        campaign: ProcessableCampaign,
+        campaign: TargetedProcessableCampaign<AmmPool>,
+        distribution_period: DistributionPeriod,
         positions: Vec<Position>,
-        updating_to: NaiveDateTime,
         staking_contracts: Vec<Address>,
-    ) -> Result<Self, NewConcentratedLiquidityUpdatesProcessorError> {
+        processed_kpi: ProcessedKpi,
+    ) -> Result<Self, ConcentratedPositionFromPositionError> {
         let mut converted_positions = vec![];
         for position in positions.into_iter() {
-            converted_positions.push(
-                position
-                    .try_into()
-                    .map_err(NewConcentratedLiquidityUpdatesProcessorError::ConvertPosition)?,
-            );
+            converted_positions.push(position.try_into()?);
         }
 
         Ok(Self {
             distributor: Distributor::new(
-                chain_id,
-                db.clone(),
                 campaign,
-                updating_to,
+                distribution_period,
                 converted_positions,
                 staking_contracts,
+                processed_kpi,
             )
-            .await
-            .map_err(NewConcentratedLiquidityUpdatesProcessorError::NewDistributor)?,
+            .await,
         })
     }
 }
 
-impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
+impl UpdatesProcessor<AmmPool> for ConcentratedLiquidityUpdatesProcessor {
     fn process_update(
         &mut self,
         update: PoolUpdate,
@@ -292,7 +274,7 @@ impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
                 }
             }
             PoolUpdatePayload::Concentrated(ConcentratedPoolUpdatePayload::Tick(new_tick)) => {
-                self.distributor.campaign().pool.tick = Some(new_tick);
+                self.distributor.campaign().target.tick = Some(new_tick);
             }
         };
 
@@ -301,13 +283,16 @@ impl UpdatesProcessor for ConcentratedLiquidityUpdatesProcessor {
 
     fn finalize(
         self: Box<Self>,
-    ) -> Result<FinalizedDistributionsBundle, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<FinalizedDistributionsBundle<AmmPool>, Box<dyn std::error::Error + Send + Sync>>
+    {
         Ok(self.distributor.finalize()?)
     }
 }
 
 #[cfg(test)]
 mod test {
+    use std::sync::Arc;
+
     use alloy::primitives::B256;
     use chrono::DateTime;
     use metrom_commons::types::{
@@ -317,8 +302,12 @@ mod test {
 
     use crate::{
         db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward},
+        tasks::campaigns::process::amm_pool_liquidity::process_kpi,
         test_updates_processor_scenario,
     };
+
+    #[mockall_double::double]
+    use crate::db::Db;
 
     use super::*;
 

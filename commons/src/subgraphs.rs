@@ -14,6 +14,9 @@ pub mod full_range_liquidity_amm_subgraph_schema {}
 #[cynic::schema("pools-amm-subgraph")]
 pub mod pools_amm_subgraph_schema {}
 
+#[cynic::schema("liquity-v2-stablecoin-subgraph")]
+pub mod liquity_v2_stablecoin_subgraph_schema {}
+
 #[cynic::schema("blocks-subgraph")]
 pub mod blocks_subgraph_schema {}
 

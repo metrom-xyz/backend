@@ -1,5 +1,5 @@
 use alloy::primitives::{ruint::FromUintError, U256};
-use chrono::{DateTime, NaiveDateTime};
+use chrono::{DateTime, NaiveDateTime, TimeDelta};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -21,4 +21,26 @@ pub fn u256_to_naive_date_time(value: U256) -> Result<NaiveDateTime, NaiveDateTi
 
 pub fn naive_date_time_to_u256(value: NaiveDateTime) -> U256 {
     U256::from(value.and_utc().timestamp())
+}
+
+pub fn f64_to_scaled_u256(value: f64) -> U256 {
+    U256::from(f64::trunc(value * 1_000_000.0) as u64)
+}
+
+#[derive(Error, Debug)]
+pub enum GetElapsedSecondsError {
+    #[error("The duration from the given from to the given to is negative")]
+    Negative,
+}
+
+pub fn get_elapsed_seconds(
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+) -> Result<f64, GetElapsedSecondsError> {
+    let duration = to - from;
+    if duration < TimeDelta::zero() {
+        Err(GetElapsedSecondsError::Negative)
+    } else {
+        Ok(duration.num_seconds() as f64)
+    }
 }

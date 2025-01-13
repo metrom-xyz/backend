@@ -148,14 +148,14 @@ mockall::mock! {
             updated_transaction: Option<UpdatedTransaction>,
         ) -> Result<(), UpdateTransactionsError>;
 
-        pub async fn insert_tvl_measurements(
+        pub async fn insert_amm_pool_tvl_measurements(
             &self,
             chain_id: i32,
             measured_at: NaiveDateTime,
             measurements: Vec<(Address, f64)>,
         ) -> Result<(), WriteDbError>;
 
-        pub async fn get_average_tvl_in_range(
+        pub async fn get_average_amm_pool_tvl_in_range(
             &self,
             chain_id: i32,
             pool_address: Address,

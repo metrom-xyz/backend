@@ -13,8 +13,13 @@ use tokio_postgres::types::Type;
 use super::{Db, ReadDbError, RECORDS_CHUNK_SIZE};
 
 #[derive(Clone, Debug)]
+pub enum MeasurableCampaignTarget {
+    AmmPoolTvl(Address),
+}
+
+#[derive(Clone, Debug)]
 pub struct MeasurableCampaign {
-    pub pool_address: Address,
+    pub target: MeasurableCampaignTarget,
     pub kpi_specification: KpiSpecification,
 }
 
@@ -39,11 +44,30 @@ pub enum ProcessableCampaignDistributables {
 }
 
 #[derive(Debug)]
+pub enum ProcessableCampaignTarget {
+    AmmPoolLiquidity(AmmPool),
+    // LiquityV2Collateral(Address),
+    // LiquityV2Debt(Address),
+    // LiquityV2StabilityPoolDeposit(Address),
+}
+
+#[derive(Debug)]
 pub struct ProcessableCampaign {
     pub id: B256,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub pool: AmmPool,
+    pub target: ProcessableCampaignTarget,
+    pub specification: Option<Specification>,
+    pub updated_at: Option<NaiveDateTime>,
+    pub distributables: ProcessableCampaignDistributables,
+}
+
+#[derive(Debug)]
+pub struct TargetedProcessableCampaign<T> {
+    pub id: B256,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub target: T,
     pub specification: Option<Specification>,
     pub updated_at: Option<NaiveDateTime>,
     pub distributables: ProcessableCampaignDistributables,
@@ -206,7 +230,11 @@ impl Db {
         let mut campaigns = vec![];
         for row in rows.into_iter() {
             campaigns.push(MeasurableCampaign {
-                pool_address: Address(row.try_get("pool_address").map_err(ReadDbError::Extract)?),
+                // TODO: once other measurable campaign types are actually implemented, make
+                // this dynamic
+                target: MeasurableCampaignTarget::AmmPoolTvl(Address(
+                    row.try_get("pool_address").map_err(ReadDbError::Extract)?,
+                )),
                 kpi_specification: row
                     .try_get("kpi_specification")
                     .map_err(ReadDbError::Extract)?,
@@ -305,7 +333,9 @@ impl Db {
                         to: row
                             .try_get("to")
                             .map_err(GetProcessableCampaignsError::Extract)?,
-                        pool: AmmPool {
+                        // TODO: once other campaign types are actually implemented, make
+                        // this dynamic
+                        target: ProcessableCampaignTarget::AmmPoolLiquidity(AmmPool {
                             address: Address(
                                 row.try_get("pool_address")
                                     .map_err(GetProcessableCampaignsError::Extract)?,
@@ -319,7 +349,7 @@ impl Db {
                             tick: row
                                 .try_get("tick")
                                 .map_err(GetProcessableCampaignsError::Extract)?,
-                        },
+                        }),
                         specification,
                         updated_at: row
                             .try_get("updated_at")
@@ -654,13 +684,18 @@ impl Db {
         }
 
         let updated_at = updated_campaign.updated_at;
-        transaction
-            .execute(
-                "UPDATE amm_pools SET tick = $1 WHERE chain_id = $2 AND campaign_id = $3",
-                &[&updated_campaign.pool.tick, &chain_id, &updated_campaign.id],
-            )
-            .await
-            .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
+
+        match updated_campaign.target {
+            ProcessableCampaignTarget::AmmPoolLiquidity(amm_pool) => {
+                transaction
+                    .execute(
+                        "UPDATE amm_pools SET tick = $1 WHERE chain_id = $2 AND campaign_id = $3",
+                        &[&amm_pool.tick, &chain_id, &updated_campaign.id],
+                    )
+                    .await
+                    .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
+            }
+        }
 
         transaction
             .execute(
