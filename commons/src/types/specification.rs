@@ -61,8 +61,8 @@ impl_from_to_sql_serde!(KpiSpecification);
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PriceRange {
-    pub from: f64,
-    pub to: f64,
+    pub from: i32,
+    pub to: i32,
 }
 
 impl_from_to_sql_serde!(PriceRange);
