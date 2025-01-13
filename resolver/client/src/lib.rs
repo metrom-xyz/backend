@@ -67,9 +67,9 @@ impl ResolverClient {
         })
     }
 
-    async fn resolve_multiple<'a, I: Serialize + Clone, O: DeserializeOwned, Q: Serialize>(
+    async fn resolve_multiple<I: Serialize + Clone, O: DeserializeOwned, Q: Serialize>(
         &self,
-        resource: &'a str,
+        resource: &str,
         selector: HashMap<i32, I>,
         query: Option<Q>,
     ) -> Result<HashMap<i32, O>, ResolveError> {
@@ -97,9 +97,9 @@ impl ResolverClient {
         .map_err(ResolveError::Decode)
     }
 
-    async fn resolve_single<'a, I: Serialize + Debug + Clone, O: DeserializeOwned, Q: Serialize>(
+    async fn resolve_single<I: Serialize + Debug + Clone, O: DeserializeOwned, Q: Serialize>(
         &self,
-        resource: &'a str,
+        resource: &str,
         chain_id: i32,
         selector: I,
         query: Option<Q>,

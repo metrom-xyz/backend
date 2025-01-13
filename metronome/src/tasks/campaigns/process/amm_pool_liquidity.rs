@@ -83,7 +83,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         .try_get(campaign.target.dex.clone(), campaign.target.amm)
         .map_err(ProcessAmmPoolLiquidityCampaignError::NoAmmInfo)?;
 
-    let positions = if let Some(_) = campaign.updated_at {
+    let positions = if campaign.updated_at.is_some() {
         db.get_campaign_positions(chain_id, campaign.id)
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::GetPositions)?
