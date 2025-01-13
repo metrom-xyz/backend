@@ -6,15 +6,15 @@ use thiserror::Error;
 use crate::{
     db::campaigns::{AmmPool, Position, TargetedProcessableCampaign},
     tasks::campaigns::process::{
-        distribution_period::DistributionPeriod, distributor::{
+        distribution_period::DistributionPeriod,
+        distributor::{
             DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
             ProcessedKpi, ONE_MILLION,
-        }, updates_processor::UpdatesProcessor
+        },
+        updates_processor::UpdatesProcessor,
     },
     types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
-
-use super::UpdatesProcessor;
 
 fn process_incentivized_tick_range(
     campaign: &TargetedProcessableCampaign<AmmPool>,
