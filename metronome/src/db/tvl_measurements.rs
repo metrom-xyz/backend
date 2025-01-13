@@ -5,7 +5,7 @@ use tokio_postgres::types::Type;
 use super::{Db, ReadDbError, WriteDbError};
 
 impl Db {
-    pub async fn insert_tvl_measurements(
+    pub async fn insert_amm_pool_tvl_measurements(
         &self,
         chain_id: i32,
         measured_at: NaiveDateTime,
@@ -37,7 +37,7 @@ impl Db {
         Ok(())
     }
 
-    pub async fn get_average_tvl_in_range(
+    pub async fn get_average_amm_pool_tvl_in_range(
         &self,
         chain_id: i32,
         pool_address: Address,

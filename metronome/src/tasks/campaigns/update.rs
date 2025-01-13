@@ -9,7 +9,10 @@ use super::{
     index::{self, IndexCampaignsError},
     process::{self, ProcessCampaignsError},
 };
-use crate::{amms_registry::AmmsRegistry, subgraph::BlocksSubgraphClient};
+use crate::{
+    amms_registry::AmmsRegistry, stablecoins_registry::StablecoinsRegistry,
+    subgraph::BlocksSubgraphClient,
+};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{
@@ -34,6 +37,7 @@ pub struct UpdateCampaignsParams {
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
     pub amms_registry: Arc<AmmsRegistry>,
+    pub stablecoins_registry: Arc<StablecoinsRegistry>,
     pub resolver: Arc<ResolverClient>,
 }
 
@@ -72,6 +76,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             latest_valid_block.timestamp,
             params.blocks_subgraph_client.clone(),
             params.amms_registry.clone(),
+            params.stablecoins_registry.clone(),
         )
         .map_err(InnerTaskError::Process)
     ) {

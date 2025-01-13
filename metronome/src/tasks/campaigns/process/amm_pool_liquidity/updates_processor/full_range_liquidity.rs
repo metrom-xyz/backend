@@ -1,21 +1,20 @@
-use std::{collections::hash_map::Entry, sync::Arc};
+use std::{collections::hash_map::Entry, convert::Infallible};
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
-use chrono::NaiveDateTime;
 use thiserror::Error;
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
 use crate::{
-    db::campaigns::{Position, ProcessableCampaign},
-    tasks::campaigns::process::distributor::{
-        DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
-        NewDistributorError,
+    db::campaigns::{AmmPool, Position, TargetedProcessableCampaign},
+    tasks::campaigns::process::{
+        distribution_period::DistributionPeriod,
+        distributor::{
+            DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
+            ProcessedKpi,
+        },
+        updates_processor::UpdatesProcessor,
     },
     types::{FullRangePoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
-
-use super::UpdatesProcessor;
 
 #[derive(Debug)]
 pub struct FullRangePosition {
@@ -37,7 +36,7 @@ impl From<FullRangePosition> for Position {
     }
 }
 
-impl DistributablePosition for FullRangePosition {
+impl DistributablePosition<AmmPool> for FullRangePosition {
     type Id = Address;
 
     fn id(&self) -> Self::Id {
@@ -48,9 +47,9 @@ impl DistributablePosition for FullRangePosition {
         self.owner
     }
 
-    fn active_liquidity(
+    fn active_weight(
         &self,
-        _campaign: &ProcessableCampaign,
+        _campaign: &TargetedProcessableCampaign<AmmPool>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
         Ok(self.liquidity)
     }
@@ -69,7 +68,7 @@ impl From<Position> for FullRangePosition {
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<FullRangePosition>),
+    Distribute(#[source] DistributeError<AmmPool, FullRangePosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -83,36 +82,34 @@ pub enum ProcessUpdateError {
 }
 
 pub struct FullRangeLiquidityUpdatesProcessor {
-    distributor: Distributor<FullRangePosition>,
+    distributor: Distributor<AmmPool, FullRangePosition>,
 }
 
 impl FullRangeLiquidityUpdatesProcessor {
     pub async fn new(
-        chain_id: i32,
-        db: Arc<Db>,
-        campaign: ProcessableCampaign,
+        campaign: TargetedProcessableCampaign<AmmPool>,
+        distribution_period: DistributionPeriod,
         positions: Vec<Position>,
-        updating_to: NaiveDateTime,
         staking_contracts: Vec<Address>,
-    ) -> Result<Self, NewDistributorError> {
+        processed_kpi: ProcessedKpi,
+    ) -> Result<Self, Infallible> {
         Ok(Self {
             distributor: Distributor::new(
-                chain_id,
-                db.clone(),
                 campaign,
-                updating_to,
+                distribution_period,
                 positions
                     .into_iter()
                     .map(|position| position.into())
                     .collect(),
                 staking_contracts,
+                processed_kpi,
             )
-            .await?,
+            .await,
         })
     }
 }
 
-impl UpdatesProcessor for FullRangeLiquidityUpdatesProcessor {
+impl UpdatesProcessor<AmmPool> for FullRangeLiquidityUpdatesProcessor {
     fn process_update(
         &mut self,
         update: PoolUpdate,
@@ -170,7 +167,7 @@ impl UpdatesProcessor for FullRangeLiquidityUpdatesProcessor {
                     }
                 }
 
-                let pool_address = self.distributor.campaign().pool.address;
+                let pool_address = self.distributor.campaign().target.address;
                 self.distributor
                     .position(to)
                     .or_insert_with(|| {
@@ -192,24 +189,28 @@ impl UpdatesProcessor for FullRangeLiquidityUpdatesProcessor {
 
     fn finalize(
         self: Box<Self>,
-    ) -> Result<FinalizedDistributionsBundle, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<FinalizedDistributionsBundle<AmmPool>, Box<dyn std::error::Error + Send + Sync>>
+    {
         Ok(self.distributor.finalize()?)
     }
 }
 
 #[cfg(test)]
 mod test {
-    use std::cmp::Ordering;
+    use std::{cmp::Ordering, sync::Arc};
 
     use alloy::primitives::B256;
-    use chrono::DateTime;
+    use chrono::{DateTime, NaiveDateTime};
     use metrom_commons::types::{
         amm::Amm,
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
+    #[mockall_double::double]
+    use crate::db::Db;
     use crate::{
         db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions},
+        tasks::campaigns::process::{amm_pool_liquidity::process_kpi, distribution_period::process_distribution_period},
         test_updates_processor_scenario,
     };
 
@@ -223,7 +224,7 @@ mod test {
         to: NaiveDateTime,
         tvl: Option<f64>,
     ) {
-        db.expect_get_average_tvl_in_range()
+        db.expect_get_average_amm_pool_tvl_in_range()
             .times(1)
             .withf(move |arg_chain_id, arg_pool_address, arg_from, arg_to| {
                 assert_eq!(*arg_chain_id, chain_id);
@@ -302,11 +303,11 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: Address::random(),
@@ -320,10 +321,27 @@ mod test {
             specification: None,
         };
 
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
+
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(1, Arc::new(db), campaign, vec![], to, vec![])
-                .await
-                .unwrap(),
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                vec![],
+                processed_kpi,
+            )
+            .await
+            .unwrap(),
         );
 
         let owner = "0x0000000000000000000000000000000000000001"
@@ -376,11 +394,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -391,16 +409,24 @@ mod test {
             specification: None,
         };
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            chain_id,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -481,11 +507,11 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -499,14 +525,24 @@ mod test {
             specification: None,
         };
 
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            chain_id,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
+
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
+                distribution_period,
                 vec![],
-                to,
                 vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -603,11 +639,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -618,16 +654,24 @@ mod test {
             specification: None,
         };
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            chain_id,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -734,11 +778,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -762,16 +806,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -870,11 +922,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -898,16 +950,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1006,11 +1066,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1034,16 +1094,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1135,11 +1203,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1163,16 +1231,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1273,11 +1349,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1301,16 +1377,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1395,11 +1479,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1423,16 +1507,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(100.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1517,11 +1609,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1545,16 +1637,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(200.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1645,11 +1745,11 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1673,16 +1773,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(250.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1776,11 +1884,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1804,16 +1912,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -1934,11 +2050,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -1962,16 +2078,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -2114,11 +2238,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -2142,16 +2266,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -2272,11 +2404,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -2300,16 +2432,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -2452,11 +2592,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -2480,16 +2620,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -2607,11 +2755,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -2635,16 +2783,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(100.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -2761,11 +2917,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -2789,16 +2945,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(200.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),
@@ -2919,11 +3083,11 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = ProcessableCampaign {
+        let campaign = TargetedProcessableCampaign {
             id: B256::ZERO,
             from,
             to,
-            pool: AmmPool {
+            target: AmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
@@ -2947,16 +3111,24 @@ mod test {
 
         mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(250.0)).await;
 
-        let positions = vec![];
+        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let processed_kpi = process_kpi(
+            Arc::new(db),
+            1,
+            campaign.target.address,
+            distribution_period,
+            campaign.specification.as_ref(),
+        )
+        .await
+        .unwrap();
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
-                chain_id,
-                Arc::new(db),
                 campaign,
-                positions,
-                to,
+                distribution_period,
                 vec![],
+                vec![],
+                processed_kpi,
             )
             .await
             .unwrap(),

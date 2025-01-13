@@ -9,7 +9,7 @@ use alloy::{
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::{RetryableReqwestProvider, RetryableReqwestTransport},
-    types::amm::Amm,
+    types::{amm::Amm, stablecoin::StablecoinProtocol},
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -67,6 +67,12 @@ pub struct AmmConfig {
 }
 
 #[derive(Deserialize)]
+pub struct StablecoinConfig {
+    pub protocol: StablecoinProtocol,
+    pub subgraph_url: String,
+}
+
+#[derive(Deserialize)]
 pub struct RatesUpdaterConfig {
     pub update_schedule: String,
     pub multicall_address: Address,
@@ -90,6 +96,7 @@ pub struct Config {
     pub transactions_manager: TransactionsManagerConfig,
     pub subgraphs: SubgraphsConfig,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
+    pub stablecoins: HashMap<String, StablecoinConfig>,
     pub rates_updater: RatesUpdaterConfig,
 }
 

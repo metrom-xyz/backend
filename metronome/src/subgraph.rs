@@ -1,6 +1,7 @@
 pub mod amms;
 mod blocks;
 mod metrom;
+pub mod stablecoins;
 
 use std::time::Duration;
 
@@ -77,3 +78,6 @@ pub trait AmmSubgraph: Send + Sync + 'static {
         to: NaiveDateTime,
     ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError>;
 }
+
+#[async_trait::async_trait]
+pub trait StablecoinSubgraph: Send + Sync + 'static {}
