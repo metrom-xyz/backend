@@ -14,10 +14,7 @@ use crate::{
     types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
 };
 
-fn price_to_tick(price: f64) -> Result<I256, BigIntConversionError> {
-    let tick = (price.ln() / 1.0001f64.ln()).round() as i128;
-    tick.try_into()
-}
+use super::UpdatesProcessor;
 
 fn process_incentivized_tick_range(
     campaign: &TargetedProcessableCampaign<AmmPool>,
@@ -27,10 +24,7 @@ fn process_incentivized_tick_range(
         .as_ref()
         .and_then(|specification| specification.price_range.as_ref())
     {
-        Some((
-            price_to_tick(price_range.from)?,
-            price_to_tick(price_range.to)?,
-        ))
+        Some((price_range.from.try_into()?, price_range.to.try_into()?))
     } else {
         None
     };
@@ -2296,8 +2290,8 @@ mod test {
                     blacklist: None,
                     kpi: None,
                     price_range: Some(PriceRange {
-                        from: 0.999900009999, // resolves to tick -1
-                        to: 1.0001 // resolves to tick 1
+                        from: -1,
+                        to: 1
                     })
                 }),
                 staking_contracts: vec![],
@@ -2379,8 +2373,8 @@ mod test {
                     blacklist: None,
                     kpi: None,
                     price_range: Some(PriceRange {
-                        from: 1.0, // resolves to tick 0
-                        to: 1.0100496620928754 // resolves to tick 100
+                        from: 0,
+                        to: 100
                     })
                 }),
                 staking_contracts: vec![],
@@ -2461,8 +2455,8 @@ mod test {
                     blacklist: None,
                     kpi: None,
                     price_range: Some(PriceRange {
-                        from: 1.0, // resolves to tick 0
-                        to: 1.0100496620928754 // resolves to tick 100
+                        from: 0,
+                        to: 100
                     })
                 }),
                 staking_contracts: vec![],
