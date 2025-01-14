@@ -242,46 +242,54 @@ pub async fn process_campaigns(
     campaigns: Vec<Campaign>,
     resolver: Arc<ResolverClient>,
 ) -> Result<Vec<ProcessedCampaign>, ProcessCampaignsError> {
-    let (reward_token_addresses_by_chain, pool_addresses_by_chain, liquity_v2_brands_by_chain) =
-        campaigns.iter().fold(
-            (HashMap::new(), HashMap::new(), HashMap::new()),
-            |mut acc: (
-                HashMap<i32, HashSet<Address>>,
-                HashMap<i32, HashSet<Address>>,
-                HashMap<i32, HashSet<String>>,
-            ),
-             campaign| {
-                match campaign.distributables {
-                    CampaignDistributables::Rewards(ref rewards) => {
-                        for reward in rewards.iter() {
-                            acc.0
-                                .entry(campaign.chain_id)
-                                .or_default()
-                                .insert(reward.address);
-                        }
+    struct Accumulator {
+        reward_token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
+        pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
+        liquity_v2_brands_by_chain: HashMap<i32, HashSet<String>>,
+    }
+
+    let Accumulator {
+        reward_token_addresses_by_chain,
+        pool_addresses_by_chain,
+        liquity_v2_brands_by_chain,
+    } = campaigns.iter().fold(
+        Accumulator {
+            reward_token_addresses_by_chain: HashMap::new(),
+            pool_addresses_by_chain: HashMap::new(),
+            liquity_v2_brands_by_chain: HashMap::new(),
+        },
+        |mut acc: Accumulator, campaign| {
+            match campaign.distributables {
+                CampaignDistributables::Rewards(ref rewards) => {
+                    for reward in rewards.iter() {
+                        acc.reward_token_addresses_by_chain
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(reward.address);
                     }
-                    CampaignDistributables::Points(_) => {
-                        // do nothing, no token to resolve for point campaigns
-                    }
                 }
-
-                if let Some(pool_address) = campaign.pool_address {
-                    acc.1
-                        .entry(campaign.chain_id)
-                        .or_default()
-                        .insert(pool_address);
+                CampaignDistributables::Points(_) => {
+                    // do nothing, no token to resolve for point campaigns
                 }
+            }
 
-                if let Some(liquity_v2_debt_brand) = &campaign.liquity_v2_debt_brand {
-                    acc.2
-                        .entry(campaign.chain_id)
-                        .or_default()
-                        .insert(liquity_v2_debt_brand.clone());
-                }
+            if let Some(pool_address) = campaign.pool_address {
+                acc.pool_addresses_by_chain
+                    .entry(campaign.chain_id)
+                    .or_default()
+                    .insert(pool_address);
+            }
 
-                acc
-            },
-        );
+            if let Some(liquity_v2_debt_brand) = &campaign.liquity_v2_debt_brand {
+                acc.liquity_v2_brands_by_chain
+                    .entry(campaign.chain_id)
+                    .or_default()
+                    .insert(liquity_v2_debt_brand.clone());
+            }
+
+            acc
+        },
+    );
 
     let (
         resolved_reward_tokens_by_chain,

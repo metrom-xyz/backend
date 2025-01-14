@@ -326,11 +326,7 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
 
         Ok(FinalizedDistributionsBundle {
             campaign: self.campaign,
-            positions: self
-                .positions_by_id
-                .into_values()
-                .map(|position| position.into())
-                .collect(),
+            positions: self.positions_by_id.into_values().collect(),
             distributions: self.distributables.finalize(),
             kpi_measurement: self.kpi_measurement,
         })

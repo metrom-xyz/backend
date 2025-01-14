@@ -150,11 +150,7 @@ impl UpdatesProcessor<String, LiquityV2DebtPosition, LiquityV2DebtUpdate>
             campaign: finalized_bundle.campaign,
             distributions: finalized_bundle.distributions,
             kpi_measurement: finalized_bundle.kpi_measurement,
-            positions: finalized_bundle
-                .positions
-                .into_iter()
-                .map(|position| position.into())
-                .collect(),
+            positions: finalized_bundle.positions,
         })
     }
 }
