@@ -77,6 +77,7 @@ pub enum ProcessedCampaignDistributables {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProcessedCampaign {
     chain_id: i32,
     id: UtoipaB256,
