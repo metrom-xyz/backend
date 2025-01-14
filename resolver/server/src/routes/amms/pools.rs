@@ -5,12 +5,12 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
-use metrom_resolver_commons::{convert_map_keys_to_i32, PoolWithTvl};
+use metrom_resolver_commons::{convert_map_keys_to_i32, AmmPoolWithTvl};
 use serde::Deserialize;
 use warp::{Rejection, Reply};
 
 use crate::{
-    errors::{ApiError, GetAllPoolsWithTvlsError, PostResolvePoolsError},
+    errors::{ApiError, GetAllPoolsWithTvlsError, PostResolveAmmPoolsError},
     types::CallContext,
 };
 
@@ -34,13 +34,14 @@ pub async fn resolve(
     for (chain_id, addresses) in body.into_iter() {
         let chain_resolvers = &call_context
             .get(&chain_id)
-            .ok_or(warp::reject::custom(ApiError::ResolvePools(
-                PostResolvePoolsError::UnsupportedChain(chain_id),
+            .ok_or(warp::reject::custom(ApiError::ResolveAmmPools(
+                PostResolveAmmPoolsError::UnsupportedChain(chain_id),
             )))?
             .resolvers;
 
         futures.push(
             chain_resolvers
+                .amms
                 .pools
                 .resolve(addresses.into_iter().collect(), &chain_resolvers.tokens),
         );
@@ -49,7 +50,9 @@ pub async fn resolve(
     let mut pools = HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_id, resolved_pools) = result.map_err(|err| {
-            warp::reject::custom(ApiError::ResolvePools(PostResolvePoolsError::Resolve(err)))
+            warp::reject::custom(ApiError::ResolveAmmPools(
+                PostResolveAmmPoolsError::Resolve(err),
+            ))
         })?;
         pools.insert(chain_id, resolved_pools);
     }
@@ -73,28 +76,29 @@ pub async fn resolve(
         for (chain_id, addresses) in pool_addresses.into_iter() {
             let chain_resolvers = &call_context
                 .get(&chain_id)
-                .ok_or(warp::reject::custom(ApiError::ResolvePools(
-                    PostResolvePoolsError::UnsupportedChain(chain_id),
+                .ok_or(warp::reject::custom(ApiError::ResolveAmmPools(
+                    PostResolveAmmPoolsError::UnsupportedChain(chain_id),
                 )))?
                 .resolvers;
 
             futures.push(
                 chain_resolvers
+                    .amms
                     .tvls
                     .resolve(addresses, &chain_resolvers.prices),
             );
         }
 
-        let mut pools_with_tvl: HashMap<i32, HashMap<Address, PoolWithTvl>> = HashMap::new();
+        let mut pools_with_tvl: HashMap<i32, HashMap<Address, AmmPoolWithTvl>> = HashMap::new();
         while let Some(result) = futures.next().await {
             let (chain_id, resolved_tvls) = result.map_err(|err| {
-                warp::reject::custom(ApiError::ResolvePools(PostResolvePoolsError::ResolveTvls(
-                    err,
-                )))
+                warp::reject::custom(ApiError::ResolveAmmPools(
+                    PostResolveAmmPoolsError::ResolveTvls(err),
+                ))
             })?;
 
-            let pools_in_chain = pools.remove(&chain_id).ok_or(ApiError::ResolvePools(
-                PostResolvePoolsError::MissingChainId(chain_id),
+            let pools_in_chain = pools.remove(&chain_id).ok_or(ApiError::ResolveAmmPools(
+                PostResolveAmmPoolsError::MissingChainId(chain_id),
             ))?;
 
             for (address, pool) in pools_in_chain.into_iter() {
@@ -102,7 +106,7 @@ pub async fn resolve(
                 if usd_tvl.is_some() {
                     pools_with_tvl.entry(chain_id).or_default().insert(
                         address,
-                        PoolWithTvl {
+                        AmmPoolWithTvl {
                             dex: pool.dex,
                             amm: pool.amm,
                             tokens: pool.tokens,
@@ -133,6 +137,7 @@ pub async fn get_all_with_usd_tvls(
     Ok(warp::reply::json(
         &chain_context
             .resolvers
+            .amms
             .pools
             .resolve_all_with_usd_tvl(dex, &chain_context.resolvers.prices)
             .await

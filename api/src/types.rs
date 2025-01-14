@@ -5,7 +5,7 @@ use metrom_commons::{
     subgraphs::{SerdeI256, SerdeU256},
     types::amm::Amm,
 };
-use metrom_resolver_client::{PoolWithTvl, ResolverClient, Token};
+use metrom_resolver_client::{AmmPoolWithTvl, ResolverClient, Token};
 use serde::{Deserialize, Serialize};
 use utoipa::{
     openapi::{schema::SchemaType, Object, RefOr, Schema, Type},
@@ -85,6 +85,17 @@ impl From<(Address, Token)> for TokenWithAddress {
     }
 }
 
+impl From<metrom_resolver_client::TokenWithAddress> for TokenWithAddress {
+    fn from(token: metrom_resolver_client::TokenWithAddress) -> Self {
+        Self {
+            address: token.address.into(),
+            decimals: token.decimals,
+            symbol: token.symbol,
+            name: token.name,
+        }
+    }
+}
+
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PricedToken {
@@ -129,37 +140,17 @@ impl From<(Address, metrom_resolver_client::PricedToken)> for PricedTokenWithAdd
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct PoolToken {
-    pub address: UtoipaAddress,
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-}
-
-impl From<metrom_resolver_client::PoolToken> for PoolToken {
-    fn from(token: metrom_resolver_client::PoolToken) -> Self {
-        Self {
-            address: token.address.into(),
-            decimals: token.decimals,
-            symbol: token.symbol,
-            name: token.name,
-        }
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PoolWithTvlAndAddress {
+pub struct AmmPoolWithTvlAndAddress {
     pub address: UtoipaAddress,
     pub dex: String,
     pub amm: Amm,
-    pub tokens: Vec<PoolToken>,
+    pub tokens: Vec<TokenWithAddress>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
 }
 
-impl From<(Address, PoolWithTvl)> for PoolWithTvlAndAddress {
-    fn from((address, pool): (Address, PoolWithTvl)) -> Self {
+impl From<(Address, AmmPoolWithTvl)> for AmmPoolWithTvlAndAddress {
+    fn from((address, pool): (Address, AmmPoolWithTvl)) -> Self {
         Self {
             address: address.into(),
             dex: pool.dex,

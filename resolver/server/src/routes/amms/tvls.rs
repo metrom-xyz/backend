@@ -6,7 +6,7 @@ use metrom_resolver_commons::convert_map_keys_to_i32;
 use warp::{Rejection, Reply};
 
 use crate::{
-    errors::{ApiError, PostResolveTvlsError},
+    errors::{ApiError, PostResolveAmmPoolTvlsError},
     types::CallContext,
 };
 
@@ -23,13 +23,14 @@ pub async fn resolve(
     for (chain_id, addresses) in body.into_iter() {
         let chain_resolvers = &call_context
             .get(&chain_id)
-            .ok_or(warp::reject::custom(ApiError::ResolveTvls(
-                PostResolveTvlsError::UnsupportedChain(chain_id),
+            .ok_or(warp::reject::custom(ApiError::ResolveAmmPoolTvls(
+                PostResolveAmmPoolTvlsError::UnsupportedChain(chain_id),
             )))?
             .resolvers;
 
         futures.push(
             chain_resolvers
+                .amms
                 .tvls
                 .resolve(addresses.into_iter().collect(), &chain_resolvers.prices),
         );
@@ -38,7 +39,9 @@ pub async fn resolve(
     let mut tvls = HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_id, resolved_tvls) = result.map_err(|err| {
-            warp::reject::custom(ApiError::ResolveTvls(PostResolveTvlsError::Resolve(err)))
+            warp::reject::custom(ApiError::ResolveAmmPoolTvls(
+                PostResolveAmmPoolTvlsError::Resolve(err),
+            ))
         })?;
         tvls.insert(chain_id, resolved_tvls);
     }

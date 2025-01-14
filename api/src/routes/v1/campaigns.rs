@@ -9,7 +9,7 @@ use alloy::primitives::{
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::subgraphs::SerdeU256;
-use metrom_resolver_client::{PoolWithTvl, PricedToken, ResolveError, ResolverClient};
+use metrom_resolver_client::{AmmPoolWithTvl, PricedToken, ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::try_join;
@@ -21,7 +21,7 @@ use crate::{
         Campaign, CampaignDistributables, CampaignStatus, SpecificationWithKpiMeasurement,
     },
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
-    types::{CallContext, PoolWithTvlAndAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
+    types::{AmmPoolWithTvlAndAddress, CallContext, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;
@@ -58,7 +58,7 @@ pub struct ProcessedReward {
 #[serde(tag = "type", content = "target")]
 pub enum ProcessedCampaignTarget {
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity(PoolWithTvlAndAddress),
+    AmmPoolLiquidity(AmmPoolWithTvlAndAddress),
     #[serde(rename_all = "camelCase")]
     LiquityV2Debt(String),
 }
@@ -275,7 +275,7 @@ pub async fn process_campaigns(
 
     let (resolved_reward_tokens_by_chain, resolved_pools_by_chain) = try_join!(
         resolver.resolve_priced_tokens(reward_token_addresses_by_chain),
-        resolver.resolve_pools_with_tvl(pool_addresses_by_chain)
+        resolver.resolve_amm_pools_with_tvl(pool_addresses_by_chain)
     )
     .map_err(ProcessCampaignsError::Resolve)?;
 
@@ -320,14 +320,14 @@ pub enum ProcessCampaignError {
 pub fn process_campaign(
     campaign: Campaign,
     resolved_reward_tokens: &HashMap<Address, PricedToken>,
-    resolved_pools: &HashMap<Address, PoolWithTvl>,
+    resolved_amm_pools: &HashMap<Address, AmmPoolWithTvl>,
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
     let target = if let Some(pool_address) = campaign.pool_address {
-        let resolved_pool = resolved_pools
+        let resolved_amm_pool = resolved_amm_pools
             .get(&pool_address)
             .ok_or(ProcessCampaignError::NoResolvedPool(pool_address))?;
 
-        ProcessedCampaignTarget::AmmPoolLiquidity((pool_address, resolved_pool.clone()).into())
+        ProcessedCampaignTarget::AmmPoolLiquidity((pool_address, resolved_amm_pool.clone()).into())
     } else if let Some(liquity_v2_debt_brand) = campaign.liquity_v2_debt_brand {
         ProcessedCampaignTarget::LiquityV2Debt(liquity_v2_debt_brand)
     } else {

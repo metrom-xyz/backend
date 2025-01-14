@@ -1,4 +1,3 @@
-pub mod pools;
+pub mod amms;
 pub mod prices;
 pub mod tokens;
-pub mod tvls;

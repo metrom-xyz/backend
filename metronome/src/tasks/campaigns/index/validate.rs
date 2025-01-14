@@ -43,7 +43,7 @@ pub async fn validate(
             };
 
             match resolver
-                .resolve_pool_without_tvl(chain_id, pool_address)
+                .resolve_amm_pool_without_tvl(chain_id, pool_address)
                 .await
             {
                 Ok(resolved_pool) => IndexedGoal::AmmPoolLiquidity(IndexedAmmPool {
