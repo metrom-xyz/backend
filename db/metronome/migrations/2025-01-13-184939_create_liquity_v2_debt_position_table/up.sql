@@ -8,5 +8,5 @@ CREATE TABLE liquity_v2_debt_positions (
     CONSTRAINT fk_campaign FOREIGN KEY (chain_id, campaign_id) REFERENCES campaigns(chain_id, id),
     CONSTRAINT positive_chain_id CHECK(chain_id >= 0),
     CONSTRAINT owner_length CHECK(LENGTH(owner) = 20),
-    CONSTRAINT positive_debt CHECK(liquidity >= 0)
+    CONSTRAINT positive_debt CHECK(debt >= 0)
 );

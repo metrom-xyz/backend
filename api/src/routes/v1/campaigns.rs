@@ -59,6 +59,7 @@ pub struct ProcessedReward {
 
 #[derive(Serialize, ToSchema)]
 #[serde(tag = "type", content = "target")]
+#[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignTarget {
     #[serde(rename_all = "camelCase")]
     AmmPoolLiquidity(AmmPoolWithTvlAndAddress),
@@ -67,6 +68,7 @@ pub enum ProcessedCampaignTarget {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignDistributables {
     #[serde(rename_all = "camelCase")]
     Rewards(Vec<ProcessedReward>),
