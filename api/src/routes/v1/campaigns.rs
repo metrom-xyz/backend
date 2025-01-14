@@ -21,7 +21,10 @@ use crate::{
         Campaign, CampaignDistributables, CampaignStatus, SpecificationWithKpiMeasurement,
     },
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
-    types::{AmmPoolWithTvlAndAddress, CallContext, UtoipaAddress, UtoipaB256, UtoipaU256},
+    types::{
+        AmmPoolWithTvlAndAddress, CallContext, LiquityBrandWithDebt, UtoipaAddress, UtoipaB256,
+        UtoipaU256,
+    },
 };
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;
@@ -60,7 +63,7 @@ pub enum ProcessedCampaignTarget {
     #[serde(rename_all = "camelCase")]
     AmmPoolLiquidity(AmmPoolWithTvlAndAddress),
     #[serde(rename_all = "camelCase")]
-    LiquityV2Debt(String),
+    LiquityV2Debt(LiquityBrandWithDebt),
 }
 
 #[derive(Serialize, ToSchema)]
@@ -231,8 +234,6 @@ pub async fn get_campaign(
 pub enum ProcessCampaignsError {
     #[error("Could not resolve reward tokens and targeted pools")]
     Resolve(#[source] ResolveError),
-    #[error("Could not find resolved pools for chain with id {0}")]
-    NoResolvedPools(i32),
     #[error("Could not process campaign")]
     ProcessCampaign(#[source] ProcessCampaignError),
 }
@@ -241,41 +242,55 @@ pub async fn process_campaigns(
     campaigns: Vec<Campaign>,
     resolver: Arc<ResolverClient>,
 ) -> Result<Vec<ProcessedCampaign>, ProcessCampaignsError> {
-    let (reward_token_addresses_by_chain, pool_addresses_by_chain) = campaigns.iter().fold(
-        (HashMap::new(), HashMap::new()),
-        |mut acc: (
-            HashMap<i32, HashSet<Address>>,
-            HashMap<i32, HashSet<Address>>,
-        ),
-         campaign| {
-            match campaign.distributables {
-                CampaignDistributables::Rewards(ref rewards) => {
-                    for reward in rewards.iter() {
-                        acc.0
-                            .entry(campaign.chain_id)
-                            .or_default()
-                            .insert(reward.address);
+    let (reward_token_addresses_by_chain, pool_addresses_by_chain, liquity_v2_brands_by_chain) =
+        campaigns.iter().fold(
+            (HashMap::new(), HashMap::new(), HashMap::new()),
+            |mut acc: (
+                HashMap<i32, HashSet<Address>>,
+                HashMap<i32, HashSet<Address>>,
+                HashMap<i32, HashSet<String>>,
+            ),
+             campaign| {
+                match campaign.distributables {
+                    CampaignDistributables::Rewards(ref rewards) => {
+                        for reward in rewards.iter() {
+                            acc.0
+                                .entry(campaign.chain_id)
+                                .or_default()
+                                .insert(reward.address);
+                        }
+                    }
+                    CampaignDistributables::Points(_) => {
+                        // do nothing, no token to resolve for point campaigns
                     }
                 }
-                CampaignDistributables::Points(_) => {
-                    // do nothing, no token to resolve for point campaigns
+
+                if let Some(pool_address) = campaign.pool_address {
+                    acc.1
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(pool_address);
                 }
-            }
 
-            if let Some(pool_address) = campaign.pool_address {
-                acc.1
-                    .entry(campaign.chain_id)
-                    .or_default()
-                    .insert(pool_address);
-            }
+                if let Some(liquity_v2_debt_brand) = &campaign.liquity_v2_debt_brand {
+                    acc.2
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(liquity_v2_debt_brand.clone());
+                }
 
-            acc
-        },
-    );
+                acc
+            },
+        );
 
-    let (resolved_reward_tokens_by_chain, resolved_pools_by_chain) = try_join!(
+    let (
+        resolved_reward_tokens_by_chain,
+        resolved_pools_by_chain,
+        resolved_liquity_v2_debts_by_chain,
+    ) = try_join!(
         resolver.resolve_priced_tokens(reward_token_addresses_by_chain),
-        resolver.resolve_amm_pools_with_tvl(pool_addresses_by_chain)
+        resolver.resolve_amm_pools_with_tvl(pool_addresses_by_chain),
+        resolver.resolve_liquity_v2_debts(liquity_v2_brands_by_chain)
     )
     .map_err(ProcessCampaignsError::Resolve)?;
 
@@ -290,7 +305,10 @@ pub async fn process_campaigns(
                     .unwrap_or(&HashMap::new()),
                 resolved_pools_by_chain
                     .get(&chain_id)
-                    .ok_or(ProcessCampaignsError::NoResolvedPools(chain_id))?,
+                    .unwrap_or(&HashMap::new()),
+                resolved_liquity_v2_debts_by_chain
+                    .get(&chain_id)
+                    .unwrap_or(&HashMap::new()),
             )
             .map_err(ProcessCampaignsError::ProcessCampaign)?,
         );
@@ -315,12 +333,15 @@ pub enum ProcessCampaignError {
     HumanizeRewardAmount(#[source] UnitsError),
     #[error("Could not parse humanized reward amount to f64")]
     ParseHumanizedRewardAmount(#[source] ParseFloatError),
+    #[error("Could not resolve debt for Liquity v2 brand {0}")]
+    NoResolvedDebt(String),
 }
 
 pub fn process_campaign(
     campaign: Campaign,
     resolved_reward_tokens: &HashMap<Address, PricedToken>,
     resolved_amm_pools: &HashMap<Address, AmmPoolWithTvl>,
+    resolved_liquity_v2_debts: &HashMap<String, f64>,
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
     let target = if let Some(pool_address) = campaign.pool_address {
         let resolved_amm_pool = resolved_amm_pools
@@ -329,7 +350,13 @@ pub fn process_campaign(
 
         ProcessedCampaignTarget::AmmPoolLiquidity((pool_address, resolved_amm_pool.clone()).into())
     } else if let Some(liquity_v2_debt_brand) = campaign.liquity_v2_debt_brand {
-        ProcessedCampaignTarget::LiquityV2Debt(liquity_v2_debt_brand)
+        let resolved_debt = *resolved_liquity_v2_debts
+            .get(&liquity_v2_debt_brand)
+            .ok_or(ProcessCampaignError::NoResolvedDebt(
+                liquity_v2_debt_brand.clone(),
+            ))?;
+
+        ProcessedCampaignTarget::LiquityV2Debt((liquity_v2_debt_brand, resolved_debt).into())
     } else {
         return Err(ProcessCampaignError::NoTarget(campaign.id));
     };
@@ -383,10 +410,7 @@ pub fn process_campaign(
 
             let usd_tvl = match &target {
                 ProcessedCampaignTarget::AmmPoolLiquidity(pool) => pool.usd_tvl,
-                ProcessedCampaignTarget::LiquityV2Debt(_) => {
-                    // TODO: fetch liquiry v2 total debt
-                    1.0
-                }
+                ProcessedCampaignTarget::LiquityV2Debt(brand_and_debt) => brand_and_debt.usd_debt,
             };
 
             let rewards_tvl_ratio = rewards_usd_value / usd_tvl;

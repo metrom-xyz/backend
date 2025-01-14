@@ -17,7 +17,7 @@ use crate::{
         prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
         tokens::{ResolveTokensError, TokensResolver},
     },
-    subgraph::{AmmSubgraphClient, AmmSubgraphClientError},
+    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError},
 };
 
 #[derive(Error, Debug)]

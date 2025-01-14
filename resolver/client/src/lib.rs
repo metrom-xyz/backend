@@ -256,10 +256,15 @@ impl ResolverClient {
         chain_id: i32,
         pool_address: Address,
     ) -> Result<f64, ResolveError> {
-        self.resolve_single::<_, HashMap<Address, f64>, ()>("amms/tvls", chain_id, pool_address, None)
-            .await?
-            .remove(&pool_address)
-            .ok_or(ResolveError::Missing)
+        self.resolve_single::<_, HashMap<Address, f64>, ()>(
+            "amms/tvls",
+            chain_id,
+            pool_address,
+            None,
+        )
+        .await?
+        .remove(&pool_address)
+        .ok_or(ResolveError::Missing)
     }
 
     pub async fn get_amm_pools_with_usd_tvl(
@@ -278,5 +283,13 @@ impl ResolverClient {
             .json::<HashMap<Address, AmmPoolWithTvl>>()
             .await
             .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_liquity_v2_debts(
+        &self,
+        brands_by_chain: HashMap<i32, HashSet<String>>,
+    ) -> Result<HashMap<i32, HashMap<String, f64>>, ResolveError> {
+        self.resolve_multiple("liquity-v2/debts", brands_by_chain, None::<()>)
+            .await
     }
 }

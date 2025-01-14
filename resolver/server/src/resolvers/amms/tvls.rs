@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use crate::{
     resolvers::prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
-    subgraph::{AmmSubgraphClient, AmmSubgraphClientError},
+    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError},
 };
 
 #[derive(Error, Debug)]

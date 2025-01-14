@@ -15,7 +15,8 @@ use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
 use metrom_resolver_commons::{AmmPool, Token};
-use subgraph::AmmSubgraphClientError;
+use resolvers::liquity_v2::debt::LiquityV2DebtResolver;
+use subgraph::amm::AmmSubgraphClientError;
 use thiserror::Error;
 use warp::Filter;
 
@@ -26,8 +27,8 @@ use crate::{
         prices::PricesResolver,
         tokens::TokensResolver,
     },
-    subgraph::AmmSubgraphClient,
-    types::{AmmResolvers, ChainCallContext, Config, Resolvers},
+    subgraph::{amm::AmmSubgraphClient, liquity_v2::LiquityV2SubgraphClient},
+    types::{AmmResolvers, ChainCallContext, Config, LiquityV2Resolvers, Resolvers},
 };
 
 const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
@@ -42,7 +43,9 @@ pub async fn start() {
             .expect("Could not connect to the database"),
     );
 
-    let prices_cache_ttl = Duration::from_secs(config.pricing.cache_duration_seconds);
+    let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_duration_seconds);
+    let liquity_v2_debts_cache_ttl =
+        Duration::from_secs(config.caching.liquity_v2_debts_cache_duration_seconds);
 
     let defillama_client = Arc::new(
         DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
@@ -66,6 +69,20 @@ pub async fn start() {
             }
         }
         let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
+
+        let mut liquity_v2_subgraph_clients = vec![];
+        for (brand, subgraph_url) in chain_config.liquity_v2s.into_iter() {
+            liquity_v2_subgraph_clients.push(
+                    LiquityV2SubgraphClient::new(brand.clone(), subgraph_url)
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "Could not get Liquity v2 subgraph client for brand {} on chain with id {}: {:?}",
+                            brand , chain_id, err
+                        )
+                    }),
+                );
+        }
+        let liquity_v2_subgraph_clients = Arc::new(liquity_v2_subgraph_clients);
 
         let (precached_tokens, precached_amm_pools) =
             precache(chain_id, amm_subgraph_clients.clone(), db.clone())
@@ -128,6 +145,18 @@ pub async fn start() {
                     )
                 });
 
+        let liquity_v2_debts_resolver = LiquityV2DebtResolver::new(
+            chain_id,
+            liquity_v2_debts_cache_ttl,
+            liquity_v2_subgraph_clients,
+        )
+        .unwrap_or_else(|err| {
+            panic!(
+                "Could not initialize Liquity v2 debts resolver for chain with id {}: {:?}",
+                chain_id, err
+            )
+        });
+
         call_context.insert(
             chain_id,
             ChainCallContext {
@@ -137,6 +166,9 @@ pub async fn start() {
                     amms: AmmResolvers {
                         pools: amm_pools_resolver,
                         tvls: amm_pool_tvls_resolver,
+                    },
+                    liquity_v2s: LiquityV2Resolvers {
+                        debts: liquity_v2_debts_resolver,
                     },
                 },
             },
@@ -169,7 +201,7 @@ pub async fn start() {
         .and_then(routes::prices::resolve)
         .with(trace_route_success("/v1/resolvers/prices"));
 
-    let v1_amm_resolvers_filter = v1_resolvers_filter.and(warp::path("amms"));
+    let v1_amm_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("amms"));
 
     let amm_pools_resolver = v1_amm_resolvers_filter
         .clone()
@@ -199,12 +231,24 @@ pub async fn start() {
             "/v1/resolvers/amms/pools-with-usd-tvls/{chainId}/{dex}",
         ));
 
+    let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.and(warp::path("liquity-v2"));
+
+    let liquity_v2_debts_resolver = v1_liquity_v2_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("debts"))
+        .and(warp::body::json())
+        .and_then(routes::liquity_v2::debts::resolve)
+        .with(trace_route_success("/v1/resolvers/liquity-v2/debts"));
+
     warp::serve(
         tokens_resolver
             .or(prices_resolver)
             .or(amm_pools_resolver)
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
+            .or(liquity_v2_debts_resolver)
             .recover(handle_rejection),
     )
     .run((config.api.host, config.api.port))

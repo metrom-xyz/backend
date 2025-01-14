@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use crate::{
     defillama::{DefiLlamaClient, FetchPricesError},
-    subgraph::{AmmSubgraphClient, AmmSubgraphClientError, PricedAmmPool},
+    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError, PricedAmmPool},
 };
 
 #[derive(Error, Debug)]

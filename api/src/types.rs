@@ -162,6 +162,22 @@ impl From<(Address, AmmPoolWithTvl)> for AmmPoolWithTvlAndAddress {
     }
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiquityBrandWithDebt {
+    pub brand: String,
+    pub usd_debt: f64,
+}
+
+impl From<(String, f64)> for LiquityBrandWithDebt {
+    fn from((brand, debt): (String, f64)) -> Self {
+        Self {
+            brand,
+            usd_debt: debt,
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct UtoipaB256(pub B256);
 
