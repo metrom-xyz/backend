@@ -14,7 +14,7 @@ use ruint::uint;
 use thiserror::Error;
 
 use crate::db::campaigns::{
-    KpiMeasurement, PointAssignment, Position, ProcessableCampaignDistributables,
+    KpiMeasurement, PointAssignment, ProcessableCampaignDistributables,
     TargetedProcessableCampaign, UpdatedDistributions,
 };
 
@@ -26,7 +26,7 @@ static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
     address!("000000000000000000000000000000000000dead"),
 ];
 
-pub trait DistributablePosition<G>: Into<Position> {
+pub trait DistributablePosition<G> {
     type Id: Hash + Eq + Display;
 
     fn id(&self) -> Self::Id;
@@ -44,9 +44,9 @@ struct ActivePosition {
     pub weight: U256,
 }
 
-pub struct FinalizedDistributionsBundle<G> {
+pub struct FinalizedDistributionsBundle<G, P> {
     pub campaign: TargetedProcessableCampaign<G>,
-    pub positions: Vec<Position>,
+    pub positions: Vec<P>,
     pub distributions: UpdatedDistributions,
     pub kpi_measurement: Option<KpiMeasurement>,
 }
@@ -321,7 +321,7 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         Ok(())
     }
 
-    pub fn finalize(mut self) -> Result<FinalizedDistributionsBundle<G>, DistributeError<G, P>> {
+    pub fn finalize(mut self) -> Result<FinalizedDistributionsBundle<G, P>, DistributeError<G, P>> {
         self.distribute(self.distribution_period.to)?;
 
         Ok(FinalizedDistributionsBundle {

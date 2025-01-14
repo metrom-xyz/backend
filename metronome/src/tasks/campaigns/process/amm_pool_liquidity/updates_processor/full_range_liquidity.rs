@@ -4,7 +4,7 @@ use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
 use thiserror::Error;
 
 use crate::{
-    db::campaigns::{AmmPool, Position, TargetedProcessableCampaign},
+    db::campaigns::{AmmPool, AmmPoolLiquidityPosition, TargetedProcessableCampaign},
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
@@ -13,19 +13,19 @@ use crate::{
         },
         updates_processor::UpdatesProcessor,
     },
-    types::{FullRangePoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
+    types::{AmmPoolUpdate, AmmPoolUpdatePayload, FullRangeAmmPoolUpdatePayload},
 };
 
 #[derive(Debug)]
-pub struct FullRangePosition {
+pub struct FullRangeAmmPoolLiquidityPosition {
     pub id: Bytes,
     pub owner: Address,
     pub liquidity: U256,
 }
 
-impl From<FullRangePosition> for Position {
-    fn from(value: FullRangePosition) -> Self {
-        Position {
+impl From<FullRangeAmmPoolLiquidityPosition> for AmmPoolLiquidityPosition {
+    fn from(value: FullRangeAmmPoolLiquidityPosition) -> Self {
+        AmmPoolLiquidityPosition {
             id: value.id,
             owner: value.owner,
             liquidity: value.liquidity,
@@ -36,7 +36,7 @@ impl From<FullRangePosition> for Position {
     }
 }
 
-impl DistributablePosition<AmmPool> for FullRangePosition {
+impl DistributablePosition<AmmPool> for FullRangeAmmPoolLiquidityPosition {
     type Id = Address;
 
     fn id(&self) -> Self::Id {
@@ -55,8 +55,8 @@ impl DistributablePosition<AmmPool> for FullRangePosition {
     }
 }
 
-impl From<Position> for FullRangePosition {
-    fn from(value: Position) -> Self {
+impl From<AmmPoolLiquidityPosition> for FullRangeAmmPoolLiquidityPosition {
+    fn from(value: AmmPoolLiquidityPosition) -> Self {
         Self {
             id: value.id,
             owner: value.owner,
@@ -68,7 +68,7 @@ impl From<Position> for FullRangePosition {
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<AmmPool, FullRangePosition>),
+    Distribute(#[source] DistributeError<AmmPool, FullRangeAmmPoolLiquidityPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -82,14 +82,14 @@ pub enum ProcessUpdateError {
 }
 
 pub struct FullRangeLiquidityUpdatesProcessor {
-    distributor: Distributor<AmmPool, FullRangePosition>,
+    distributor: Distributor<AmmPool, FullRangeAmmPoolLiquidityPosition>,
 }
 
 impl FullRangeLiquidityUpdatesProcessor {
     pub async fn new(
         campaign: TargetedProcessableCampaign<AmmPool>,
         distribution_period: DistributionPeriod,
-        positions: Vec<Position>,
+        positions: Vec<AmmPoolLiquidityPosition>,
         staking_contracts: Vec<Address>,
         processed_kpi: ProcessedKpi,
     ) -> Result<Self, Infallible> {
@@ -109,10 +109,12 @@ impl FullRangeLiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<AmmPool> for FullRangeLiquidityUpdatesProcessor {
+impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
+    for FullRangeLiquidityUpdatesProcessor
+{
     fn process_update(
         &mut self,
-        update: PoolUpdate,
+        update: AmmPoolUpdate,
         staking_contracts: &[Address],
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.distributor
@@ -120,8 +122,10 @@ impl UpdatesProcessor<AmmPool> for FullRangeLiquidityUpdatesProcessor {
             .map_err(ProcessUpdateError::Distribute)?;
 
         match update.payload {
-            PoolUpdatePayload::Concentrated(_) => Err(ProcessUpdateError::ConcentratedPoolUpdate)?,
-            PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
+            AmmPoolUpdatePayload::Concentrated(_) => {
+                Err(ProcessUpdateError::ConcentratedPoolUpdate)?
+            }
+            AmmPoolUpdatePayload::FullRange(FullRangeAmmPoolUpdatePayload::Liquidity {
                 owner,
                 delta,
             }) => match self.distributor.position(owner) {
@@ -144,14 +148,14 @@ impl UpdatesProcessor<AmmPool> for FullRangeLiquidityUpdatesProcessor {
                     let resolved_delta: U256 =
                         delta.try_into().map_err(ProcessUpdateError::NegativeBurn)?;
 
-                    entry.insert(FullRangePosition {
+                    entry.insert(FullRangeAmmPoolLiquidityPosition {
                         id: owner.0.into(),
                         owner,
                         liquidity: resolved_delta,
                     });
                 }
             },
-            PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Transfer {
+            AmmPoolUpdatePayload::FullRange(FullRangeAmmPoolUpdatePayload::Transfer {
                 from,
                 to,
                 amount,
@@ -173,7 +177,7 @@ impl UpdatesProcessor<AmmPool> for FullRangeLiquidityUpdatesProcessor {
                     .or_insert_with(|| {
                         let pool_address: Bytes = pool_address.0.into();
                         let to_bytes: Bytes = to.0.into();
-                        FullRangePosition {
+                        FullRangeAmmPoolLiquidityPosition {
                             // replicate the subgraph's id structure
                             id: [pool_address, to_bytes].concat().into(),
                             owner: to,
@@ -189,9 +193,22 @@ impl UpdatesProcessor<AmmPool> for FullRangeLiquidityUpdatesProcessor {
 
     fn finalize(
         self: Box<Self>,
-    ) -> Result<FinalizedDistributionsBundle<AmmPool>, Box<dyn std::error::Error + Send + Sync>>
-    {
-        Ok(self.distributor.finalize()?)
+    ) -> Result<
+        FinalizedDistributionsBundle<AmmPool, AmmPoolLiquidityPosition>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        let finalized_bundle = self.distributor.finalize()?;
+
+        Ok(FinalizedDistributionsBundle {
+            campaign: finalized_bundle.campaign,
+            distributions: finalized_bundle.distributions,
+            kpi_measurement: finalized_bundle.kpi_measurement,
+            positions: finalized_bundle
+                .positions
+                .into_iter()
+                .map(|position| position.into())
+                .collect(),
+        })
     }
 }
 
@@ -210,7 +227,9 @@ mod test {
     use crate::db::Db;
     use crate::{
         db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions},
-        tasks::campaigns::process::{amm_pool_liquidity::process_kpi, distribution_period::process_distribution_period},
+        tasks::campaigns::process::{
+            amm_pool_liquidity::process_kpi, distribution_period::process_distribution_period,
+        },
         test_updates_processor_scenario,
     };
 
@@ -262,10 +281,10 @@ mod test {
             mocked_average_tvl: None,
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(
-                        FullRangePoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
                             owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         }
@@ -352,12 +371,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -443,12 +464,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -458,12 +481,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -559,12 +584,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -574,12 +601,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -688,12 +717,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -703,12 +734,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -840,12 +873,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -855,12 +890,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -984,12 +1021,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -999,12 +1038,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1128,12 +1169,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1143,12 +1186,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1265,12 +1310,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1280,12 +1327,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1411,12 +1460,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1426,12 +1477,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1541,12 +1594,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1556,12 +1611,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1671,12 +1728,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1686,12 +1745,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1807,12 +1868,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1822,12 +1885,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1946,12 +2011,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -1961,12 +2028,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2112,12 +2181,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2127,12 +2198,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2300,12 +2373,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2315,12 +2390,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2466,12 +2543,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2481,12 +2560,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2654,12 +2735,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2669,12 +2752,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2817,12 +2902,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2832,12 +2919,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2979,12 +3068,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -2994,12 +3085,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -3145,12 +3238,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )
@@ -3160,12 +3255,14 @@ mod test {
 
         updater
             .process_update(
-                PoolUpdate {
+                AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: PoolUpdatePayload::FullRange(FullRangePoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    }),
+                    payload: AmmPoolUpdatePayload::FullRange(
+                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                        },
+                    ),
                 },
                 &[],
             )

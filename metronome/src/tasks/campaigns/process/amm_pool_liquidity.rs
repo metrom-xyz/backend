@@ -23,15 +23,18 @@ use crate::{
     amms_registry::{AmmInfo, AmmsRegistry, AmmsRegistryError},
     db::{
         campaigns::{
-            AmmPool, KpiMeasurement, Position, ProcessableCampaign, ProcessableCampaignTarget,
-            SaveProcessedCampaignsError, TargetedProcessableCampaign,
+            AmmPool, AmmPoolLiquidityPosition, KpiMeasurement, ProcessableCampaign,
+            ProcessableCampaignTarget, SaveProcessedCampaignsError, TargetedProcessableCampaign,
+            UpdatedPositions,
         },
         ReadDbError,
     },
     subgraph::{
-        BlocksSubgraphClient, FetchBlockAtError, FetchInitialCampaignPositionsError,
-        FetchPoolTickAtBlockError, FetchPoolUpdatesInRangeError,
+        BlocksSubgraphClient, FetchBlockAtError,
+        FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
+        FetchPoolUpdatesInRangeError,
     },
+    types::AmmPoolUpdate,
 };
 
 use super::{
@@ -84,7 +87,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         .map_err(ProcessAmmPoolLiquidityCampaignError::NoAmmInfo)?;
 
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_positions(chain_id, campaign.id)
+        db.get_campaign_amm_pool_liquidity_positions(chain_id, campaign.id)
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::GetPositions)?
     } else {
@@ -113,7 +116,9 @@ pub async fn process_amm_pool_liquidity_campaign(
     .await
     .map_err(ProcessAmmPoolLiquidityCampaignError::ProcessKpi)?;
 
-    let mut updates_processor: Box<dyn UpdatesProcessor<AmmPool>> = match campaign.target.amm {
+    let mut updates_processor: Box<
+        dyn UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>,
+    > = match campaign.target.amm {
         Amm::ConcentratedLiquidityV3 => Box::new(
             ConcentratedLiquidityUpdatesProcessor::new(
                 campaign,
@@ -174,7 +179,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             distributables: finalized_updates_bundle.campaign.distributables,
         },
         finalized_updates_bundle.distributions,
-        finalized_updates_bundle.positions,
+        UpdatedPositions::AmmPoolLiquidity(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
     .await
@@ -189,7 +194,7 @@ pub enum ActivateAmmPoolLiquidityCampaignError {
     #[error("Could not fetch campaign pool's tick at activation block")]
     FetchPoolTick(#[source] FetchPoolTickAtBlockError),
     #[error("Could not fetch campaign positions at activation block")]
-    FetchPositions(#[source] FetchInitialCampaignPositionsError),
+    FetchPositions(#[source] FetchInitialCampaignAmmPoolLiquidityPositionsError),
 }
 
 #[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
@@ -197,7 +202,7 @@ async fn activate_campaign(
     campaign: &mut TargetedProcessableCampaign<AmmPool>,
     amm_info: &AmmInfo,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-) -> Result<Vec<Position>, ActivateAmmPoolLiquidityCampaignError> {
+) -> Result<Vec<AmmPoolLiquidityPosition>, ActivateAmmPoolLiquidityCampaignError> {
     tracing::info!("Activating campaign");
 
     let campaign_activation_block = blocks_subgraph_client

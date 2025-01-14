@@ -55,33 +55,37 @@ pub struct ProcessedReward {
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(untagged)]
-pub enum ProcessedCampaign {
+#[serde(tag = "type", content = "target")]
+pub enum ProcessedCampaignTarget {
     #[serde(rename_all = "camelCase")]
-    Rewards {
-        chain_id: i32,
-        id: UtoipaB256,
-        from: i32,
-        to: i32,
-        created_at: i32,
-        snapshotted_at: Option<i32>,
-        pool: PoolWithTvlAndAddress,
-        specification: Option<SpecificationWithKpiMeasurement>,
-        rewards: Vec<ProcessedReward>,
-        apr: Option<f64>,
-    },
+    AmmPoolLiquidity(PoolWithTvlAndAddress),
     #[serde(rename_all = "camelCase")]
-    Points {
-        chain_id: i32,
-        id: UtoipaB256,
-        from: i32,
-        to: i32,
-        created_at: i32,
-        updated_at: Option<i32>,
-        pool: PoolWithTvlAndAddress,
-        points: UtoipaU256,
-        specification: Option<SpecificationWithKpiMeasurement>,
-    },
+    LiquityV2Debt(String),
+}
+
+#[derive(Serialize, ToSchema)]
+pub enum ProcessedCampaignDistributables {
+    #[serde(rename_all = "camelCase")]
+    Rewards(Vec<ProcessedReward>),
+    #[serde(rename_all = "camelCase")]
+    Points(UtoipaU256),
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessedCampaign {
+    chain_id: i32,
+    id: UtoipaB256,
+    from: i32,
+    to: i32,
+    created_at: i32,
+    snapshotted_at: Option<i32>,
+    #[serde(flatten)]
+    target: ProcessedCampaignTarget,
+    specification: Option<SpecificationWithKpiMeasurement>,
+    #[serde(flatten)]
+    distributables: ProcessedCampaignDistributables,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    apr: Option<f64>,
 }
 
 /// Gets Metrom campaigns.
@@ -258,10 +262,12 @@ pub async fn process_campaigns(
                 }
             }
 
-            acc.1
-                .entry(campaign.chain_id)
-                .or_default()
-                .insert(campaign.pool_address);
+            if let Some(pool_address) = campaign.pool_address {
+                acc.1
+                    .entry(campaign.chain_id)
+                    .or_default()
+                    .insert(pool_address);
+            }
 
             acc
         },
@@ -297,6 +303,8 @@ pub async fn process_campaigns(
 pub enum ProcessCampaignError {
     #[error("Could not find resolved pool with address {0}")]
     NoResolvedPool(Address),
+    #[error("Could not resolve a target for campaign with id {0}")]
+    NoTarget(B256),
     #[error("Could not convert full duration {0} to U256")]
     ConvertFullDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not convert full duration {0} to U256")]
@@ -314,9 +322,17 @@ pub fn process_campaign(
     resolved_reward_tokens: &HashMap<Address, PricedToken>,
     resolved_pools: &HashMap<Address, PoolWithTvl>,
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
-    let resolved_pool = resolved_pools
-        .get(&campaign.pool_address)
-        .ok_or(ProcessCampaignError::NoResolvedPool(campaign.pool_address))?;
+    let target = if let Some(pool_address) = campaign.pool_address {
+        let resolved_pool = resolved_pools
+            .get(&pool_address)
+            .ok_or(ProcessCampaignError::NoResolvedPool(pool_address))?;
+
+        ProcessedCampaignTarget::AmmPoolLiquidity((pool_address, resolved_pool.clone()).into())
+    } else if let Some(liquity_v2_debt_brand) = campaign.liquity_v2_debt_brand {
+        ProcessedCampaignTarget::LiquityV2Debt(liquity_v2_debt_brand)
+    } else {
+        return Err(ProcessCampaignError::NoTarget(campaign.id));
+    };
 
     match campaign.distributables {
         CampaignDistributables::Rewards(rewards) => {
@@ -365,7 +381,15 @@ pub fn process_campaign(
                 });
             }
 
-            let rewards_tvl_ratio = rewards_usd_value / resolved_pool.usd_tvl;
+            let usd_tvl = match &target {
+                ProcessedCampaignTarget::AmmPoolLiquidity(pool) => pool.usd_tvl,
+                ProcessedCampaignTarget::LiquityV2Debt(_) => {
+                    // TODO: fetch liquiry v2 total debt
+                    1.0
+                }
+            };
+
+            let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
 
             let apr = if remaining_duration.is_zero() {
                 None
@@ -380,29 +404,30 @@ pub fn process_campaign(
                 }
             };
 
-            Ok(ProcessedCampaign::Rewards {
+            Ok(ProcessedCampaign {
                 chain_id: campaign.chain_id,
                 id: campaign.id.into(),
                 from: campaign.from,
                 to: campaign.to,
                 created_at: campaign.created_at,
                 snapshotted_at: campaign.snapshotted_at,
-                pool: (campaign.pool_address, resolved_pool.clone()).into(),
+                target,
                 specification: campaign.specification,
-                rewards: processed_rewards,
+                distributables: ProcessedCampaignDistributables::Rewards(processed_rewards),
                 apr,
             })
         }
-        CampaignDistributables::Points(points) => Ok(ProcessedCampaign::Points {
+        CampaignDistributables::Points(points) => Ok(ProcessedCampaign {
             chain_id: campaign.chain_id,
             id: campaign.id.into(),
             from: campaign.from,
             to: campaign.to,
             created_at: campaign.created_at,
-            updated_at: campaign.updated_at,
-            pool: (campaign.pool_address, resolved_pool.clone()).into(),
-            points: UtoipaU256(SerdeU256(points)),
+            snapshotted_at: campaign.updated_at,
+            target,
             specification: campaign.specification,
+            distributables: ProcessedCampaignDistributables::Points(UtoipaU256(SerdeU256(points))),
+            apr: None,
         }),
     }
 }

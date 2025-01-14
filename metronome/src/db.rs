@@ -11,9 +11,10 @@ use thiserror::Error;
 #[cfg(test)]
 use crate::db::{
     campaigns::{
-        GetProcessableCampaignsError, KpiMeasurement, MeasurableCampaign, Position,
-        ProcessableCampaign, SaveProcessedCampaignsError, SnapshottableCampaign,
-        UpdateSnapshotError, UpdatedDistributions,
+        AmmPoolLiquidityPosition, GetProcessableCampaignsError, KpiMeasurement,
+        LiquityV2DebtPosition, MeasurableCampaign, ProcessableCampaign,
+        SaveProcessedCampaignsError, SnapshottableCampaign, UpdateSnapshotError,
+        UpdatedDistributions, UpdatedPositions,
     },
     indexing::{AdvanceIndexingError, IndexingBundle},
     transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
@@ -95,11 +96,17 @@ mockall::mock! {
             chain_id: i32,
         ) -> Result<Vec<SnapshottableCampaign>, ReadDbError>;
 
-        pub async fn get_campaign_positions(
+        pub async fn get_campaign_amm_pool_liquidity_positions(
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> Result<Vec<Position>, ReadDbError>;
+        ) -> Result<Vec<AmmPoolLiquidityPosition>, ReadDbError>;
+
+        pub async fn get_campaign_liquity_v2_debt_positions(
+            &self,
+            chain_id: i32,
+            campaign_id: B256,
+        ) -> Result<Vec<LiquityV2DebtPosition>, ReadDbError>;
 
         pub async fn get_campaign_reward_assignments(
             &self,
@@ -112,7 +119,7 @@ mockall::mock! {
             chain_id: i32,
             updated_campaign: ProcessableCampaign,
             updated_distributions: UpdatedDistributions,
-            updated_positions: Vec<Position>,
+            updated_positions: UpdatedPositions,
             kpi_measurement: Option<KpiMeasurement>,
         ) -> Result<(), SaveProcessedCampaignsError>;
 

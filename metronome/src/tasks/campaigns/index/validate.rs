@@ -7,6 +7,7 @@ use thiserror::Error;
 
 use crate::{
     db::indexing::{IndexedAmmPool, IndexedCampaign, IndexedGoal, IndexingBundle},
+    liquity_v2s_registry::LiquityV2sRegistry,
     s3::FetchSpecificationError,
     specification::{SpecificationExt, ValidateRawCampaignSpecificationError},
     subgraph::IndexedSubgraphCampaign,
@@ -21,6 +22,7 @@ pub async fn validate(
     resolver: Arc<ResolverClient>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
+    liquity_v2s_registry: Arc<LiquityV2sRegistry>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexingBundle {
     let goal = match indexed_campaign.kind {
@@ -52,6 +54,35 @@ pub async fn validate(
                 Err(err) => {
                     tracing::error!(
                         "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
+                        indexed_campaign.id,
+                        err
+                    );
+                    return mark_indexed_campaign_invalid(indexed_campaign);
+                }
+            }
+        }
+        2 => {
+            let liquity_brand = match alloy::sol_types::sol_data::String::abi_decode(
+                &indexed_campaign.data.0,
+                true,
+            ) {
+                Ok(liquity_brand) => liquity_brand,
+                Err(err) => {
+                    tracing::error!(
+                            "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
+                            indexed_campaign.id,
+                            err
+                        );
+                    return mark_indexed_campaign_invalid(indexed_campaign);
+                }
+            };
+
+            match liquity_v2s_registry.try_get(liquity_brand.clone()) {
+                Ok(_) => IndexedGoal::LiquityV2Debt(liquity_brand),
+                Err(err) => {
+                    tracing::error!(
+                        "Unsupported Liquity v2 brand {} specified for campaign with id {}, marking the campaign as invalid: {:?}",
+                        liquity_brand,
                         indexed_campaign.id,
                         err
                     );

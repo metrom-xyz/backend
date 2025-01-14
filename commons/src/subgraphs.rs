@@ -14,8 +14,8 @@ pub mod full_range_liquidity_amm_subgraph_schema {}
 #[cynic::schema("pools-amm-subgraph")]
 pub mod pools_amm_subgraph_schema {}
 
-#[cynic::schema("liquity-v2-stablecoin-subgraph")]
-pub mod liquity_v2_stablecoin_subgraph_schema {}
+#[cynic::schema("liquity-v2-subgraph")]
+pub mod liquity_v2_subgraph_schema {}
 
 #[cynic::schema("blocks-subgraph")]
 pub mod blocks_subgraph_schema {}
@@ -148,6 +148,7 @@ macro_rules! impl_subgraph_scalars {
 
 impl_subgraph_scalars!(concentrated_liquidity_amm_subgraph_schema);
 impl_subgraph_scalars!(full_range_liquidity_amm_subgraph_schema);
+impl_subgraph_scalars!(liquity_v2_subgraph_schema);
 impl_subgraph_scalars!(pools_amm_subgraph_schema);
 impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);

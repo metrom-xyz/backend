@@ -28,6 +28,7 @@ pub struct IndexedAmmPool {
 
 pub enum IndexedGoal {
     AmmPoolLiquidity(IndexedAmmPool),
+    LiquityV2Debt(String),
 }
 
 pub struct IndexedReward {
@@ -79,6 +80,11 @@ struct InsertAmmPoolsParams {
     pub amms: Vec<Amm>,
 }
 
+struct InsertLiquityV2DebtTargetedBrandsParams {
+    pub campaign_ids: Vec<B256>,
+    pub brands: Vec<String>,
+}
+
 struct InsertRewardsParams {
     pub campaign_ids: Vec<B256>,
     pub token_addresses: Vec<FixedBytes<20>>,
@@ -100,6 +106,7 @@ struct AdvanceIndexingParams {
     pub invalid_campaigns: usize,
     pub campaigns: InsertCampaignsParams,
     pub amm_pools: InsertAmmPoolsParams,
+    pub liquity_v2_debt_targeted_brands: InsertLiquityV2DebtTargetedBrandsParams,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -176,6 +183,10 @@ impl Db {
                     dexes: vec![],
                     amms: vec![],
                 },
+                liquity_v2_debt_targeted_brands: InsertLiquityV2DebtTargetedBrandsParams {
+                    campaign_ids: vec![],
+                    brands: vec![],
+                },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
                     token_addresses: vec![],
@@ -210,6 +221,12 @@ impl Db {
                             acc.amm_pools.addresses.push(pool.address.0);
                             acc.amm_pools.dexes.push(pool.dex);
                             acc.amm_pools.amms.push(pool.amm);
+                        }
+                        IndexedGoal::LiquityV2Debt(brand) => {
+                            acc.liquity_v2_debt_targeted_brands
+                                .campaign_ids
+                                .push(bundle.campaign.id);
+                            acc.liquity_v2_debt_targeted_brands.brands.push(brand);
                         }
                     }
                 }
@@ -285,42 +302,64 @@ impl Db {
             .await
             .map_err(AdvanceIndexingError::InsertCampaigns)?;
 
-        transaction
-            .execute(
-                "INSERT INTO amm_pools(
-                    chain_id,
-                    campaign_id,
-                    address,
-                    dex,
-                    amm
+        if !params.amm_pools.campaign_ids.is_empty() {
+            transaction
+                .execute(
+                    "INSERT INTO amm_pools(
+                        chain_id,
+                        campaign_id,
+                        address,
+                        dex,
+                        amm
+                    )
+                    SELECT 
+                        $1,
+                        campaign_id,
+                        address,
+                        dex,
+                        amm
+                    FROM UNNEST(
+                        $2::BYTEA[],
+                        $3::BYTEA[],
+                        $4::VARCHAR[],
+                        $5::VARCHAR[]
+                    ) AS t(
+                        campaign_id,
+                        address,
+                        dex,
+                        amm
+                    )",
+                    &[
+                        &chain_id,
+                        &params.amm_pools.campaign_ids,
+                        &params.amm_pools.addresses,
+                        &params.amm_pools.dexes,
+                        &params.amm_pools.amms,
+                    ],
                 )
-                SELECT 
-                    $1,
-                    campaign_id,
-                    address,
-                    dex,
-                    amm
-                FROM UNNEST(
-                    $2::BYTEA[],
-                    $3::BYTEA[],
-                    $4::VARCHAR[],
-                    $5::VARCHAR[]
-                ) AS t(
-                    campaign_id,
-                    address,
-                    dex,
-                    amm
-                )",
-                &[
-                    &chain_id,
-                    &params.amm_pools.campaign_ids,
-                    &params.amm_pools.addresses,
-                    &params.amm_pools.dexes,
-                    &params.amm_pools.amms,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertCampaigns)?;
+                .await
+                .map_err(AdvanceIndexingError::InsertCampaigns)?;
+        }
+
+        if !params
+            .liquity_v2_debt_targeted_brands
+            .campaign_ids
+            .is_empty()
+        {
+            transaction
+                .execute(
+                    "INSERT INTO liquity_v2_debt_targeted_brands(chain_id, campaign_id, brand)
+                    SELECT $1, campaign_id, brand
+                    FROM UNNEST($2::BYTEA[], $3::VARCHAR[]) AS t(campaign_id, brand)",
+                    &[
+                        &chain_id,
+                        &params.liquity_v2_debt_targeted_brands.campaign_ids,
+                        &params.liquity_v2_debt_targeted_brands.brands,
+                    ],
+                )
+                .await
+                .map_err(AdvanceIndexingError::InsertCampaigns)?;
+        }
 
         transaction
             .execute(

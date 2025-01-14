@@ -1,7 +1,7 @@
 pub mod amms;
 mod blocks;
+pub mod liquity_v2;
 mod metrom;
-pub mod stablecoins;
 
 use std::time::Duration;
 
@@ -21,7 +21,7 @@ pub use metrom::{
     IndexedSubgraphCampaignDistributables, IndexedSubgraphReward, MetromSubgraphClient,
 };
 
-use crate::{db::campaigns::Position, types::PoolUpdate};
+use crate::{db::campaigns::AmmPoolLiquidityPosition, types::AmmPoolUpdate};
 
 const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBGRAPH_MAX_RPS: u32 = 3;
@@ -38,7 +38,7 @@ pub enum FetchPoolTickAtBlockError {
 }
 
 #[derive(Error, Debug)]
-pub enum FetchInitialCampaignPositionsError {
+pub enum FetchInitialCampaignAmmPoolLiquidityPositionsError {
     #[error("Could not convert block number {0} to i32")]
     ConvertBlockNumber(U256),
     #[error("An error occurred when executing the subgraph query")]
@@ -69,15 +69,12 @@ pub trait AmmSubgraph: Send + Sync + 'static {
         &self,
         block_number: i64,
         pool_address: Address,
-    ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError>;
+    ) -> Result<Vec<AmmPoolLiquidityPosition>, FetchInitialCampaignAmmPoolLiquidityPositionsError>;
 
     async fn fetch_pool_updates_in_range(
         &self,
         pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError>;
+    ) -> Result<Vec<AmmPoolUpdate>, FetchPoolUpdatesInRangeError>;
 }
-
-#[async_trait::async_trait]
-pub trait StablecoinSubgraph: Send + Sync + 'static {}
