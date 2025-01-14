@@ -440,7 +440,7 @@ pub fn process_campaign(
                                 kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
                             let distributable_percentage =
                                 minimum_payout_percentage + kpi_reached_percentage;
-                            rewards_usd_value = rewards_usd_value * distributable_percentage;
+                            rewards_usd_value *= distributable_percentage;
                         }
                     }
                 }
