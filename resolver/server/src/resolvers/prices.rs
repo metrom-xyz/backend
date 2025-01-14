@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use crate::{
     defillama::{DefiLlamaClient, FetchPricesError},
-    subgraph::{AmmSubgraphClient, AmmSubgraphClientError, PricedPool},
+    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError, PricedAmmPool},
 };
 
 #[derive(Error, Debug)]
@@ -107,7 +107,7 @@ impl PricesResolver {
         &self,
         quote_token_addresses: Vec<Address>,
         base_token_usd_prices: HashMap<Address, f64>,
-        priced_pools: Vec<PricedPool>,
+        priced_pools: Vec<PricedAmmPool>,
     ) -> HashMap<Address, f64> {
         let mut quote_token_usd_prices = HashMap::new();
         for priced_pool in priced_pools.into_iter() {

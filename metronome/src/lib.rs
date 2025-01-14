@@ -1,9 +1,9 @@
 pub mod amms_registry;
 pub mod data_manager;
 pub mod db;
+pub mod liquity_v2s_registry;
 pub mod s3;
 pub mod specification;
-pub mod stablecoins_registry;
 pub mod subgraph;
 pub mod tasks;
 pub mod tx_manager;
@@ -19,19 +19,19 @@ use alloy::{
 use amms_registry::AmmsRegistry;
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
+use liquity_v2s_registry::LiquityV2sRegistry;
 use metrom_commons::{
     clients::get_retryable_http_rpc_client,
     contracts::{Metrom, Multicall3},
     cron_scheduler::CronScheduler,
 };
 use metrom_resolver_client::ResolverClient;
-use stablecoins_registry::StablecoinsRegistry;
 use tasks::{
     MeasureParams, SnapshotCampaignsParams, UpdateCampaignsParams, UpdateTokenRatesParams,
 };
 use tokio::sync::Mutex;
 use tx_manager::TransactionsManager;
-use types::{AmmConfig, StablecoinConfig};
+use types::AmmConfig;
 
 use crate::{subgraph::BlocksSubgraphClient, types::Config};
 
@@ -60,19 +60,17 @@ fn get_amms_registry(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmsRegis
     registry
 }
 
-fn get_stabelcoins_registry(
-    stablecoins_config: HashMap<String, StablecoinConfig>,
-) -> StablecoinsRegistry {
-    let mut registry = StablecoinsRegistry::default();
+fn get_liquity_v2s_registry(liquity_v2s_config: HashMap<String, String>) -> LiquityV2sRegistry {
+    let mut registry = LiquityV2sRegistry::default();
 
-    for (brand, config) in stablecoins_config.into_iter() {
-        let url = config.subgraph_url;
-        let protocol = config.protocol;
-        registry.add(brand.clone(), protocol, url.clone()).unwrap_or_else(|_| {
-            panic!(
-                "Could not build stablecoin protocol subgraph client for brand {brand} with protocol {protocol} with URL {url}"
-            )
-        });
+    for (brand, subgraph_url) in liquity_v2s_config.into_iter() {
+        registry
+            .add(brand.clone(), subgraph_url.clone())
+            .unwrap_or_else(|_| {
+                panic!(
+                    "Could not build Liquity v2 subgraph client for brand {brand} with URL {subgraph_url}"
+                )
+            });
     }
 
     registry
@@ -83,7 +81,7 @@ pub async fn start() {
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
     let amms_registry = Arc::new(get_amms_registry(config.dexes));
-    let stablecoins_registry = Arc::new(get_stabelcoins_registry(config.stablecoins));
+    let liquity_v2s_registry = Arc::new(get_liquity_v2s_registry(config.liquity_v2s));
 
     let data_manager_client =
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
@@ -197,7 +195,7 @@ pub async fn start() {
             blocks_subgraph_client: blocks_subgraph_client.clone(),
             metrom_subgraph_client: metrom_subgraph_client.clone(),
             amms_registry: amms_registry.clone(),
-            stablecoins_registry: stablecoins_registry.clone(),
+            liquity_v2s_registry: liquity_v2s_registry.clone(),
             resolver: resolver_client.clone(),
         }),
         move |_, params| {

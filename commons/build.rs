@@ -11,8 +11,8 @@ fn main() {
         .from_sdl_file("../subgraphs/amms/pools.graphql")
         .unwrap();
 
-    cynic_codegen::register_schema("liquity-v2-stablecoin-subgraph")
-        .from_sdl_file("../subgraphs/stablecoins/liquity-v2.graphql")
+    cynic_codegen::register_schema("liquity-v2-subgraph")
+        .from_sdl_file("../subgraphs/liquity-v2.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("blocks-subgraph")

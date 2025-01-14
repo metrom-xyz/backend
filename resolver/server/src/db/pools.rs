@@ -2,17 +2,17 @@ use alloy::primitives::{
     map::{HashMap, HashSet},
     Address, FixedBytes,
 };
-use metrom_resolver_commons::{Pool, PoolToken};
+use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use tokio_postgres::types::Type;
 
 use super::{Db, ReadDbError, WriteDbError};
 
 impl Db {
-    pub async fn read_pools(
+    pub async fn read_amm_pools(
         &self,
         chain_id: i32,
         addresses: &HashSet<Address>,
-    ) -> Result<HashMap<Address, Pool>, ReadDbError> {
+    ) -> Result<HashMap<Address, AmmPool>, ReadDbError> {
         let rows = self
             .0
             .get()
@@ -28,8 +28,8 @@ impl Db {
                     t.decimals AS token_decimals,
                     t.symbol AS token_symbol,
                     t.name AS token_name
-                FROM pools p 
-                    JOIN pool_tokens pt ON
+                FROM amm_pools p 
+                    JOIN amm_pool_tokens pt ON
                         p.chain_id = pt.chain_id
                         AND p.address = pt.pool_address
                     JOIN tokens t ON
@@ -57,14 +57,14 @@ impl Db {
 
             pools
                 .entry(address)
-                .or_insert(Pool {
+                .or_insert(AmmPool {
                     dex: row.try_get("dex").map_err(ReadDbError::Deserialize)?,
                     amm: row.try_get("amm").map_err(ReadDbError::Deserialize)?,
                     tokens: vec![],
                     fee: row.try_get("fee").map_err(ReadDbError::Deserialize)?,
                 })
                 .tokens
-                .push(PoolToken {
+                .push(TokenWithAddress {
                     address: Address(
                         row.try_get("token_address")
                             .map_err(ReadDbError::Deserialize)?,
@@ -84,10 +84,10 @@ impl Db {
         Ok(pools)
     }
 
-    pub async fn write_pools(
+    pub async fn write_amm_pools(
         &self,
         chain_id: i32,
-        pools: HashMap<Address, Pool>,
+        pools: HashMap<Address, AmmPool>,
     ) -> Result<u64, WriteDbError> {
         let (pool_addresses, dexes, amms, fees) = pools.iter().fold(
             (vec![], vec![], vec![], vec![]),
@@ -108,7 +108,7 @@ impl Db {
 
         let inserted_pools = transaction
             .execute(
-                "INSERT INTO pools(chain_id, address, dex, amm, fee)
+                "INSERT INTO amm_pools(chain_id, address, dex, amm, fee)
                 SELECT $1, address, dex, amm, fee
                 FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::DOUBLE PRECISION[])
                 AS t(address, dex, amm, fee)
@@ -124,7 +124,7 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO pool_tokens(chain_id, pool_address, token_address)
+                    "INSERT INTO amm_pool_tokens(chain_id, pool_address, token_address)
                     SELECT $1, $2, token_address FROM UNNEST($3::BYTEA[]) AS t(token_address)
                     ON CONFLICT DO NOTHING",
                     &[&chain_id, &address.0, &token_addresses],

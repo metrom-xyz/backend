@@ -7,11 +7,11 @@ use tokio::try_join;
 
 use super::{
     index::{self, IndexCampaignsError},
-    process::{self, ProcessCampaignsError},
+    process::{self},
 };
 use crate::{
-    amms_registry::AmmsRegistry, stablecoins_registry::StablecoinsRegistry,
-    subgraph::BlocksSubgraphClient,
+    amms_registry::AmmsRegistry, db::campaigns::GetProcessableCampaignsError,
+    liquity_v2s_registry::LiquityV2sRegistry, subgraph::BlocksSubgraphClient,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -24,7 +24,7 @@ enum InnerTaskError {
     #[error("Could not finish the indexing task")]
     Index(#[source] IndexCampaignsError),
     #[error("Could not finish the processing task")]
-    Process(#[source] ProcessCampaignsError),
+    Process(#[source] GetProcessableCampaignsError),
 }
 
 #[derive(Clone)]
@@ -37,7 +37,7 @@ pub struct UpdateCampaignsParams {
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
     pub amms_registry: Arc<AmmsRegistry>,
-    pub stablecoins_registry: Arc<StablecoinsRegistry>,
+    pub liquity_v2s_registry: Arc<LiquityV2sRegistry>,
     pub resolver: Arc<ResolverClient>,
 }
 
@@ -65,6 +65,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.db.clone(),
             params.s3.clone(),
             params.data_manager_client.clone(),
+            params.liquity_v2s_registry.clone(),
             latest_valid_block.number,
             params.metrom_subgraph_client.clone(),
             params.resolver.clone(),
@@ -76,7 +77,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             latest_valid_block.timestamp,
             params.blocks_subgraph_client.clone(),
             params.amms_registry.clone(),
-            params.stablecoins_registry.clone(),
+            params.liquity_v2s_registry.clone(),
         )
         .map_err(InnerTaskError::Process)
     ) {

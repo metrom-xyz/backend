@@ -14,7 +14,7 @@ pub struct Token {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct PoolToken {
+pub struct TokenWithAddress {
     pub address: Address,
     pub decimals: i32,
     pub symbol: String,
@@ -23,19 +23,19 @@ pub struct PoolToken {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct Pool {
+pub struct AmmPool {
     pub dex: String,
     pub amm: Amm,
-    pub tokens: Vec<PoolToken>,
+    pub tokens: Vec<TokenWithAddress>,
     pub fee: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct PoolWithTvl {
+pub struct AmmPoolWithTvl {
     pub dex: String,
     pub amm: Amm,
-    pub tokens: Vec<PoolToken>,
+    pub tokens: Vec<TokenWithAddress>,
     pub fee: Option<f64>,
     pub usd_tvl: Option<f64>,
 }

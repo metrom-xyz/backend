@@ -15,12 +15,12 @@ use metrom_commons::{
 };
 
 use crate::{
-    db::campaigns::Position,
+    db::campaigns::AmmPoolLiquidityPosition,
     subgraph::{
-        AmmSubgraph, FetchInitialCampaignPositionsError, FetchPoolTickAtBlockError,
+        AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
         FetchPoolUpdatesInRangeError,
     },
-    types::{ConcentratedPoolUpdatePayload, PoolUpdate, PoolUpdatePayload},
+    types::{AmmPoolUpdate, AmmPoolUpdatePayload, ConcentratedAmmPoolUpdatePayload},
 };
 
 use super::super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
@@ -206,10 +206,10 @@ struct PoolEventsInRangeQuery {
     tick_moving_swaps: Vec<TickMovingSwap>,
 }
 
-pub struct SortablePoolUpdate {
+pub struct SortableAmmPoolUpdate {
     pub id: Bytes,
     pub timestamp: NaiveDateTime,
-    pub payload: ConcentratedPoolUpdatePayload,
+    pub payload: ConcentratedAmmPoolUpdatePayload,
 }
 
 pub struct ConcentratedLiquidityAmmSubgraphClient {
@@ -260,7 +260,8 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
         &self,
         block_number: i64,
         pool_address: Address,
-    ) -> Result<Vec<Position>, FetchInitialCampaignPositionsError> {
+    ) -> Result<Vec<AmmPoolLiquidityPosition>, FetchInitialCampaignAmmPoolLiquidityPositionsError>
+    {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -277,7 +278,7 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
                     },
                 ))
                 .await
-                .map_err(FetchInitialCampaignPositionsError::Query)?
+                .map_err(FetchInitialCampaignAmmPoolLiquidityPositionsError::Query)?
                 .positions;
 
             last_id = if initial_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
@@ -287,7 +288,7 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.push(Position {
+                positions.push(AmmPoolLiquidityPosition {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
@@ -310,7 +311,7 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
         pool_address: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<PoolUpdate>, FetchPoolUpdatesInRangeError> {
+    ) -> Result<Vec<AmmPoolUpdate>, FetchPoolUpdatesInRangeError> {
         if to <= from {
             return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
         }
@@ -356,11 +357,11 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 if !liquidity_change.position.direct {
-                    updates.push(SortablePoolUpdate {
+                    updates.push(SortableAmmPoolUpdate {
                         id: liquidity_change.id.0,
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)
                             .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                        payload: ConcentratedPoolUpdatePayload::Liquidity {
+                        payload: ConcentratedAmmPoolUpdatePayload::Liquidity {
                             position_id: liquidity_change.position.id.0,
                             owner: liquidity_change.position.owner.0,
                             lower_tick: liquidity_change.position.lower_tick.0,
@@ -374,11 +375,11 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
                 if !liquidity_transfer.position.direct {
-                    updates.push(SortablePoolUpdate {
+                    updates.push(SortableAmmPoolUpdate {
                         id: liquidity_transfer.id.0,
                         timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)
                             .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                        payload: ConcentratedPoolUpdatePayload::Transfer {
+                        payload: ConcentratedAmmPoolUpdatePayload::Transfer {
                             position_id: liquidity_transfer.position.id.0,
                             to: liquidity_transfer.to.0,
                         },
@@ -387,11 +388,11 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
             }
 
             for tick_moving_swap in response.tick_moving_swaps.into_iter() {
-                updates.push(SortablePoolUpdate {
+                updates.push(SortableAmmPoolUpdate {
                     id: tick_moving_swap.id.0,
                     timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)
                         .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                    payload: ConcentratedPoolUpdatePayload::Tick(tick_moving_swap.new_tick.0),
+                    payload: ConcentratedAmmPoolUpdatePayload::Tick(tick_moving_swap.new_tick.0),
                 });
             }
 
@@ -404,9 +405,9 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
 
         Ok(updates
             .into_iter()
-            .map(|update| PoolUpdate {
+            .map(|update| AmmPoolUpdate {
                 timestamp: update.timestamp,
-                payload: PoolUpdatePayload::Concentrated(update.payload),
+                payload: AmmPoolUpdatePayload::Concentrated(update.payload),
             })
             .collect())
     }
@@ -505,32 +506,32 @@ mod test {
         let mut updates = updates.into_iter();
         assert!(matches!(
             updates.next().unwrap().payload,
-            PoolUpdatePayload::Concentrated(
-                ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+            AmmPoolUpdatePayload::Concentrated(
+                ConcentratedAmmPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
             ) if id == "0x01".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            PoolUpdatePayload::Concentrated(
-                ConcentratedPoolUpdatePayload::Tick(new_tick)
+            AmmPoolUpdatePayload::Concentrated(
+                ConcentratedAmmPoolUpdatePayload::Tick(new_tick)
             ) if new_tick == I256::from_dec_str("276224").unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            PoolUpdatePayload::Concentrated(
-                ConcentratedPoolUpdatePayload::Transfer { position_id, to }
+            AmmPoolUpdatePayload::Concentrated(
+                ConcentratedAmmPoolUpdatePayload::Transfer { position_id, to }
             ) if position_id == "0x01".parse::<Bytes>().unwrap() && to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            PoolUpdatePayload::Concentrated(
-                ConcentratedPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+            AmmPoolUpdatePayload::Concentrated(
+                ConcentratedAmmPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
             ) if id == "0x02".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            PoolUpdatePayload::Concentrated(
-                ConcentratedPoolUpdatePayload::Tick(new_tick)
+            AmmPoolUpdatePayload::Concentrated(
+                ConcentratedAmmPoolUpdatePayload::Tick(new_tick)
             ) if new_tick == I256::from_dec_str("73263").unwrap()
         ));
     }

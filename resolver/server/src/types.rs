@@ -5,7 +5,10 @@ use metrom_commons::types::amm::Amm;
 use serde::Deserialize;
 
 use crate::resolvers::{
-    pools::PoolsResolver, prices::PricesResolver, tokens::TokensResolver, tvls::TvlsResolver,
+    amms::{pools::AmmPoolsResolver, tvls::AmmPoolTvlsResolver},
+    liquity_v2::debt::LiquityV2DebtResolver,
+    prices::PricesResolver,
+    tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -22,8 +25,13 @@ pub struct ApiConfig {
 
 #[derive(Deserialize)]
 pub struct PricingConfig {
-    pub cache_duration_seconds: u64,
     pub minimum_base_token_usd_liquidity: f64,
+}
+
+#[derive(Deserialize)]
+pub struct CachingConfig {
+    pub pricing_cache_duration_seconds: u64,
+    pub liquity_v2_debts_cache_duration_seconds: u64,
 }
 
 #[derive(Deserialize)]
@@ -38,6 +46,7 @@ pub struct ChainConfig {
     pub rpc_url: String,
     pub multicall3_address: Address,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
+    pub liquity_v2s: HashMap<String, String>,
     pub base_tokens: HashMap<Address, String>,
 }
 
@@ -46,14 +55,24 @@ pub struct Config {
     pub db: DbConfig,
     pub api: ApiConfig,
     pub pricing: PricingConfig,
+    pub caching: CachingConfig,
     pub chains: HashMap<i32, ChainConfig>,
+}
+
+pub struct AmmResolvers {
+    pub pools: AmmPoolsResolver,
+    pub tvls: AmmPoolTvlsResolver,
+}
+
+pub struct LiquityV2Resolvers {
+    pub debts: LiquityV2DebtResolver,
 }
 
 pub struct Resolvers {
     pub tokens: TokensResolver,
-    pub pools: PoolsResolver,
     pub prices: PricesResolver,
-    pub tvls: TvlsResolver,
+    pub amms: AmmResolvers,
+    pub liquity_v2s: LiquityV2Resolvers,
 }
 
 pub struct ChainCallContext {

@@ -4,7 +4,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     routes::v1::error::ApiError,
-    types::{CallContext, PoolWithTvlAndAddress},
+    types::{AmmPoolWithTvlAndAddress, CallContext},
 };
 
 use super::error::GetPoolsError;
@@ -22,7 +22,11 @@ use super::error::GetPoolsError;
         ("dex" = String, Path, description = "The id of the targeted dex.")
     ),
     responses(
-        (status = 200, description = "A full list of pools on which a Metrom campaign can be created in the targeted chain for the targeted AMM.", body = Vec<PoolWithTvlAndAddress>)
+        (
+            status = 200,
+            description = "A full list of AMM pools on which a Metrom campaign can be created in the targeted chain for the targeted AMM.",
+            body = Vec<AmmPoolWithTvlAndAddress>
+        )
     )
 )]
 pub async fn get_pools(
@@ -42,7 +46,7 @@ pub async fn get_pools(
 
     let pools = call_context
         .resolver
-        .get_pools_with_usd_tvl(chain_id, dex.clone())
+        .get_amm_pools_with_usd_tvl(chain_id, dex.clone())
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetPools(
@@ -52,7 +56,7 @@ pub async fn get_pools(
             ))
         })?;
 
-    let mut valid_pools: Vec<PoolWithTvlAndAddress> = vec![];
+    let mut valid_pools: Vec<AmmPoolWithTvlAndAddress> = vec![];
     for resolved_pool_with_address in pools.into_iter() {
         if resolved_pool_with_address.1.usd_tvl >= minimum_usd_tvl {
             valid_pools.push(resolved_pool_with_address.into())

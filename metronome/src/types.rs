@@ -9,7 +9,7 @@ use alloy::{
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::{RetryableReqwestProvider, RetryableReqwestTransport},
-    types::{amm::Amm, stablecoin::StablecoinProtocol},
+    types::amm::Amm,
 };
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -67,12 +67,6 @@ pub struct AmmConfig {
 }
 
 #[derive(Deserialize)]
-pub struct StablecoinConfig {
-    pub protocol: StablecoinProtocol,
-    pub subgraph_url: String,
-}
-
-#[derive(Deserialize)]
 pub struct RatesUpdaterConfig {
     pub update_schedule: String,
     pub multicall_address: Address,
@@ -96,7 +90,7 @@ pub struct Config {
     pub transactions_manager: TransactionsManagerConfig,
     pub subgraphs: SubgraphsConfig,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
-    pub stablecoins: HashMap<String, StablecoinConfig>,
+    pub liquity_v2s: HashMap<String, String>,
     pub rates_updater: RatesUpdaterConfig,
 }
 
@@ -107,7 +101,7 @@ pub type MetromUpdaterProvider = FillProvider<
     Ethereum,
 >;
 
-pub enum ConcentratedPoolUpdatePayload {
+pub enum ConcentratedAmmPoolUpdatePayload {
     Liquidity {
         position_id: Bytes,
         owner: Address,
@@ -123,7 +117,7 @@ pub enum ConcentratedPoolUpdatePayload {
     Tick(I256),
 }
 
-pub enum FullRangePoolUpdatePayload {
+pub enum FullRangeAmmPoolUpdatePayload {
     Liquidity {
         owner: Address,
         delta: I256,
@@ -135,12 +129,19 @@ pub enum FullRangePoolUpdatePayload {
     },
 }
 
-pub enum PoolUpdatePayload {
-    Concentrated(ConcentratedPoolUpdatePayload),
-    FullRange(FullRangePoolUpdatePayload),
+pub enum AmmPoolUpdatePayload {
+    Concentrated(ConcentratedAmmPoolUpdatePayload),
+    FullRange(FullRangeAmmPoolUpdatePayload),
 }
 
-pub struct PoolUpdate {
+pub struct AmmPoolUpdate {
     pub timestamp: NaiveDateTime,
-    pub payload: PoolUpdatePayload,
+    pub payload: AmmPoolUpdatePayload,
+}
+
+pub struct LiquityV2DebtUpdate {
+    pub timestamp: NaiveDateTime,
+    pub id: Bytes,
+    pub owner: Address,
+    pub delta: I256,
 }

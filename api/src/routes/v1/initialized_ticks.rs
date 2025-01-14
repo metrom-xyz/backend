@@ -87,7 +87,7 @@ pub async fn get_initialized_ticks(
 
     let pool = call_context
         .resolver
-        .resolve_pool_without_tvl(chain_id, pool_address)
+        .resolve_amm_pool_without_tvl(chain_id, pool_address)
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetLiquidityDensityBreakdowns(

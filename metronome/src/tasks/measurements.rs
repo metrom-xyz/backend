@@ -57,7 +57,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> Result<
 
     let mut measurements = params
         .resolver
-        .resolve_tvls(tvl_resolver_params)
+        .resolve_amm_pool_tvls(tvl_resolver_params)
         .await
         .map_err(MeasureError::Resolve)?
         .remove(&params.chain_id)

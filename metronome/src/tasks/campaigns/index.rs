@@ -7,6 +7,7 @@ use tokio::task::JoinSet;
 
 use crate::{
     db::{indexing::AdvanceIndexingError, ReadDbError},
+    liquity_v2s_registry::LiquityV2sRegistry,
     subgraph::{FetchMetromDeploymentBlockError, FetchNewCampaignsInRangeError},
 };
 
@@ -32,6 +33,7 @@ pub async fn index_campaigns(
     db: Arc<Db>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
+    liquity_v2s_registry: Arc<LiquityV2sRegistry>,
     to_block: i64,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
     resolver: Arc<ResolverClient>,
@@ -56,6 +58,7 @@ pub async fn index_campaigns(
             resolver.clone(),
             s3.clone(),
             data_manager_client.clone(),
+            liquity_v2s_registry.clone(),
             indexed_campaign,
         ));
     }
@@ -144,6 +147,7 @@ mod test {
         let mocked_s3 = S3Client::default();
         let mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
         let mocked_data_manager = DataManagerClient::default();
+        let mocked_liquity_v2s_registry = LiquityV2sRegistry::default();
 
         mocked_db
             .expect_get_checkpoint_block_number()
@@ -155,6 +159,7 @@ mod test {
             Arc::new(mocked_db),
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
+            Arc::new(mocked_liquity_v2s_registry),
             0,
             Arc::new(mocked_metrom_sugbraph_client),
             Arc::new(mocked_resolver),
@@ -175,6 +180,7 @@ mod test {
         let mocked_s3 = S3Client::default();
         let mut mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
         let mocked_data_manager = DataManagerClient::default();
+        let mocked_liquity_v2s_registry = LiquityV2sRegistry::default();
         let chain_id = 1i32;
 
         let from_block = 1234;
@@ -199,6 +205,7 @@ mod test {
             Arc::new(mocked_db),
             Arc::new(mocked_s3),
             Arc::new(mocked_data_manager),
+            Arc::new(mocked_liquity_v2s_registry),
             to_block,
             Arc::new(mocked_metrom_sugbraph_client),
             Arc::new(mocked_resolver),

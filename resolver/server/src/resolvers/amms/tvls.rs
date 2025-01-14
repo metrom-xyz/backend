@@ -10,25 +10,26 @@ use metrom_commons::clients::GetRetryableRpcHttpClientError;
 use moka::future::Cache;
 use thiserror::Error;
 
-use crate::subgraph::{AmmSubgraphClient, AmmSubgraphClientError};
-
-use super::prices::{PricesResolver, ResolveBaseTokenUsdPricesError};
+use crate::{
+    resolvers::prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
+    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError},
+};
 
 #[derive(Error, Debug)]
-pub enum ResolveTvlsError {
-    #[error("Could not fetch priced pools fromo subgraph on chain with id {0}")]
+pub enum ResolveAmmPoolTvlsError {
+    #[error("Could not fetch priced AMM pools from subgraph on chain with id {0}")]
     Subgraph(i32, #[source] AmmSubgraphClientError),
     #[error("Could not resolve token prices on chain with id {0}")]
     ResolvePrices(i32, #[source] ResolveBaseTokenUsdPricesError),
 }
 
-pub struct TvlsResolver {
+pub struct AmmPoolTvlsResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
-impl TvlsResolver {
+impl AmmPoolTvlsResolver {
     pub fn new(
         chain_id: i32,
         cache_ttl: Duration,
@@ -48,7 +49,7 @@ impl TvlsResolver {
         &self,
         addresses: HashSet<Address>,
         prices_resolver: &PricesResolver,
-    ) -> Result<(i32, HashMap<Address, f64>), ResolveTvlsError> {
+    ) -> Result<(i32, HashMap<Address, f64>), ResolveAmmPoolTvlsError> {
         let mut resolved = HashMap::new();
 
         if addresses.is_empty() {
@@ -78,7 +79,7 @@ impl TvlsResolver {
         while let Some(result) = futures.next().await {
             priced_pools.extend(
                 result
-                    .map_err(|err| ResolveTvlsError::Subgraph(self.chain_id, err))?
+                    .map_err(|err| ResolveAmmPoolTvlsError::Subgraph(self.chain_id, err))?
                     .into_iter(),
             );
         }
@@ -86,7 +87,7 @@ impl TvlsResolver {
         let base_token_usd_prices = prices_resolver
             .resolve_base_token_usd_prices()
             .await
-            .map_err(|err| ResolveTvlsError::ResolvePrices(self.chain_id, err))?;
+            .map_err(|err| ResolveAmmPoolTvlsError::ResolvePrices(self.chain_id, err))?;
 
         for priced_pool in priced_pools.iter() {
             let token_usd_tvls: Vec<Option<f64>> = priced_pool

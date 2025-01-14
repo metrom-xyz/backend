@@ -1,0 +1,1 @@
+ALTER TABLE amm_pool_liquidity_positions RENAME TO positions;

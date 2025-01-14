@@ -1,7 +1,6 @@
 pub mod amm;
 pub mod merkle_tree;
 pub mod specification;
-pub mod stablecoin;
 pub mod tx;
 
 use chrono::NaiveDateTime;

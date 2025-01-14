@@ -7,22 +7,21 @@ use std::{
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::clients::GetRetryableRpcHttpClientError;
-use metrom_resolver_commons::{Pool, PoolToken, PoolWithTvl};
+use metrom_resolver_commons::{AmmPool, AmmPoolWithTvl, TokenWithAddress};
 use moka::future::Cache;
 use thiserror::Error;
 
 use crate::{
     db::{Db, ReadDbError},
-    subgraph::{AmmSubgraphClient, AmmSubgraphClientError},
-};
-
-use super::{
-    prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
-    tokens::{ResolveTokensError, TokensResolver},
+    resolvers::{
+        prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
+        tokens::{ResolveTokensError, TokensResolver},
+    },
+    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError},
 };
 
 #[derive(Error, Debug)]
-pub enum ResolvePoolsError {
+pub enum ResolveAmmPoolsError {
     #[error("Could not fetch pools from the database")]
     Db(#[source] ReadDbError),
     #[error("Could not fetch pools from subgraph on chain with id {0}")]
@@ -34,7 +33,7 @@ pub enum ResolvePoolsError {
 }
 
 #[derive(Error, Debug)]
-pub enum ResolveAllPoolsWithUsdTvlError {
+pub enum ResolveAllAmmPoolsWithUsdTvlError {
     #[error("Unsupported dex {0}")]
     UnsupportedDex(String),
     #[error("Could not fetch pools from subgraph on chain with id {0}")]
@@ -43,14 +42,14 @@ pub enum ResolveAllPoolsWithUsdTvlError {
     ResolveBaseTokenUsdPrices(#[source] ResolveBaseTokenUsdPricesError),
 }
 
-pub struct PoolsResolver {
+pub struct AmmPoolsResolver {
     chain_id: i32,
     db: Arc<Db>,
-    all_pools_with_tvl_cache: Cache<String, HashMap<Address, PoolWithTvl>>,
+    all_pools_with_tvl_cache: Cache<String, HashMap<Address, AmmPoolWithTvl>>,
     amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
 }
 
-impl PoolsResolver {
+impl AmmPoolsResolver {
     pub fn new(
         chain_id: i32,
         db: Arc<Db>,
@@ -71,16 +70,16 @@ impl PoolsResolver {
         &self,
         addresses: HashSet<Address>,
         tokens_resolver: &TokensResolver,
-    ) -> Result<(i32, HashMap<Address, Pool>), ResolvePoolsError> {
+    ) -> Result<(i32, HashMap<Address, AmmPool>), ResolveAmmPoolsError> {
         if addresses.is_empty() {
             return Ok((self.chain_id, HashMap::new()));
         }
 
         let mut resolved = self
             .db
-            .read_pools(self.chain_id, &addresses)
+            .read_amm_pools(self.chain_id, &addresses)
             .await
-            .map_err(ResolvePoolsError::Db)?;
+            .map_err(ResolveAmmPoolsError::Db)?;
 
         let unresolved_addresses: Vec<Address> = addresses
             .into_iter()
@@ -103,7 +102,7 @@ impl PoolsResolver {
         while let Some(result) = futures.next().await {
             partially_resolved_pools.extend(
                 result
-                    .map_err(|err| ResolvePoolsError::Subgraph(self.chain_id, err))?
+                    .map_err(|err| ResolveAmmPoolsError::Subgraph(self.chain_id, err))?
                     .into_iter(),
             );
         }
@@ -118,7 +117,7 @@ impl PoolsResolver {
                     }),
             )
             .await
-            .map_err(ResolvePoolsError::ResolveTokens)?;
+            .map_err(ResolveAmmPoolsError::ResolveTokens)?;
 
         let mut to_cache = HashMap::new();
         for (address, pool) in partially_resolved_pools.into_iter() {
@@ -126,9 +125,9 @@ impl PoolsResolver {
             for address in pool.token_addresses {
                 let resolved_token = resolved_tokens
                     .get(&address)
-                    .ok_or(ResolvePoolsError::MissingToken(address))?
+                    .ok_or(ResolveAmmPoolsError::MissingToken(address))?
                     .clone();
-                tokens.push(PoolToken {
+                tokens.push(TokenWithAddress {
                     address,
                     decimals: resolved_token.decimals,
                     symbol: resolved_token.symbol,
@@ -136,7 +135,7 @@ impl PoolsResolver {
                 });
             }
 
-            let pool = Pool {
+            let pool = AmmPool {
                 dex: pool.dex,
                 amm: pool.amm,
                 tokens,
@@ -147,9 +146,9 @@ impl PoolsResolver {
             to_cache.insert(address, pool);
         }
 
-        if let Err(err) = self.db.write_pools(self.chain_id, to_cache).await {
+        if let Err(err) = self.db.write_amm_pools(self.chain_id, to_cache).await {
             tracing::error!(
-                "An error occurred while writing the resolved pools to the database: {:?}",
+                "An error occurred while writing the resolved AMM pools to the database: {:?}",
                 err
             )
         }
@@ -161,7 +160,7 @@ impl PoolsResolver {
         &self,
         dex: String,
         prices_resolver: &PricesResolver,
-    ) -> Result<HashMap<Address, PoolWithTvl>, ResolveAllPoolsWithUsdTvlError> {
+    ) -> Result<HashMap<Address, AmmPoolWithTvl>, ResolveAllAmmPoolsWithUsdTvlError> {
         if let Some(cached) = self.all_pools_with_tvl_cache.get(&dex).await {
             return Ok(cached.clone());
         }
@@ -169,7 +168,7 @@ impl PoolsResolver {
         let base_token_usd_prices = prices_resolver
             .resolve_base_token_usd_prices()
             .await
-            .map_err(ResolveAllPoolsWithUsdTvlError::ResolveBaseTokenUsdPrices)?;
+            .map_err(ResolveAllAmmPoolsWithUsdTvlError::ResolveBaseTokenUsdPrices)?;
 
         let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
@@ -182,14 +181,16 @@ impl PoolsResolver {
             .collect();
 
         if futures.is_empty() {
-            return Err(ResolveAllPoolsWithUsdTvlError::UnsupportedDex(dex.clone()));
+            return Err(ResolveAllAmmPoolsWithUsdTvlError::UnsupportedDex(
+                dex.clone(),
+            ));
         }
 
         let mut full_priced_pools = vec![];
         while let Some(result) = futures.next().await {
             full_priced_pools.extend(
                 result
-                    .map_err(|err| ResolveAllPoolsWithUsdTvlError::Subgraph(self.chain_id, err))?
+                    .map_err(|err| ResolveAllAmmPoolsWithUsdTvlError::Subgraph(self.chain_id, err))?
                     .into_iter(),
             );
         }
@@ -228,14 +229,14 @@ impl PoolsResolver {
 
             resolved.insert(
                 full_priced_pool.address,
-                PoolWithTvl {
+                AmmPoolWithTvl {
                     dex: full_priced_pool.dex,
                     amm: full_priced_pool.amm,
                     fee: full_priced_pool.fee,
                     tokens: full_priced_pool
                         .tokens
                         .into_iter()
-                        .map(|token| PoolToken {
+                        .map(|token| TokenWithAddress {
                             address: token.address,
                             decimals: token.decimals,
                             name: token.name,
