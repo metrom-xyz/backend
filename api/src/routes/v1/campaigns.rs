@@ -8,7 +8,7 @@ use alloy::primitives::{
 };
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::subgraphs::SerdeU256;
+use metrom_commons::{subgraphs::SerdeU256, types::specification::KpiGoal};
 use metrom_resolver_client::{AmmPoolWithTvl, PricedToken, ResolveError, ResolverClient};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -422,6 +422,29 @@ pub fn process_campaign(
                 ProcessedCampaignTarget::AmmPoolLiquidity(pool) => pool.usd_tvl,
                 ProcessedCampaignTarget::LiquityV2Debt(brand_and_debt) => brand_and_debt.usd_debt,
             };
+
+            if let Some(specification) = &campaign.specification {
+                if let Some(kpi) = &specification.kpi {
+                    match kpi.goal {
+                        KpiGoal::RangePoolTvl {
+                            lower_usd_target,
+                            upper_usd_target,
+                        } => {
+                            let total_range = upper_usd_target - lower_usd_target;
+                            let reached_range = usd_tvl - lower_usd_target;
+                            let goal_reached_percentage = reached_range / total_range;
+                            let minimum_payout_percentage =
+                                kpi.minimum_payout_percentage.unwrap_or(0.0);
+                            let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+                            let kpi_reached_percentage =
+                                kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+                            let distributable_percentage =
+                                minimum_payout_percentage + kpi_reached_percentage;
+                            rewards_usd_value = rewards_usd_value * distributable_percentage;
+                        }
+                    }
+                }
+            }
 
             let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
 
