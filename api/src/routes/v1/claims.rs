@@ -41,7 +41,7 @@ pub struct ProcessedClaim {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct Response {
+pub struct ClaimsResponse {
     pub resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
     pub claims: Vec<ProcessedClaim>,
 }
@@ -57,7 +57,7 @@ pub struct Response {
         ("user" = String, Path, description = "The address of the user for which to fetch the claims."),
     ),
     responses(
-        (status = 200, description = "The list of claims for the given user, respecting the given filtering rules.", body = Vec<Response>)
+        (status = 200, description = "The list of claims for the given user, respecting the given filtering rules.", body = ClaimsResponse)
     )
 )]
 pub async fn get_claims(
@@ -87,6 +87,13 @@ pub async fn get_claims(
     ))
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReimbursementsResponse {
+    pub resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
+    pub reimbursements: Vec<ProcessedClaim>,
+}
+
 /// Gets a list of available reimbursements.
 ///
 /// Gets a list of available reimbursement of campaign rewards for a given user.
@@ -98,7 +105,7 @@ pub async fn get_claims(
         ("user" = String, Path, description = "The address of the user for which to fetch the reimbursements.")
     ),
     responses(
-        (status = 200, description = "The list of reimbursements for the given user.", body = Vec<ProcessedClaim>)
+        (status = 200, description = "The list of reimbursements for the given user.", body = ReimbursementsResponse)
     )
 )]
 pub async fn get_reimbursements(
@@ -141,16 +148,19 @@ pub async fn get_reimbursements(
             ))
         })?;
 
-    Ok(warp::reply::json(
-        &process_claims(reimbursements, call_context.resolver.clone())
-            .await
-            .map_err(|err| {
-                warp::reject::custom(ApiError::GetReimbursements(
-                    user,
-                    GetReimbursementsError::ProcessClaims(err),
-                ))
-            })?,
-    ))
+    let response = process_claims(reimbursements, call_context.resolver.clone())
+        .await
+        .map_err(|err| {
+            warp::reject::custom(ApiError::GetReimbursements(
+                user,
+                GetReimbursementsError::ProcessClaims(err),
+            ))
+        })?;
+
+    Ok(warp::reply::json(&ReimbursementsResponse {
+        resolved_priced_tokens: response.resolved_priced_tokens,
+        reimbursements: response.claims,
+    }))
 }
 
 #[derive(Error, Debug)]
@@ -166,9 +176,9 @@ pub enum ProcessClaimsError {
 async fn process_claims(
     claims: Vec<Claim>,
     resolver: Arc<ResolverClient>,
-) -> Result<Response, ProcessClaimsError> {
+) -> Result<ClaimsResponse, ProcessClaimsError> {
     if claims.is_empty() {
-        return Ok(Response {
+        return Ok(ClaimsResponse {
             resolved_priced_tokens: HashMap::new(),
             claims: vec![],
         });
@@ -213,7 +223,7 @@ async fn process_claims(
         });
     }
 
-    Ok(Response {
+    Ok(ClaimsResponse {
         claims: processed_claims,
         resolved_priced_tokens: resolved_priced_tokens_by_chain
             .into_iter()

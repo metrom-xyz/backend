@@ -80,7 +80,11 @@ pub struct Response {
         Query
     ),
     responses(
-        (status = 200, description = "A full list of activities the targeted user has performed on Metrom in the searched time interval.", body = Vec<Activity>)
+        (
+            status = 200,
+            description = "A full list of activities the targeted user has performed on Metrom in the searched time interval.",
+            body = Response
+        )
     ),
 )]
 pub async fn get_activities(

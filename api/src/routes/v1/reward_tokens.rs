@@ -24,6 +24,12 @@ pub struct RewardToken {
     pub minimum_rate: UtoipaU256,
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    pub tokens: Vec<RewardToken>,
+}
+
 /// Gets valid reward tokens.
 ///
 /// Given a chain id, gets all the whitelisted reward tokens that can
@@ -116,5 +122,7 @@ pub async fn get_reward_tokens(
         });
     }
 
-    Ok(warp::reply::json(&reward_tokens))
+    Ok(warp::reply::json(&Response {
+        tokens: reward_tokens,
+    }))
 }

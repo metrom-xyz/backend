@@ -31,6 +31,12 @@ pub struct KpiMeasurement {
     pub percentage: f64,
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    pub measurements: Vec<KpiMeasurement>,
+}
+
 /// Gets KPI measurements.
 ///
 /// Given a chain id and an id for a campaign with a KPI attached, returns a list of the KPI
@@ -46,7 +52,11 @@ pub struct KpiMeasurement {
         Query
     ),
     responses(
-        (status = 200, description = "A full list of KPI measurements that have been performed in the provided time interval.", body = Vec<KpiMeasurement>)
+        (
+            status = 200,
+            description = "A full list of KPI measurements that have been performed in the provided time interval.",
+            body = Response
+        )
     ),
 )]
 pub async fn get_kpi_measurements(
@@ -108,5 +118,5 @@ pub async fn get_kpi_measurements(
         })
     }
 
-    Ok(warp::reply::json(&measurements))
+    Ok(warp::reply::json(&Response { measurements }))
 }

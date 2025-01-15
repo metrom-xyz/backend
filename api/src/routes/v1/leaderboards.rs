@@ -44,12 +44,13 @@ pub struct PointsRank {
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(untagged)]
+#[serde(tag = "type")]
+#[serde(rename_all = "kebab-case")]
 pub enum LeaderboardRanks {
     #[serde(rename_all = "camelCase")]
-    Points(Vec<PointsRank>),
+    Points { ranks: Vec<PointsRank> },
     #[serde(rename_all = "camelCase")]
-    Rewards(Vec<RewardsRank>),
+    Rewards { ranks: Vec<RewardsRank> },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -58,7 +59,7 @@ pub struct Response {
     pub resolved_priced_tokens: HashMap<UtoipaAddress, PricedToken>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i32>,
-    pub ranks: LeaderboardRanks,
+    pub leaderboard: LeaderboardRanks,
 }
 
 /// Gets a campaign rewards/points leaderboard.
@@ -100,11 +101,11 @@ pub async fn get_leaderboards(
         return Ok(warp::reply::json(&Response {
             resolved_priced_tokens: HashMap::new(),
             updated_at: None,
-            ranks: LeaderboardRanks::Points(vec![]),
+            leaderboard: LeaderboardRanks::Points { ranks: vec![] },
         }));
     }
 
-    let (resolved_priced_tokens, ranks) = match raw_leaderboard.ranks {
+    let (resolved_priced_tokens, leaderboard) = match raw_leaderboard.ranks {
         DbLeaderboardRanks::Rewards(raw_ranks) => {
             let mut resolve_reward_tokens_params = HashMap::new();
             resolve_reward_tokens_params.insert(
@@ -174,13 +175,13 @@ pub async fn get_leaderboards(
                         )
                     })
                     .collect(),
-                LeaderboardRanks::Rewards(ranks),
+                LeaderboardRanks::Rewards { ranks },
             )
         }
         DbLeaderboardRanks::Points(raw_ranks) => (
             HashMap::new(),
-            LeaderboardRanks::Points(
-                raw_ranks
+            LeaderboardRanks::Points {
+                ranks: raw_ranks
                     .into_iter()
                     .map(|raw_rank| PointsRank {
                         account: raw_rank.account.into(),
@@ -189,7 +190,7 @@ pub async fn get_leaderboards(
                         distributed: raw_rank.distributed.into(),
                     })
                     .collect(),
-            ),
+            },
         ),
     };
 
@@ -198,6 +199,6 @@ pub async fn get_leaderboards(
         updated_at: raw_leaderboard
             .updated_at
             .map(|updated_at| updated_at.and_utc().timestamp() as i32),
-        ranks,
+        leaderboard,
     }))
 }

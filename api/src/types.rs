@@ -5,7 +5,7 @@ use metrom_commons::{
     subgraphs::{SerdeI256, SerdeU256},
     types::amm::Amm,
 };
-use metrom_resolver_client::{AmmPoolWithTvl, ResolverClient};
+use metrom_resolver_client::{AmmPoolWithTvl as ResolverAmmPoolWithTvl, ResolverClient};
 use serde::{Deserialize, Serialize};
 use utoipa::{
     openapi::{schema::SchemaType, Object, RefOr, Schema, Type},
@@ -104,10 +104,36 @@ pub struct AmmPoolWithTvlAndAddress {
     pub fee: Option<f64>,
 }
 
-impl From<(Address, AmmPoolWithTvl)> for AmmPoolWithTvlAndAddress {
-    fn from((address, pool): (Address, AmmPoolWithTvl)) -> Self {
+impl From<(Address, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndAddress {
+    fn from((address, pool): (Address, ResolverAmmPoolWithTvl)) -> Self {
         Self {
             address: address.into(),
+            dex: pool.dex,
+            amm: pool.amm,
+            tokens: pool
+                .tokens
+                .into_iter()
+                .map(|token| token.address.into())
+                .collect(),
+            usd_tvl: pool.usd_tvl,
+            fee: pool.fee,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AmmPoolWithTvl {
+    pub dex: String,
+    pub amm: Amm,
+    pub tokens: Vec<UtoipaAddress>,
+    pub usd_tvl: f64,
+    pub fee: Option<f64>,
+}
+
+impl From<ResolverAmmPoolWithTvl> for AmmPoolWithTvl {
+    fn from(pool: ResolverAmmPoolWithTvl) -> Self {
+        Self {
             dex: pool.dex,
             amm: pool.amm,
             tokens: pool
