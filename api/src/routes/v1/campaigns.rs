@@ -583,7 +583,7 @@ pub fn process_campaign(
                 snapshotted_at: campaign.snapshotted_at,
                 target,
                 specification: campaign.specification,
-                distributables: ProcessedCampaignDistributables::Rewards {
+                distributables: ProcessedCampaignDistributables::Tokens {
                     list: processed_rewards,
                 },
                 apr,
