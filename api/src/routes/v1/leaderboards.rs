@@ -56,6 +56,7 @@ pub enum LeaderboardRanks {
 #[serde(rename_all = "camelCase")]
 pub struct Response {
     pub resolved_priced_tokens: HashMap<UtoipaAddress, PricedToken>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i32>,
     pub ranks: LeaderboardRanks,
 }

@@ -56,22 +56,31 @@ pub struct ProcessedReward {
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(tag = "type", content = "target")]
+#[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
-pub enum ProcessedCampaignTarget {
+pub enum ProcessedCampaignTargetPayload {
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity(UtoipaAddress),
+    AmmPoolLiquidity { pool_address: UtoipaAddress },
     #[serde(rename_all = "camelCase")]
-    LiquityV2Debt(String),
+    LiquityV2Debt { liquity_v2_brand: String },
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedCampaignTarget {
+    chain_id: i32,
+    #[serde(flatten)]
+    payload: ProcessedCampaignTargetPayload,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignDistributables {
     #[serde(rename_all = "camelCase")]
-    Rewards(Vec<ProcessedReward>),
+    Rewards { list: Vec<ProcessedReward> },
     #[serde(rename_all = "camelCase")]
-    Points(UtoipaU256),
+    Points { amount: UtoipaU256 },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -82,11 +91,11 @@ pub struct ProcessedCampaign {
     from: i32,
     to: i32,
     created_at: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     snapshotted_at: Option<i32>,
-    #[serde(flatten)]
     target: ProcessedCampaignTarget,
+    #[serde(skip_serializing_if = "Option::is_none")]
     specification: Option<SpecificationWithKpiMeasurement>,
-    #[serde(flatten)]
     distributables: ProcessedCampaignDistributables,
     #[serde(skip_serializing_if = "Option::is_none")]
     apr: Option<f64>,
@@ -420,7 +429,15 @@ pub fn process_campaign(
             .ok_or(ProcessCampaignError::NoResolvedPool(pool_address))?;
 
         (
-            ProcessedCampaignTarget::AmmPoolLiquidity(pool_address.into()),
+            ProcessedCampaignTarget {
+                // TODO: when implementing corss-chain campaigns this should come
+                // directly from the pool, it won't necessarily be the same as the
+                // campaign's chain id
+                chain_id: campaign.chain_id,
+                payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
+                    pool_address: pool_address.into(),
+                },
+            },
             resolved_amm_pool.usd_tvl,
         )
     } else if let Some(liquity_v2_debt_brand) = campaign.liquity_v2_debt_brand {
@@ -431,7 +448,15 @@ pub fn process_campaign(
             ))?;
 
         (
-            ProcessedCampaignTarget::LiquityV2Debt(liquity_v2_debt_brand),
+            ProcessedCampaignTarget {
+                // TODO: when implementing corss-chain campaigns this should come
+                // directly from the pool, it won't necessarily be the same as the
+                // campaign's chain id
+                chain_id: campaign.chain_id,
+                payload: ProcessedCampaignTargetPayload::LiquityV2Debt {
+                    liquity_v2_brand: liquity_v2_debt_brand,
+                },
+            },
             resolved_debt,
         )
     } else {
@@ -528,7 +553,9 @@ pub fn process_campaign(
                 snapshotted_at: campaign.snapshotted_at,
                 target,
                 specification: campaign.specification,
-                distributables: ProcessedCampaignDistributables::Rewards(processed_rewards),
+                distributables: ProcessedCampaignDistributables::Rewards {
+                    list: processed_rewards,
+                },
                 apr,
             })
         }
@@ -541,7 +568,9 @@ pub fn process_campaign(
             snapshotted_at: campaign.updated_at,
             target,
             specification: campaign.specification,
-            distributables: ProcessedCampaignDistributables::Points(UtoipaU256(SerdeU256(points))),
+            distributables: ProcessedCampaignDistributables::Points {
+                amount: UtoipaU256(SerdeU256(points)),
+            },
             apr: None,
         }),
     }
