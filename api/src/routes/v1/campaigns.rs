@@ -202,6 +202,7 @@ pub async fn get_campaigns(
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CampaignResponse {
+    resolved_tokens: HashMap<i32, HashMap<UtoipaAddress, Token>>,
     resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
     resolved_amm_pools: HashMap<i32, HashMap<UtoipaAddress, AmmPoolWithTvl>>,
     resolved_liquity_v2_debts: HashMap<i32, HashMap<String, LiquityBrandWithDebt>>,
@@ -259,6 +260,7 @@ pub async fn get_campaign(
     }
 
     Ok(warp::reply::json(&CampaignResponse {
+        resolved_tokens: response.resolved_tokens,
         resolved_priced_tokens: response.resolved_priced_tokens,
         resolved_amm_pools: response.resolved_amm_pools,
         resolved_liquity_v2_debts: response.resolved_liquity_v2_debts,
