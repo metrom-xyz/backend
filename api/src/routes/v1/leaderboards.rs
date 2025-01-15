@@ -108,7 +108,12 @@ pub async fn get_leaderboards(
                     .collect(),
             );
 
-            let resolved_tokens = call_context
+            tracing::info!(
+                "Resolve leaderboard tokens params: {:?}",
+                resolve_reward_tokens_params
+            );
+
+            let mut resolved_tokens = call_context
                 .resolver
                 .resolve_priced_tokens(resolve_reward_tokens_params)
                 .await
@@ -118,13 +123,18 @@ pub async fn get_leaderboards(
                         campaign_id,
                         GetLeaderboardError::Resolve(err),
                     )
-                })?
-                .remove(&chain_id)
-                .ok_or(ApiError::GetLeaderboard(
-                    chain_id,
-                    campaign_id,
-                    GetLeaderboardError::MissingResolvedTokens,
-                ))?;
+                })?;
+
+            tracing::info!("Resolved leaderboard tokens: {:?}", resolved_tokens);
+
+            let resolved_tokens =
+                resolved_tokens
+                    .remove(&chain_id)
+                    .ok_or(ApiError::GetLeaderboard(
+                        chain_id,
+                        campaign_id,
+                        GetLeaderboardError::MissingResolvedTokens,
+                    ))?;
 
             let mut ranks = Vec::with_capacity(5);
             for raw_rank in raw_ranks.into_iter() {
