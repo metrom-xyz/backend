@@ -1,7 +1,7 @@
-use std::{num::ParseFloatError, sync::Arc};
+use std::{collections::HashMap, num::ParseFloatError, sync::Arc};
 
 use alloy::primitives::{
-    map::{HashMap, HashSet},
+    map::HashSet,
     ruint::ToUintError,
     utils::{format_units, UnitsError},
     Address, B256, U256,
@@ -9,7 +9,9 @@ use alloy::primitives::{
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::{subgraphs::SerdeU256, types::specification::KpiGoal};
-use metrom_resolver_client::{AmmPoolWithTvl, PricedToken, ResolveError, ResolverClient};
+use metrom_resolver_client::{
+    AmmPoolWithTvl, PricedToken as ResolverPricedToken, ResolveError, ResolverClient,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::try_join;
@@ -22,8 +24,8 @@ use crate::{
     },
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
     types::{
-        AmmPoolWithTvlAndAddress, CallContext, LiquityBrandWithDebt, UtoipaAddress, UtoipaB256,
-        UtoipaU256,
+        AmmPoolWithTvlAndAddress, CallContext, LiquityBrandWithDebt, PricedToken, UtoipaAddress,
+        UtoipaB256, UtoipaU256,
     },
 };
 
@@ -48,13 +50,9 @@ pub struct GetCampaignsQuery {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedReward {
-    pub address: UtoipaAddress,
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
+    pub token: UtoipaAddress,
     pub amount: UtoipaU256,
     pub remaining: UtoipaU256,
-    pub usd_price: f64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -62,9 +60,9 @@ pub struct ProcessedReward {
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignTarget {
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity(AmmPoolWithTvlAndAddress),
+    AmmPoolLiquidity(UtoipaAddress),
     #[serde(rename_all = "camelCase")]
-    LiquityV2Debt(LiquityBrandWithDebt),
+    LiquityV2Debt(String),
 }
 
 #[derive(Serialize, ToSchema)]
@@ -92,6 +90,15 @@ pub struct ProcessedCampaign {
     distributables: ProcessedCampaignDistributables,
     #[serde(skip_serializing_if = "Option::is_none")]
     apr: Option<f64>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
+    resolved_amm_pools: HashMap<i32, HashMap<UtoipaAddress, AmmPoolWithTvlAndAddress>>,
+    resolved_liquity_v2_debts: HashMap<i32, HashMap<String, LiquityBrandWithDebt>>,
+    campaigns: Vec<ProcessedCampaign>,
 }
 
 /// Gets Metrom campaigns.
@@ -213,7 +220,7 @@ pub async fn get_campaign(
             warp::reject::custom(ApiError::GetCampaign(id, chain_id, GetCampaignError::ReadCampaign(err)))
         })?;
 
-    let campaign = process_campaigns(vec![campaign], call_context.resolver.clone())
+    let response = process_campaigns(vec![campaign], call_context.resolver.clone())
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetCampaign(
@@ -221,16 +228,17 @@ pub async fn get_campaign(
                 chain_id,
                 GetCampaignError::ProcessCampaigns(err),
             ))
-        })?
-        .into_iter()
-        .next()
-        .ok_or(warp::reject::custom(ApiError::GetCampaign(
+        })?;
+
+    if response.campaigns.is_empty() {
+        return Err(warp::reject::custom(ApiError::GetCampaign(
             id,
             chain_id,
             GetCampaignError::NoCampaign,
-        )))?;
+        )));
+    }
 
-    Ok(warp::reply::json(&campaign))
+    Ok(warp::reply::json(&response))
 }
 
 #[derive(Error, Debug)]
@@ -244,7 +252,7 @@ pub enum ProcessCampaignsError {
 pub async fn process_campaigns(
     campaigns: Vec<Campaign>,
     resolver: Arc<ResolverClient>,
-) -> Result<Vec<ProcessedCampaign>, ProcessCampaignsError> {
+) -> Result<Response, ProcessCampaignsError> {
     struct Accumulator {
         reward_token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
@@ -295,8 +303,8 @@ pub async fn process_campaigns(
     );
 
     let (
-        resolved_reward_tokens_by_chain,
-        resolved_pools_by_chain,
+        resolved_priced_tokens_by_chain,
+        resolved_amm_pools_by_chain,
         resolved_liquity_v2_debts_by_chain,
     ) = try_join!(
         resolver.resolve_priced_tokens(reward_token_addresses_by_chain),
@@ -311,10 +319,10 @@ pub async fn process_campaigns(
         processed_campaigns.push(
             process_campaign(
                 campaign,
-                resolved_reward_tokens_by_chain
+                resolved_priced_tokens_by_chain
                     .get(&chain_id)
                     .unwrap_or(&HashMap::new()),
-                resolved_pools_by_chain
+                resolved_amm_pools_by_chain
                     .get(&chain_id)
                     .unwrap_or(&HashMap::new()),
                 resolved_liquity_v2_debts_by_chain
@@ -325,7 +333,59 @@ pub async fn process_campaigns(
         );
     }
 
-    Ok(processed_campaigns)
+    Ok(Response {
+        resolved_priced_tokens: resolved_priced_tokens_by_chain
+            .into_iter()
+            .map(|(chain_id, tokens)| {
+                (
+                    chain_id,
+                    tokens
+                        .into_iter()
+                        .map(|(address, token)| {
+                            (
+                                UtoipaAddress(address),
+                                PricedToken {
+                                    decimals: token.decimals,
+                                    symbol: token.symbol,
+                                    name: token.name,
+                                    usd_price: token.usd_price,
+                                },
+                            )
+                        })
+                        .collect(),
+                )
+            })
+            .collect(),
+        resolved_amm_pools: resolved_amm_pools_by_chain
+            .into_iter()
+            .map(|(chain_id, amm_pools)| {
+                (
+                    chain_id,
+                    amm_pools
+                        .into_iter()
+                        .map(|(address, amm_pool)| {
+                            (UtoipaAddress(address), (address, amm_pool).into())
+                        })
+                        .collect(),
+                )
+            })
+            .collect(),
+        resolved_liquity_v2_debts: resolved_liquity_v2_debts_by_chain
+            .into_iter()
+            .map(|(chain_id, liquity_v2_debts)| {
+                (
+                    chain_id,
+                    liquity_v2_debts
+                        .into_iter()
+                        .map(|(brand, liquity_v2_debt)| {
+                            (brand.clone(), (brand, liquity_v2_debt).into())
+                        })
+                        .collect(),
+                )
+            })
+            .collect(),
+        campaigns: processed_campaigns,
+    })
 }
 
 #[derive(Error, Debug)]
@@ -350,16 +410,19 @@ pub enum ProcessCampaignError {
 
 pub fn process_campaign(
     campaign: Campaign,
-    resolved_reward_tokens: &HashMap<Address, PricedToken>,
+    resolved_reward_tokens: &HashMap<Address, ResolverPricedToken>,
     resolved_amm_pools: &HashMap<Address, AmmPoolWithTvl>,
     resolved_liquity_v2_debts: &HashMap<String, f64>,
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
-    let target = if let Some(pool_address) = campaign.pool_address {
+    let (target, usd_tvl) = if let Some(pool_address) = campaign.pool_address {
         let resolved_amm_pool = resolved_amm_pools
             .get(&pool_address)
             .ok_or(ProcessCampaignError::NoResolvedPool(pool_address))?;
 
-        ProcessedCampaignTarget::AmmPoolLiquidity((pool_address, resolved_amm_pool.clone()).into())
+        (
+            ProcessedCampaignTarget::AmmPoolLiquidity(pool_address.into()),
+            resolved_amm_pool.usd_tvl,
+        )
     } else if let Some(liquity_v2_debt_brand) = campaign.liquity_v2_debt_brand {
         let resolved_debt = *resolved_liquity_v2_debts
             .get(&liquity_v2_debt_brand)
@@ -367,7 +430,10 @@ pub fn process_campaign(
                 liquity_v2_debt_brand.clone(),
             ))?;
 
-        ProcessedCampaignTarget::LiquityV2Debt((liquity_v2_debt_brand, resolved_debt).into())
+        (
+            ProcessedCampaignTarget::LiquityV2Debt(liquity_v2_debt_brand),
+            resolved_debt,
+        )
     } else {
         return Err(ProcessCampaignError::NoTarget(campaign.id));
     };
@@ -409,20 +475,11 @@ pub fn process_campaign(
                 rewards_usd_value += humanized_amount * resolved_reward.usd_price;
 
                 processed_rewards.push(ProcessedReward {
-                    address: reward.address.into(),
-                    decimals: resolved_reward.decimals,
-                    symbol: resolved_reward.symbol.clone(),
-                    name: resolved_reward.name.clone(),
+                    token: reward.address.into(),
                     amount: reward.amount.into(),
                     remaining: (reward.amount * remaining_duration / full_duration).into(),
-                    usd_price: resolved_reward.usd_price,
                 });
             }
-
-            let usd_tvl = match &target {
-                ProcessedCampaignTarget::AmmPoolLiquidity(pool) => pool.usd_tvl,
-                ProcessedCampaignTarget::LiquityV2Debt(brand_and_debt) => brand_and_debt.usd_debt,
-            };
 
             if let Some(specification) = &campaign.specification {
                 if let Some(kpi) = &specification.kpi {

@@ -1,13 +1,23 @@
 use std::sync::Arc;
 
+use alloy::primitives::map::HashMap;
+use serde::Serialize;
+use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
 use crate::{
     routes::v1::error::ApiError,
-    types::{AmmPoolWithTvlAndAddress, CallContext},
+    types::{AmmPoolWithTvlAndAddress, CallContext, Token, UtoipaAddress},
 };
 
 use super::error::GetPoolsError;
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    resolved_tokens: HashMap<UtoipaAddress, Token>,
+    amm_pools: Vec<AmmPoolWithTvlAndAddress>,
+}
 
 /// Gets valid campaign target pools.
 ///
@@ -25,7 +35,7 @@ use super::error::GetPoolsError;
         (
             status = 200,
             description = "A full list of AMM pools on which a Metrom campaign can be created in the targeted chain for the targeted AMM.",
-            body = Vec<AmmPoolWithTvlAndAddress>
+            body = Response
         )
     )
 )]
@@ -56,14 +66,45 @@ pub async fn get_pools(
             ))
         })?;
 
-    let mut valid_pools: Vec<AmmPoolWithTvlAndAddress> = vec![];
-    for resolved_pool_with_address in pools.into_iter() {
-        if resolved_pool_with_address.1.usd_tvl >= minimum_usd_tvl {
-            valid_pools.push(resolved_pool_with_address.into())
+    let mut resolved_tokens: HashMap<UtoipaAddress, Token> = HashMap::new();
+    let mut amm_pools = Vec::with_capacity(pools.len());
+    for (address, pool) in pools.into_iter() {
+        if pool.usd_tvl < minimum_usd_tvl {
+            continue;
         }
+
+        amm_pools.push(AmmPoolWithTvlAndAddress {
+            address: address.into(),
+            dex: pool.dex,
+            amm: pool.amm,
+            tokens: pool
+                .tokens
+                .into_iter()
+                .map(|token| {
+                    resolved_tokens.insert(
+                        token.address.into(),
+                        Token {
+                            decimals: token.decimals,
+                            symbol: token.symbol.clone(),
+                            name: token.name,
+                        },
+                    );
+                    token.address.into()
+                })
+                .collect(),
+            usd_tvl: pool.usd_tvl,
+            fee: pool.fee,
+        });
     }
 
-    valid_pools.sort_by(|a, b| b.usd_tvl.partial_cmp(&a.usd_tvl).unwrap());
+    amm_pools.sort_by(
+        |a: &AmmPoolWithTvlAndAddress, b: &AmmPoolWithTvlAndAddress| {
+            b.usd_tvl.partial_cmp(&a.usd_tvl).unwrap()
+        },
+    );
 
-    Ok(warp::reply::json(&valid_pools))
+    Ok(warp::reply::json(&Response {
+        resolved_tokens,
+        amm_pools,
+    }))
 }
