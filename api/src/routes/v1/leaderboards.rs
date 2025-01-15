@@ -99,6 +99,13 @@ pub async fn get_leaderboards(
 
     let ranks = match raw_leaderboard.ranks {
         DbLeaderboardRanks::Rewards(raw_ranks) => {
+            if raw_ranks.is_empty() {
+                return Ok(warp::reply::json(&Response {
+                    updated_at: None,
+                    ranks: LeaderboardRanks::Rewards(vec![]),
+                }));
+            }
+
             let mut resolve_reward_tokens_params = HashMap::new();
             resolve_reward_tokens_params.insert(
                 chain_id,
@@ -169,17 +176,26 @@ pub async fn get_leaderboards(
 
             LeaderboardRanks::Rewards(ranks)
         }
-        DbLeaderboardRanks::Points(raw_ranks) => LeaderboardRanks::Points(
-            raw_ranks
-                .into_iter()
-                .map(|raw_rank| PointsRank {
-                    account: raw_rank.account.into(),
-                    weight: raw_rank.weight,
-                    position: raw_rank.position,
-                    distributed: raw_rank.distributed.into(),
-                })
-                .collect(),
-        ),
+        DbLeaderboardRanks::Points(raw_ranks) => {
+            if raw_ranks.is_empty() {
+                return Ok(warp::reply::json(&Response {
+                    updated_at: None,
+                    ranks: LeaderboardRanks::Rewards(vec![]),
+                }));
+            }
+
+            LeaderboardRanks::Points(
+                raw_ranks
+                    .into_iter()
+                    .map(|raw_rank| PointsRank {
+                        account: raw_rank.account.into(),
+                        weight: raw_rank.weight,
+                        position: raw_rank.position,
+                        distributed: raw_rank.distributed.into(),
+                    })
+                    .collect(),
+            )
+        }
     };
 
     Ok(warp::reply::json(&Response {
