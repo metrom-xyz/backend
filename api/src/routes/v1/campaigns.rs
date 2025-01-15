@@ -79,7 +79,7 @@ pub struct ProcessedCampaignTarget {
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignDistributables {
     #[serde(rename_all = "camelCase")]
-    Rewards { list: Vec<ProcessedReward> },
+    Tokens { list: Vec<ProcessedReward> },
     #[serde(rename_all = "camelCase")]
     Points { amount: UtoipaU256 },
 }
