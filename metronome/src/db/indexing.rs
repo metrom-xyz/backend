@@ -18,6 +18,7 @@ pub struct IndexedCampaign {
     pub created_at: NaiveDateTime,
 }
 
+#[derive(Debug)]
 pub struct IndexedAmmPool {
     pub address: Address,
     pub dex: String,
@@ -175,6 +176,8 @@ impl Db {
                 acc.campaigns.tos.push(bundle.campaign.to);
                 acc.campaigns.valids.push(bundle.campaign.valid);
                 acc.campaigns.created_ats.push(bundle.campaign.created_at);
+
+                tracing::info!("Indexed campaign's AMM pool is {:?}", bundle.amm_pool);
 
                 acc.amm_pools.campaign_ids.push(bundle.campaign.id);
                 acc.amm_pools.addresses.push(bundle.amm_pool.address.0);

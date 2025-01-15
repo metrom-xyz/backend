@@ -38,6 +38,8 @@ pub async fn validate(
         }
     };
 
+    tracing::info!("Validated campaign's dex is {dex} with AMM {amm}");
+
     let mut specification = None;
 
     if !indexed_campaign.specification.is_zero() {
