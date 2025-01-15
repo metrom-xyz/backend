@@ -12,7 +12,7 @@ use warp::{Rejection, Reply};
 use crate::{
     routes::v1::error::{ApiError, GetActivitiesError},
     subgraph::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
-    types::{CallContext, TokenWithAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
+    types::{CallContext, Token, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
 const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
@@ -37,7 +37,7 @@ pub struct Transaction {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimReward {
-    pub token: TokenWithAddress,
+    pub token: UtoipaAddress,
     pub amount: UtoipaU256,
     pub receiver: UtoipaAddress,
 }
@@ -59,6 +59,13 @@ pub struct Activity {
     pub payload: ActivitiesPayload,
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    pub resolved_tokens: HashMap<UtoipaAddress, Token>,
+    pub activities: Vec<Activity>,
+}
+
 /// Gets user activities.
 ///
 /// Given a chain id and an user address, gets all the user activities on Metrom in the
@@ -73,7 +80,11 @@ pub struct Activity {
         Query
     ),
     responses(
-        (status = 200, description = "A full list of activities the targeted user has performed on Metrom in the searched time interval.", body = Vec<Activity>)
+        (
+            status = 200,
+            description = "A full list of activities the targeted user has performed on Metrom in the searched time interval.",
+            body = Response
+        )
     ),
 )]
 pub async fn get_activities(
@@ -150,13 +161,19 @@ pub async fn get_activities(
         },
     );
 
-    let resolved_tokens = call_context
+    let resolved_tokens_by_chain = call_context
         .resolver
         .resolve_unpriced_tokens(token_addresses_by_chain)
         .await
         .map_err(|err| {
             ApiError::GetActivities(user, chain_id, GetActivitiesError::ResolveTokens(err))
-        })?;
+        })?
+        .remove(&chain_id)
+        .ok_or(ApiError::GetActivities(
+            user,
+            chain_id,
+            GetActivitiesError::NoResolvedTokens,
+        ))?;
 
     // sort activities by timestamp + log index desc
     // (this info is encoded in the activities's id)
@@ -171,23 +188,16 @@ pub async fn get_activities(
             },
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
-                    let resolved_token = resolved_tokens
-                        .get(&chain_id)
-                        .ok_or(ApiError::GetActivities(
+                    if !resolved_tokens_by_chain.contains_key(&claim_reward.token_address) {
+                        return Err(warp::reject::custom(ApiError::GetActivities(
                             user,
                             chain_id,
                             GetActivitiesError::NoUnpricedToken(claim_reward.token_address),
-                        ))?
-                        .get(&claim_reward.token_address)
-                        .ok_or(ApiError::GetActivities(
-                            user,
-                            chain_id,
-                            GetActivitiesError::NoUnpricedToken(claim_reward.token_address),
-                        ))?
-                        .clone();
+                        )));
+                    }
 
                     ActivitiesPayload::ClaimReward(ClaimReward {
-                        token: (claim_reward.token_address, resolved_token).into(),
+                        token: claim_reward.token_address.into(),
                         amount: claim_reward.amount.into(),
                         receiver: claim_reward.receiver.into(),
                     })
@@ -201,5 +211,20 @@ pub async fn get_activities(
         })
     }
 
-    Ok(warp::reply::json(&activities))
+    Ok(warp::reply::json(&Response {
+        resolved_tokens: resolved_tokens_by_chain
+            .into_iter()
+            .map(|(address, token)| {
+                (
+                    UtoipaAddress(address),
+                    Token {
+                        decimals: token.decimals,
+                        symbol: token.symbol,
+                        name: token.name,
+                    },
+                )
+            })
+            .collect(),
+        activities,
+    }))
 }

@@ -5,7 +5,7 @@ use metrom_commons::{
     subgraphs::{SerdeI256, SerdeU256},
     types::amm::Amm,
 };
-use metrom_resolver_client::{AmmPoolWithTvl, ResolverClient, Token};
+use metrom_resolver_client::{AmmPoolWithTvl as ResolverAmmPoolWithTvl, ResolverClient};
 use serde::{Deserialize, Serialize};
 use utoipa::{
     openapi::{schema::SchemaType, Object, RefOr, Schema, Type},
@@ -67,33 +67,10 @@ pub struct Config {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TokenWithAddress {
-    pub address: UtoipaAddress,
+pub struct Token {
     pub decimals: i32,
     pub symbol: String,
     pub name: String,
-}
-
-impl From<(Address, Token)> for TokenWithAddress {
-    fn from((address, token): (Address, Token)) -> Self {
-        TokenWithAddress {
-            address: address.into(),
-            decimals: token.decimals,
-            symbol: token.symbol,
-            name: token.name,
-        }
-    }
-}
-
-impl From<metrom_resolver_client::TokenWithAddress> for TokenWithAddress {
-    fn from(token: metrom_resolver_client::TokenWithAddress) -> Self {
-        Self {
-            address: token.address.into(),
-            decimals: token.decimals,
-            symbol: token.symbol,
-            name: token.name,
-        }
-    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -118,44 +95,52 @@ impl From<metrom_resolver_client::PricedToken> for PricedToken {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct PricedTokenWithAddress {
+pub struct AmmPoolWithTvlAndAddress {
     pub address: UtoipaAddress,
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-    pub usd_price: f64,
+    pub dex: String,
+    pub amm: Amm,
+    pub tokens: Vec<UtoipaAddress>,
+    pub usd_tvl: f64,
+    pub fee: Option<f64>,
 }
 
-impl From<(Address, metrom_resolver_client::PricedToken)> for PricedTokenWithAddress {
-    fn from((address, token): (Address, metrom_resolver_client::PricedToken)) -> Self {
-        PricedTokenWithAddress {
+impl From<(Address, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndAddress {
+    fn from((address, pool): (Address, ResolverAmmPoolWithTvl)) -> Self {
+        Self {
             address: address.into(),
-            decimals: token.decimals,
-            symbol: token.symbol,
-            name: token.name,
-            usd_price: token.usd_price,
+            dex: pool.dex,
+            amm: pool.amm,
+            tokens: pool
+                .tokens
+                .into_iter()
+                .map(|token| token.address.into())
+                .collect(),
+            usd_tvl: pool.usd_tvl,
+            fee: pool.fee,
         }
     }
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct AmmPoolWithTvlAndAddress {
-    pub address: UtoipaAddress,
+pub struct AmmPoolWithTvl {
     pub dex: String,
     pub amm: Amm,
-    pub tokens: Vec<TokenWithAddress>,
+    pub tokens: Vec<UtoipaAddress>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
 }
 
-impl From<(Address, AmmPoolWithTvl)> for AmmPoolWithTvlAndAddress {
-    fn from((address, pool): (Address, AmmPoolWithTvl)) -> Self {
+impl From<ResolverAmmPoolWithTvl> for AmmPoolWithTvl {
+    fn from(pool: ResolverAmmPoolWithTvl) -> Self {
         Self {
-            address: address.into(),
             dex: pool.dex,
             amm: pool.amm,
-            tokens: pool.tokens.into_iter().map(|token| token.into()).collect(),
+            tokens: pool
+                .tokens
+                .into_iter()
+                .map(|token| token.address.into())
+                .collect(),
             usd_tvl: pool.usd_tvl,
             fee: pool.fee,
         }

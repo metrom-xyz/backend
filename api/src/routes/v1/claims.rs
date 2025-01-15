@@ -14,7 +14,7 @@ use warp::{Rejection, Reply};
 use crate::{
     db::claims::Claim,
     routes::v1::error::{ApiError, GetClaimsError, GetReimbursementsError},
-    types::{CallContext, PricedTokenWithAddress, UtoipaAddress, UtoipaB256, UtoipaU256},
+    types::{CallContext, PricedToken, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
 #[derive(Deserialize, IntoParams)]
@@ -34,14 +34,21 @@ pub struct GetClaimsQuery {
 pub struct ProcessedClaim {
     pub chain_id: i32,
     pub campaign_id: UtoipaB256,
-    pub token: PricedTokenWithAddress,
+    pub token: UtoipaAddress,
     pub amount: UtoipaU256,
     pub proof: Vec<UtoipaB256>,
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimsResponse {
+    pub resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
+    pub claims: Vec<ProcessedClaim>,
+}
+
 /// Gets a list of available claims.
 ///
-/// Gets a list of available claims on campiagn rewards for a given user. It also supports additional filtering rules.
+/// Gets a list of available claims on campaign rewards for a given user. It also supports additional filtering rules.
 #[utoipa::path(
     get,
     path = "/claims/{user}",
@@ -50,7 +57,7 @@ pub struct ProcessedClaim {
         ("user" = String, Path, description = "The address of the user for which to fetch the claims."),
     ),
     responses(
-        (status = 200, description = "The list of claims for the given user, respecting the given filtering rules.", body = Vec<ProcessedClaim>)
+        (status = 200, description = "The list of claims for the given user, respecting the given filtering rules.", body = ClaimsResponse)
     )
 )]
 pub async fn get_claims(
@@ -80,6 +87,13 @@ pub async fn get_claims(
     ))
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReimbursementsResponse {
+    pub resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
+    pub reimbursements: Vec<ProcessedClaim>,
+}
+
 /// Gets a list of available reimbursements.
 ///
 /// Gets a list of available reimbursement of campaign rewards for a given user.
@@ -91,7 +105,7 @@ pub async fn get_claims(
         ("user" = String, Path, description = "The address of the user for which to fetch the reimbursements.")
     ),
     responses(
-        (status = 200, description = "The list of reimbursements for the given user.", body = Vec<ProcessedClaim>)
+        (status = 200, description = "The list of reimbursements for the given user.", body = ReimbursementsResponse)
     )
 )]
 pub async fn get_reimbursements(
@@ -134,16 +148,19 @@ pub async fn get_reimbursements(
             ))
         })?;
 
-    Ok(warp::reply::json(
-        &process_claims(reimbursements, call_context.resolver.clone())
-            .await
-            .map_err(|err| {
-                warp::reject::custom(ApiError::GetReimbursements(
-                    user,
-                    GetReimbursementsError::ProcessClaims(err),
-                ))
-            })?,
-    ))
+    let response = process_claims(reimbursements, call_context.resolver.clone())
+        .await
+        .map_err(|err| {
+            warp::reject::custom(ApiError::GetReimbursements(
+                user,
+                GetReimbursementsError::ProcessClaims(err),
+            ))
+        })?;
+
+    Ok(warp::reply::json(&ReimbursementsResponse {
+        resolved_priced_tokens: response.resolved_priced_tokens,
+        reimbursements: response.claims,
+    }))
 }
 
 #[derive(Error, Debug)]
@@ -159,7 +176,14 @@ pub enum ProcessClaimsError {
 async fn process_claims(
     claims: Vec<Claim>,
     resolver: Arc<ResolverClient>,
-) -> Result<Vec<ProcessedClaim>, ProcessClaimsError> {
+) -> Result<ClaimsResponse, ProcessClaimsError> {
+    if claims.is_empty() {
+        return Ok(ClaimsResponse {
+            resolved_priced_tokens: HashMap::new(),
+            claims: vec![],
+        });
+    }
+
     let reward_token_addresses_by_chain: HashMap<i32, HashSet<Address>> = claims.iter().fold(
         HashMap::new(),
         |mut acc: HashMap<i32, HashSet<Address>>, reimbursement| {
@@ -170,7 +194,7 @@ async fn process_claims(
         },
     );
 
-    let resolved_tokens_by_chain = resolver
+    let resolved_priced_tokens_by_chain = resolver
         .resolve_priced_tokens(reward_token_addresses_by_chain)
         .await
         .map_err(ProcessClaimsError::Resolve)?;
@@ -179,24 +203,49 @@ async fn process_claims(
     for claim in claims.into_iter() {
         let chain_id = claim.chain_id;
 
-        let resolved_token = resolved_tokens_by_chain
+        if !resolved_priced_tokens_by_chain
             .get(&chain_id)
             .ok_or(ProcessClaimsError::NoResolvedTokens(chain_id))?
-            .get(&claim.token_address)
-            .ok_or(ProcessClaimsError::NoResolvedToken(
+            .contains_key(&claim.token_address)
+        {
+            return Err(ProcessClaimsError::NoResolvedToken(
                 chain_id,
                 claim.token_address,
-            ))?
-            .clone();
+            ));
+        }
 
         processed_claims.push(ProcessedClaim {
             chain_id: claim.chain_id,
             campaign_id: claim.campaign_id.into(),
-            token: (claim.token_address, resolved_token).into(),
+            token: claim.token_address.into(),
             amount: claim.amount.into(),
             proof: claim.proof.into_iter().map(UtoipaB256).collect(),
         });
     }
 
-    Ok(processed_claims)
+    Ok(ClaimsResponse {
+        claims: processed_claims,
+        resolved_priced_tokens: resolved_priced_tokens_by_chain
+            .into_iter()
+            .map(|(chain_id, tokens)| {
+                (
+                    chain_id,
+                    tokens
+                        .into_iter()
+                        .map(|(address, token)| {
+                            (
+                                UtoipaAddress(address),
+                                PricedToken {
+                                    decimals: token.decimals,
+                                    symbol: token.symbol,
+                                    name: token.name,
+                                    usd_price: token.usd_price,
+                                },
+                            )
+                        })
+                        .collect(),
+                )
+            })
+            .collect(),
+    })
 }

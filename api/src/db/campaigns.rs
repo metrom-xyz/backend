@@ -38,11 +38,15 @@ pub struct KpiSpecificationWithMeasurement {
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SpecificationWithKpiMeasurement {
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub whitelist: Option<Vec<Address>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Vec<String>, max_items = 20, pattern = "^0x[a-fA-F0-9]{40}$")]
     pub blacklist: Option<Vec<Address>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub price_range: Option<PriceRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub kpi: Option<KpiSpecificationWithMeasurement>,
 }
 

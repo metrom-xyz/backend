@@ -7,7 +7,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::assignments::LeaderboardRanks as DbLeaderboardRanks,
-    types::{CallContext, UtoipaAddress, UtoipaB256, UtoipaU256},
+    types::{CallContext, PricedToken, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
 use super::error::{ApiError, GetLeaderboardError};
@@ -24,11 +24,7 @@ pub struct Query {
 #[serde(rename_all = "camelCase")]
 pub struct ReceivedReward {
     pub address: UtoipaAddress,
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
     pub amount: UtoipaU256,
-    pub usd_price: f64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -38,6 +34,7 @@ pub struct RewardsRank {
     pub position: i64,
     pub distributed: Vec<ReceivedReward>,
 }
+
 #[derive(Serialize, ToSchema)]
 pub struct PointsRank {
     pub account: UtoipaAddress,
@@ -47,19 +44,22 @@ pub struct PointsRank {
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(untagged)]
+#[serde(tag = "type")]
+#[serde(rename_all = "kebab-case")]
 pub enum LeaderboardRanks {
     #[serde(rename_all = "camelCase")]
-    Points(Vec<PointsRank>),
+    Points { ranks: Vec<PointsRank> },
     #[serde(rename_all = "camelCase")]
-    Rewards(Vec<RewardsRank>),
+    Rewards { ranks: Vec<RewardsRank> },
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Response {
+    pub resolved_priced_tokens: HashMap<UtoipaAddress, PricedToken>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i32>,
-    pub ranks: LeaderboardRanks,
+    pub leaderboard: LeaderboardRanks,
 }
 
 /// Gets a campaign rewards/points leaderboard.
@@ -99,12 +99,13 @@ pub async fn get_leaderboards(
 
     if raw_leaderboard.ranks.is_empty() {
         return Ok(warp::reply::json(&Response {
+            resolved_priced_tokens: HashMap::new(),
             updated_at: None,
-            ranks: LeaderboardRanks::Points(vec![]),
+            leaderboard: LeaderboardRanks::Points { ranks: vec![] },
         }));
     }
 
-    let ranks = match raw_leaderboard.ranks {
+    let (resolved_priced_tokens, leaderboard) = match raw_leaderboard.ranks {
         DbLeaderboardRanks::Rewards(raw_ranks) => {
             let mut resolve_reward_tokens_params = HashMap::new();
             resolve_reward_tokens_params.insert(
@@ -115,7 +116,7 @@ pub async fn get_leaderboards(
                     .collect(),
             );
 
-            let resolved_tokens = call_context
+            let resolved_priced_tokens = call_context
                 .resolver
                 .resolve_priced_tokens(resolve_reward_tokens_params)
                 .await
@@ -137,22 +138,17 @@ pub async fn get_leaderboards(
             for raw_rank in raw_ranks.into_iter() {
                 let mut distributions = Vec::with_capacity(5);
                 for (token_address, amount) in raw_rank.distributed.into_iter() {
-                    let resolved_token =
-                        resolved_tokens
-                            .get(&token_address)
-                            .ok_or(ApiError::GetLeaderboard(
-                                chain_id,
-                                campaign_id,
-                                GetLeaderboardError::MissingResolvedToken(token_address),
-                            ))?;
+                    if !resolved_priced_tokens.contains_key(&token_address) {
+                        return Err(ApiError::GetLeaderboard(
+                            chain_id,
+                            campaign_id,
+                            GetLeaderboardError::MissingResolvedToken(token_address),
+                        ))?;
+                    }
 
                     distributions.push(ReceivedReward {
                         address: token_address.into(),
-                        decimals: resolved_token.decimals,
-                        symbol: resolved_token.symbol.clone(),
-                        name: resolved_token.name.clone(),
                         amount: amount.into(),
-                        usd_price: resolved_token.usd_price,
                     });
                 }
 
@@ -164,25 +160,45 @@ pub async fn get_leaderboards(
                 });
             }
 
-            LeaderboardRanks::Rewards(ranks)
+            (
+                resolved_priced_tokens
+                    .into_iter()
+                    .map(|(address, token)| {
+                        (
+                            UtoipaAddress(address),
+                            PricedToken {
+                                decimals: token.decimals,
+                                symbol: token.symbol,
+                                name: token.name,
+                                usd_price: token.usd_price,
+                            },
+                        )
+                    })
+                    .collect(),
+                LeaderboardRanks::Rewards { ranks },
+            )
         }
-        DbLeaderboardRanks::Points(raw_ranks) => LeaderboardRanks::Points(
-            raw_ranks
-                .into_iter()
-                .map(|raw_rank| PointsRank {
-                    account: raw_rank.account.into(),
-                    weight: raw_rank.weight,
-                    position: raw_rank.position,
-                    distributed: raw_rank.distributed.into(),
-                })
-                .collect(),
+        DbLeaderboardRanks::Points(raw_ranks) => (
+            HashMap::new(),
+            LeaderboardRanks::Points {
+                ranks: raw_ranks
+                    .into_iter()
+                    .map(|raw_rank| PointsRank {
+                        account: raw_rank.account.into(),
+                        weight: raw_rank.weight,
+                        position: raw_rank.position,
+                        distributed: raw_rank.distributed.into(),
+                    })
+                    .collect(),
+            },
         ),
     };
 
     Ok(warp::reply::json(&Response {
+        resolved_priced_tokens,
         updated_at: raw_leaderboard
             .updated_at
             .map(|updated_at| updated_at.and_utc().timestamp() as i32),
-        ranks,
+        leaderboard,
     }))
 }

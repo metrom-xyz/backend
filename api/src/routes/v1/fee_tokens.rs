@@ -24,6 +24,12 @@ pub struct FeeToken {
     pub minimum_rate: UtoipaU256,
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    pub tokens: Vec<FeeToken>,
+}
+
 /// Gets valid fee tokens.
 ///
 /// Given a chain id, gets all the whitelisted fee tokens that can
@@ -37,7 +43,7 @@ pub struct FeeToken {
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
     ),
     responses(
-        (status = 200, description = "A list of whitelisted fee tokens on the target chain.", body = Vec<FeeToken>)
+        (status = 200, description = "A list of whitelisted fee tokens on the target chain.", body = Response)
     )
 )]
 pub async fn get_fee_tokens(
@@ -98,13 +104,12 @@ pub async fn get_fee_tokens(
 
     let mut fee_tokens = vec![];
     for (address, token) in resolved_tokens.into_iter() {
-        let minimum_rate =
-            fee_token_minimum_rates
-                .remove(&address)
-                .ok_or(warp::reject::custom(ApiError::GetFeeTokens(
-                    chain_id,
-                    GetFeeTokensError::NoMinimumRate(address),
-                )))?;
+        let minimum_rate = fee_token_minimum_rates
+            .remove(&address)
+            .ok_or(warp::reject::custom(ApiError::GetFeeTokens(
+                chain_id,
+                GetFeeTokensError::NoMinimumRate(address),
+            )))?;
 
         fee_tokens.push(FeeToken {
             address: address.into(),
@@ -116,5 +121,5 @@ pub async fn get_fee_tokens(
         });
     }
 
-    Ok(warp::reply::json(&fee_tokens))
+    Ok(warp::reply::json(&Response { tokens: fee_tokens }))
 }
