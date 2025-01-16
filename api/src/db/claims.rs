@@ -59,7 +59,7 @@ impl Db {
     ) -> Result<Vec<Claim>, GetClaimsError> {
         let mut query = "
             SELECT
-                cl.chain_id,    
+                cl.chain_id,
                 cl.campaign_id,
                 cl.token_address,
                 cl.amount
@@ -67,6 +67,8 @@ impl Db {
                 JOIN campaigns ca
                     ON cl.chain_id = ca.chain_id
                     AND cl.campaign_id = ca.id
+                LEFT JOIN amm_pools p ON p.chain_id = ca.chain_id
+                    AND p.campaign_id = ca.id
             WHERE cl.account = $1"
             .to_string();
 
@@ -79,12 +81,12 @@ impl Db {
 
         if let Some(dex) = dex {
             params.push((dex, Type::VARCHAR));
-            query.push_str(&format!(" AND ca.dex = ${}", params.len()));
+            query.push_str(&format!(" AND p.dex = ${}", params.len()));
         }
 
         if let Some(pool) = pool.as_ref() {
             params.push((&pool.0, Type::BYTEA));
-            query.push_str(&format!(" AND ca.pool_address = ${}", params.len()));
+            query.push_str(&format!(" AND p.address = ${}", params.len()));
         }
 
         let connection = self.0.get().await.map_err(GetClaimsError::Connect)?;
@@ -146,18 +148,12 @@ impl Db {
         connection: deadpool_postgres::Client,
         rows: Vec<Row>,
     ) -> Result<Vec<Claim>, BuildFullClaimsError> {
-        let ((chain_ids, campaign_ids), claims) = partial_claims_from_rows(rows)
-            .map_err(BuildFullClaimsError::DeserializeClaims)?
-            .into_iter()
-            .fold(
-                ((vec![], vec![]), vec![]),
-                |mut acc, ((chain_id, campaign_id), claims)| {
-                    acc.0 .0.push(chain_id);
-                    acc.0 .1.push(campaign_id);
-                    acc.1.extend(claims.into_iter());
-                    acc
-                },
-            );
+        let PartialClaimsBundle {
+            chain_ids,
+            campaign_ids,
+            claims,
+        } = partial_claims_bundle_from_rows(rows)
+            .map_err(BuildFullClaimsError::DeserializeClaims)?;
 
         let rows = connection
             .query_typed(
@@ -173,11 +169,17 @@ impl Db {
         let mut full_claims = vec![];
         for claim in claims.into_iter() {
             let merkle_tree = merkle_trees_by_chain_id_and_campaign_id
-                .get(&(claim.chain_id, claim.campaign_id))
+                .get(&claim.chain_id)
+                .ok_or(BuildFullClaimsError::NoMerkleTree(
+                    claim.chain_id,
+                    claim.campaign_id,
+                ))?
+                .get(&claim.campaign_id)
                 .ok_or(BuildFullClaimsError::NoMerkleTree(
                     claim.chain_id,
                     claim.campaign_id,
                 ))?;
+
             let proof = merkle_tree
                 .proof(&RewardAssignment {
                     account,
@@ -201,37 +203,50 @@ impl Db {
     }
 }
 
-pub fn partial_claims_from_rows(
-    rows: Vec<Row>,
-) -> Result<HashMap<(i32, B256), Vec<PartialClaim>>, tokio_postgres::Error> {
-    let mut claims: HashMap<(i32, B256), Vec<PartialClaim>> = HashMap::new();
-    for row in rows.into_iter() {
-        let chain_id = row.try_get("chain_id")?;
-        let campaign_id = row.try_get("campaign_id")?;
-
-        claims
-            .entry((chain_id, campaign_id))
-            .or_default()
-            .push(PartialClaim {
-                chain_id,
-                campaign_id,
-                token_address: Address(row.try_get("token_address")?),
-                amount: row.try_get("amount")?,
-            });
-    }
-
-    Ok(claims)
+struct PartialClaimsBundle {
+    pub chain_ids: Vec<i32>,
+    pub campaign_ids: Vec<B256>,
+    pub claims: Vec<PartialClaim>,
 }
 
-pub fn merkle_trees_from_rows(
+fn partial_claims_bundle_from_rows(
     rows: Vec<Row>,
-) -> Result<HashMap<(i32, B256), MerkleTree>, tokio_postgres::Error> {
-    let mut merkle_trees = HashMap::new();
+) -> Result<PartialClaimsBundle, tokio_postgres::Error> {
+    let mut bundle = PartialClaimsBundle {
+        chain_ids: vec![],
+        campaign_ids: vec![],
+        claims: vec![],
+    };
+
     for row in rows.into_iter() {
         let chain_id = row.try_get("chain_id")?;
         let campaign_id = row.try_get("campaign_id")?;
 
-        merkle_trees.insert((chain_id, campaign_id), row.try_get("leaves")?);
+        bundle.chain_ids.push(chain_id);
+        bundle.campaign_ids.push(campaign_id);
+        bundle.claims.push(PartialClaim {
+            chain_id,
+            campaign_id,
+            token_address: Address(row.try_get("token_address")?),
+            amount: row.try_get("amount")?,
+        });
+    }
+
+    Ok(bundle)
+}
+
+fn merkle_trees_from_rows(
+    rows: Vec<Row>,
+) -> Result<HashMap<i32, HashMap<B256, MerkleTree>>, tokio_postgres::Error> {
+    let mut merkle_trees: HashMap<i32, HashMap<B256, MerkleTree>> = HashMap::new();
+    for row in rows.into_iter() {
+        let chain_id = row.try_get("chain_id")?;
+        let campaign_id = row.try_get("campaign_id")?;
+
+        merkle_trees
+            .entry(chain_id)
+            .or_default()
+            .insert(campaign_id, row.try_get("leaves")?);
     }
 
     Ok(merkle_trees)

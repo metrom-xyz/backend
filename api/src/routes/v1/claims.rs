@@ -186,10 +186,10 @@ async fn process_claims(
 
     let reward_token_addresses_by_chain: HashMap<i32, HashSet<Address>> = claims.iter().fold(
         HashMap::new(),
-        |mut acc: HashMap<i32, HashSet<Address>>, reimbursement| {
-            acc.entry(reimbursement.chain_id)
+        |mut acc: HashMap<i32, HashSet<Address>>, claim| {
+            acc.entry(claim.chain_id)
                 .or_default()
-                .insert(reimbursement.token_address);
+                .insert(claim.token_address);
             acc
         },
     );
@@ -224,7 +224,6 @@ async fn process_claims(
     }
 
     Ok(ClaimsResponse {
-        claims: processed_claims,
         resolved_priced_tokens: resolved_priced_tokens_by_chain
             .into_iter()
             .map(|(chain_id, tokens)| {
@@ -247,5 +246,6 @@ async fn process_claims(
                 )
             })
             .collect(),
+        claims: processed_claims,
     })
 }

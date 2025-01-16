@@ -1,6 +1,9 @@
 use alloy::{
-    dyn_abi::DynSolValue,
     primitives::{keccak256, Address, Bytes, B256, U256},
+    sol_types::{
+        sol_data::{Address as SolAddress, Uint as SolUint},
+        SolType,
+    },
 };
 use postgres_types::{FromSql, ToSql};
 use serde::Serialize;
@@ -35,13 +38,12 @@ pub fn reward_assignments_to_leaves(reward_assignments: &[RewardAssignment]) -> 
 }
 
 fn hash_reward_assignment(reward_assignment: &RewardAssignment) -> B256 {
-    let encoded = DynSolValue::Tuple(vec![
-        DynSolValue::Address(reward_assignment.account),
-        DynSolValue::Address(reward_assignment.token_address),
-        DynSolValue::Uint(reward_assignment.amount, 256),
-    ])
-    .abi_encode();
-    keccak256(keccak256(encoded))
+    type Tuple = (SolAddress, SolAddress, SolUint<256>);
+    keccak256(keccak256(Tuple::abi_encode(&(
+        reward_assignment.account,
+        reward_assignment.token_address,
+        reward_assignment.amount,
+    ))))
 }
 
 fn parent_index(i: usize) -> usize {
@@ -132,7 +134,7 @@ impl MerkleTree {
         } else {
             let hashed_reward_assignment = hash_reward_assignment(reward_assignment);
             let nodes_amount = self.nodes_amount();
-            let leaves_amount = (nodes_amount + 1) / 2;
+            let leaves_amount = self.leaves_amount();
             for mut i in nodes_amount - 1 - leaves_amount..nodes_amount {
                 let hashed_leaf = *self.0.get(i).ok_or(GetMerkleProofError::GetAtIndex(i))?;
                 if hashed_leaf == hashed_reward_assignment {
