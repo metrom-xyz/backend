@@ -185,7 +185,13 @@ pub async fn get_campaigns(
     };
 
     if campaigns.is_empty() {
-        return Ok(warp::reply::json::<Vec<()>>(&vec![]));
+        return Ok(warp::reply::json(&CampaignsResponse {
+            resolved_tokens: HashMap::new(),
+            resolved_priced_tokens: HashMap::new(),
+            resolved_amm_pools: HashMap::new(),
+            resolved_liquity_v2_debts: HashMap::new(),
+            campaigns: vec![],
+        }));
     }
 
     Ok(warp::reply::json(
@@ -221,7 +227,7 @@ pub struct CampaignResponse {
         ("id" = String, Path, description = "The id of the campaign.")
     ),
     responses(
-        (status = 200, description = "The campaign that lives on the given chain and has the given id.", body = ProcessedCampaign)
+        (status = 200, description = "The campaign that lives on the given chain and has the given id.", body = CampaignResponse)
     )
 )]
 pub async fn get_campaign(

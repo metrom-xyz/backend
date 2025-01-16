@@ -68,7 +68,7 @@ pub async fn get_fee_tokens(
         })?;
 
     if fee_token_minimum_rates.is_empty() {
-        return Ok(warp::reply::json::<Vec<()>>(&vec![]));
+        return Ok(warp::reply::json(&Response { tokens: vec![] }));
     }
 
     let mut fee_token_minimum_rates =

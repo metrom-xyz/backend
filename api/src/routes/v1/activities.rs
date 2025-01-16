@@ -146,7 +146,10 @@ pub async fn get_activities(
         })?;
 
     if raw_activities.is_empty() {
-        return Ok(warp::reply::json::<Vec<()>>(&vec![]));
+        return Ok(warp::reply::json(&Response {
+            resolved_tokens: HashMap::new(),
+            activities: vec![],
+        }));
     }
 
     let token_addresses_by_chain = raw_activities.iter().fold(
@@ -161,19 +164,29 @@ pub async fn get_activities(
         },
     );
 
-    let resolved_tokens_by_chain = call_context
+    let mut resolved_tokens_by_chain = call_context
         .resolver
         .resolve_unpriced_tokens(token_addresses_by_chain)
         .await
         .map_err(|err| {
             ApiError::GetActivities(user, chain_id, GetActivitiesError::ResolveTokens(err))
-        })?
-        .remove(&chain_id)
-        .ok_or(ApiError::GetActivities(
-            user,
-            chain_id,
-            GetActivitiesError::NoResolvedTokens,
-        ))?;
+        })?;
+
+    if resolved_tokens_by_chain.is_empty() {
+        return Ok(warp::reply::json(&Response {
+            resolved_tokens: HashMap::new(),
+            activities: vec![],
+        }));
+    }
+
+    let resolved_tokens_in_chain =
+        resolved_tokens_by_chain
+            .remove(&chain_id)
+            .ok_or(ApiError::GetActivities(
+                user,
+                chain_id,
+                GetActivitiesError::NoResolvedTokens,
+            ))?;
 
     // sort activities by timestamp + log index desc
     // (this info is encoded in the activities's id)
@@ -188,7 +201,7 @@ pub async fn get_activities(
             },
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
-                    if !resolved_tokens_by_chain.contains_key(&claim_reward.token_address) {
+                    if !resolved_tokens_in_chain.contains_key(&claim_reward.token_address) {
                         return Err(warp::reject::custom(ApiError::GetActivities(
                             user,
                             chain_id,
@@ -212,7 +225,7 @@ pub async fn get_activities(
     }
 
     Ok(warp::reply::json(&Response {
-        resolved_tokens: resolved_tokens_by_chain
+        resolved_tokens: resolved_tokens_in_chain
             .into_iter()
             .map(|(address, token)| {
                 (

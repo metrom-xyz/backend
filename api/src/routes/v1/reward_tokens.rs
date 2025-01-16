@@ -43,7 +43,7 @@ pub struct Response {
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
     ),
     responses(
-        (status = 200, description = "A list of whitelisted reward tokens on the target chain.", body = Vec<RewardToken>)
+        (status = 200, description = "A list of whitelisted reward tokens on the target chain.", body = Response)
     )
 )]
 pub async fn get_reward_tokens(
@@ -68,7 +68,7 @@ pub async fn get_reward_tokens(
         })?;
 
     if reward_token_minimum_rates.is_empty() {
-        return Ok(warp::reply::json::<Vec<()>>(&vec![]));
+        return Ok(warp::reply::json(&Response { tokens: vec![] }));
     }
 
     let mut reward_token_minimum_rates =
