@@ -6,7 +6,7 @@ use tokio_postgres::types::Type;
 
 use super::{Db, ReadDbError};
 
-pub struct RewardsRank {
+pub struct TokensRank {
     pub account: Address,
     pub weight: f64,
     pub position: i64,
@@ -22,14 +22,14 @@ pub struct PointsRank {
 
 pub enum LeaderboardRanks {
     Points(Vec<PointsRank>),
-    Rewards(Vec<RewardsRank>),
+    Tokens(Vec<TokensRank>),
 }
 
 impl LeaderboardRanks {
     pub fn is_empty(&self) -> bool {
         match self {
             Self::Points(ranks) => ranks.is_empty(),
-            Self::Rewards(ranks) => ranks.is_empty(),
+            Self::Tokens(ranks) => ranks.is_empty(),
         }
     }
 }
@@ -83,7 +83,7 @@ impl Db {
         let points: Option<U256> = row.try_get("points").map_err(ReadDbError::Deserialize)?;
 
         let leaderboard = if points.is_none() {
-            // dealing with a rewards campaign
+            // dealing with a tokens campaign
 
             let rows = self
                 .0
@@ -140,7 +140,7 @@ impl Db {
                 .await
                 .map_err(ReadDbError::Fetch)?;
 
-            let mut reward_ranks: HashMap<Address, RewardsRank> = HashMap::new();
+            let mut token_ranks: HashMap<Address, TokensRank> = HashMap::new();
             for row in rows.into_iter() {
                 let account = Address(row.try_get("account").map_err(ReadDbError::Deserialize)?);
                 let token_address = Address(
@@ -151,9 +151,9 @@ impl Db {
                 let weight: f64 = row.try_get("weight").map_err(ReadDbError::Deserialize)?;
                 let position: i64 = row.try_get("rank").map_err(ReadDbError::Deserialize)?;
 
-                *reward_ranks
+                *token_ranks
                     .entry(account)
-                    .or_insert_with(|| RewardsRank {
+                    .or_insert_with(|| TokensRank {
                         account,
                         weight,
                         position,
@@ -166,7 +166,7 @@ impl Db {
 
             Leaderboard {
                 updated_at: snapshotted_at,
-                ranks: LeaderboardRanks::Rewards(reward_ranks.into_values().collect()),
+                ranks: LeaderboardRanks::Tokens(token_ranks.into_values().collect()),
             }
         } else {
             // dealing with a points campaign

@@ -28,7 +28,7 @@ pub struct ReceivedReward {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct RewardsRank {
+pub struct TokensRank {
     pub account: UtoipaAddress,
     pub weight: f64,
     pub position: i64,
@@ -50,7 +50,7 @@ pub enum LeaderboardRanks {
     #[serde(rename_all = "camelCase")]
     Points { ranks: Vec<PointsRank> },
     #[serde(rename_all = "camelCase")]
-    Rewards { ranks: Vec<RewardsRank> },
+    Tokens { ranks: Vec<TokensRank> },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -62,10 +62,10 @@ pub struct Response {
     pub leaderboard: LeaderboardRanks,
 }
 
-/// Gets a campaign rewards/points leaderboard.
+/// Gets a campaign tokens/points leaderboard.
 ///
 /// Given a chain id and an campaign id, gets the top 5 accounts with the most
-/// received rewards/points.
+/// received tokens/points.
 #[utoipa::path(
     get,
     path = "/leaderboards/{chainId}/{campaignId}",
@@ -76,7 +76,11 @@ pub struct Response {
         Query
     ),
     responses(
-        (status = 200, description = "The top 5 accounts that have received the most rewards, along with a breakdown for each reward.", body = Response)
+        (
+            status = 200,
+            description = "The top 5 accounts that have received the most tokens/points, along with a breakdown for each token (if the campaign distributes tokens).",
+            body = Response
+        )
     ),
 )]
 pub async fn get_leaderboards(
@@ -106,9 +110,9 @@ pub async fn get_leaderboards(
     }
 
     let (resolved_priced_tokens, leaderboard) = match raw_leaderboard.ranks {
-        DbLeaderboardRanks::Rewards(raw_ranks) => {
-            let mut resolve_reward_tokens_params = HashMap::new();
-            resolve_reward_tokens_params.insert(
+        DbLeaderboardRanks::Tokens(raw_ranks) => {
+            let mut resolve_tokens_params = HashMap::new();
+            resolve_tokens_params.insert(
                 chain_id,
                 raw_ranks
                     .iter()
@@ -118,7 +122,7 @@ pub async fn get_leaderboards(
 
             let resolved_priced_tokens = call_context
                 .resolver
-                .resolve_priced_tokens(resolve_reward_tokens_params)
+                .resolve_priced_tokens(resolve_tokens_params)
                 .await
                 .map_err(|err| {
                     ApiError::GetLeaderboard(
@@ -152,7 +156,7 @@ pub async fn get_leaderboards(
                     });
                 }
 
-                ranks.push(RewardsRank {
+                ranks.push(TokensRank {
                     account: raw_rank.account.into(),
                     weight: raw_rank.weight,
                     position: raw_rank.position,
@@ -175,7 +179,7 @@ pub async fn get_leaderboards(
                         )
                     })
                     .collect(),
-                LeaderboardRanks::Rewards { ranks },
+                LeaderboardRanks::Tokens { ranks },
             )
         }
         DbLeaderboardRanks::Points(raw_ranks) => (
