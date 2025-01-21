@@ -94,7 +94,10 @@ impl DistributablePosition<AmmPool> for ConcentratedPosition {
             let lower_bound = range_from.max(self.lower_tick);
             let upper_bound = range_to.min(self.upper_tick);
 
-            if lower_bound > upper_bound {
+            if self.upper_tick <= range_from
+                || self.lower_tick >= range_to
+                || lower_bound > upper_bound
+            {
                 U256::ZERO
             } else {
                 let intersecting_range: U256 =
@@ -204,7 +207,9 @@ impl ConcentratedLiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate> for ConcentratedLiquidityUpdatesProcessor {
+impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
+    for ConcentratedLiquidityUpdatesProcessor
+{
     fn process_update(
         &mut self,
         update: AmmPoolUpdate,
@@ -2536,6 +2541,83 @@ mod test {
                             account: second_owner,
                             token_address: reward_token,
                             amount: "3000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_non_overlapping_price_range() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    })
+                }),
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [
+                // this position is entirely below the range
+                AmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(-25i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(-10i32).unwrap()),
+                    direct: Some(false),
+                },
+                // this position is entirely above the range
+                AmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(125i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(150i32).unwrap()),
+                    direct: Some(false),
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: Address::ZERO,
+                            token_address: reward_token,
+                            amount: "10000000000000000000".parse().unwrap()
                         }
                     ]
                 },
