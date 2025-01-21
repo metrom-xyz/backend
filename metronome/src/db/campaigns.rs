@@ -31,6 +31,12 @@ pub struct AmmPool {
     pub tick: Option<I256>,
 }
 
+#[derive(Clone, Debug)]
+pub struct LiquityV2Debt {
+    pub brand: String,
+    pub collaterals: Vec<Address>,
+}
+
 #[derive(Debug)]
 pub struct Reward {
     pub token_address: Address,
@@ -46,7 +52,7 @@ pub enum ProcessableCampaignDistributables {
 #[derive(Debug)]
 pub enum ProcessableCampaignTarget {
     AmmPoolLiquidity(AmmPool),
-    LiquityV2Debt(String),
+    LiquityV2Debt(LiquityV2Debt),
     // LiquityV2Collateral(Address),
     // LiquityV2StabilityPoolDeposit(Address),
 }
@@ -289,6 +295,7 @@ impl Db {
                     p.address AS pool_address,
                     p.tick,
                     lvdtb.brand AS liquity_v2_debt_brand,
+                    lvdtb.collaterals AS liquity_v2_debt_collaterals,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -361,7 +368,17 @@ impl Db {
                                 .map_err(GetProcessableCampaignsError::Extract)?,
                         })
                     } else if let Some(liquity_v2_debt_brand) = liquity_v2_debt_brand {
-                        ProcessableCampaignTarget::LiquityV2Debt(liquity_v2_debt_brand)
+                        let raw_collaterals: Vec<FixedBytes<20>> = row
+                            .try_get("liquity_v2_debt_collaterals")
+                            .map_err(GetProcessableCampaignsError::Extract)?;
+
+                        ProcessableCampaignTarget::LiquityV2Debt(LiquityV2Debt {
+                            brand: liquity_v2_debt_brand,
+                            collaterals: raw_collaterals
+                                .into_iter()
+                                .map(|raw_collateral| Address(raw_collateral))
+                                .collect(),
+                        })
                     } else {
                         return Err(GetProcessableCampaignsError::NoGoal(id));
                     };
