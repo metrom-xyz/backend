@@ -31,7 +31,6 @@ pub struct PricingConfig {
 #[derive(Deserialize)]
 pub struct CachingConfig {
     pub pricing_cache_duration_seconds: u64,
-    pub liquity_v2_debts_cache_duration_seconds: u64,
 }
 
 #[derive(Deserialize)]

@@ -1,0 +1,1 @@
+ALTER TABLE liquity_v2_targeted_brands DROP COLUMN collaterals;
