@@ -94,19 +94,10 @@ impl DistributablePosition<AmmPool> for ConcentratedPosition {
             let lower_bound = range_from.max(self.lower_tick);
             let upper_bound = range_to.min(self.upper_tick);
 
-            tracing::info!(
-                "Position bounds: {} -> {}, range bounds: {} -> {}",
-                self.lower_tick,
-                self.upper_tick,
-                range_from,
-                range_to
-            );
-
             if self.upper_tick <= range_from
                 || self.lower_tick >= range_to
                 || lower_bound > upper_bound
             {
-                tracing::info!("Position owned by {} is not intersecting", self.owner);
                 U256::ZERO
             } else {
                 let intersecting_range: U256 =
