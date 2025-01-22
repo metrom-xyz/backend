@@ -363,7 +363,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                         brand,
                         collaterals: liquity_v2_debt_collaterals
                             .into_iter()
-                            .map(|collateral| Address(collateral))
+                            .map(Address)
                             .collect(),
                     })
                 } else {

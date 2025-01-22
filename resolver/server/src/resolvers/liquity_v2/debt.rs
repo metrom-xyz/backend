@@ -38,7 +38,7 @@ impl LiquityV2DebtResolver {
             if let Some(subgraph_client) = self
                 .liquity_v2_subgraph_clients
                 .iter()
-                .find(|client| &client.brand == &brand)
+                .find(|client| client.brand == brand)
             {
                 futures.push(subgraph_client.fetch_debt(collaterals.into_iter().collect()));
             }

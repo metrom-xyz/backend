@@ -374,10 +374,7 @@ impl Db {
 
                         ProcessableCampaignTarget::LiquityV2Debt(LiquityV2Debt {
                             brand: liquity_v2_debt_brand,
-                            collaterals: raw_collaterals
-                                .into_iter()
-                                .map(|raw_collateral| Address(raw_collateral))
-                                .collect(),
+                            collaterals: raw_collaterals.into_iter().map(Address).collect(),
                         })
                     } else {
                         return Err(GetProcessableCampaignsError::NoGoal(id));
