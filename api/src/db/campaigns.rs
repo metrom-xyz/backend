@@ -55,6 +55,16 @@ pub enum CampaignDistributables {
     Points(U256),
 }
 
+pub struct LiquityV2Debt {
+    pub brand: String,
+    pub collaterals: Vec<Address>,
+}
+
+pub enum CampaignTarget {
+    AmmPoolLiquidity(Address),
+    LiquityV2Debt(LiquityV2Debt),
+}
+
 pub struct Campaign {
     pub chain_id: i32,
     pub id: B256,
@@ -63,8 +73,7 @@ pub struct Campaign {
     pub created_at: i32,
     pub updated_at: Option<i32>,
     pub snapshotted_at: Option<i32>,
-    pub pool_address: Option<Address>,
-    pub liquity_v2_debt_brand: Option<String>,
+    pub target: CampaignTarget,
     pub distributables: CampaignDistributables,
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
@@ -111,6 +120,7 @@ impl Db {
                 EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                 p.address AS pool_address,
                 lvdtb.brand AS liquity_v2_debt_brand,
+                lvdtb.collaterals AS liquity_v2_debt_collaterals,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -199,6 +209,7 @@ impl Db {
                     EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                     p.address AS pool_address,
                     lvdtb.brand AS liquity_v2_debt_brand,
+                    lvdtb.collaterals AS liquity_v2_debt_collaterals,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -249,6 +260,7 @@ impl Db {
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                         p.address AS pool_address,
                         lvdtb.brand AS liquity_v2_debt_brand,
+                        lvdtb.collaterals AS liquity_v2_debt_collaterals,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -283,6 +295,8 @@ pub enum CampaignsFromRowsError {
     Extract(#[source] tokio_postgres::Error),
     #[error("No points nor rewards are attached to the campaign with id {0}")]
     NoDistributables(B256),
+    #[error("No target is attached to the campaign with id {0}")]
+    NoTarget(B256),
     #[error("Row with no reward returned for rewards campaign with id {0}")]
     NoReward(B256),
 }
@@ -334,6 +348,28 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                     .try_get("pool_address")
                     .map_err(CampaignsFromRowsError::Extract)?;
 
+                let liquity_v2_debt_brand: Option<String> = row
+                    .try_get("liquity_v2_debt_brand")
+                    .map_err(CampaignsFromRowsError::Extract)?;
+
+                let target = if let Some(address) = pool_address {
+                    CampaignTarget::AmmPoolLiquidity(Address(address))
+                } else if let Some(brand) = liquity_v2_debt_brand {
+                    let liquity_v2_debt_collaterals: Vec<FixedBytes<20>> = row
+                        .try_get("liquity_v2_debt_collaterals")
+                        .map_err(CampaignsFromRowsError::Extract)?;
+
+                    CampaignTarget::LiquityV2Debt(LiquityV2Debt {
+                        brand,
+                        collaterals: liquity_v2_debt_collaterals
+                            .into_iter()
+                            .map(|collateral| Address(collateral))
+                            .collect(),
+                    })
+                } else {
+                    return Err(CampaignsFromRowsError::NoTarget(id));
+                };
+
                 entry.insert(Campaign {
                     chain_id,
                     id,
@@ -350,10 +386,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                     snapshotted_at: row
                         .try_get("snapshotted_at")
                         .map_err(CampaignsFromRowsError::Extract)?,
-                    pool_address: pool_address.map(Address),
-                    liquity_v2_debt_brand: row
-                        .try_get("liquity_v2_debt_brand")
-                        .map_err(CampaignsFromRowsError::Extract)?,
+                    target,
                     distributables,
                     specification: specification.map(|specification| {
                         SpecificationWithKpiMeasurement {
