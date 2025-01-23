@@ -174,7 +174,7 @@ impl AmmPoolsResolver {
         let mut futures: FuturesUnordered<_> = self
             .amm_subgraph_clients
             .iter()
-            .filter(|client| client.dex == dex.clone())
+            .filter(|client| client.supports_get_all_pools_with_tvl && client.dex == dex.clone())
             .map(|client| {
                 client.fetch_full_priced_pools_containing_tokens(base_token_addresses.clone())
             })

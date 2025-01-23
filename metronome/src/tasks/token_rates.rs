@@ -132,9 +132,12 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> Result<(
         &mut current_rates_iter,
     )
     .map_err(UpdateError::ProcessUpdates)?;
-    let fee_token_updates =
-        process_updates(params.fee_tokens.clone(), &mut updated_prices, &mut current_rates_iter)
-            .map_err(UpdateError::ProcessUpdates)?;
+    let fee_token_updates = process_updates(
+        params.fee_tokens.clone(),
+        &mut updated_prices,
+        &mut current_rates_iter,
+    )
+    .map_err(UpdateError::ProcessUpdates)?;
 
     if reward_token_updates.is_empty() && fee_token_updates.is_empty() {
         tracing::info!("No reward or fee token rate updates available, skipping");

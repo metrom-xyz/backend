@@ -39,6 +39,7 @@ pub struct AmmConfig {
     pub amm: Amm,
     pub subgraph_url: String,
     pub fee_unit: Option<f64>,
+    pub supports_get_all_pools_with_tvl: bool,
 }
 
 #[derive(Deserialize)]
