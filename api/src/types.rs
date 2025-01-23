@@ -2,7 +2,7 @@ use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use alloy::primitives::{Address, B256, U256};
 use metrom_commons::{subgraphs::SerdeU256, types::amm::Amm};
-use metrom_resolver_client::{PoolWithTvl, ResolverClient, Token};
+use metrom_resolver_client::{PoolWithTvl as ResolverPoolWithTvl, ResolverClient, Token};
 use serde::{Deserialize, Serialize};
 use utoipa::{
     openapi::{schema::SchemaType, Object, RefOr, Schema, Type},
@@ -136,6 +136,28 @@ impl From<metrom_resolver_client::PoolToken> for PoolToken {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct PoolWithTvl {
+    pub dex: String,
+    pub amm: Amm,
+    pub tokens: Vec<PoolToken>,
+    pub usd_tvl: f64,
+    pub fee: Option<f64>,
+}
+
+impl From<metrom_resolver_client::PoolWithTvl> for PoolWithTvl {
+    fn from(pool: metrom_resolver_client::PoolWithTvl) -> Self {
+        Self {
+            dex: pool.dex,
+            amm: pool.amm,
+            tokens: pool.tokens.into_iter().map(|token| token.into()).collect(),
+            usd_tvl: pool.usd_tvl,
+            fee: pool.fee,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PoolWithTvlAndAddress {
     pub address: UtoipaAddress,
     pub dex: String,
@@ -145,8 +167,8 @@ pub struct PoolWithTvlAndAddress {
     pub fee: Option<f64>,
 }
 
-impl From<(Address, PoolWithTvl)> for PoolWithTvlAndAddress {
-    fn from((address, pool): (Address, PoolWithTvl)) -> Self {
+impl From<(Address, ResolverPoolWithTvl)> for PoolWithTvlAndAddress {
+    fn from((address, pool): (Address, ResolverPoolWithTvl)) -> Self {
         Self {
             address: address.into(),
             dex: pool.dex,
