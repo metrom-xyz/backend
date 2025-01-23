@@ -26,9 +26,14 @@ pub struct IndexedAmmPool {
     pub amm: Amm,
 }
 
+pub struct IndexedLiquityV2DebtCampaign {
+    pub brand: String,
+    pub collaterals: HashSet<Address>,
+}
+
 pub enum IndexedGoal {
     AmmPoolLiquidity(IndexedAmmPool),
-    LiquityV2Debt(String, HashSet<Address>),
+    LiquityV2Debt(IndexedLiquityV2DebtCampaign),
 }
 
 pub struct IndexedReward {
@@ -224,14 +229,17 @@ impl Db {
                             acc.amm_pools.dexes.push(pool.dex);
                             acc.amm_pools.amms.push(pool.amm);
                         }
-                        IndexedGoal::LiquityV2Debt(brand, collaterals) => {
+                        IndexedGoal::LiquityV2Debt(goal) => {
                             acc.liquity_v2_debt_targeted_brands
                                 .campaign_ids
                                 .push(bundle.campaign.id);
-                            acc.liquity_v2_debt_targeted_brands
-                                .collaterals
-                                .push(collaterals.into_iter().map(|address| address.0).collect());
-                            acc.liquity_v2_debt_targeted_brands.brands.push(brand);
+                            acc.liquity_v2_debt_targeted_brands.collaterals.push(
+                                goal.collaterals
+                                    .into_iter()
+                                    .map(|address| address.0)
+                                    .collect(),
+                            );
+                            acc.liquity_v2_debt_targeted_brands.brands.push(goal.brand);
                         }
                     }
                 }

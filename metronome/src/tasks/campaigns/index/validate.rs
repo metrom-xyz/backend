@@ -12,7 +12,9 @@ use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 
 use crate::{
-    db::indexing::{IndexedAmmPool, IndexedCampaign, IndexedGoal, IndexingBundle},
+    db::indexing::{
+        IndexedAmmPool, IndexedCampaign, IndexedGoal, IndexedLiquityV2DebtCampaign, IndexingBundle,
+    },
     s3::FetchSpecificationError,
     specification::{SpecificationExt, ValidateRawCampaignSpecificationError},
     subgraph::IndexedSubgraphCampaign,
@@ -64,7 +66,7 @@ pub async fn validate(
         }
         2 => {
             type LiquityV2Data = (SolString, SolArray<SolAddress>);
-            let (liquity_v2_brand, collaterals) = match LiquityV2Data::abi_decode(
+            let (brand, collaterals) = match LiquityV2Data::abi_decode(
                 &indexed_campaign.data.0,
                 true,
             ) {
@@ -82,14 +84,16 @@ pub async fn validate(
             let collaterals: HashSet<Address> = collaterals.into_iter().collect();
 
             match resolver
-                .resolve_liquity_v2_debt(chain_id, liquity_v2_brand.clone(), collaterals.clone())
+                .resolve_liquity_v2_debt(chain_id, brand.clone(), collaterals.clone())
                 .await
             {
-                Ok(_) => IndexedGoal::LiquityV2Debt(liquity_v2_brand, collaterals),
+                Ok(_) => {
+                    IndexedGoal::LiquityV2Debt(IndexedLiquityV2DebtCampaign { brand, collaterals })
+                }
                 Err(err) => {
                     tracing::error!(
                         "Unsupported Liquity v2 brand {} or collaterals {:?} specified for campaign with id {}, marking the campaign as invalid: {:?}",
-                        liquity_v2_brand,
+                        brand,
                         collaterals,
                         indexed_campaign.id,
                         err
