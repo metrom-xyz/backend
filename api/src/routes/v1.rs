@@ -15,6 +15,7 @@ pub mod reward_tokens;
 #[openapi(
     paths(
         pools::get_pools,
+        pools::get_pool,
         campaigns::get_campaigns,
         campaigns::get_campaign,
         reward_tokens::get_reward_tokens,
