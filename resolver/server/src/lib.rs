@@ -39,8 +39,6 @@ pub async fn start() {
     );
 
     let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_duration_seconds);
-    let liquity_v2_debts_cache_ttl =
-        Duration::from_secs(config.caching.liquity_v2_debts_cache_duration_seconds);
 
     let defillama_client = Arc::new(
         DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
@@ -135,17 +133,15 @@ pub async fn start() {
                     )
                 });
 
-        let liquity_v2_debts_resolver = LiquityV2DebtResolver::new(
-            chain_id,
-            liquity_v2_debts_cache_ttl,
-            liquity_v2_subgraph_clients,
-        )
-        .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize Liquity v2 debts resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
-        });
+        let liquity_v2_debts_resolver =
+            LiquityV2DebtResolver::new(chain_id, liquity_v2_subgraph_clients).unwrap_or_else(
+                |err| {
+                    panic!(
+                        "Could not initialize Liquity v2 debts resolver for chain with id {}: {:?}",
+                        chain_id, err
+                    )
+                },
+            );
 
         call_context.insert(
             chain_id,

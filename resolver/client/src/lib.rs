@@ -105,7 +105,7 @@ impl ResolverClient {
         query: Option<Q>,
     ) -> Result<O, ResolveError> {
         let mut filter = HashMap::new();
-        filter.insert(chain_id, vec![selector]);
+        filter.insert(chain_id, selector);
         self.resolve_multiple(resource, filter, query)
             .await?
             .remove(&chain_id)
@@ -142,7 +142,7 @@ impl ResolverClient {
         self.resolve_single::<_, HashMap<Address, Token>, _>(
             "tokens",
             chain_id,
-            token_address,
+            vec![token_address],
             None::<()>,
         )
         .await?
@@ -158,7 +158,7 @@ impl ResolverClient {
         self.resolve_single::<_, HashMap<Address, PricedToken>, _>(
             "tokens",
             chain_id,
-            token_address,
+            vec![token_address],
             Some(ResolveTokensQuery {
                 with_usd_prices: true,
             }),
@@ -198,7 +198,7 @@ impl ResolverClient {
         self.resolve_single::<_, HashMap<Address, AmmPool>, ()>(
             "amms/pools",
             chain_id,
-            pool_address,
+            vec![pool_address],
             None,
         )
         .await?
@@ -214,7 +214,7 @@ impl ResolverClient {
         self.resolve_single::<_, HashMap<Address, AmmPoolWithTvl>, ResolveAmmPoolsQuery>(
             "amms/pools",
             chain_id,
-            pool_address,
+            vec![pool_address],
             Some(ResolveAmmPoolsQuery {
                 with_usd_tvls: true,
             }),
@@ -237,10 +237,15 @@ impl ResolverClient {
         chain_id: i32,
         token_address: Address,
     ) -> Result<f64, ResolveError> {
-        self.resolve_single::<_, HashMap<Address, f64>, ()>("prices", chain_id, token_address, None)
-            .await?
-            .remove(&token_address)
-            .ok_or(ResolveError::Missing)
+        self.resolve_single::<_, HashMap<Address, f64>, ()>(
+            "prices",
+            chain_id,
+            vec![token_address],
+            None,
+        )
+        .await?
+        .remove(&token_address)
+        .ok_or(ResolveError::Missing)
     }
 
     pub async fn resolve_amm_pool_tvls(
@@ -259,7 +264,7 @@ impl ResolverClient {
         self.resolve_single::<_, HashMap<Address, f64>, ()>(
             "amms/tvls",
             chain_id,
-            pool_address,
+            vec![pool_address],
             None,
         )
         .await?
@@ -285,11 +290,38 @@ impl ResolverClient {
             .map_err(ResolveError::Deserialize)
     }
 
+    pub async fn resolve_liquity_v2_debt(
+        &self,
+        chain_id: i32,
+        brand: String,
+        collaterals: HashSet<Address>,
+    ) -> Result<f64, ResolveError> {
+        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
+        selector
+            .entry(chain_id)
+            .or_default()
+            .insert(brand.clone(), collaterals);
+
+        self.resolve_single::<_, HashMap<String, f64>, ()>(
+            "liquity-v2/debts",
+            chain_id,
+            selector,
+            None,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
     pub async fn resolve_liquity_v2_debts(
         &self,
-        brands_by_chain: HashMap<i32, HashSet<String>>,
+        brands_and_collaterals_by_chain: HashMap<i32, HashMap<String, Vec<Address>>>,
     ) -> Result<HashMap<i32, HashMap<String, f64>>, ResolveError> {
-        self.resolve_multiple("liquity-v2/debts", brands_by_chain, None::<()>)
-            .await
+        self.resolve_multiple(
+            "liquity-v2/debts",
+            brands_and_collaterals_by_chain,
+            None::<()>,
+        )
+        .await
     }
 }

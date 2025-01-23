@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::{collections::HashSet, fmt::Debug};
 
 use alloy::primitives::{Address, FixedBytes, B256, U256};
 use chrono::NaiveDateTime;
@@ -26,9 +26,14 @@ pub struct IndexedAmmPool {
     pub amm: Amm,
 }
 
+pub struct IndexedLiquityV2DebtCampaign {
+    pub brand: String,
+    pub collaterals: HashSet<Address>,
+}
+
 pub enum IndexedGoal {
     AmmPoolLiquidity(IndexedAmmPool),
-    LiquityV2Debt(String),
+    LiquityV2Debt(IndexedLiquityV2DebtCampaign),
 }
 
 pub struct IndexedReward {
@@ -83,6 +88,7 @@ struct InsertAmmPoolsParams {
 struct InsertLiquityV2DebtTargetedBrandsParams {
     pub campaign_ids: Vec<B256>,
     pub brands: Vec<String>,
+    pub collaterals: Vec<Vec<FixedBytes<20>>>,
 }
 
 struct InsertRewardsParams {
@@ -186,6 +192,7 @@ impl Db {
                 liquity_v2_debt_targeted_brands: InsertLiquityV2DebtTargetedBrandsParams {
                     campaign_ids: vec![],
                     brands: vec![],
+                    collaterals: vec![],
                 },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
@@ -222,11 +229,17 @@ impl Db {
                             acc.amm_pools.dexes.push(pool.dex);
                             acc.amm_pools.amms.push(pool.amm);
                         }
-                        IndexedGoal::LiquityV2Debt(brand) => {
+                        IndexedGoal::LiquityV2Debt(goal) => {
                             acc.liquity_v2_debt_targeted_brands
                                 .campaign_ids
                                 .push(bundle.campaign.id);
-                            acc.liquity_v2_debt_targeted_brands.brands.push(brand);
+                            acc.liquity_v2_debt_targeted_brands.collaterals.push(
+                                goal.collaterals
+                                    .into_iter()
+                                    .map(|address| address.0)
+                                    .collect(),
+                            );
+                            acc.liquity_v2_debt_targeted_brands.brands.push(goal.brand);
                         }
                     }
                 }
@@ -348,13 +361,14 @@ impl Db {
         {
             transaction
                 .execute(
-                    "INSERT INTO liquity_v2_debt_targeted_brands(chain_id, campaign_id, brand)
+                    "INSERT INTO liquity_v2_debt_targeted_brands(chain_id, campaign_id, brand, collaterals)
                     SELECT $1, campaign_id, brand
-                    FROM UNNEST($2::BYTEA[], $3::VARCHAR[]) AS t(campaign_id, brand)",
+                    FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[][]) AS t(campaign_id, brand, collaterals)",
                     &[
                         &chain_id,
                         &params.liquity_v2_debt_targeted_brands.campaign_ids,
                         &params.liquity_v2_debt_targeted_brands.brands,
+                        &params.liquity_v2_debt_targeted_brands.collaterals,
                     ],
                 )
                 .await

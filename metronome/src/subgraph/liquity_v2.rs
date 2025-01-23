@@ -1,4 +1,7 @@
-use alloy::primitives::{Address, Bytes, I256, U256};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{Address, Bytes, I256, U256},
+};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -14,7 +17,7 @@ use crate::{db::campaigns::LiquityV2DebtPosition, types::LiquityV2DebtUpdate};
 
 use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
-// initial campaign debt positions query struct
+// common query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
@@ -23,27 +26,6 @@ struct InitialCampaignPosition {
     owner: SerdeAddress,
     debt: SerdeU256,
 }
-
-#[derive(QueryVariables, Debug)]
-struct InitialCampaignPositionsVariables {
-    block: i32,
-    page_size: i32,
-    debt_gt: Option<SerdeU256>,
-    last_id: Option<SerdeBytes>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "liquity-v2-subgraph",
-    graphql_type = "Query",
-    variables = "InitialCampaignPositionsVariables"
-)]
-struct InitialCampaignPositionsQuery {
-    #[arguments(block: { number: $block }, first: $page_size, where: { id_gt: $last_id, debt_gt: $debt_gt })]
-    troves: Vec<InitialCampaignPosition>,
-}
-
-// debt updates in range query struct
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
@@ -61,6 +43,59 @@ struct DebtChangeEvent {
     trove: DebtChangeEventPosition,
 }
 
+// initial campaign debt positions (no collateral filter) query struct
+
+#[derive(QueryVariables, Debug)]
+struct InitialCampaignPositionsVariables {
+    block: i32,
+    page_size: i32,
+    debt_gt: Option<SerdeU256>,
+    last_id: Option<SerdeBytes>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "InitialCampaignPositionsVariables"
+)]
+struct InitialCampaignPositionsQuery {
+    #[arguments(
+        block: { number: $block },
+        first: $page_size,
+        where: { id_gt: $last_id, debt_gt: $debt_gt }
+    )]
+    troves: Vec<InitialCampaignPosition>,
+}
+
+// initial campaign debt positions by collateral query struct
+
+#[derive(QueryVariables, Debug)]
+struct InitialCampaignPositionsByCollateralVariables {
+    block: i32,
+    page_size: i32,
+    debt_gt: Option<SerdeU256>,
+    last_id: Option<SerdeBytes>,
+    collateral_in: Option<Vec<String>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "InitialCampaignPositionsByCollateralVariables"
+)]
+struct InitialCampaignPositionsByCollateralQuery {
+    #[arguments(
+        block: { number: $block },
+        first: $page_size,
+        where: { id_gt: $last_id, debt_gt: $debt_gt, collateral_in: $collateral_in }
+    )]
+    troves: Vec<InitialCampaignPosition>,
+}
+
+// debt updates in range (no collateral filter) query struct
+
 #[derive(QueryVariables, Debug)]
 struct DebtEventsInRangeVariables {
     from: Option<SerdeU256>,
@@ -77,6 +112,36 @@ struct DebtEventsInRangeVariables {
 )]
 struct DebtEventsInRangeQuery {
     #[arguments(first: $page_size, where: { id_gt: $last_id, timestamp_gt: $from, timestamp_lte: $to })]
+    debt_change_events: Vec<DebtChangeEvent>,
+}
+
+// debt updates in range (with collateral filter) query struct
+
+#[derive(QueryVariables, Debug)]
+struct DebtEventsInRangeByCollateralVariables {
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
+    page_size: i32,
+    last_id: Option<SerdeBytes>,
+    collateral_in: Option<Vec<String>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "DebtEventsInRangeByCollateralVariables"
+)]
+struct DebtEventsInRangeByCollateralQuery {
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_id,
+            trove_: { collateral_in: $collateral_in },
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
     debt_change_events: Vec<DebtChangeEvent>,
 }
 
@@ -122,24 +187,45 @@ impl LiquityV2SubgraphClient {
     pub async fn fetch_initial_campaign_debt_positions(
         &self,
         block_number: i64,
+        collaterals: Vec<Address>,
     ) -> Result<Vec<LiquityV2DebtPosition>, FetchInitialCampaignLiquityV2DebtPositionsError> {
         let mut last_id = Bytes::new();
 
+        let collateral_in: Vec<String> = collaterals
+            .into_iter()
+            .map(|collateral| collateral.encode_hex_with_prefix())
+            .collect();
+
         let mut positions = vec![];
         loop {
-            let initial_positions = self
-                .0
-                .query(InitialCampaignPositionsQuery::build(
-                    InitialCampaignPositionsVariables {
-                        block: block_number as i32,
-                        page_size: SUBGRAPH_PAGE_SIZE,
-                        last_id: Some(last_id.into()),
-                        debt_gt: Some(U256::ZERO.into()),
-                    },
-                ))
-                .await
-                .map_err(FetchInitialCampaignLiquityV2DebtPositionsError::Query)?
-                .troves;
+            let initial_positions = if collateral_in.is_empty() {
+                self.0
+                    .query(InitialCampaignPositionsQuery::build(
+                        InitialCampaignPositionsVariables {
+                            block: block_number as i32,
+                            page_size: SUBGRAPH_PAGE_SIZE,
+                            last_id: Some(last_id.into()),
+                            debt_gt: Some(U256::ZERO.into()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchInitialCampaignLiquityV2DebtPositionsError::Query)?
+                    .troves
+            } else {
+                self.0
+                    .query(InitialCampaignPositionsByCollateralQuery::build(
+                        InitialCampaignPositionsByCollateralVariables {
+                            block: block_number as i32,
+                            page_size: SUBGRAPH_PAGE_SIZE,
+                            last_id: Some(last_id.into()),
+                            debt_gt: Some(U256::ZERO.into()),
+                            collateral_in: Some(collateral_in.clone()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchInitialCampaignLiquityV2DebtPositionsError::Query)?
+                    .troves
+            };
 
             last_id = if initial_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
                 Bytes::new()
@@ -167,31 +253,49 @@ impl LiquityV2SubgraphClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        collaterals: Vec<Address>,
     ) -> Result<Vec<LiquityV2DebtUpdate>, FetchDebtUpdatesInRangeError> {
         if to <= from {
             return Err(FetchDebtUpdatesInRangeError::InvalidRange(to, from));
         }
 
-        let page_size = SUBGRAPH_PAGE_SIZE / 3;
-
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
+        let collateral_in: Vec<String> = collaterals
+            .into_iter()
+            .map(|collateral| collateral.encode_hex_with_prefix())
+            .collect();
 
         let mut last_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
-            let response = self
-                .0
-                .query(DebtEventsInRangeQuery::build(DebtEventsInRangeVariables {
-                    from,
-                    to,
-                    page_size,
-                    last_id: Some(last_id.clone().into()),
-                }))
-                .await
-                .map_err(FetchDebtUpdatesInRangeError::Query)?
-                .debt_change_events;
+            let response = if collateral_in.is_empty() {
+                self.0
+                    .query(DebtEventsInRangeQuery::build(DebtEventsInRangeVariables {
+                        from,
+                        to,
+                        page_size: SUBGRAPH_PAGE_SIZE,
+                        last_id: Some(last_id.clone().into()),
+                    }))
+                    .await
+                    .map_err(FetchDebtUpdatesInRangeError::Query)?
+                    .debt_change_events
+            } else {
+                self.0
+                    .query(DebtEventsInRangeByCollateralQuery::build(
+                        DebtEventsInRangeByCollateralVariables {
+                            from,
+                            to,
+                            page_size: SUBGRAPH_PAGE_SIZE,
+                            last_id: Some(last_id.clone().into()),
+                            collateral_in: Some(collateral_in.clone()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchDebtUpdatesInRangeError::Query)?
+                    .debt_change_events
+            };
 
             last_id = if response.len() < SUBGRAPH_PAGE_SIZE as usize {
                 Bytes::new()

@@ -1,5 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
+use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_resolver_commons::convert_map_keys_to_i32;
 use warp::{Rejection, Reply};
@@ -9,9 +10,10 @@ use crate::{
     types::CallContext,
 };
 
+// TODO: investigate how to add correct caching
 pub async fn resolve(
     call_context: Arc<CallContext>,
-    body: HashMap<String, Vec<String>>,
+    body: HashMap<String, HashMap<String, Vec<Address>>>,
 ) -> Result<impl Reply, Rejection> {
     let body = convert_map_keys_to_i32(body).map_err(|err| {
         tracing::error!("Could not convert body keys to i32: {:?}", err);
@@ -19,7 +21,7 @@ pub async fn resolve(
     })?;
 
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_id, brands) in body.into_iter() {
+    for (chain_id, brands_and_collaterals) in body.into_iter() {
         let chain_resolvers = &call_context
             .get(&chain_id)
             .ok_or(warp::reject::custom(ApiError::ResolveLiquityV2Debts(
@@ -31,7 +33,7 @@ pub async fn resolve(
             chain_resolvers
                 .liquity_v2s
                 .debts
-                .resolve(brands.into_iter().collect()),
+                .resolve(brands_and_collaterals),
         );
     }
 
