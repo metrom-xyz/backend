@@ -40,7 +40,7 @@ pub struct GetPoolsResponse {
         )
     )
 )]
-pub async fn get_pools(
+pub async fn get_amm_pools(
     call_context: Arc<CallContext>,
     chain_id: i32,
     dex: String,
@@ -110,7 +110,7 @@ pub struct GetPoolResponse {
         (status = 404, description = "The pool could not be resolved or wasn't valid.")
     )
 )]
-pub async fn get_pool(
+pub async fn get_amm_pool(
     call_context: Arc<CallContext>,
     chain_id: i32,
     address: Address,

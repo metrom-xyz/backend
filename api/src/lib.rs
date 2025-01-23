@@ -98,10 +98,10 @@ pub async fn start() {
 
     let get_amm_pools = v1_filter
         .clone()
-        .and(warp::path!("pools" / i32 / String))
+        .and(warp::path!("amm-pools" / i32 / String))
         .and_then(|call_context, chain_id, dex_slug: String| async move {
             if dex_slug.parse::<Address>().is_err() {
-                routes::v1::pools::get_pools(call_context, chain_id, dex_slug).await
+                routes::v1::amm_pools::get_amm_pools(call_context, chain_id, dex_slug).await
             } else {
                 Err(warp::reject())
             }
@@ -110,8 +110,8 @@ pub async fn start() {
 
     let get_amm_pool = v1_filter
         .clone()
-        .and(warp::path!("pools" / i32 / Address))
-        .and_then(routes::v1::pools::get_pool)
+        .and(warp::path!("amm-pools" / i32 / Address))
+        .and_then(routes::v1::amm_pools::get_amm_pool)
         .with(trace_route_success("/v1/amm-pools/{chainId}/{address}"));
 
     let get_campaigns = v1_filter

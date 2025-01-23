@@ -8,14 +8,14 @@ pub mod fee_tokens;
 pub mod initialized_ticks;
 pub mod kpi_measurements;
 pub mod leaderboards;
-pub mod pools;
+pub mod amm_pools;
 pub mod reward_tokens;
 
 #[derive(OpenApi)]
 #[openapi(
     paths(
-        pools::get_pools,
-        pools::get_pool,
+        amm_pools::get_amm_pools,
+        amm_pools::get_amm_pool,
         campaigns::get_campaigns,
         campaigns::get_campaign,
         reward_tokens::get_reward_tokens,
