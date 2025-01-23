@@ -99,8 +99,20 @@ pub async fn start() {
     let get_pools = v1_filter
         .clone()
         .and(warp::path!("pools" / i32 / String))
-        .and_then(routes::v1::pools::get_pools)
+        .and_then(|call_context, chain_id, dex_slug: String| async move {
+            if dex_slug.parse::<Address>().is_err() {
+                routes::v1::pools::get_pools(call_context, chain_id, dex_slug).await
+            } else {
+                Err(warp::reject())
+            }
+        })
         .with(trace_route_success("/v1/pools/{chainId}/{dex}"));
+
+    let get_pool = v1_filter
+        .clone()
+        .and(warp::path!("pools" / i32 / Address))
+        .and_then(routes::v1::pools::get_pool)
+        .with(trace_route_success("/v1/pools/{chainId}/{address}"));
 
     let get_campaigns = v1_filter
         .clone()
@@ -186,6 +198,7 @@ pub async fn start() {
             .or(get_campaigns)
             .or(get_campaign)
             .or(get_pools)
+            .or(get_pool)
             .or(get_reward_tokens)
             .or(get_fee_tokens)
             .or(get_activities)

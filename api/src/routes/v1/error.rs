@@ -114,6 +114,16 @@ pub enum GetPoolsError {
 }
 
 #[derive(Error, Debug)]
+pub enum GetPoolError {
+    #[error("Unsupported chain")]
+    UnsupportedChain,
+    #[error("Could not resolve pool with USD TVL")]
+    Resolve(#[source] ResolveError),
+    #[error("Could not extract single pool from processed vector")]
+    NoPool,
+}
+
+#[derive(Error, Debug)]
 pub enum GetKpiMeasurementsError {
     #[error("Invalid time range passed: to ({0}) is less than or equal to from ({1})")]
     InvalidTimeRange(i32, i32),
@@ -170,6 +180,8 @@ pub enum ApiError {
     GetReimbursements(Address, #[source] GetReimbursementsError),
     #[error("Could not get pools for dex {1} in chain with id {0}")]
     GetPools(i32, String, #[source] GetPoolsError),
+    #[error("Could not get pool with address {1} in chain with id {0}")]
+    GetPool(i32, Address, #[source] GetPoolError),
     #[error("Could not get reward tokens in chain with id {0}")]
     GetRewardTokens(i32, #[source] GetRewardTokensError),
     #[error("Could not get fee tokens in chain with id {0}")]

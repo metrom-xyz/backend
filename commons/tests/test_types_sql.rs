@@ -193,10 +193,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
                 upper_usd_target: 10000.0,
             },
         }),
-        price_range: Some(PriceRange {
-            from: 0,
-            to: 10,
-        }),
+        price_range: Some(PriceRange { from: 0, to: 10 }),
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
