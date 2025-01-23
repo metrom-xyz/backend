@@ -96,7 +96,7 @@ pub async fn start() {
 
     let v1_filter = global_filter.and(warp::get()).and(warp::path("v1"));
 
-    let get_pools = v1_filter
+    let get_amm_pools = v1_filter
         .clone()
         .and(warp::path!("pools" / i32 / String))
         .and_then(|call_context, chain_id, dex_slug: String| async move {
@@ -106,13 +106,13 @@ pub async fn start() {
                 Err(warp::reject())
             }
         })
-        .with(trace_route_success("/v1/pools/{chainId}/{dex}"));
+        .with(trace_route_success("/v1/amm-pools/{chainId}/{dex}"));
 
-    let get_pool = v1_filter
+    let get_amm_pool = v1_filter
         .clone()
         .and(warp::path!("pools" / i32 / Address))
         .and_then(routes::v1::pools::get_pool)
-        .with(trace_route_success("/v1/pools/{chainId}/{address}"));
+        .with(trace_route_success("/v1/amm-pools/{chainId}/{address}"));
 
     let get_campaigns = v1_filter
         .clone()
@@ -197,8 +197,8 @@ pub async fn start() {
             .or(get_swagger_ui)
             .or(get_campaigns)
             .or(get_campaign)
-            .or(get_pools)
-            .or(get_pool)
+            .or(get_amm_pools)
+            .or(get_amm_pool)
             .or(get_reward_tokens)
             .or(get_fee_tokens)
             .or(get_activities)

@@ -26,8 +26,8 @@ pub struct GetPoolsResponse {
 /// campaign can be created on in that chain and on that AMM.
 #[utoipa::path(
     get,
-    path = "/pools/{chainId}/{dex}",
-    tag = "Pools",
+    path = "/amm-pools/{chainId}/{dex}",
+    tag = "AMM pools",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
         ("dex" = String, Path, description = "The id of the targeted dex.")
@@ -95,8 +95,8 @@ pub struct GetPoolResponse {
 /// or is not valid.
 #[utoipa::path(
     get,
-    path = "/pools/{chainId}/{address}",
-    tag = "Pools",
+    path = "/amm-pools/{chainId}/{address}",
+    tag = "AMM pools",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
         ("address" = UtoipaAddress, Path, description = "The address of the targeted pool."),
