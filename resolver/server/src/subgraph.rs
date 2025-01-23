@@ -14,7 +14,6 @@ use metrom_commons::{
     subgraphs::{pools_amm_subgraph_schema as schema, SerdeAddress, SerdeU256},
     types::amm::Amm,
 };
-use metrom_resolver_commons::{Pool, PoolToken};
 use thiserror::Error;
 
 const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -73,6 +72,8 @@ pub enum AmmSubgraphClientError {
     ConvertTvl(#[source] ConvertTvlError),
     #[error("Could not convert subgraph priced pool")]
     ConvertPricedPool(#[source] ConvertSubgraphPricedPoolError),
+    #[error("This AMM does not support fetching all pools with TVL")]
+    Unsupported,
 }
 
 // shared query structs
@@ -91,33 +92,6 @@ pub struct SubgraphTokenData {
 pub struct FullSubgraphToken {
     pub data: SubgraphTokenData,
     pub tvl: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "pools-amm-subgraph", graphql_type = "Pool")]
-struct FullSubgraphPool {
-    id: SerdeAddress,
-    tokens: Vec<FullSubgraphToken>,
-    fee: SerdeU256,
-}
-
-// all pools query struct
-
-#[derive(QueryVariables, Debug)]
-struct AllPoolsQueryVariables {
-    page_size: Option<i32>,
-    last_id: Option<SerdeAddress>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "pools-amm-subgraph",
-    graphql_type = "Query",
-    variables = "AllPoolsQueryVariables"
-)]
-struct AllPoolsQuery {
-    #[arguments(first: $page_size, where: { id_gt: $last_id })]
-    pools: Vec<FullSubgraphPool>,
 }
 
 // pools by addresses query structs
@@ -266,6 +240,7 @@ pub struct AmmSubgraphClient {
     pub dex: String,
     pub amm: Amm,
     fee_unit: Option<f64>,
+    pub supports_get_all_pools_with_tvl: bool,
     client: SubgraphClient,
 }
 
@@ -274,72 +249,17 @@ impl AmmSubgraphClient {
         dex: String,
         amm: Amm,
         fee_unit: Option<f64>,
+        supports_get_all_pools_with_tvl: bool,
         endpoint: String,
     ) -> Result<Self, AmmSubgraphClientError> {
         Ok(Self {
             dex,
             amm,
             fee_unit,
+            supports_get_all_pools_with_tvl,
             client: SubgraphClient::new(endpoint, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)
                 .map_err(AmmSubgraphClientError::New)?,
         })
-    }
-
-    pub async fn fetch_all_pools(&self) -> Result<HashMap<Address, Pool>, AmmSubgraphClientError> {
-        let mut pools = HashMap::new();
-        let mut last_id = Address::ZERO;
-
-        loop {
-            let subgraph_pools = self
-                .client
-                .query(AllPoolsQuery::build(AllPoolsQueryVariables {
-                    page_size: Some(SUBGRAPH_PAGE_SIZE),
-                    last_id: Some(SerdeAddress(last_id)),
-                }))
-                .await
-                .map_err(AmmSubgraphClientError::Fetch)?
-                .pools;
-
-            last_id = if subgraph_pools.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Address::ZERO
-            } else {
-                subgraph_pools.last().unwrap().id.0
-            };
-
-            for pool in subgraph_pools.into_iter() {
-                let mut tokens = vec![];
-                for token in pool.tokens.into_iter() {
-                    tokens.push(PoolToken {
-                        address: token.data.id.0,
-                        decimals: token
-                            .data
-                            .decimals
-                            .0
-                            .try_into()
-                            .map_err(AmmSubgraphClientError::ConvertDecimals)?,
-                        name: token.data.name,
-                        symbol: token.data.symbol,
-                    });
-                }
-
-                pools.insert(
-                    pool.id.0,
-                    Pool {
-                        dex: self.dex.clone(),
-                        amm: self.amm,
-                        tokens,
-                        fee: convert_subgraph_fee(pool.fee, self.fee_unit)
-                            .map_err(AmmSubgraphClientError::ConvertFee)?,
-                    },
-                );
-            }
-
-            if last_id.is_zero() {
-                break;
-            }
-        }
-
-        Ok(pools)
     }
 
     pub async fn fetch_partially_resolved_pools_by_addresses(
@@ -495,6 +415,10 @@ impl AmmSubgraphClient {
         &self,
         addresses: Vec<Address>,
     ) -> Result<Vec<FullPricedPool>, AmmSubgraphClientError> {
+        if !self.supports_get_all_pools_with_tvl {
+            Err(AmmSubgraphClientError::Unsupported)?
+        }
+
         let mut full_priced_pools = vec![];
         let mut last_id = Address::ZERO;
 

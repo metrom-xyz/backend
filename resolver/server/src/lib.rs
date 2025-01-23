@@ -10,13 +10,8 @@ mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use db::WriteDbError;
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
-use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
-use metrom_resolver_commons::{Pool, Token};
-use subgraph::AmmSubgraphClientError;
-use thiserror::Error;
 use warp::Filter;
 
 use crate::{
@@ -54,7 +49,7 @@ pub async fn start() {
         for (dex, amm_configs) in chain_config.dexes.into_iter() {
             for amm_config in amm_configs.into_iter() {
                 amm_subgraph_clients.push(
-                    AmmSubgraphClient::new(dex.clone(), amm_config.amm, amm_config.fee_unit, amm_config.subgraph_url)
+                    AmmSubgraphClient::new(dex.clone(), amm_config.amm, amm_config.fee_unit, amm_config.supports_get_all_pools_with_tvl, amm_config.subgraph_url)
                     .unwrap_or_else(|err| {
                         panic!(
                             "Could not get AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
@@ -65,17 +60,6 @@ pub async fn start() {
             }
         }
         let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
-
-        let (precached_tokens, precached_pools) =
-            precache_tokens_and_pools(chain_id, amm_subgraph_clients.clone(), db.clone())
-                .await
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "Could not precache tokens and pools on chain with id {}: {:?}",
-                        chain_id, err
-                    )
-                });
-        tracing::info!("Precached {precached_tokens} tokens and {precached_pools} pools in chain with id {chain_id}");
 
         let token_resolver = TokensResolver::new(
             chain_id,
@@ -203,64 +187,4 @@ pub async fn start() {
     )
     .run((config.api.host, config.api.port))
     .await;
-}
-
-#[derive(Error, Debug)]
-pub enum PrecacheTokensAndPoolsError {
-    #[error("Could not fetch all pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] AmmSubgraphClientError),
-    #[error("Could not write precached tokens on chain with id {0} to the database")]
-    WriteTokens(i32, #[source] WriteDbError),
-    #[error("Could not write precached pools on chain with id {0} to the database")]
-    WritePools(i32, #[source] WriteDbError),
-}
-
-async fn precache_tokens_and_pools(
-    chain_id: i32,
-    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
-    db: Arc<Db>,
-) -> Result<(u64, u64), PrecacheTokensAndPoolsError> {
-    let mut futures: FuturesUnordered<_> = amm_subgraph_clients
-        .iter()
-        .map(|client| client.fetch_all_pools())
-        .collect();
-
-    let mut resolved_tokens = HashMap::new();
-    let mut resolved_pools = HashMap::new();
-    while let Some(result) = futures.next().await {
-        let pools = result.map_err(|err| PrecacheTokensAndPoolsError::Subgraph(chain_id, err))?;
-        for (address, pool) in pools.into_iter() {
-            for token in pool.tokens.iter() {
-                resolved_tokens.insert(
-                    token.address,
-                    Token {
-                        decimals: token.decimals,
-                        name: token.name.clone(),
-                        symbol: token.symbol.clone(),
-                    },
-                );
-            }
-
-            resolved_pools.insert(
-                address,
-                Pool {
-                    dex: pool.dex,
-                    amm: pool.amm,
-                    fee: pool.fee,
-                    tokens: pool.tokens,
-                },
-            );
-        }
-    }
-
-    let precached_tokens = db
-        .write_tokens(chain_id, resolved_tokens)
-        .await
-        .map_err(|err| PrecacheTokensAndPoolsError::WriteTokens(chain_id, err))?;
-    let precached_pools = db
-        .write_pools(chain_id, resolved_pools)
-        .await
-        .map_err(|err| PrecacheTokensAndPoolsError::WritePools(chain_id, err))?;
-
-    Ok((precached_tokens, precached_pools))
 }
