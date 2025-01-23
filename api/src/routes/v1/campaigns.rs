@@ -496,7 +496,7 @@ pub fn process_campaign(
 
             for token in resolved_amm_pool.tokens.iter() {
                 resolved_tokens.insert(
-                    token.address.into(),
+                    token.address,
                     ResolverToken {
                         decimals: token.decimals,
                         symbol: token.symbol.clone(),
