@@ -7,6 +7,7 @@ use crate::{
             pools::{ResolveAllAmmPoolsWithUsdTvlError, ResolveAmmPoolsError},
             tvls::ResolveAmmPoolTvlsError,
         },
+        liquity_v2::collaterals::ResolveLiquityV2CollateralsError,
         prices::ResolvePricesError,
         tokens::ResolveTokensError,
     },
@@ -70,6 +71,14 @@ pub enum PostResolveLiquityV2DebtsError {
 }
 
 #[derive(Error, Debug)]
+pub enum PostResolveLiquityV2CollateralsError {
+    #[error("Chain with id {0} is not supported")]
+    UnsupportedChain(i32),
+    #[error("Could not resolve AMM pool TVLs")]
+    Resolve(#[source] ResolveLiquityV2CollateralsError),
+}
+
+#[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not resolve tokens")]
@@ -84,6 +93,8 @@ pub enum ApiError {
     GetAllPoolsWithTvls(#[source] GetAllPoolsWithTvlsError),
     #[error("Could not resolve Liquity v2 debts")]
     ResolveLiquityV2Debts(#[source] PostResolveLiquityV2DebtsError),
+    #[error("Could not resolve Liquity v2 debts")]
+    ResolveLiquityV2Collaterals(#[source] PostResolveLiquityV2CollateralsError),
 }
 
 impl Reject for ApiError {}

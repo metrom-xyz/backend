@@ -163,6 +163,15 @@ impl From<(String, f64)> for LiquityBrandWithDebt {
     }
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiquityV2CollateralWithAddress {
+    pub address: UtoipaAddress,
+    pub tvl: UtoipaU256,
+    pub usd_tvl: f64,
+    pub debt: f64,
+}
+
 #[derive(Serialize)]
 pub struct UtoipaB256(pub B256);
 

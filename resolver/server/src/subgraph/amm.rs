@@ -1,12 +1,8 @@
-use std::{collections::HashMap, num::ParseFloatError};
+use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{
-        ruint::FromUintError,
-        utils::{format_units, UnitsError},
-        Address, U256,
-    },
+    primitives::{ruint::FromUintError, Address},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -16,7 +12,7 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
+use super::{convert_tvl, ConvertTvlError, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 #[derive(Debug)]
 pub struct PartiallyResolvedAmmPool {
@@ -530,18 +526,4 @@ fn convert_subgraph_priced_pool(
         address: subgraph_priced_pool.id.0,
         tokens,
     })
-}
-
-#[derive(Error, Debug)]
-pub enum ConvertTvlError {
-    #[error("Could not format TVL")]
-    Format(#[source] UnitsError),
-    #[error("Could not parse TVL")]
-    Parse(#[source] ParseFloatError),
-}
-
-fn convert_tvl(decimals: i32, tvl: U256) -> Result<f64, ConvertTvlError> {
-    let tvl = format_units(tvl, decimals as u8).map_err(ConvertTvlError::Format)?;
-    let tvl: f64 = tvl.parse().map_err(ConvertTvlError::Parse)?;
-    Ok(tvl)
 }

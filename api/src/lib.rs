@@ -186,6 +186,12 @@ pub async fn start() {
             "/v1/liquidity-density-breakdowns/{chainId}/{poolAddress}",
         ));
 
+    let get_liquity_v2_collaterals = v1_filter
+        .clone()
+        .and(warp::path!("liquity-v2" / i32 / String))
+        .and_then(routes::v1::liquity_v2::get_collaterals)
+        .with(trace_route_success("/v1/liquity-v2/{chainId}/{brand}"));
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -207,6 +213,7 @@ pub async fn start() {
             .or(get_kpi_measurements)
             .or(get_leaderboards)
             .or(get_initialized_ticks)
+            .or(get_liquity_v2_collaterals)
             .recover(handle_rejection)
             .with(cors),
     )

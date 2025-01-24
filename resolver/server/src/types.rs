@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::resolvers::{
     amms::{pools::AmmPoolsResolver, tvls::AmmPoolTvlsResolver},
-    liquity_v2::debt::LiquityV2DebtResolver,
+    liquity_v2::{collaterals::LiquityV2CollateralsResolver, debt::LiquityV2DebtResolver},
     prices::PricesResolver,
     tokens::TokensResolver,
 };
@@ -31,6 +31,7 @@ pub struct PricingConfig {
 #[derive(Deserialize)]
 pub struct CachingConfig {
     pub pricing_cache_duration_seconds: u64,
+    pub liquity_v2_collaterals_cache_duration_seconds: u64,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +67,7 @@ pub struct AmmResolvers {
 
 pub struct LiquityV2Resolvers {
     pub debts: LiquityV2DebtResolver,
+    pub collaterals: LiquityV2CollateralsResolver,
 }
 
 pub struct Resolvers {
