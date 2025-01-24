@@ -12,7 +12,9 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
 use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
-use resolvers::liquity_v2::debt::LiquityV2DebtResolver;
+use resolvers::liquity_v2::{
+    collaterals::LiquityV2CollateralsResolver, debt::LiquityV2DebtResolver,
+};
 use warp::Filter;
 
 use crate::{
@@ -39,6 +41,8 @@ pub async fn start() {
     );
 
     let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_duration_seconds);
+    let liquity_v2_collaterals_cache_ttl =
+        Duration::from_secs(config.caching.liquity_v2_collaterals_cache_duration_seconds);
 
     let defillama_client = Arc::new(
         DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
@@ -134,14 +138,25 @@ pub async fn start() {
                 });
 
         let liquity_v2_debts_resolver =
-            LiquityV2DebtResolver::new(chain_id, liquity_v2_subgraph_clients).unwrap_or_else(
-                |err| {
+            LiquityV2DebtResolver::new(chain_id, liquity_v2_subgraph_clients.clone())
+                .unwrap_or_else(|err| {
                     panic!(
                         "Could not initialize Liquity v2 debts resolver for chain with id {}: {:?}",
                         chain_id, err
                     )
-                },
-            );
+                });
+
+        let liquity_v2_collaterals_resolver = LiquityV2CollateralsResolver::new(
+            chain_id,
+            liquity_v2_collaterals_cache_ttl,
+            liquity_v2_subgraph_clients,
+        )
+        .unwrap_or_else(|err| {
+            panic!(
+                "Could not initialize Liquity v2 collaterals resolver for chain with id {}: {:?}",
+                chain_id, err
+            )
+        });
 
         call_context.insert(
             chain_id,
@@ -155,6 +170,7 @@ pub async fn start() {
                     },
                     liquity_v2s: LiquityV2Resolvers {
                         debts: liquity_v2_debts_resolver,
+                        collaterals: liquity_v2_collaterals_resolver,
                     },
                 },
             },
@@ -228,6 +244,15 @@ pub async fn start() {
         .and_then(routes::liquity_v2::debts::resolve)
         .with(trace_route_success("/v1/resolvers/liquity-v2/debts"));
 
+    let liquity_v2_collaterals_resolver = v1_liquity_v2_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("collaterals"))
+        .and(warp::body::json())
+        .and_then(routes::liquity_v2::collaterals::resolve)
+        .with(trace_route_success("/v1/resolvers/liquity-v2/collaterals"));
+
     warp::serve(
         tokens_resolver
             .or(prices_resolver)
@@ -235,6 +260,7 @@ pub async fn start() {
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
             .or(liquity_v2_debts_resolver)
+            .or(liquity_v2_collaterals_resolver)
             .recover(handle_rejection),
     )
     .run((config.api.host, config.api.port))

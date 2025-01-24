@@ -7,7 +7,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
 
 // reexport this stuff
-pub use metrom_resolver_commons::{AmmPool, Token, TokenWithAddress};
+pub use metrom_resolver_commons::{AmmPool, LiquityV2Collateral, Token, TokenWithAddress};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -320,6 +320,20 @@ impl ResolverClient {
         self.resolve_multiple(
             "liquity-v2/debts",
             brands_and_collaterals_by_chain,
+            None::<()>,
+        )
+        .await
+    }
+
+    pub async fn resolve_liquity_v2_collaterals(
+        &self,
+        chain_id: i32,
+        brands: HashSet<String>,
+    ) -> Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>, ResolveError> {
+        self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
+            "liquity-v2/collaterals",
+            chain_id,
+            brands,
             None::<()>,
         )
         .await

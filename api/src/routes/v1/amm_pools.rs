@@ -26,8 +26,8 @@ pub struct GetPoolsResponse {
 /// campaign can be created on in that chain and on that AMM.
 #[utoipa::path(
     get,
-    path = "/pools/{chainId}/{dex}",
-    tag = "Pools",
+    path = "/amm-pools/{chainId}/{dex}",
+    tag = "AMM pools",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
         ("dex" = String, Path, description = "The id of the targeted dex.")
@@ -40,7 +40,7 @@ pub struct GetPoolsResponse {
         )
     )
 )]
-pub async fn get_pools(
+pub async fn get_amm_pools(
     call_context: Arc<CallContext>,
     chain_id: i32,
     dex: String,
@@ -95,8 +95,8 @@ pub struct GetPoolResponse {
 /// or is not valid.
 #[utoipa::path(
     get,
-    path = "/pools/{chainId}/{address}",
-    tag = "Pools",
+    path = "/amm-pools/{chainId}/{address}",
+    tag = "AMM pools",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
         ("address" = UtoipaAddress, Path, description = "The address of the targeted pool."),
@@ -110,7 +110,7 @@ pub struct GetPoolResponse {
         (status = 404, description = "The pool could not be resolved or wasn't valid.")
     )
 )]
-pub async fn get_pool(
+pub async fn get_amm_pool(
     call_context: Arc<CallContext>,
     chain_id: i32,
     address: Address,

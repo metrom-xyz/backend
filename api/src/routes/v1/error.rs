@@ -166,6 +166,14 @@ pub enum GetLiquidityDensityBreakdownsError {
 }
 
 #[derive(Error, Debug)]
+pub enum GetLiquityV2CollateralsError {
+    #[error("Could not resolve collaterals")]
+    Resolve(#[source] ResolveError),
+    #[error("Missing resolved collaterals")]
+    MissingResolvedCollaterals,
+}
+
+#[derive(Error, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum ApiError {
     #[error("Could not get activity for address {0} on chain id {1}")]
@@ -194,6 +202,8 @@ pub enum ApiError {
         "Could not get liquidity density breakdown in chain with id {0} for dex {1} and pool {2}"
     )]
     GetLiquidityDensityBreakdowns(i32, Address, #[source] GetLiquidityDensityBreakdownsError),
+    #[error("Could not get Liquity v2 collaterals in chain with id {0} for brand {1}")]
+    GetLiquityV2Collaterals(i32, String, #[source] GetLiquityV2CollateralsError),
 }
 
 impl Reject for ApiError {}

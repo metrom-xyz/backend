@@ -1,7 +1,7 @@
 use std::{collections::HashMap, num::ParseIntError};
 
 use alloy::primitives::Address;
-use metrom_commons::types::amm::Amm;
+use metrom_commons::{subgraphs::SerdeU256, types::amm::Amm};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -38,6 +38,17 @@ pub struct AmmPoolWithTvl {
     pub tokens: Vec<TokenWithAddress>,
     pub fee: Option<f64>,
     pub usd_tvl: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct LiquityV2Collateral {
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub tvl: SerdeU256,
+    pub usd_tvl: f64,
+    pub debt: f64,
 }
 
 pub fn convert_map_keys_to_i32<T>(
