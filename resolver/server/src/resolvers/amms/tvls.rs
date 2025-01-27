@@ -11,14 +11,17 @@ use moka::future::Cache;
 use thiserror::Error;
 
 use crate::{
-    resolvers::prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
-    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError},
+    resolvers::{
+        prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
+        utils::resolve_priceable_pools_tvl,
+    },
+    subgraph::amms::AmmSubgraphClient,
 };
 
 #[derive(Error, Debug)]
 pub enum ResolveAmmPoolTvlsError {
     #[error("Could not fetch priced AMM pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] AmmSubgraphClientError),
+    Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("Could not resolve token prices on chain with id {0}")]
     ResolvePrices(i32, #[source] ResolveBaseTokenUsdPricesError),
 }
@@ -26,14 +29,16 @@ pub enum ResolveAmmPoolTvlsError {
 pub struct AmmPoolTvlsResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
-    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    minimum_base_token_usd_liquidity: f64,
 }
 
 impl AmmPoolTvlsResolver {
     pub fn new(
         chain_id: i32,
         cache_ttl: Duration,
-        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+        minimum_base_token_usd_liquidity: f64,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
             chain_id,
@@ -42,6 +47,7 @@ impl AmmPoolTvlsResolver {
                 .time_to_live(cache_ttl)
                 .build(),
             amm_subgraph_clients,
+            minimum_base_token_usd_liquidity,
         })
     }
 
@@ -72,12 +78,12 @@ impl AmmPoolTvlsResolver {
         let mut futures: FuturesUnordered<_> = self
             .amm_subgraph_clients
             .iter()
-            .map(|client| client.fetch_priced_pools_by_addresses(unresolved_addresses.clone()))
+            .map(|client| client.fetch_priceable_pools_by_addresses(unresolved_addresses.clone()))
             .collect();
 
-        let mut priced_pools = vec![];
+        let mut priceable_pools = vec![];
         while let Some(result) = futures.next().await {
-            priced_pools.extend(
+            priceable_pools.extend(
                 result
                     .map_err(|err| ResolveAmmPoolTvlsError::Subgraph(self.chain_id, err))?
                     .into_iter(),
@@ -89,31 +95,14 @@ impl AmmPoolTvlsResolver {
             .await
             .map_err(|err| ResolveAmmPoolTvlsError::ResolvePrices(self.chain_id, err))?;
 
-        for priced_pool in priced_pools.iter() {
-            let token_usd_tvls: Vec<Option<f64>> = priced_pool
-                .tokens
-                .iter()
-                .map(|token| {
-                    base_token_usd_prices
-                        .get(&token.address)
-                        .map(|usd_price| usd_price * token.tvl)
-                })
-                .collect();
+        let resolved = resolve_priceable_pools_tvl(
+            priceable_pools,
+            self.minimum_base_token_usd_liquidity,
+            &base_token_usd_prices,
+        );
 
-            // in the following code we calculate the average USD TVL of one token in the pool and multiply it by the
-            // amount of tokens in the pool if no valid TVL measurement was found (i.e. no base token is in the pool, we just skip)
-            let valid_usd_tvl_measurements_count = token_usd_tvls.iter().filter_map(|&x| x).count();
-            if valid_usd_tvl_measurements_count == 0 {
-                continue;
-            }
-
-            let total_usd_tvl: f64 = token_usd_tvls.iter().filter_map(|&x| x).sum();
-            let average_token_usd_tvl = total_usd_tvl / valid_usd_tvl_measurements_count as f64;
-
-            let usd_tvl = average_token_usd_tvl * priced_pool.tokens.len() as f64;
-
-            resolved.insert(priced_pool.address, usd_tvl);
-            self.cache.insert(priced_pool.address, usd_tvl).await;
+        for (address, usd_tvl) in resolved.iter() {
+            self.cache.insert(*address, *usd_tvl).await;
         }
 
         Ok((self.chain_id, resolved))

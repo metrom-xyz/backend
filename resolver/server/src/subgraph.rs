@@ -1,4 +1,4 @@
-pub mod amm;
+pub mod amms;
 pub mod liquity_v2;
 
 use std::{num::ParseFloatError, time::Duration};

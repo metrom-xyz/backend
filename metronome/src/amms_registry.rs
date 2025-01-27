@@ -5,12 +5,9 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use crate::subgraph::{
-    amms::{
-        concentrated_liquidity::ConcentratedLiquidityAmmSubgraphClient,
-        full_range_liquidity::FullRangeLiquidityAmmSubgraphClient,
-    },
-    AmmSubgraph,
+use crate::subgraph::amms::{
+    concentrated_liquidity::ConcentratedLiquidityAmmSubgraphClient,
+    full_range_liquidity::FullRangeLiquidityAmmSubgraphClient, AmmSubgraph,
 };
 
 #[derive(Error, Debug)]

@@ -16,7 +16,7 @@ use metrom_commons::{
 
 use crate::{
     db::campaigns::AmmPoolLiquidityPosition,
-    subgraph::{
+    subgraph::amms::{
         AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
         FetchPoolUpdatesInRangeError,
     },

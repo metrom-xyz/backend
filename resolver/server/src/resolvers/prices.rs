@@ -12,8 +12,10 @@ use thiserror::Error;
 
 use crate::{
     defillama::{DefiLlamaClient, FetchPricesError},
-    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError, PricedAmmPool},
+    subgraph::amms::AmmSubgraphClient,
 };
+
+use super::utils::resolve_priceable_pool_token_prices;
 
 #[derive(Error, Debug)]
 pub enum ResolveBaseTokenUsdPricesError {
@@ -27,8 +29,8 @@ pub enum ResolveBaseTokenUsdPricesError {
 pub enum ResolvePricesError {
     #[error("Could not fetch base token USD prices")]
     FetchBasePrices(#[source] ResolveBaseTokenUsdPricesError),
-    #[error("Could not fetch priced pools fromo subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] AmmSubgraphClientError),
+    #[error("Could not fetch priceable pools fromo subgraph on chain with id {0}")]
+    Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 pub struct PricesResolver {
@@ -36,7 +38,7 @@ pub struct PricesResolver {
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
     defillama_client: Arc<DefiLlamaClient>,
-    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
     minimum_base_token_usd_liquidity: f64,
 }
 
@@ -46,7 +48,7 @@ impl PricesResolver {
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
-        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
         minimum_base_token_usd_liquidity: f64,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
@@ -103,67 +105,6 @@ impl PricesResolver {
         Ok(resolved)
     }
 
-    async fn resolve_quote_token_usd_prices(
-        &self,
-        quote_token_addresses: Vec<Address>,
-        base_token_usd_prices: HashMap<Address, f64>,
-        priced_pools: Vec<PricedAmmPool>,
-    ) -> HashMap<Address, f64> {
-        let mut quote_token_usd_prices = HashMap::new();
-        for priced_pool in priced_pools.into_iter() {
-            let (aggregate_base_token_usd_tvl, valid_usd_tvl_measurements_count, quote_tokens) =
-                priced_pool
-                    .tokens
-                    .into_iter()
-                    .fold((0.0, 0usize, vec![]), |mut acc, token| {
-                        if let Some(base_token_usd_prices) =
-                            base_token_usd_prices.get(&token.address)
-                        {
-                            acc.0 += base_token_usd_prices * token.tvl;
-                            acc.1 += 1;
-                        } else if quote_token_addresses.contains(&token.address) {
-                            acc.2.push(token);
-                        }
-
-                        acc
-                    });
-
-            if aggregate_base_token_usd_tvl < self.minimum_base_token_usd_liquidity {
-                continue;
-            }
-
-            let average_base_token_usd_tvl =
-                aggregate_base_token_usd_tvl / valid_usd_tvl_measurements_count as f64;
-
-            for quote_token in quote_tokens.into_iter() {
-                if quote_token_usd_prices
-                    .get(&quote_token.address)
-                    .is_some_and(|(_, previous_base_tokens_usd_liquidity)| {
-                        previous_base_tokens_usd_liquidity >= &aggregate_base_token_usd_tvl
-                    })
-                {
-                    continue;
-                }
-
-                quote_token_usd_prices.insert(
-                    quote_token.address,
-                    (
-                        average_base_token_usd_tvl / quote_token.tvl,
-                        aggregate_base_token_usd_tvl,
-                    ),
-                );
-            }
-        }
-
-        let mut resolved = HashMap::new();
-        for (address, (usd_price, _)) in quote_token_usd_prices.into_iter() {
-            resolved.insert(address, usd_price);
-            self.cache.insert(address, usd_price).await;
-        }
-
-        resolved
-    }
-
     pub async fn resolve(
         &self,
         addresses: HashSet<Address>,
@@ -215,31 +156,34 @@ impl PricesResolver {
             .amm_subgraph_clients
             .iter()
             .map(|client| {
-                client.fetch_priced_pools_by_tokens(
+                client.fetch_priceable_pools_by_tokens(
                     base_token_addresses.clone(),
                     unresolved_addresses.clone(),
                 )
             })
             .collect();
 
-        let mut priced_pools = vec![];
+        let mut priceable_pools = vec![];
         while let Some(result) = futures.next().await {
-            priced_pools.extend(
+            priceable_pools.extend(
                 result
                     .map_err(|err| ResolvePricesError::Subgraph(self.chain_id, err))?
                     .into_iter(),
             );
         }
 
-        let quote_token_prices = self
-            .resolve_quote_token_usd_prices(
-                unresolved_addresses,
-                base_token_usd_prices,
-                priced_pools,
-            )
-            .await;
+        let resolved_prices = resolve_priceable_pool_token_prices(
+            &priceable_pools,
+            self.minimum_base_token_usd_liquidity,
+            &base_token_usd_prices,
+        );
 
-        resolved.extend(quote_token_prices.into_iter());
+        for address in unresolved_addresses.into_iter() {
+            if let Some(usd_price) = resolved_prices.get(&address) {
+                resolved.insert(address, *usd_price);
+                self.cache.insert(address, *usd_price).await;
+            }
+        }
 
         Ok((self.chain_id, resolved))
     }

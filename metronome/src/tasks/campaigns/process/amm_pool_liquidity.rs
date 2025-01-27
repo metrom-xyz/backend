@@ -30,9 +30,11 @@ use crate::{
         ReadDbError,
     },
     subgraph::{
+        amms::{
+            FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
+            FetchPoolUpdatesInRangeError,
+        },
         BlocksSubgraphClient, FetchBlockAtError,
-        FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
-        FetchPoolUpdatesInRangeError,
     },
     types::AmmPoolUpdate,
 };
