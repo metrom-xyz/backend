@@ -333,10 +333,10 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
                 .map_err(ConcentratedAmmSubgraphClientError::Fetch)?;
 
             if let Some(last) = response.token0_pools.last() {
-                last_token0_pools_id = last.id.0.clone();
+                last_token0_pools_id = last.id.0;
             }
             if let Some(last) = response.token1_pools.last() {
-                last_token1_pools_id = last.id.0.clone();
+                last_token1_pools_id = last.id.0;
             }
 
             let should_break = response.token0_pools.len() < SUBGRAPH_PAGE_SIZE as usize
@@ -436,10 +436,10 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
                 .map_err(ConcentratedAmmSubgraphClientError::Fetch)?;
 
             if let Some(last) = response.token0_pools.last() {
-                last_token0_pool_id = last.id.0.clone();
+                last_token0_pool_id = last.id.0;
             }
             if let Some(last) = response.token1_pools.last() {
-                last_token1_pool_id = last.id.0.clone();
+                last_token1_pool_id = last.id.0;
             }
 
             let should_break = response.token0_pools.len() < SUBGRAPH_PAGE_SIZE as usize

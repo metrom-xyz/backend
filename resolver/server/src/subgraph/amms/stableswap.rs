@@ -387,22 +387,22 @@ impl AmmSubgraphClient for StableSwapAmmSubgraphClient {
                 .map_err(StableSwapAmmSubgraphClientError::Fetch)?;
 
             if let Some(last) = response.p0.last() {
-                last_p0_id = last.id.0.clone();
+                last_p0_id = last.id.0;
             }
             if let Some(last) = response.p1.last() {
-                last_p1_id = last.id.0.clone();
+                last_p1_id = last.id.0;
             }
             if let Some(last) = response.p2.last() {
-                last_p2_id = last.id.0.clone();
+                last_p2_id = last.id.0;
             }
             if let Some(last) = response.p3.last() {
-                last_p3_id = last.id.0.clone();
+                last_p3_id = last.id.0;
             }
             if let Some(last) = response.p4.last() {
-                last_p4_id = last.id.0.clone();
+                last_p4_id = last.id.0;
             }
             if let Some(last) = response.p5.last() {
-                last_p5_id = last.id.0.clone();
+                last_p5_id = last.id.0;
             }
 
             let should_break = response.p0.len() < SUBGRAPH_PAGE_SIZE as usize
@@ -511,13 +511,13 @@ impl AmmSubgraphClient for StableSwapAmmSubgraphClient {
                 .map_err(StableSwapAmmSubgraphClientError::Fetch)?;
 
             if let Some(last) = response.token0_pools.last() {
-                last_token0_pools_id = last.id.0.clone();
+                last_token0_pools_id = last.id.0;
             }
             if let Some(last) = response.token1_pools.last() {
-                last_token1_pools_id = last.id.0.clone();
+                last_token1_pools_id = last.id.0;
             }
             if let Some(last) = response.token2_pools.last() {
-                last_token2_pools_id = last.id.0.clone();
+                last_token2_pools_id = last.id.0;
             }
 
             let should_break = response.token0_pools.len() < SUBGRAPH_PAGE_SIZE as usize
