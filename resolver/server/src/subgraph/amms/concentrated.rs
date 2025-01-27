@@ -105,7 +105,6 @@ struct PriceableAmmPoolsByTokensQueryVariables {
     page_size: Option<i32>,
     last_token0_pools_id: Option<SerdeAddress>,
     last_token1_pools_id: Option<SerdeAddress>,
-    liquidity_gt: Option<SerdeU256>,
     base_token_addresses: Option<Vec<String>>,
     quote_token_addresses: Option<Vec<String>>,
 }
@@ -121,7 +120,6 @@ struct PriceableAmmPoolsByTokensQuery {
         first: $page_size,
         where: {
             id_gt: $last_token0_pools_id,
-            liquidity_gt: $liquidity_gt,
             token0_in: $base_token_addresses,
             token1_in: $quote_token_addresses
         }
@@ -132,7 +130,6 @@ struct PriceableAmmPoolsByTokensQuery {
         first: $page_size,
         where: {
             id_gt: $last_token0_pools_id,
-            liquidity_gt: $liquidity_gt,
             token0_in: $quote_token_addresses,
             token1_in: $base_token_addresses
         }
@@ -147,7 +144,6 @@ struct PriceableAmmPoolsByTokensQuery {
 struct PriceableAmmPoolsByAddressesQueryVariables {
     page_size: Option<i32>,
     last_id: Option<SerdeAddress>,
-    liquidity_gt: Option<SerdeU256>,
     addresses: Option<Vec<SerdeAddress>>,
 }
 
@@ -163,7 +159,6 @@ struct PriceableAmmPoolsByAddressesQuery {
         where: {
             id_gt: $last_id,
             id_in: $addresses,
-            liquidity_gt: $liquidity_gt
         }
     )]
     pools: Vec<SubgraphPriceableAmmPool>,
@@ -324,7 +319,6 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
                         page_size: Some(SUBGRAPH_PAGE_SIZE),
                         last_token0_pools_id: Some(SerdeAddress(last_token0_pools_id)),
                         last_token1_pools_id: Some(SerdeAddress(last_token1_pools_id)),
-                        liquidity_gt: Some(SerdeU256(U256::ZERO)),
                         base_token_addresses: Some(base_token_addresses.clone()),
                         quote_token_addresses: Some(quote_token_addresses.clone()),
                     },
@@ -375,7 +369,6 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
                     PriceableAmmPoolsByAddressesQueryVariables {
                         page_size: Some(SUBGRAPH_PAGE_SIZE),
                         last_id: Some(SerdeAddress(last_id)),
-                        liquidity_gt: Some(SerdeU256(U256::ZERO)),
                         addresses: Some(addresses.clone()),
                     },
                 ))
