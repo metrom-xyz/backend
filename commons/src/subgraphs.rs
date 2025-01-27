@@ -8,11 +8,8 @@ use alloy::{
 #[cynic::schema("concentrated-liquidity-amm-subgraph")]
 pub mod concentrated_liquidity_amm_subgraph_schema {}
 
-#[cynic::schema("full-range-liquidity-amm-subgraph")]
-pub mod full_range_liquidity_amm_subgraph_schema {}
-
-#[cynic::schema("pools-amm-subgraph")]
-pub mod pools_amm_subgraph_schema {}
+#[cynic::schema("stableswap-amm-subgraph")]
+pub mod stableswap_amm_subgraph_schema {}
 
 #[cynic::schema("liquity-v2-subgraph")]
 pub mod liquity_v2_subgraph_schema {}
@@ -147,8 +144,7 @@ macro_rules! impl_subgraph_scalars {
 }
 
 impl_subgraph_scalars!(concentrated_liquidity_amm_subgraph_schema);
-impl_subgraph_scalars!(full_range_liquidity_amm_subgraph_schema);
+impl_subgraph_scalars!(stableswap_amm_subgraph_schema);
 impl_subgraph_scalars!(liquity_v2_subgraph_schema);
-impl_subgraph_scalars!(pools_amm_subgraph_schema);
 impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);

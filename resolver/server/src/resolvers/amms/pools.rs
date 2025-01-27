@@ -16,8 +16,12 @@ use crate::{
     resolvers::{
         prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
         tokens::{ResolveTokensError, TokensResolver},
+        utils::resolve_priceable_pools_tvl,
     },
-    subgraph::amm::{AmmSubgraphClient, AmmSubgraphClientError},
+    subgraph::amms::{
+        AmmSubgraphClient, ConcentratedPriceableAmmPool, FullPriceableAmmPool, PriceableAmmPool,
+        StableSwapPriceableAmmPool, TokenWithTvl,
+    },
 };
 
 #[derive(Error, Debug)]
@@ -25,7 +29,7 @@ pub enum ResolveAmmPoolsError {
     #[error("Could not fetch pools from the database")]
     Db(#[source] ReadDbError),
     #[error("Could not fetch pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] AmmSubgraphClientError),
+    Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("Could not resolve pool tokens")]
     ResolveTokens(#[source] ResolveTokensError),
     #[error("Could not find resolved pool token with address {0}")]
@@ -37,7 +41,7 @@ pub enum ResolveAllAmmPoolsWithUsdTvlError {
     #[error("Unsupported dex {0}")]
     UnsupportedDex(String),
     #[error("Could not fetch pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] AmmSubgraphClientError),
+    Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("Could not resolve base token USD prices")]
     ResolveBaseTokenUsdPrices(#[source] ResolveBaseTokenUsdPricesError),
 }
@@ -46,15 +50,17 @@ pub struct AmmPoolsResolver {
     chain_id: i32,
     db: Arc<Db>,
     all_pools_with_tvl_cache: Cache<String, HashMap<Address, AmmPoolWithTvl>>,
-    amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    minimum_base_token_usd_liquidity: f64,
 }
 
 impl AmmPoolsResolver {
     pub fn new(
         chain_id: i32,
         db: Arc<Db>,
-        amm_subgraph_clients: Arc<Vec<AmmSubgraphClient>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
         all_pools_with_tvl_cache_ttl: Duration,
+        minimum_base_token_usd_liquidity: f64,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
             chain_id,
@@ -63,6 +69,7 @@ impl AmmPoolsResolver {
                 .time_to_live(all_pools_with_tvl_cache_ttl)
                 .build(),
             amm_subgraph_clients,
+            minimum_base_token_usd_liquidity,
         })
     }
 
@@ -174,9 +181,11 @@ impl AmmPoolsResolver {
         let mut futures: FuturesUnordered<_> = self
             .amm_subgraph_clients
             .iter()
-            .filter(|client| client.supports_get_all_pools_with_tvl && client.dex == dex.clone())
+            .filter(|client| {
+                client.supports_get_all_pools_with_tvl() && client.dex() == dex.clone()
+            })
             .map(|client| {
-                client.fetch_full_priced_pools_containing_tokens(base_token_addresses.clone())
+                client.fetch_priceable_pools_containing_tokens(base_token_addresses.clone())
             })
             .collect();
 
@@ -186,66 +195,125 @@ impl AmmPoolsResolver {
             ));
         }
 
-        let mut full_priced_pools = vec![];
+        let mut full_priceable_pools = vec![];
         while let Some(result) = futures.next().await {
-            full_priced_pools.extend(
+            full_priceable_pools.extend(
                 result
                     .map_err(|err| ResolveAllAmmPoolsWithUsdTvlError::Subgraph(self.chain_id, err))?
                     .into_iter(),
             );
         }
 
-        let mut resolved = HashMap::new();
-        for full_priced_pool in full_priced_pools.into_iter() {
-            let token_usd_tvls: Vec<Option<f64>> = full_priced_pool
-                .tokens
+        let usd_tvls = resolve_priceable_pools_tvl(
+            full_priceable_pools
                 .iter()
-                .map(|token| {
-                    base_token_usd_prices
-                        .get(&token.address)
-                        .map(|usd_price| usd_price * token.tvl)
-                })
-                .collect();
-
-            // here we calculate the average USD TVL of one token in the pool and multiply it by the amount of tokens in the pool
-            // if no valid TVL measurement was found (i.e. no base token is in the pool, we just skip)
-            let valid_usd_tvl_measurements_count = token_usd_tvls.iter().filter_map(|&x| x).count();
-            if valid_usd_tvl_measurements_count == 0 {
-                continue;
-            }
-
-            let total_usd_tvl: f64 = token_usd_tvls.iter().filter_map(|&x| x).sum();
-            let average_token_usd_tvl = total_usd_tvl / valid_usd_tvl_measurements_count as f64;
-
-            let usd_tvl = token_usd_tvls
-                .into_iter()
-                .fold(0.0, |total_usd_tvl, token_usd_tvl| {
-                    if let Some(token_usd_tvl) = token_usd_tvl {
-                        total_usd_tvl + token_usd_tvl
-                    } else {
-                        total_usd_tvl + average_token_usd_tvl
-                    }
-                });
-
-            resolved.insert(
-                full_priced_pool.address,
-                AmmPoolWithTvl {
-                    dex: full_priced_pool.dex,
-                    amm: full_priced_pool.amm,
-                    fee: full_priced_pool.fee,
-                    tokens: full_priced_pool
-                        .tokens
-                        .into_iter()
-                        .map(|token| TokenWithAddress {
-                            address: token.address,
-                            decimals: token.decimals,
-                            name: token.name,
-                            symbol: token.symbol,
+                .map(|pool| match pool {
+                    FullPriceableAmmPool::Concentrated(ref priceable_pool) => {
+                        PriceableAmmPool::Concentrated(ConcentratedPriceableAmmPool {
+                            address: priceable_pool.address,
+                            token0: TokenWithTvl {
+                                address: priceable_pool.token0.address,
+                                tvl: priceable_pool.token0.tvl,
+                            },
+                            token1: TokenWithTvl {
+                                address: priceable_pool.token1.address,
+                                tvl: priceable_pool.token1.tvl,
+                            },
+                            price: priceable_pool.price,
                         })
-                        .collect(),
-                    usd_tvl: Some(usd_tvl),
-                },
-            );
+                    }
+                    FullPriceableAmmPool::StableSwap(ref priceable_pool) => {
+                        PriceableAmmPool::StableSwap(StableSwapPriceableAmmPool {
+                            address: priceable_pool.address,
+                            token0: TokenWithTvl {
+                                address: priceable_pool.token0.address,
+                                tvl: priceable_pool.token0.tvl,
+                            },
+                            token1: TokenWithTvl {
+                                address: priceable_pool.token1.address,
+                                tvl: priceable_pool.token1.tvl,
+                            },
+                            token2: priceable_pool.token2.as_ref().map(|token2| TokenWithTvl {
+                                address: token2.address,
+                                tvl: token2.tvl,
+                            }),
+                        })
+                    }
+                })
+                .collect(),
+            self.minimum_base_token_usd_liquidity,
+            &base_token_usd_prices,
+        );
+
+        let mut resolved = HashMap::new();
+        for priceable_pool in full_priceable_pools.into_iter() {
+            match priceable_pool {
+                FullPriceableAmmPool::Concentrated(priceable_pool) => {
+                    if let Some(usd_tvl) = usd_tvls.get(&priceable_pool.address).copied() {
+                        resolved.insert(
+                            priceable_pool.address,
+                            AmmPoolWithTvl {
+                                dex: priceable_pool.dex,
+                                amm: priceable_pool.amm,
+                                tokens: vec![
+                                    TokenWithAddress {
+                                        address: priceable_pool.token0.address,
+                                        decimals: priceable_pool.token0.decimals,
+                                        symbol: priceable_pool.token0.symbol,
+                                        name: priceable_pool.token0.name,
+                                    },
+                                    TokenWithAddress {
+                                        address: priceable_pool.token1.address,
+                                        decimals: priceable_pool.token1.decimals,
+                                        symbol: priceable_pool.token1.symbol,
+                                        name: priceable_pool.token1.name,
+                                    },
+                                ],
+                                fee: priceable_pool.fee,
+                                usd_tvl: Some(usd_tvl),
+                            },
+                        );
+                    }
+                }
+                FullPriceableAmmPool::StableSwap(priceable_pool) => {
+                    if let Some(usd_tvl) = usd_tvls.get(&priceable_pool.address).copied() {
+                        let mut tokens = vec![
+                            TokenWithAddress {
+                                address: priceable_pool.token0.address,
+                                decimals: priceable_pool.token0.decimals,
+                                symbol: priceable_pool.token0.symbol,
+                                name: priceable_pool.token0.name,
+                            },
+                            TokenWithAddress {
+                                address: priceable_pool.token1.address,
+                                decimals: priceable_pool.token1.decimals,
+                                symbol: priceable_pool.token1.symbol,
+                                name: priceable_pool.token1.name,
+                            },
+                        ];
+
+                        if let Some(token2) = priceable_pool.token2 {
+                            tokens.push(TokenWithAddress {
+                                address: token2.address,
+                                decimals: token2.decimals,
+                                symbol: token2.symbol,
+                                name: token2.name,
+                            });
+                        }
+
+                        resolved.insert(
+                            priceable_pool.address,
+                            AmmPoolWithTvl {
+                                dex: priceable_pool.dex,
+                                amm: priceable_pool.amm,
+                                tokens,
+                                fee: priceable_pool.fee,
+                                usd_tvl: Some(usd_tvl),
+                            },
+                        );
+                    }
+                }
+            }
         }
 
         self.all_pools_with_tvl_cache

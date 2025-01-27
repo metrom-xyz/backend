@@ -16,7 +16,7 @@ use updates_processor::{
     concentrated_liquidity::{
         ConcentratedLiquidityUpdatesProcessor, ConcentratedPositionFromPositionError,
     },
-    full_range_liquidity::FullRangeLiquidityUpdatesProcessor,
+    stableswap::StableSwapLiquidityUpdatesProcessor,
 };
 
 use crate::{
@@ -30,9 +30,11 @@ use crate::{
         ReadDbError,
     },
     subgraph::{
+        amms::{
+            FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
+            FetchPoolUpdatesInRangeError,
+        },
         BlocksSubgraphClient, FetchBlockAtError,
-        FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
-        FetchPoolUpdatesInRangeError,
     },
     types::AmmPoolUpdate,
 };
@@ -133,7 +135,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             )?,
         ),
         Amm::StableSwap => Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 positions,

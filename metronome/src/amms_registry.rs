@@ -1,16 +1,10 @@
 use alloy::primitives::{map::HashMap, Address};
-use metrom_commons::{
-    clients::subgraph::SubgraphClientError,
-    types::amm::{Amm, AmmLiquidity},
-};
+use metrom_commons::{clients::subgraph::SubgraphClientError, types::amm::Amm};
 use thiserror::Error;
 
-use crate::subgraph::{
-    amms::{
-        concentrated_liquidity::ConcentratedLiquidityAmmSubgraphClient,
-        full_range_liquidity::FullRangeLiquidityAmmSubgraphClient,
-    },
-    AmmSubgraph,
+use crate::subgraph::amms::{
+    concentrated_liquidity::ConcentratedLiquidityAmmSubgraphClient,
+    stableswap::StableSwapLiquidityAmmSubgraphClient, AmmSubgraph,
 };
 
 #[derive(Error, Debug)]
@@ -42,12 +36,12 @@ impl AmmsRegistry {
         self.inner.entry(dex.clone()).or_default().insert(
             amm,
             AmmInfo {
-                subgraph_client: match amm.liquidity_type() {
-                    AmmLiquidity::Concentrated => {
+                subgraph_client: match amm {
+                    Amm::ConcentratedLiquidityV3 => {
                         Box::new(ConcentratedLiquidityAmmSubgraphClient::new(dex, amm, url)?)
                     }
-                    AmmLiquidity::FullRange => {
-                        Box::new(FullRangeLiquidityAmmSubgraphClient::new(dex, amm, url)?)
+                    Amm::StableSwap => {
+                        Box::new(StableSwapLiquidityAmmSubgraphClient::new(dex, amm, url)?)
                     }
                 },
                 staking_contracts,

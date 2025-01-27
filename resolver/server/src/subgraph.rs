@@ -1,4 +1,4 @@
-pub mod amm;
+pub mod amms;
 pub mod liquity_v2;
 
 use std::{num::ParseFloatError, time::Duration};
@@ -11,7 +11,7 @@ use thiserror::Error;
 
 const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBGRAPH_MAX_RPS: u32 = 3;
-const SUBGRAPH_PAGE_SIZE: i32 = 1000;
+const SUBGRAPH_PAGE_SIZE: i32 = 200;
 
 #[derive(Error, Debug)]
 pub enum ConvertTvlError {

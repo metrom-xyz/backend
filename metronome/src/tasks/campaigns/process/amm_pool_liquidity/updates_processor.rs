@@ -1,5 +1,5 @@
 pub mod concentrated_liquidity;
-pub mod full_range_liquidity;
+pub mod stableswap;
 
 #[cfg(test)]
 mod test {

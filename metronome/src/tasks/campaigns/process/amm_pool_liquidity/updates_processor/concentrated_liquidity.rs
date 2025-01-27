@@ -174,7 +174,7 @@ pub enum ProcessUpdateError {
     #[error("Tried to burn more than allowed on position")]
     BurnMoreThanAllowed,
     #[error("Full range pool update passed to concentrated liquidity updates processor")]
-    FullRangePoolUpdate,
+    StableSwapPoolUpdate,
 }
 
 pub struct ConcentratedLiquidityUpdatesProcessor {
@@ -220,7 +220,7 @@ impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
             .map_err(ProcessUpdateError::Distribute)?;
 
         match update.payload {
-            AmmPoolUpdatePayload::FullRange(_) => Err(ProcessUpdateError::FullRangePoolUpdate)?,
+            AmmPoolUpdatePayload::StableSwap(_) => Err(ProcessUpdateError::StableSwapPoolUpdate)?,
             AmmPoolUpdatePayload::Concentrated(ConcentratedAmmPoolUpdatePayload::Liquidity {
                 position_id,
                 owner,

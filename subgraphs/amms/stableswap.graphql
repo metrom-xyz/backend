@@ -235,6 +235,9 @@ enum LiquidityTransfer_orderBy {
   amount
   pool
   pool__id
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__token2Tvl
   pool__fee
   pool__liquidity
 }
@@ -249,13 +252,12 @@ enum OrderDirection {
 
 type Pool {
   id: Bytes!
-  tokens(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: PoolToken_orderBy
-    orderDirection: OrderDirection
-    where: PoolToken_filter
-  ): [PoolToken!]!
+  token0: Token!
+  token1: Token!
+  token2: Token
+  token0Tvl: BigInt!
+  token1Tvl: BigInt!
+  token2Tvl: BigInt
   fee: BigInt!
   liquidity: BigInt!
   positions(
@@ -270,7 +272,6 @@ type Pool {
 type PoolToken {
   id: Bytes!
   data: Token!
-  tvl: BigInt!
 }
 
 input PoolToken_filter {
@@ -305,14 +306,6 @@ input PoolToken_filter {
   data_not_ends_with: String
   data_not_ends_with_nocase: String
   data_: Token_filter
-  tvl: BigInt
-  tvl_not: BigInt
-  tvl_gt: BigInt
-  tvl_lt: BigInt
-  tvl_gte: BigInt
-  tvl_lte: BigInt
-  tvl_in: [BigInt!]
-  tvl_not_in: [BigInt!]
   """
   Filter for the block changed event.
   """
@@ -328,7 +321,6 @@ enum PoolToken_orderBy {
   data__name
   data__symbol
   data__decimals
-  tvl
 }
 
 input Pool_filter {
@@ -342,13 +334,93 @@ input Pool_filter {
   id_not_in: [Bytes!]
   id_contains: Bytes
   id_not_contains: Bytes
-  tokens: [String!]
-  tokens_not: [String!]
-  tokens_contains: [String!]
-  tokens_contains_nocase: [String!]
-  tokens_not_contains: [String!]
-  tokens_not_contains_nocase: [String!]
-  tokens_: PoolToken_filter
+  token0: String
+  token0_not: String
+  token0_gt: String
+  token0_lt: String
+  token0_gte: String
+  token0_lte: String
+  token0_in: [String!]
+  token0_not_in: [String!]
+  token0_contains: String
+  token0_contains_nocase: String
+  token0_not_contains: String
+  token0_not_contains_nocase: String
+  token0_starts_with: String
+  token0_starts_with_nocase: String
+  token0_not_starts_with: String
+  token0_not_starts_with_nocase: String
+  token0_ends_with: String
+  token0_ends_with_nocase: String
+  token0_not_ends_with: String
+  token0_not_ends_with_nocase: String
+  token0_: Token_filter
+  token1: String
+  token1_not: String
+  token1_gt: String
+  token1_lt: String
+  token1_gte: String
+  token1_lte: String
+  token1_in: [String!]
+  token1_not_in: [String!]
+  token1_contains: String
+  token1_contains_nocase: String
+  token1_not_contains: String
+  token1_not_contains_nocase: String
+  token1_starts_with: String
+  token1_starts_with_nocase: String
+  token1_not_starts_with: String
+  token1_not_starts_with_nocase: String
+  token1_ends_with: String
+  token1_ends_with_nocase: String
+  token1_not_ends_with: String
+  token1_not_ends_with_nocase: String
+  token1_: Token_filter
+  token2: String
+  token2_not: String
+  token2_gt: String
+  token2_lt: String
+  token2_gte: String
+  token2_lte: String
+  token2_in: [String!]
+  token2_not_in: [String!]
+  token2_contains: String
+  token2_contains_nocase: String
+  token2_not_contains: String
+  token2_not_contains_nocase: String
+  token2_starts_with: String
+  token2_starts_with_nocase: String
+  token2_not_starts_with: String
+  token2_not_starts_with_nocase: String
+  token2_ends_with: String
+  token2_ends_with_nocase: String
+  token2_not_ends_with: String
+  token2_not_ends_with_nocase: String
+  token2_: Token_filter
+  token0Tvl: BigInt
+  token0Tvl_not: BigInt
+  token0Tvl_gt: BigInt
+  token0Tvl_lt: BigInt
+  token0Tvl_gte: BigInt
+  token0Tvl_lte: BigInt
+  token0Tvl_in: [BigInt!]
+  token0Tvl_not_in: [BigInt!]
+  token1Tvl: BigInt
+  token1Tvl_not: BigInt
+  token1Tvl_gt: BigInt
+  token1Tvl_lt: BigInt
+  token1Tvl_gte: BigInt
+  token1Tvl_lte: BigInt
+  token1Tvl_in: [BigInt!]
+  token1Tvl_not_in: [BigInt!]
+  token2Tvl: BigInt
+  token2Tvl_not: BigInt
+  token2Tvl_gt: BigInt
+  token2Tvl_lt: BigInt
+  token2Tvl_gte: BigInt
+  token2Tvl_lte: BigInt
+  token2Tvl_in: [BigInt!]
+  token2Tvl_not_in: [BigInt!]
   fee: BigInt
   fee_not: BigInt
   fee_gt: BigInt
@@ -376,7 +448,24 @@ input Pool_filter {
 
 enum Pool_orderBy {
   id
-  tokens
+  token0
+  token0__id
+  token0__name
+  token0__symbol
+  token0__decimals
+  token1
+  token1__id
+  token1__name
+  token1__symbol
+  token1__decimals
+  token2
+  token2__id
+  token2__name
+  token2__symbol
+  token2__decimals
+  token0Tvl
+  token1Tvl
+  token2Tvl
   fee
   liquidity
   positions
@@ -461,6 +550,9 @@ enum Position_orderBy {
   liquidity
   pool
   pool__id
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__token2Tvl
   pool__fee
   pool__liquidity
   liquidityChanges

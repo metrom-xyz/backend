@@ -7,27 +7,11 @@ use utoipa::ToSchema;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum AmmLiquidity {
-    Concentrated,
-    FullRange,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
-#[serde(rename_all = "kebab-case")]
 pub enum Amm {
     // Uni v3 style concentrated liquidity
     ConcentratedLiquidityV3,
     // Curve style StableSwap pool
     StableSwap,
-}
-
-impl Amm {
-    pub fn liquidity_type(&self) -> AmmLiquidity {
-        match self {
-            Amm::ConcentratedLiquidityV3 => AmmLiquidity::Concentrated,
-            Amm::StableSwap => AmmLiquidity::FullRange,
-        }
-    }
 }
 
 #[derive(Error, Debug)]

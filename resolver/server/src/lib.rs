@@ -1,5 +1,3 @@
-#![deny(elided_lifetimes_in_paths)]
-
 mod db;
 mod defillama;
 mod errors;
@@ -11,7 +9,10 @@ mod types;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
-use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
+use metrom_commons::{
+    tracing::warp::{handle_rejection, trace_route_success},
+    types::amm::Amm,
+};
 use resolvers::liquity_v2::{
     collaterals::LiquityV2CollateralsResolver, debt::LiquityV2DebtResolver,
 };
@@ -24,7 +25,13 @@ use crate::{
         prices::PricesResolver,
         tokens::TokensResolver,
     },
-    subgraph::{amm::AmmSubgraphClient, liquity_v2::LiquityV2SubgraphClient},
+    subgraph::{
+        amms::{
+            concentrated::ConcentratedAmmSubgraphClient, stableswap::StableSwapAmmSubgraphClient,
+            AmmSubgraphClient,
+        },
+        liquity_v2::LiquityV2SubgraphClient,
+    },
     types::{AmmResolvers, ChainCallContext, Config, LiquityV2Resolvers, Resolvers},
 };
 
@@ -54,21 +61,39 @@ pub async fn start() {
         let mut amm_subgraph_clients = vec![];
         for (dex, amm_configs) in chain_config.dexes.into_iter() {
             for amm_config in amm_configs.into_iter() {
-                amm_subgraph_clients.push(
-                    AmmSubgraphClient::new(
-                        dex.clone(),
-                        amm_config.amm,
-                        amm_config.fee_unit,
-                        amm_config.supports_get_all_pools_with_tvl,
-                        amm_config.subgraph_url
-                    )
-                    .unwrap_or_else(|err| {
-                        panic!(
-                            "Could not get AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
-                            dex, amm_config.amm, chain_id, err
+                let client: Box<dyn AmmSubgraphClient> = match amm_config.amm {
+                    Amm::StableSwap => Box::new(
+                        StableSwapAmmSubgraphClient::new(
+                            dex.clone(),
+                            amm_config.amm,
+                            amm_config.fee_unit,
+                            amm_config.supports_get_all_pools_with_tvl,
+                            amm_config.subgraph_url
                         )
-                    }),
-                );
+                        .unwrap_or_else(|err| {
+                            panic!(
+                                "Could not get StableSwap AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
+                                dex, amm_config.amm, chain_id, err
+                            )
+                        })
+                    ),
+                    Amm::ConcentratedLiquidityV3 => Box::new(
+                        ConcentratedAmmSubgraphClient::new(
+                            dex.clone(),
+                            amm_config.amm,
+                            amm_config.fee_unit,
+                            amm_config.supports_get_all_pools_with_tvl,
+                            amm_config.subgraph_url
+                        )
+                        .unwrap_or_else(|err| {
+                            panic!(
+                                "Could not get concentrated AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
+                                dex, amm_config.amm, chain_id, err
+                            )
+                        }),
+                    )
+                };
+                amm_subgraph_clients.push(client);
             }
         }
         let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
@@ -105,6 +130,7 @@ pub async fn start() {
             db.clone(),
             amm_subgraph_clients.clone(),
             prices_cache_ttl,
+            config.pricing.minimum_base_token_usd_liquidity,
         )
         .unwrap_or_else(|err| {
             panic!(
@@ -128,14 +154,18 @@ pub async fn start() {
             )
         });
 
-        let amm_pool_tvls_resolver =
-            AmmPoolTvlsResolver::new(chain_id, prices_cache_ttl, amm_subgraph_clients)
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "Could not initialize AMM pool TVLs resolver for chain with id {}: {:?}",
-                        chain_id, err
-                    )
-                });
+        let amm_pool_tvls_resolver = AmmPoolTvlsResolver::new(
+            chain_id,
+            prices_cache_ttl,
+            amm_subgraph_clients,
+            config.pricing.minimum_base_token_usd_liquidity,
+        )
+        .unwrap_or_else(|err| {
+            panic!(
+                "Could not initialize AMM pool TVLs resolver for chain with id {}: {:?}",
+                chain_id, err
+            )
+        });
 
         let liquity_v2_debts_resolver =
             LiquityV2DebtResolver::new(chain_id, liquity_v2_subgraph_clients.clone())
