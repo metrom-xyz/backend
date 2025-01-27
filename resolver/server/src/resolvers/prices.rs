@@ -29,7 +29,7 @@ pub enum ResolveBaseTokenUsdPricesError {
 pub enum ResolvePricesError {
     #[error("Could not fetch base token USD prices")]
     FetchBasePrices(#[source] ResolveBaseTokenUsdPricesError),
-    #[error("Could not fetch priceable pools fromo subgraph on chain with id {0}")]
+    #[error("Could not fetch priceable pools from subgraph on chain with id {0}")]
     Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
