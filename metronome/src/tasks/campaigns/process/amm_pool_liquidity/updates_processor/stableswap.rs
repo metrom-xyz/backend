@@ -13,18 +13,18 @@ use crate::{
         },
         updates_processor::UpdatesProcessor,
     },
-    types::{AmmPoolUpdate, AmmPoolUpdatePayload, FullRangeAmmPoolUpdatePayload},
+    types::{AmmPoolUpdate, AmmPoolUpdatePayload, StableSwapAmmPoolUpdatePayload},
 };
 
 #[derive(Debug)]
-pub struct FullRangeAmmPoolLiquidityPosition {
+pub struct StableSwapAmmPoolLiquidityPosition {
     pub id: Bytes,
     pub owner: Address,
     pub liquidity: U256,
 }
 
-impl From<FullRangeAmmPoolLiquidityPosition> for AmmPoolLiquidityPosition {
-    fn from(value: FullRangeAmmPoolLiquidityPosition) -> Self {
+impl From<StableSwapAmmPoolLiquidityPosition> for AmmPoolLiquidityPosition {
+    fn from(value: StableSwapAmmPoolLiquidityPosition) -> Self {
         AmmPoolLiquidityPosition {
             id: value.id,
             owner: value.owner,
@@ -36,7 +36,7 @@ impl From<FullRangeAmmPoolLiquidityPosition> for AmmPoolLiquidityPosition {
     }
 }
 
-impl DistributablePosition<AmmPool> for FullRangeAmmPoolLiquidityPosition {
+impl DistributablePosition<AmmPool> for StableSwapAmmPoolLiquidityPosition {
     type Id = Address;
 
     fn id(&self) -> Self::Id {
@@ -55,7 +55,7 @@ impl DistributablePosition<AmmPool> for FullRangeAmmPoolLiquidityPosition {
     }
 }
 
-impl From<AmmPoolLiquidityPosition> for FullRangeAmmPoolLiquidityPosition {
+impl From<AmmPoolLiquidityPosition> for StableSwapAmmPoolLiquidityPosition {
     fn from(value: AmmPoolLiquidityPosition) -> Self {
         Self {
             id: value.id,
@@ -68,7 +68,7 @@ impl From<AmmPoolLiquidityPosition> for FullRangeAmmPoolLiquidityPosition {
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<AmmPool, FullRangeAmmPoolLiquidityPosition>),
+    Distribute(#[source] DistributeError<AmmPool, StableSwapAmmPoolLiquidityPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -81,11 +81,11 @@ pub enum ProcessUpdateError {
     NoSourcePosition(Address),
 }
 
-pub struct FullRangeLiquidityUpdatesProcessor {
-    distributor: Distributor<AmmPool, FullRangeAmmPoolLiquidityPosition>,
+pub struct StableSwapLiquidityUpdatesProcessor {
+    distributor: Distributor<AmmPool, StableSwapAmmPoolLiquidityPosition>,
 }
 
-impl FullRangeLiquidityUpdatesProcessor {
+impl StableSwapLiquidityUpdatesProcessor {
     pub async fn new(
         campaign: TargetedProcessableCampaign<AmmPool>,
         distribution_period: DistributionPeriod,
@@ -110,7 +110,7 @@ impl FullRangeLiquidityUpdatesProcessor {
 }
 
 impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
-    for FullRangeLiquidityUpdatesProcessor
+    for StableSwapLiquidityUpdatesProcessor
 {
     fn process_update(
         &mut self,
@@ -125,7 +125,7 @@ impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
             AmmPoolUpdatePayload::Concentrated(_) => {
                 Err(ProcessUpdateError::ConcentratedPoolUpdate)?
             }
-            AmmPoolUpdatePayload::FullRange(FullRangeAmmPoolUpdatePayload::Liquidity {
+            AmmPoolUpdatePayload::StableSwap(StableSwapAmmPoolUpdatePayload::Liquidity {
                 owner,
                 delta,
             }) => match self.distributor.position(owner) {
@@ -148,14 +148,14 @@ impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
                     let resolved_delta: U256 =
                         delta.try_into().map_err(ProcessUpdateError::NegativeBurn)?;
 
-                    entry.insert(FullRangeAmmPoolLiquidityPosition {
+                    entry.insert(StableSwapAmmPoolLiquidityPosition {
                         id: owner.0.into(),
                         owner,
                         liquidity: resolved_delta,
                     });
                 }
             },
-            AmmPoolUpdatePayload::FullRange(FullRangeAmmPoolUpdatePayload::Transfer {
+            AmmPoolUpdatePayload::StableSwap(StableSwapAmmPoolUpdatePayload::Transfer {
                 from,
                 to,
                 amount,
@@ -177,7 +177,7 @@ impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
                     .or_insert_with(|| {
                         let pool_address: Bytes = pool_address.0.into();
                         let to_bytes: Bytes = to.0.into();
-                        FullRangeAmmPoolLiquidityPosition {
+                        StableSwapAmmPoolLiquidityPosition {
                             // replicate the subgraph's id structure
                             id: [pool_address, to_bytes].concat().into(),
                             owner: to,
@@ -261,7 +261,7 @@ mod test {
         let owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: FullRangeLiquidityUpdatesProcessor,
+            processor_type: StableSwapLiquidityUpdatesProcessor,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -283,8 +283,8 @@ mod test {
                 // simulate a position creation at second 5 with 5 liquidity units
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         }
@@ -352,7 +352,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -373,8 +373,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -442,7 +442,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -466,8 +466,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -483,8 +483,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -562,7 +562,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -586,8 +586,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -603,8 +603,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -695,7 +695,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -719,8 +719,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -736,8 +736,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -851,7 +851,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -875,8 +875,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -892,8 +892,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -999,7 +999,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -1023,8 +1023,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1040,8 +1040,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1147,7 +1147,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -1171,8 +1171,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1188,8 +1188,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1288,7 +1288,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -1312,8 +1312,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1329,8 +1329,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1438,7 +1438,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -1462,8 +1462,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1479,8 +1479,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1572,7 +1572,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -1596,8 +1596,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1613,8 +1613,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1706,7 +1706,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -1730,8 +1730,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1747,8 +1747,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1846,7 +1846,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -1870,8 +1870,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1887,8 +1887,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -1989,7 +1989,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -2013,8 +2013,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2030,8 +2030,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2159,7 +2159,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -2183,8 +2183,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2200,8 +2200,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2351,7 +2351,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -2375,8 +2375,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2392,8 +2392,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2521,7 +2521,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -2545,8 +2545,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2562,8 +2562,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2713,7 +2713,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -2737,8 +2737,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2754,8 +2754,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2880,7 +2880,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -2904,8 +2904,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -2921,8 +2921,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -3046,7 +3046,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -3070,8 +3070,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -3087,8 +3087,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -3216,7 +3216,7 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeLiquidityUpdatesProcessor::new(
+            StableSwapLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
                 vec![],
@@ -3240,8 +3240,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: first_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },
@@ -3257,8 +3257,8 @@ mod test {
             .process_update(
                 AmmPoolUpdate {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::FullRange(
-                        FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: AmmPoolUpdatePayload::StableSwap(
+                        StableSwapAmmPoolUpdatePayload::Liquidity {
                             owner: second_owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         },

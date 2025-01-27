@@ -117,7 +117,7 @@ pub enum ConcentratedAmmPoolUpdatePayload {
     Tick(I256),
 }
 
-pub enum FullRangeAmmPoolUpdatePayload {
+pub enum StableSwapAmmPoolUpdatePayload {
     Liquidity {
         owner: Address,
         delta: I256,
@@ -131,7 +131,7 @@ pub enum FullRangeAmmPoolUpdatePayload {
 
 pub enum AmmPoolUpdatePayload {
     Concentrated(ConcentratedAmmPoolUpdatePayload),
-    FullRange(FullRangeAmmPoolUpdatePayload),
+    StableSwap(StableSwapAmmPoolUpdatePayload),
 }
 
 pub struct AmmPoolUpdate {

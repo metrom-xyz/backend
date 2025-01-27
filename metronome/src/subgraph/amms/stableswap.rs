@@ -7,8 +7,7 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
-        full_range_liquidity_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256,
-        SerdeU256,
+        stableswap_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
     },
     types::amm::Amm,
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -20,7 +19,7 @@ use crate::{
         AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
         FetchPoolUpdatesInRangeError,
     },
-    types::{AmmPoolUpdate, AmmPoolUpdatePayload, FullRangeAmmPoolUpdatePayload},
+    types::{AmmPoolUpdate, AmmPoolUpdatePayload, StableSwapAmmPoolUpdatePayload},
 };
 
 use super::super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
@@ -28,10 +27,7 @@ use super::super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 // initial campaign positions unrestricted query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "full-range-liquidity-amm-subgraph",
-    graphql_type = "Position"
-)]
+#[cynic(schema = "stableswap-amm-subgraph", graphql_type = "Position")]
 struct InitialCampaignPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -49,7 +45,7 @@ struct InitialCampaignPositionsVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "full-range-liquidity-amm-subgraph",
+    schema = "stableswap-amm-subgraph",
     graphql_type = "Query",
     variables = "InitialCampaignPositionsVariables"
 )]
@@ -69,19 +65,13 @@ struct InitialCampaignPositionsQuery {
 // pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "full-range-liquidity-amm-subgraph",
-    graphql_type = "Position"
-)]
+#[cynic(schema = "stableswap-amm-subgraph", graphql_type = "Position")]
 struct LiquidityChangeEventPosition {
     owner: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "full-range-liquidity-amm-subgraph",
-    graphql_type = "LiquidityChange"
-)]
+#[cynic(schema = "stableswap-amm-subgraph", graphql_type = "LiquidityChange")]
 struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -90,10 +80,7 @@ struct LiquidityChange {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "full-range-liquidity-amm-subgraph",
-    graphql_type = "LiquidityTransfer"
-)]
+#[cynic(schema = "stableswap-amm-subgraph", graphql_type = "LiquidityTransfer")]
 struct LiquidityTransfer {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -114,7 +101,7 @@ struct PoolUpdatesInRangeVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "full-range-liquidity-amm-subgraph",
+    schema = "stableswap-amm-subgraph",
     graphql_type = "Query",
     variables = "PoolUpdatesInRangeVariables"
 )]
@@ -144,16 +131,16 @@ struct PoolUpdatesInRangeQuery {
 pub struct SortableAmmPoolUpdate {
     pub id: Bytes,
     pub timestamp: NaiveDateTime,
-    pub payload: FullRangeAmmPoolUpdatePayload,
+    pub payload: StableSwapAmmPoolUpdatePayload,
 }
 
-pub struct FullRangeLiquidityAmmSubgraphClient {
+pub struct StableSwapLiquidityAmmSubgraphClient {
     pub dex: String,
     pub amm: Amm,
     client: SubgraphClient,
 }
 
-impl FullRangeLiquidityAmmSubgraphClient {
+impl StableSwapLiquidityAmmSubgraphClient {
     pub fn new<U: reqwest::IntoUrl + 'static>(
         dex: String,
         amm: Amm,
@@ -168,7 +155,7 @@ impl FullRangeLiquidityAmmSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl AmmSubgraph for FullRangeLiquidityAmmSubgraphClient {
+impl AmmSubgraph for StableSwapLiquidityAmmSubgraphClient {
     async fn fetch_pool_tick_at_block(
         &self,
         _block_number: i64,
@@ -278,7 +265,7 @@ impl AmmSubgraph for FullRangeLiquidityAmmSubgraphClient {
                     id: liquidity_change.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)
                         .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                    payload: FullRangeAmmPoolUpdatePayload::Liquidity {
+                    payload: StableSwapAmmPoolUpdatePayload::Liquidity {
                         owner: liquidity_change.position.owner.0,
                         delta: liquidity_change.delta.0,
                     },
@@ -290,7 +277,7 @@ impl AmmSubgraph for FullRangeLiquidityAmmSubgraphClient {
                     id: liquidity_transfer.id.0,
                     timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)
                         .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                    payload: FullRangeAmmPoolUpdatePayload::Transfer {
+                    payload: StableSwapAmmPoolUpdatePayload::Transfer {
                         from: liquidity_transfer.from.0,
                         to: liquidity_transfer.to.0,
                         amount: liquidity_transfer.amount.0,
@@ -309,7 +296,7 @@ impl AmmSubgraph for FullRangeLiquidityAmmSubgraphClient {
             .into_iter()
             .map(|update| AmmPoolUpdate {
                 timestamp: update.timestamp,
-                payload: AmmPoolUpdatePayload::FullRange(update.payload),
+                payload: AmmPoolUpdatePayload::StableSwap(update.payload),
             })
             .collect())
     }
@@ -370,7 +357,7 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let updates = FullRangeLiquidityAmmSubgraphClient::new(
+        let updates = StableSwapLiquidityAmmSubgraphClient::new(
             "foo".into(),
             Amm::StableSwap,
             mock_server.uri(),
@@ -387,22 +374,22 @@ mod test {
         let mut updates = updates.into_iter();
         assert!(matches!(
             updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::FullRange(
-                FullRangeAmmPoolUpdatePayload::Liquidity { owner, delta: _ }
+            AmmPoolUpdatePayload::StableSwap(
+                StableSwapAmmPoolUpdatePayload::Liquidity { owner, delta: _ }
             ) if owner == "0x0000000000000000000000000000000000000001".parse::<Address>().unwrap()
         ));
         assert!(matches!(
             updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::FullRange(
-                FullRangeAmmPoolUpdatePayload::Transfer { from, to, amount }
+            AmmPoolUpdatePayload::StableSwap(
+                StableSwapAmmPoolUpdatePayload::Transfer { from, to, amount }
             ) if from == "0x0000000000000000000000000000000000000009".parse::<Address>().unwrap() &&
                     to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap() &&
                     amount == ruint::uint!(1_000_000_U256)
         ));
         matches!(
             updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::FullRange(
-                FullRangeAmmPoolUpdatePayload::Liquidity { owner, delta: _ }
+            AmmPoolUpdatePayload::StableSwap(
+                StableSwapAmmPoolUpdatePayload::Liquidity { owner, delta: _ }
             ) if owner == "0x0000000000000000000000000000000000000002".parse::<Address>().unwrap()
         );
     }

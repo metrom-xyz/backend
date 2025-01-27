@@ -11,7 +11,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
 use metrom_commons::{
     tracing::warp::{handle_rejection, trace_route_success},
-    types::amm::AmmLiquidity,
+    types::amm::Amm,
 };
 use resolvers::liquity_v2::{
     collaterals::LiquityV2CollateralsResolver, debt::LiquityV2DebtResolver,
@@ -27,7 +27,7 @@ use crate::{
     },
     subgraph::{
         amms::{
-            concentrated::ConcentratedAmmSubgraphClient, full_range::FullRangeAmmSubgraphClient,
+            concentrated::ConcentratedAmmSubgraphClient, stableswap::StableSwapAmmSubgraphClient,
             AmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
@@ -61,9 +61,9 @@ pub async fn start() {
         let mut amm_subgraph_clients = vec![];
         for (dex, amm_configs) in chain_config.dexes.into_iter() {
             for amm_config in amm_configs.into_iter() {
-                let client: Box<dyn AmmSubgraphClient> = match amm_config.amm.liquidity_type() {
-                    AmmLiquidity::FullRange => Box::new(
-                        FullRangeAmmSubgraphClient::new(
+                let client: Box<dyn AmmSubgraphClient> = match amm_config.amm {
+                    Amm::StableSwap => Box::new(
+                        StableSwapAmmSubgraphClient::new(
                             dex.clone(),
                             amm_config.amm,
                             amm_config.fee_unit,
@@ -72,12 +72,12 @@ pub async fn start() {
                         )
                         .unwrap_or_else(|err| {
                             panic!(
-                                "Could not get full range AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
+                                "Could not get StableSwap AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
                                 dex, amm_config.amm, chain_id, err
                             )
                         })
                     ),
-                    AmmLiquidity::Concentrated => Box::new(
+                    Amm::ConcentratedLiquidityV3 => Box::new(
                         ConcentratedAmmSubgraphClient::new(
                             dex.clone(),
                             amm_config.amm,

@@ -1,6 +1,7 @@
 use utoipa::OpenApi;
 
 pub mod activities;
+pub mod amm_pools;
 pub mod campaigns;
 pub mod claims;
 pub mod error;
@@ -8,9 +9,8 @@ pub mod fee_tokens;
 pub mod initialized_ticks;
 pub mod kpi_measurements;
 pub mod leaderboards;
-pub mod amm_pools;
-pub mod reward_tokens;
 pub mod liquity_v2;
+pub mod reward_tokens;
 
 #[derive(OpenApi)]
 #[openapi(

@@ -1,6 +1,5 @@
 pub mod concentrated;
-pub mod full_range;
-mod pools;
+pub mod stableswap;
 
 use std::collections::HashMap;
 
@@ -20,7 +19,6 @@ pub struct PartiallyResolvedAmmPool {
 #[derive(Debug, Clone)]
 pub struct TokenWithTvl {
     pub address: Address,
-    pub decimals: i32,
     pub tvl: f64,
 }
 
@@ -42,15 +40,17 @@ pub struct ConcentratedPriceableAmmPool {
 }
 
 #[derive(Debug)]
-pub struct FullRangePriceableAmmPool {
+pub struct StableSwapPriceableAmmPool {
     pub address: Address,
-    pub tokens: Vec<TokenWithTvl>,
+    pub token0: TokenWithTvl,
+    pub token1: TokenWithTvl,
+    pub token2: Option<TokenWithTvl>,
 }
 
 #[derive(Debug)]
 pub enum PriceableAmmPool {
     Concentrated(ConcentratedPriceableAmmPool),
-    FullRange(FullRangePriceableAmmPool),
+    StableSwap(StableSwapPriceableAmmPool),
 }
 
 #[derive(Debug)]
@@ -65,18 +65,20 @@ pub struct ConcentratedFullPriceableAmmPool {
 }
 
 #[derive(Debug)]
-pub struct FullRangeFullPriceableAmmPool {
+pub struct StableSwapFullPriceableAmmPool {
     pub dex: String,
     pub amm: Amm,
     pub address: Address,
-    pub tokens: Vec<FullTokenWithTvl>,
+    pub token0: FullTokenWithTvl,
+    pub token1: FullTokenWithTvl,
+    pub token2: Option<FullTokenWithTvl>,
     pub fee: Option<f64>,
 }
 
 #[derive(Debug)]
 pub enum FullPriceableAmmPool {
     Concentrated(ConcentratedFullPriceableAmmPool),
-    FullRange(FullRangeFullPriceableAmmPool),
+    StableSwap(StableSwapFullPriceableAmmPool),
 }
 
 #[async_trait::async_trait]
@@ -105,8 +107,4 @@ pub trait AmmSubgraphClient: Send + Sync + 'static {
         &self,
         addresses: Vec<Address>,
     ) -> Result<Vec<FullPriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>>;
-}
-
-fn tick_to_scaled_price(tick: i32, token0_decimals: i32, token1_decimals: i32) -> f64 {
-    1.0001f64.powi(tick) * 10.0f64.powi(token0_decimals - token1_decimals)
 }
