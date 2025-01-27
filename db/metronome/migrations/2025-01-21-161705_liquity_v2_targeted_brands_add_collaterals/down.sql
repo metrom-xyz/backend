@@ -1,1 +1,1 @@
-ALTER TABLE liquity_v2_targeted_brands DROP COLUMN collaterals;
+ALTER TABLE liquity_v2_debt_targeted_brands DROP COLUMN collaterals;
