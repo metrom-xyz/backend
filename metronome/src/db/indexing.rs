@@ -290,179 +290,181 @@ impl Db {
             .await
             .map_err(AdvanceIndexingError::Transaction)?;
 
-        transaction
-            .execute(
-                "INSERT INTO campaigns(
-                    chain_id,
-                    id,
-                    \"from\",
-                    \"to\",
-                    valid,
-                    created_at
-                )
-                SELECT 
-                    $1,
-                    id,
-                    \"from\",
-                    \"to\",
-                    valid,
-                    created_at
-                FROM UNNEST(
-                    $2::BYTEA[],
-                    $3::TIMESTAMP[],
-                    $4::TIMESTAMP[],
-                    $5::BOOLEAN[],
-                    $6::TIMESTAMP[]
-                ) AS t(
-                    id,
-                    \"from\",
-                    \"to\",
-                    valid,
-                    created_at
-                )",
-                &[
-                    &chain_id,
-                    &params.campaigns.ids,
-                    &params.campaigns.froms,
-                    &params.campaigns.tos,
-                    &params.campaigns.valids,
-                    &params.campaigns.created_ats,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertCampaigns)?;
-
-        if !params.amm_pools.campaign_ids.is_empty() {
+        if !params.campaigns.ids.is_empty() {
             transaction
                 .execute(
-                    "INSERT INTO amm_pools(
+                    "INSERT INTO campaigns(
+                        chain_id,
+                        id,
+                        \"from\",
+                        \"to\",
+                        valid,
+                        created_at
+                    )
+                    SELECT 
+                        $1,
+                        id,
+                        \"from\",
+                        \"to\",
+                        valid,
+                        created_at
+                    FROM UNNEST(
+                        $2::BYTEA[],
+                        $3::TIMESTAMP[],
+                        $4::TIMESTAMP[],
+                        $5::BOOLEAN[],
+                        $6::TIMESTAMP[]
+                    ) AS t(
+                        id,
+                        \"from\",
+                        \"to\",
+                        valid,
+                        created_at
+                    )",
+                    &[
+                        &chain_id,
+                        &params.campaigns.ids,
+                        &params.campaigns.froms,
+                        &params.campaigns.tos,
+                        &params.campaigns.valids,
+                        &params.campaigns.created_ats,
+                    ],
+                )
+                .await
+                .map_err(AdvanceIndexingError::InsertCampaigns)?;
+
+            if !params.amm_pools.campaign_ids.is_empty() {
+                transaction
+                    .execute(
+                        "INSERT INTO amm_pools(
+                            chain_id,
+                            campaign_id,
+                            address,
+                            dex,
+                            amm
+                        )
+                        SELECT 
+                            $1,
+                            campaign_id,
+                            address,
+                            dex,
+                            amm
+                        FROM UNNEST(
+                            $2::BYTEA[],
+                            $3::BYTEA[],
+                            $4::VARCHAR[],
+                            $5::VARCHAR[]
+                        ) AS t(
+                            campaign_id,
+                            address,
+                            dex,
+                            amm
+                        )",
+                        &[
+                            &chain_id,
+                            &params.amm_pools.campaign_ids,
+                            &params.amm_pools.addresses,
+                            &params.amm_pools.dexes,
+                            &params.amm_pools.amms,
+                        ],
+                    )
+                    .await
+                    .map_err(AdvanceIndexingError::InsertAmmPools)?;
+            }
+
+            for target in params.liquity_v2_debt_targets.into_iter() {
+                transaction
+                    .execute(
+                        "INSERT INTO liquity_v2_debt_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
+                        &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
+                    )
+                    .await
+                    .map_err(AdvanceIndexingError::InsertLiquityV2DebtTargets)?;
+            }
+
+            for target in params.liquity_v2_collateral_targets.into_iter() {
+                transaction
+                    .execute(
+                        "INSERT INTO liquity_v2_collateral_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
+                        &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
+                    )
+                    .await
+                    .map_err(AdvanceIndexingError::InsertLiquityV2CollateralTargets)?;
+            }
+
+            transaction
+                .execute(
+                    "INSERT INTO rewards(
                         chain_id,
                         campaign_id,
-                        address,
-                        dex,
-                        amm
+                        token_address,
+                        amount
                     )
                     SELECT 
                         $1,
                         campaign_id,
-                        address,
-                        dex,
-                        amm
+                        token_address,
+                        amount
                     FROM UNNEST(
                         $2::BYTEA[],
                         $3::BYTEA[],
-                        $4::VARCHAR[],
-                        $5::VARCHAR[]
+                        $4::NUMERIC[]
                     ) AS t(
                         campaign_id,
-                        address,
-                        dex,
-                        amm
+                        token_address,
+                        amount
                     )",
                     &[
                         &chain_id,
-                        &params.amm_pools.campaign_ids,
-                        &params.amm_pools.addresses,
-                        &params.amm_pools.dexes,
-                        &params.amm_pools.amms,
+                        &params.rewards.campaign_ids,
+                        &params.rewards.token_addresses,
+                        &params.rewards.amounts,
                     ],
                 )
                 .await
-                .map_err(AdvanceIndexingError::InsertAmmPools)?;
-        }
+                .map_err(AdvanceIndexingError::InsertRewards)?;
 
-        for target in params.liquity_v2_debt_targets.into_iter() {
             transaction
                 .execute(
-                    "INSERT INTO liquity_v2_debt_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
-                    &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
+                    "INSERT INTO points(chain_id, campaign_id, amount)
+                    SELECT $1, campaign_id, amount
+                    FROM UNNEST($2::BYTEA[], $3::NUMERIC[]) AS t(campaign_id, amount)",
+                    &[
+                        &chain_id,
+                        &params.points.campaign_ids,
+                        &params.points.amounts,
+                    ],
                 )
                 .await
-                .map_err(AdvanceIndexingError::InsertLiquityV2DebtTargets)?;
-        }
+                .map_err(AdvanceIndexingError::InsertRewards)?;
 
-        for target in params.liquity_v2_collateral_targets.into_iter() {
             transaction
                 .execute(
-                    "INSERT INTO liquity_v2_collateral_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
-                    &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
+                    "INSERT INTO specifications(
+                        chain_id,
+                        campaign_id,
+                        body
+                    )
+                    SELECT
+                        $1,
+                        campaign_id,
+                        body
+                    FROM UNNEST(
+                        $2::BYTEA[],
+                        $3::JSONB[]
+                    ) AS t(
+                        campaign_id,
+                        body
+                    )",
+                    &[
+                        &chain_id,
+                        &params.specifications.campaign_ids,
+                        &params.specifications.bodies,
+                    ],
                 )
                 .await
-                .map_err(AdvanceIndexingError::InsertLiquityV2CollateralTargets)?;
+                .map_err(AdvanceIndexingError::InsertSpecifications)?;
         }
-
-        transaction
-            .execute(
-                "INSERT INTO rewards(
-                    chain_id,
-                    campaign_id,
-                    token_address,
-                    amount
-                )
-                SELECT 
-                    $1,
-                    campaign_id,
-                    token_address,
-                    amount
-                FROM UNNEST(
-                    $2::BYTEA[],
-                    $3::BYTEA[],
-                    $4::NUMERIC[]
-                ) AS t(
-                    campaign_id,
-                    token_address,
-                    amount
-                )",
-                &[
-                    &chain_id,
-                    &params.rewards.campaign_ids,
-                    &params.rewards.token_addresses,
-                    &params.rewards.amounts,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertRewards)?;
-
-        transaction
-            .execute(
-                "INSERT INTO points(chain_id, campaign_id, amount)
-                SELECT $1, campaign_id, amount
-                FROM UNNEST($2::BYTEA[], $3::NUMERIC[]) AS t(campaign_id, amount)",
-                &[
-                    &chain_id,
-                    &params.points.campaign_ids,
-                    &params.points.amounts,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertRewards)?;
-
-        transaction
-            .execute(
-                "INSERT INTO specifications(
-                    chain_id,
-                    campaign_id,
-                    body
-                )
-                SELECT
-                    $1,
-                    campaign_id,
-                    body
-                FROM UNNEST(
-                    $2::BYTEA[],
-                    $3::JSONB[]
-                ) AS t(
-                    campaign_id,
-                    body
-                )",
-                &[
-                    &chain_id,
-                    &params.specifications.campaign_ids,
-                    &params.specifications.bodies,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertSpecifications)?;
 
         transaction
             .execute(
