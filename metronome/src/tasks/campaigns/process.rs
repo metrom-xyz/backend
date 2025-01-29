@@ -88,6 +88,7 @@ pub async fn process_campaigns(
 }
 
 #[derive(Error, Debug)]
+#[allow(clippy::enum_variant_names)]
 pub enum ProcessCampaignError {
     #[error("Error while processing AMM pool liquidity campaign {0}")]
     AmmPoolLiquidityCampaign(B256, #[source] ProcessAmmPoolLiquidityCampaignError),
