@@ -26,7 +26,7 @@ pub struct GetLiquityV2CollateralsResponse {
 /// Given a chain id and a Liquity v2 brand, get its supported collaterals.
 #[utoipa::path(
     get,
-    path = "/liquity-v2/{chainId}/{brand}",
+    path = "/liquity-v2/{chainId}/{brand}/collaterals",
     tag = "Liquity v2",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),

@@ -188,9 +188,11 @@ pub async fn start() {
 
     let get_liquity_v2_collaterals = v1_filter
         .clone()
-        .and(warp::path!("liquity-v2" / i32 / String))
+        .and(warp::path!("liquity-v2" / i32 / String / "collaterals"))
         .and_then(routes::v1::liquity_v2::get_collaterals)
-        .with(trace_route_success("/v1/liquity-v2/{chainId}/{brand}"));
+        .with(trace_route_success(
+            "/v1/liquity-v2/{chainId}/{brand}/collaterals",
+        ));
 
     let cors = warp::cors()
         .allow_any_origin()
