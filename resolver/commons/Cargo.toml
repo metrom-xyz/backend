@@ -7,6 +7,6 @@ rust-version.workspace = true
 [dependencies]
 alloy = { version = "0.9.2", features = ["std"] }
 metrom-commons = { path = "../../commons" }
-serde = { version = "1.0.203", features = ["derive"] }
-serde_json = "1.0.117"
-tokio = { version = "1.38.0", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.138"
+tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }

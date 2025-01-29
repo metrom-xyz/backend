@@ -184,6 +184,17 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
     }
 }
 
+alloy::sol! {
+    struct LiquityV2Data {
+        string brand;
+    }
+
+    struct LiquityV2DataWithFilter {
+        string brand;
+        address[] collaterals;
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum ResolveLiquityV2CampaignError {
     #[error("Could not decode data for campaign with id {0}")]
@@ -201,17 +212,6 @@ async fn resolve_liquity_v2_campaign(
     resolver: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<IndexedLiquityV2Target, ResolveLiquityV2CampaignError> {
-    alloy::sol! {
-        struct LiquityV2Data {
-            string brand;
-        }
-
-        struct LiquityV2DataWithFilter {
-            string brand;
-            address[] collaterals;
-        }
-    }
-
     let (brand, collaterals): (String, HashSet<Address>) =
         if let Ok(data) = LiquityV2Data::abi_decode(&indexed_campaign.data, true) {
             (data.brand, HashSet::new())
@@ -219,7 +219,13 @@ async fn resolve_liquity_v2_campaign(
             let data = LiquityV2DataWithFilter::abi_decode(&indexed_campaign.data, true).map_err(
                 |err| ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.data.clone(), err),
             )?;
-            (data.brand, data.collaterals.into_iter().collect())
+            (
+                data.brand,
+                data.collaterals
+                    .into_iter()
+                    .filter(|collateral| *collateral != Address::ZERO)
+                    .collect(),
+            )
         };
 
     let collaterals_len = collaterals.len();
@@ -257,14 +263,18 @@ mod test {
 
     #[test]
     fn test_liquity_v2_abi_decode() {
-        alloy::sol! {
-            struct LiquityV2Data {
-                string brand;
-                address[] collaterals;
-            }
-        }
+        let data = "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000076c69717569747900000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
+        let decoded = LiquityV2Data::abi_decode_params(&data, true).unwrap();
+        assert_eq!(decoded.brand, "liquity");
 
         let data = "0x0000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000076c697175697479000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
-        LiquityV2Data::abi_decode_params(&data, true).unwrap();
+        let decoded = LiquityV2DataWithFilter::abi_decode_params(&data, true).unwrap();
+        assert_eq!(decoded.brand, "liquity");
+        assert!(decoded.collaterals.is_empty());
+
+        let data = "0x0000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000076c6971756974790000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
+        let decoded = LiquityV2DataWithFilter::abi_decode_params(&data, true).unwrap();
+        assert_eq!(decoded.brand, "liquity");
+        assert_eq!(decoded.collaterals, vec![Address::ZERO]);
     }
 }
