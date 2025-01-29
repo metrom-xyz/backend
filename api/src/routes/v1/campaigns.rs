@@ -294,7 +294,7 @@ pub async fn process_campaigns(
         token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         priced_token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-        liquity_v2_brands_by_chain: HashMap<i32, HashMap<String, HashSet<Address>>>,
+        liquity_v2_brands_by_chain: HashMap<i32, HashSet<String>>,
     }
 
     let Accumulator {
@@ -337,10 +337,7 @@ pub async fn process_campaigns(
                     acc.liquity_v2_brands_by_chain
                         .entry(campaign.chain_id)
                         .or_default()
-                        .insert(
-                            target.brand.clone(),
-                            target.collaterals.iter().cloned().collect(),
-                        );
+                        .insert(target.brand.clone());
                 }
             };
 
@@ -352,12 +349,12 @@ pub async fn process_campaigns(
         mut resolved_tokens_by_chain,
         mut resolved_priced_tokens_by_chain,
         mut resolved_amm_pools_by_chain,
-        mut resolved_liquity_v2_collaterals_by_chain,
+        mut resolved_all_liquity_v2_collaterals_by_chain,
     ) = try_join!(
         resolver.resolve_unpriced_tokens(token_addresses_by_chain),
         resolver.resolve_priced_tokens(priced_token_addresses_by_chain),
         resolver.resolve_amm_pools_with_tvl(pool_addresses_by_chain),
-        resolver.resolve_liquity_v2_collaterals(liquity_v2_brands_by_chain)
+        resolver.resolve_all_liquity_v2_collaterals(liquity_v2_brands_by_chain)
     )
     .map_err(ProcessCampaignsError::Resolve)?;
 
@@ -370,7 +367,7 @@ pub async fn process_campaigns(
                 resolved_tokens_by_chain.entry(chain_id).or_default(),
                 resolved_priced_tokens_by_chain.entry(chain_id).or_default(),
                 resolved_amm_pools_by_chain.entry(chain_id).or_default(),
-                resolved_liquity_v2_collaterals_by_chain
+                resolved_all_liquity_v2_collaterals_by_chain
                     .entry(chain_id)
                     .or_default(),
             )
