@@ -295,10 +295,15 @@ impl ResolverClient {
         chain_id: i32,
         brands: HashSet<String>,
     ) -> Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>, ResolveError> {
+        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
+        for brand in brands.into_iter() {
+            selector.insert(brand, HashSet::new());
+        }
+
         self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
             "liquity-v2/collaterals",
             chain_id,
-            brands,
+            selector,
             None::<()>,
         )
         .await
@@ -309,13 +314,13 @@ impl ResolverClient {
         chain_id: i32,
         brand: String,
     ) -> Result<HashMap<Address, LiquityV2Collateral>, ResolveError> {
-        let mut brands: HashMap<String, HashSet<Address>> = HashMap::new();
-        brands.insert(brand.clone(), HashSet::new());
+        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
+        selector.insert(brand.clone(), HashSet::new());
 
         self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
             "liquity-v2/collaterals",
             chain_id,
-            brands,
+            selector,
             None::<()>,
         )
         .await?
