@@ -8,12 +8,12 @@ use alloy::{
     },
 };
 use metrom_commons::types::specification::Specification;
-use metrom_resolver_client::ResolverClient;
+use metrom_resolver_client::{ResolveError, ResolverClient};
 use thiserror::Error;
 
 use crate::{
     db::indexing::{
-        IndexedAmmPool, IndexedCampaign, IndexedGoal, IndexedLiquityV2DebtCampaign, IndexingBundle,
+        IndexedAmmPool, IndexedCampaign, IndexedGoal, IndexedLiquityV2Target, IndexingBundle,
     },
     s3::FetchSpecificationError,
     specification::{SpecificationExt, ValidateRawCampaignSpecificationError},
@@ -64,44 +64,28 @@ pub async fn validate(
                 }
             }
         }
-        2 => {
-            type LiquityV2Data = (SolString, SolArray<SolAddress>);
-            let (brand, collaterals) = match LiquityV2Data::abi_decode(
-                &indexed_campaign.data.0,
-                true,
-            ) {
-                Ok(data) => data,
-                Err(err) => {
-                    tracing::error!(
-                        "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
-                        indexed_campaign.id,
-                        err
-                    );
-                    return mark_indexed_campaign_invalid(indexed_campaign);
-                }
-            };
-
-            let collaterals: HashSet<Address> = collaterals.into_iter().collect();
-
-            match resolver
-                .resolve_liquity_v2_debt(chain_id, brand.clone(), collaterals.clone())
-                .await
-            {
-                Ok(_) => {
-                    IndexedGoal::LiquityV2Debt(IndexedLiquityV2DebtCampaign { brand, collaterals })
-                }
-                Err(err) => {
-                    tracing::error!(
-                        "Unsupported Liquity v2 brand {} or collaterals {:?} specified for campaign with id {}, marking the campaign as invalid: {:?}",
-                        brand,
-                        collaterals,
-                        indexed_campaign.id,
-                        err
-                    );
-                    return mark_indexed_campaign_invalid(indexed_campaign);
-                }
+        2 => match resolve_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).await {
+            Ok(target) => IndexedGoal::LiquityV2Debt(target),
+            Err(err) => {
+                tracing::error!(
+                    "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
+                    indexed_campaign.id,
+                    err
+                );
+                return mark_indexed_campaign_invalid(indexed_campaign);
             }
-        }
+        },
+        3 => match resolve_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).await {
+            Ok(target) => IndexedGoal::LiquityV2Collateral(target),
+            Err(err) => {
+                tracing::error!(
+                    "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
+                    indexed_campaign.id,
+                    err
+                );
+                return mark_indexed_campaign_invalid(indexed_campaign);
+            }
+        },
         kind => {
             tracing::error!(
                 "Unsupported kind {} for campaign with id {}, marking the campaign as invalid",
@@ -192,4 +176,46 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
         distributables: campaign.distributables.into(),
         specification: None,
     }
+}
+
+#[derive(Error, Debug)]
+pub enum ResolveLiquityV2CampaignError {
+    #[error("Could not decode data for campaign with id {0}")]
+    DecodeData(B256, #[source] alloy::sol_types::Error),
+    #[error("Could not resolve collaterals in chain for campaign with id {0}")]
+    Resolve(B256, #[source] ResolveError),
+    #[error("Could not resolve collateral {0} in chain for campaign with id {1}")]
+    MissingResolvedCollateral(Address, B256),
+}
+
+async fn resolve_liquity_v2_campaign(
+    chain_id: i32,
+    resolver: Arc<ResolverClient>,
+    indexed_campaign: &IndexedSubgraphCampaign,
+) -> Result<IndexedLiquityV2Target, ResolveLiquityV2CampaignError> {
+    type LiquityV2Data = (SolString, SolArray<SolAddress>);
+    let (brand, collaterals) = LiquityV2Data::abi_decode(&indexed_campaign.data.0, true)
+        .map_err(|err| ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.id, err))?;
+
+    let collaterals: HashSet<Address> = collaterals.into_iter().collect();
+
+    let resolved = resolver
+        .resolve_liquity_v2_collaterals_in_chain_for_brand(
+            chain_id,
+            brand.clone(),
+            collaterals.clone(),
+        )
+        .await
+        .map_err(|err| ResolveLiquityV2CampaignError::Resolve(indexed_campaign.id, err))?;
+
+    for address in collaterals.iter() {
+        if !resolved.contains_key(address) {
+            Err(ResolveLiquityV2CampaignError::MissingResolvedCollateral(
+                *address,
+                indexed_campaign.id,
+            ))?;
+        }
+    }
+
+    Ok(IndexedLiquityV2Target { brand, collaterals })
 }

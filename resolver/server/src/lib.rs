@@ -13,9 +13,7 @@ use metrom_commons::{
     tracing::warp::{handle_rejection, trace_route_success},
     types::amm::Amm,
 };
-use resolvers::liquity_v2::{
-    collaterals::LiquityV2CollateralsResolver, debt::LiquityV2DebtResolver,
-};
+use resolvers::liquity_v2::collaterals::LiquityV2CollateralsResolver;
 use warp::Filter;
 
 use crate::{
@@ -162,15 +160,6 @@ pub async fn start() {
                     )
                 });
 
-        let liquity_v2_debts_resolver =
-            LiquityV2DebtResolver::new(chain_id, liquity_v2_subgraph_clients.clone())
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "Could not initialize Liquity v2 debts resolver for chain with id {}: {:?}",
-                        chain_id, err
-                    )
-                });
-
         let liquity_v2_collaterals_resolver = LiquityV2CollateralsResolver::new(
             chain_id,
             liquity_v2_collaterals_cache_ttl,
@@ -194,7 +183,6 @@ pub async fn start() {
                         tvls: amm_pool_tvls_resolver,
                     },
                     liquity_v2s: LiquityV2Resolvers {
-                        debts: liquity_v2_debts_resolver,
                         collaterals: liquity_v2_collaterals_resolver,
                     },
                 },
@@ -260,15 +248,6 @@ pub async fn start() {
 
     let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.and(warp::path("liquity-v2"));
 
-    let liquity_v2_debts_resolver = v1_liquity_v2_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("debts"))
-        .and(warp::body::json())
-        .and_then(routes::liquity_v2::debts::resolve)
-        .with(trace_route_success("/v1/resolvers/liquity-v2/debts"));
-
     let liquity_v2_collaterals_resolver = v1_liquity_v2_resolvers_filter
         .clone()
         .and(warp::post())
@@ -284,7 +263,6 @@ pub async fn start() {
             .or(amm_pools_resolver)
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
-            .or(liquity_v2_debts_resolver)
             .or(liquity_v2_collaterals_resolver)
             .recover(handle_rejection),
     )

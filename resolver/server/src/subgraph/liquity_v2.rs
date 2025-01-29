@@ -17,51 +17,6 @@ use thiserror::Error;
 
 use super::{convert_tvl, ConvertTvlError, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
-// common query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Collateral")]
-struct SubgraphCollateralDebt {
-    debt: SerdeU256,
-}
-
-// total debt query structs
-
-#[derive(QueryVariables, Debug)]
-struct TotalDebtQueryVariables {
-    debt_gt: Option<SerdeU256>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "liquity-v2-subgraph",
-    graphql_type = "Query",
-    variables = "TotalDebtQueryVariables"
-)]
-struct TotalDebtQuery {
-    #[arguments(first: 1000, where: { debt_gt: $debt_gt })]
-    collaterals: Vec<SubgraphCollateralDebt>,
-}
-
-// debt by collateral query structs
-
-#[derive(QueryVariables, Debug)]
-struct CollateralDebtQueryVariables {
-    debt_gt: Option<SerdeU256>,
-    id_in: Option<Vec<SerdeAddress>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "liquity-v2-subgraph",
-    graphql_type = "Query",
-    variables = "CollateralDebtQueryVariables"
-)]
-struct CollateralDebtQuery {
-    #[arguments(first: 1000, where: { id_in: $id_in, debt_gt: $debt_gt })]
-    collaterals: Vec<SubgraphCollateralDebt>,
-}
-
 // collaterals query struct
 
 #[derive(Debug)]
@@ -88,7 +43,6 @@ struct SubgraphCollateral {
 #[derive(QueryVariables, Debug)]
 struct CollateralsQueryVariables {
     page_size: Option<i32>,
-    debt_gt: Option<SerdeU256>,
     last_id: Option<SerdeAddress>,
 }
 
@@ -99,7 +53,25 @@ struct CollateralsQueryVariables {
     variables = "CollateralsQueryVariables"
 )]
 struct CollateralsQuery {
-    #[arguments(first: $page_size, where: { id_gt: $last_id, debt_gt: $debt_gt })]
+    #[arguments(first: $page_size, where: { id_gt: $last_id })]
+    collaterals: Vec<SubgraphCollateral>,
+}
+
+#[derive(QueryVariables, Debug)]
+struct CollateralsByAddressQueryVariables {
+    page_size: Option<i32>,
+    last_id: Option<SerdeAddress>,
+    id_in: Option<Vec<SerdeAddress>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "CollateralsByAddressQueryVariables"
+)]
+struct CollateralsByAddressQuery {
+    #[arguments(first: $page_size, where: { id_gt: $last_id, id_in: $id_in })]
     collaterals: Vec<SubgraphCollateral>,
 }
 
@@ -133,48 +105,9 @@ impl LiquityV2SubgraphClient {
         })
     }
 
-    pub async fn fetch_debt(
-        &self,
-        collaterals: HashSet<Address>,
-    ) -> Result<(String, f64), LiquityV2SubgraphClientError> {
-        let collaterals = if collaterals.is_empty() {
-            self.client
-                .query(TotalDebtQuery::build(TotalDebtQueryVariables {
-                    debt_gt: Some(U256::ZERO.into()),
-                }))
-                .await
-                .map_err(LiquityV2SubgraphClientError::Fetch)?
-                .collaterals
-        } else {
-            let id_in: Vec<SerdeAddress> = collaterals
-                .into_iter()
-                .map(|collateral| collateral.into())
-                .collect();
-
-            self.client
-                .query(CollateralDebtQuery::build(CollateralDebtQueryVariables {
-                    debt_gt: Some(U256::ZERO.into()),
-                    id_in: Some(id_in.clone()),
-                }))
-                .await
-                .map_err(LiquityV2SubgraphClientError::Fetch)?
-                .collaterals
-        };
-
-        let mut debt = 0.0;
-        for collateral in collaterals.into_iter() {
-            let parsed_debt: f64 = format_units(collateral.debt.0, 18)
-                .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?
-                .parse()
-                .map_err(LiquityV2SubgraphClientError::ParseHumanizedAmount)?;
-            debt += parsed_debt;
-        }
-
-        Ok((self.brand.clone(), debt))
-    }
-
     pub async fn fetch_collaterals(
         &self,
+        addresses: HashSet<Address>,
     ) -> Result<
         (
             String,
@@ -185,17 +118,31 @@ impl LiquityV2SubgraphClient {
         let mut collaterals = HashMap::new();
         let mut last_id = Address::ZERO;
 
+        let id_in: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
+
         loop {
-            let subgraph_collaterals = self
-                .client
-                .query(CollateralsQuery::build(CollateralsQueryVariables {
-                    page_size: Some(SUBGRAPH_PAGE_SIZE),
-                    debt_gt: Some(U256::ZERO.into()),
-                    last_id: Some(last_id.into()),
-                }))
-                .await
-                .map_err(LiquityV2SubgraphClientError::Fetch)?
-                .collaterals;
+            let subgraph_collaterals = if id_in.is_empty() {
+                self.client
+                    .query(CollateralsQuery::build(CollateralsQueryVariables {
+                        page_size: Some(SUBGRAPH_PAGE_SIZE),
+                        last_id: Some(last_id.into()),
+                    }))
+                    .await
+                    .map_err(LiquityV2SubgraphClientError::Fetch)?
+                    .collaterals
+            } else {
+                self.client
+                    .query(CollateralsByAddressQuery::build(
+                        CollateralsByAddressQueryVariables {
+                            page_size: Some(SUBGRAPH_PAGE_SIZE),
+                            last_id: Some(last_id.into()),
+                            id_in: Some(id_in.clone()),
+                        },
+                    ))
+                    .await
+                    .map_err(LiquityV2SubgraphClientError::Fetch)?
+                    .collaterals
+            };
 
             last_id = if subgraph_collaterals.len() < SUBGRAPH_PAGE_SIZE as usize {
                 Address::ZERO

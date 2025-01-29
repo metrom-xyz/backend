@@ -1,0 +1,1 @@
+DROP TABLE liquity_v2_collateral_positions;

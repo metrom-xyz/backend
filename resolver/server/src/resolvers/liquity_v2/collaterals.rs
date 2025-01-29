@@ -22,9 +22,16 @@ pub enum ResolveLiquityV2CollateralsError {
     MissingPrice(Address),
 }
 
+// TODO: to improve caching here we could store the full list of collateral addresses
+// for a brand in a cache, and then use that to fetch the cached collaterals from the
+// collaterals cache. This is because in case there's no collateral address filter in
+// the resolve request, we just don't look up in the cache (because the collaterals cache
+// is indexed by brand and collateral address, but we don't know the full list of collateral
+// addresses for a brand beforehand)
+
 pub struct LiquityV2CollateralsResolver {
     chain_id: i32,
-    cache: Cache<String, HashMap<Address, LiquityV2Collateral>>,
+    cache: Cache<(String, Address), LiquityV2Collateral>,
     liquity_v2_subgraph_clients: Arc<Vec<LiquityV2SubgraphClient>>,
 }
 
@@ -43,7 +50,7 @@ impl LiquityV2CollateralsResolver {
 
     pub async fn resolve(
         &self,
-        brands: HashSet<String>,
+        brands_and_collaterals: HashMap<String, HashSet<Address>>,
         prices_resolver: &PricesResolver,
     ) -> Result<
         (i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>),
@@ -51,29 +58,43 @@ impl LiquityV2CollateralsResolver {
     > {
         let mut resolved = HashMap::new();
 
-        if brands.is_empty() {
+        if brands_and_collaterals.is_empty() {
             return Ok((self.chain_id, resolved));
         }
 
-        let mut unresolved_brands = vec![];
-        for brand in brands.into_iter() {
-            if let Some(cached_collaterals) = self.cache.get(&brand).await {
-                resolved.insert(brand, cached_collaterals);
+        let mut unresolved_brands_and_collaterals = HashMap::new();
+        for (brand, collaterals) in brands_and_collaterals.into_iter() {
+            if collaterals.is_empty() {
+                unresolved_brands_and_collaterals.insert(brand, collaterals);
             } else {
-                unresolved_brands.push(brand);
+                for collateral in collaterals.into_iter() {
+                    if let Some(cached_collateral) =
+                        self.cache.get(&(brand.clone(), collateral)).await
+                    {
+                        resolved
+                            .entry(brand.clone())
+                            .or_default()
+                            .insert(collateral, cached_collateral);
+                    } else {
+                        unresolved_brands_and_collaterals
+                            .entry(brand.clone())
+                            .or_default()
+                            .insert(collateral);
+                    }
+                }
             }
         }
 
-        if unresolved_brands.is_empty() {
+        if unresolved_brands_and_collaterals.is_empty() {
             return Ok((self.chain_id, resolved));
         }
 
-        let mut futures: FuturesUnordered<_> = self
-            .liquity_v2_subgraph_clients
-            .iter()
-            .filter(|client| unresolved_brands.contains(&client.brand))
-            .map(|client| client.fetch_collaterals())
-            .collect();
+        let mut futures = FuturesUnordered::new();
+        for client in self.liquity_v2_subgraph_clients.iter() {
+            if let Some(collaterals) = unresolved_brands_and_collaterals.remove(&client.brand) {
+                futures.push(client.fetch_collaterals(collaterals));
+            }
+        }
 
         let mut partially_resolved_by_brand = HashMap::new();
         while let Some(result) = futures.next().await {
@@ -96,27 +117,26 @@ impl LiquityV2CollateralsResolver {
 
         let mut to_cache = HashMap::new();
         for (brand, partial_collaterals) in partially_resolved_by_brand.into_iter() {
-            let mut collaterals = HashMap::new();
             for (address, partial_collateral) in partial_collaterals.into_iter() {
                 let resolved_price = resolved_prices
                     .get(&address)
                     .ok_or(ResolveLiquityV2CollateralsError::MissingPrice(address))?;
 
-                collaterals.insert(
-                    address,
-                    LiquityV2Collateral {
-                        decimals: partial_collateral.decimals,
-                        symbol: partial_collateral.symbol,
-                        name: partial_collateral.name,
-                        tvl: partial_collateral.deposited_raw.into(),
-                        usd_tvl: partial_collateral.deposited * *resolved_price,
-                        debt: partial_collateral.debt,
-                    },
-                );
-            }
+                let collateral = LiquityV2Collateral {
+                    decimals: partial_collateral.decimals,
+                    symbol: partial_collateral.symbol,
+                    name: partial_collateral.name,
+                    tvl: partial_collateral.deposited_raw.into(),
+                    usd_tvl: partial_collateral.deposited * *resolved_price,
+                    debt: partial_collateral.debt,
+                };
 
-            resolved.insert(brand.clone(), collaterals.clone());
-            to_cache.insert(brand, collaterals);
+                resolved
+                    .entry(brand.clone())
+                    .or_default()
+                    .insert(address, collateral.clone());
+                to_cache.insert((brand.clone(), address), collateral);
+            }
         }
 
         Ok((self.chain_id, resolved))

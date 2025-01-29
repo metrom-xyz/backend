@@ -50,7 +50,7 @@ pub async fn get_collaterals(
 
     let raw_collaterals = call_context
         .resolver
-        .resolve_liquity_v2_collaterals(chain_id, brands)
+        .resolve_all_liquity_v2_collaterals_in_chain(chain_id, brands)
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetLiquityV2Collaterals(

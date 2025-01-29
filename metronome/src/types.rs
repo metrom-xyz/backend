@@ -145,3 +145,11 @@ pub struct LiquityV2DebtUpdate {
     pub owner: Address,
     pub delta: I256,
 }
+
+pub struct LiquityV2CollateralUpdate {
+    pub timestamp: NaiveDateTime,
+    pub id: Bytes,
+    pub owner: Address,
+    pub collateral: Address,
+    pub delta: I256,
+}

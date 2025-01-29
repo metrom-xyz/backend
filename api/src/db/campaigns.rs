@@ -55,14 +55,15 @@ pub enum CampaignDistributables {
     Points(U256),
 }
 
-pub struct LiquityV2Debt {
+pub struct LiquityV2Target {
     pub brand: String,
     pub collaterals: Vec<Address>,
 }
 
 pub enum CampaignTarget {
     AmmPoolLiquidity(Address),
-    LiquityV2Debt(LiquityV2Debt),
+    LiquityV2Debt(LiquityV2Target),
+    LiquityV2Collateral(LiquityV2Target),
 }
 
 pub struct Campaign {
@@ -119,8 +120,10 @@ impl Db {
                 EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                 EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                 p.address AS pool_address,
-                lvdtb.brand AS liquity_v2_debt_brand,
-                lvdtb.collaterals AS liquity_v2_debt_collaterals,
+                lv2debt.brand AS liquity_v2_debt_brand,
+                lv2debt.collaterals AS liquity_v2_debt_collaterals,
+                lv2collateral.brand AS liquity_v2_collateral_brand,
+                lv2collateral.collaterals AS liquity_v2_collateral_collaterals,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -129,8 +132,10 @@ impl Db {
             FROM campaigns c
                 LEFT JOIN amm_pools p ON p.chain_id = c.chain_id
                     AND c.id = p.campaign_id
-                LEFT JOIN liquity_v2_debt_targeted_brands lvdtb ON lvdtb.chain_id = c.chain_id
-                    AND c.id = lvdtb.campaign_id
+                LEFT JOIN liquity_v2_debt_targets lv2debt ON lv2debt.chain_id = c.chain_id
+                    AND c.id = lv2debt.campaign_id
+                LEFT JOIN liquity_v2_collateral_targets lv2collateral ON lv2collateral.chain_id = c.chain_id
+                    AND c.id = lv2collateral.campaign_id
                 LEFT JOIN rewards r ON r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
                 LEFT JOIN points po ON po.chain_id = c.chain_id
@@ -208,8 +213,10 @@ impl Db {
                     EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                     EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                     p.address AS pool_address,
-                    lvdtb.brand AS liquity_v2_debt_brand,
-                    lvdtb.collaterals AS liquity_v2_debt_collaterals,
+                    lv2debt.brand AS liquity_v2_debt_brand,
+                    lv2debt.collaterals AS liquity_v2_debt_collaterals,
+                    lv2collateral.brand AS liquity_v2_collateral_brand,
+                    lv2collateral.collaterals AS liquity_v2_collateral_collaterals,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -217,7 +224,8 @@ impl Db {
                     NULL::DOUBLE PRECISION AS kpi_measurement
                 FROM campaigns c
                     LEFT JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
-                    LEFT JOIN liquity_v2_debt_targeted_brands lvdtb ON lvdtb.chain_id = c.chain_id AND c.id = lvdtb.campaign_id
+                    LEFT JOIN liquity_v2_debt_targets lv2debt ON lv2debt.chain_id = c.chain_id AND c.id = lv2debt.campaign_id
+                    LEFT JOIN liquity_v2_collateral_targets lv2collateral ON lv2collateral.chain_id = c.chain_id AND c.id = lv2collateral.campaign_id
                     LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                     LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
                     LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
@@ -259,8 +267,10 @@ impl Db {
                         EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                         p.address AS pool_address,
-                        lvdtb.brand AS liquity_v2_debt_brand,
-                        lvdtb.collaterals AS liquity_v2_debt_collaterals,
+                        lv2debt.brand AS liquity_v2_debt_brand,
+                        lv2debt.collaterals AS liquity_v2_debt_collaterals,
+                        lv2collateral.brand AS liquity_v2_collateral_brand,
+                        lv2collateral.collaterals AS liquity_v2_collateral_collaterals,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -268,7 +278,8 @@ impl Db {
                         a.percentage AS kpi_measurement
                     FROM campaigns c
                         LEFT JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
-                        LEFT JOIN liquity_v2_debt_targeted_brands lvdtb ON c.chain_id = lvdtb.chain_id AND c.id = lvdtb.campaign_id
+                        LEFT JOIN liquity_v2_debt_targets lv2debt ON c.chain_id = lv2debt.chain_id AND c.id = lv2debt.campaign_id
+                        LEFT JOIN liquity_v2_collateral_targets lv2collateral ON c.chain_id = lv2collateral.chain_id AND c.id = lv2collateral.campaign_id
                         LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                         LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
                         JOIN average_kpi_measurement a ON TRUE
@@ -352,6 +363,10 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                     .try_get("liquity_v2_debt_brand")
                     .map_err(CampaignsFromRowsError::Extract)?;
 
+                let liquity_v2_collateral_brand: Option<String> = row
+                    .try_get("liquity_v2_collateral_brand")
+                    .map_err(CampaignsFromRowsError::Extract)?;
+
                 let target = if let Some(address) = pool_address {
                     CampaignTarget::AmmPoolLiquidity(Address(address))
                 } else if let Some(brand) = liquity_v2_debt_brand {
@@ -359,9 +374,21 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                         .try_get("liquity_v2_debt_collaterals")
                         .map_err(CampaignsFromRowsError::Extract)?;
 
-                    CampaignTarget::LiquityV2Debt(LiquityV2Debt {
+                    CampaignTarget::LiquityV2Debt(LiquityV2Target {
                         brand,
                         collaterals: liquity_v2_debt_collaterals
+                            .into_iter()
+                            .map(Address)
+                            .collect(),
+                    })
+                } else if let Some(brand) = liquity_v2_collateral_brand {
+                    let liquity_v2_collateral_collaterals: Vec<FixedBytes<20>> = row
+                        .try_get("liquity_v2_collateral_collaterals")
+                        .map_err(CampaignsFromRowsError::Extract)?;
+
+                    CampaignTarget::LiquityV2Collateral(LiquityV2Target {
+                        brand,
+                        collaterals: liquity_v2_collateral_collaterals
                             .into_iter()
                             .map(Address)
                             .collect(),

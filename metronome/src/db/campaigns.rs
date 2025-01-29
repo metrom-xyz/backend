@@ -32,7 +32,7 @@ pub struct AmmPool {
 }
 
 #[derive(Clone, Debug)]
-pub struct LiquityV2Debt {
+pub struct LiquityV2Target {
     pub brand: String,
     pub collaterals: Vec<Address>,
 }
@@ -52,8 +52,8 @@ pub enum ProcessableCampaignDistributables {
 #[derive(Debug)]
 pub enum ProcessableCampaignTarget {
     AmmPoolLiquidity(AmmPool),
-    LiquityV2Debt(LiquityV2Debt),
-    // LiquityV2Collateral(Address),
+    LiquityV2Debt(LiquityV2Target),
+    LiquityV2Collateral(LiquityV2Target),
     // LiquityV2StabilityPoolDeposit(Address),
 }
 
@@ -107,9 +107,18 @@ pub struct LiquityV2DebtPosition {
 }
 
 #[derive(Debug)]
+pub struct LiquityV2CollateralPosition {
+    pub id: Bytes,
+    pub owner: Address,
+    pub token_address: Address,
+    pub deposited: U256,
+}
+
+#[derive(Debug)]
 pub enum UpdatedPositions {
     AmmPoolLiquidity(Vec<AmmPoolLiquidityPosition>),
     LiquityV2Debt(Vec<LiquityV2DebtPosition>),
+    LiquityV2Collateral(Vec<LiquityV2CollateralPosition>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -146,6 +155,14 @@ pub struct UpdateLiquityV2DebtPositionsParams<'a> {
     pub ids: Vec<&'a [u8]>,
     pub owners: Vec<FixedBytes<20>>,
     pub debts: Vec<U256>,
+}
+
+#[derive(Debug)]
+pub struct UpdateLiquityV2CollateralPositionsParams<'a> {
+    pub ids: Vec<&'a [u8]>,
+    pub owners: Vec<FixedBytes<20>>,
+    pub token_addresses: Vec<FixedBytes<20>>,
+    pub depositeds: Vec<U256>,
 }
 
 #[derive(Debug)]
@@ -192,6 +209,8 @@ pub enum SaveProcessedCampaignsError {
     UpdateAmmPoolLiquidityPositions(#[source] tokio_postgres::Error),
     #[error("Could not update Liquity v2 debt positions into the database")]
     UpdateLiquityV2DebtPositions(#[source] tokio_postgres::Error),
+    #[error("Could not update Liquity v2 collateral positions into the database")]
+    UpdateLiquityV2CollateralPositions(#[source] tokio_postgres::Error),
     #[error("Could not update the campaign into the database")]
     UpdateCampaign(#[source] tokio_postgres::Error),
     #[error("Could not insert KPI measurement into the database")]
@@ -294,8 +313,10 @@ impl Db {
                     p.dex,
                     p.address AS pool_address,
                     p.tick,
-                    lvdtb.brand AS liquity_v2_debt_brand,
-                    lvdtb.collaterals AS liquity_v2_debt_collaterals,
+                    lv2debt.brand AS liquity_v2_debt_brand,
+                    lv2debt.collaterals AS liquity_v2_debt_collaterals,
+                    lv2collateral.brand AS liquity_v2_collateral_brand,
+                    lv2collateral.collaterals AS liquity_v2_collateral_collaterals,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -303,8 +324,10 @@ impl Db {
                 FROM campaigns c
                     LEFT JOIN amm_pools p ON c.chain_id = p.chain_id
                         AND c.id = p.campaign_id
-                    LEFT JOIN liquity_v2_debt_targeted_brands lvdtb ON c.chain_id = lvdtb.chain_id
-                        AND c.id = lvdtb.campaign_id
+                    LEFT JOIN liquity_v2_debt_targets lv2debt ON c.chain_id = lv2debt.chain_id
+                        AND c.id = lv2debt.campaign_id
+                    LEFT JOIN liquity_v2_collateral_targets lv2collateral ON c.chain_id = lv2collateral.chain_id
+                        AND c.id = lv2collateral.campaign_id
                     LEFT JOIN rewards r ON c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
                     LEFT JOIN points po ON c.chain_id = po.chain_id
@@ -353,6 +376,9 @@ impl Db {
                     let liquity_v2_debt_brand: Option<String> = row
                         .try_get("liquity_v2_debt_brand")
                         .map_err(GetProcessableCampaignsError::Extract)?;
+                    let liquity_v2_collateral_brand: Option<String> = row
+                        .try_get("liquity_v2_collateral_brand")
+                        .map_err(GetProcessableCampaignsError::Extract)?;
 
                     let target = if let Some(pool_address) = pool_address {
                         ProcessableCampaignTarget::AmmPoolLiquidity(AmmPool {
@@ -372,8 +398,17 @@ impl Db {
                             .try_get("liquity_v2_debt_collaterals")
                             .map_err(GetProcessableCampaignsError::Extract)?;
 
-                        ProcessableCampaignTarget::LiquityV2Debt(LiquityV2Debt {
+                        ProcessableCampaignTarget::LiquityV2Debt(LiquityV2Target {
                             brand: liquity_v2_debt_brand,
+                            collaterals: raw_collaterals.into_iter().map(Address).collect(),
+                        })
+                    } else if let Some(liquity_v2_collateral_brand) = liquity_v2_collateral_brand {
+                        let raw_collaterals: Vec<FixedBytes<20>> = row
+                            .try_get("liquity_v2_collateral_collaterals")
+                            .map_err(GetProcessableCampaignsError::Extract)?;
+
+                        ProcessableCampaignTarget::LiquityV2Collateral(LiquityV2Target {
+                            brand: liquity_v2_collateral_brand,
                             collaterals: raw_collaterals.into_iter().map(Address).collect(),
                         })
                     } else {
@@ -570,6 +605,44 @@ impl Db {
                 id: id.into(),
                 owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
                 debt: row.try_get("debt").map_err(ReadDbError::Extract)?,
+            })
+        }
+
+        Ok(positions)
+    }
+
+    pub async fn get_campaign_liquity_v2_collateral_positions(
+        &self,
+        chain_id: i32,
+        campaign_id: B256,
+    ) -> Result<Vec<LiquityV2CollateralPosition>, ReadDbError> {
+        let rows = self
+            .0
+            .get()
+            .await
+            .map_err(ReadDbError::Connect)?
+            .query_typed(
+                "SELECT
+                    id,
+                    owner,
+                    token_address,
+                    deposited
+                FROM liquity_v2_collateral_positions
+                WHERE chain_id = $1
+                    AND campaign_id = $2",
+                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+            )
+            .await
+            .map_err(ReadDbError::Fetch)?;
+
+        let mut positions = vec![];
+        for row in rows.into_iter() {
+            let id: Vec<u8> = row.try_get("id").map_err(ReadDbError::Extract)?;
+            positions.push(LiquityV2CollateralPosition {
+                id: id.into(),
+                owner: Address(row.try_get("owner").map_err(ReadDbError::Extract)?),
+                token_address: Address(row.try_get("token_address").map_err(ReadDbError::Extract)?),
+                deposited: row.try_get("deposited").map_err(ReadDbError::Extract)?,
             })
         }
 
@@ -835,6 +908,76 @@ impl Db {
                         .map_err(SaveProcessedCampaignsError::UpdateLiquityV2DebtPositions)?;
                 }
             }
+            UpdatedPositions::LiquityV2Collateral(updated_positions) => {
+                for updates in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
+                    let params = updates.iter().fold(
+                        UpdateLiquityV2CollateralPositionsParams {
+                            ids: vec![],
+                            owners: vec![],
+                            token_addresses: vec![],
+                            depositeds: vec![],
+                        },
+                        |mut acc, update| {
+                            acc.ids.push(&update.id);
+                            acc.owners.push(update.owner.0);
+                            acc.token_addresses.push(update.token_address.0);
+                            acc.depositeds.push(update.deposited);
+
+                            acc
+                        },
+                    );
+
+                    transaction
+                        .execute(
+                            "INSERT INTO liquity_v2_collateral_positions(
+                                chain_id,
+                                campaign_id,
+                                id,
+                                owner,
+                                token_address,
+                                deposited
+                            )
+                            SELECT 
+                                $1,
+                                $2,
+                                id,
+                                owner,
+                                token_address,
+                                deposited
+                            FROM UNNEST (
+                                $3::BYTEA[],
+                                $4::BYTEA[],
+                                $5::BYTEA[],
+                                $6::NUMERIC[]
+                            ) AS t(
+                                id,
+                                owner,
+                                token_address,
+                                deposited
+                            )
+                            ON CONFLICT (
+                                chain_id,
+                                campaign_id,
+                                id,
+                                token_address
+                            )
+                            DO UPDATE
+                            SET
+                                owner = EXCLUDED.owner,
+                                deposited = EXCLUDED.deposited",
+                            &[
+                                &chain_id,
+                                &updated_campaign.id,
+                                &params.ids,
+                                &params.owners,
+                                &params.token_addresses,
+                                &params.depositeds,
+                            ],
+                        )
+                        .await
+                        .map_err(SaveProcessedCampaignsError::UpdateLiquityV2CollateralPositions)?;
+                }
+            }
         }
 
         let updated_at = updated_campaign.updated_at;
@@ -849,7 +992,8 @@ impl Db {
                     .await
                     .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
             }
-            ProcessableCampaignTarget::LiquityV2Debt(_) => {}
+            ProcessableCampaignTarget::LiquityV2Debt(_)
+            | ProcessableCampaignTarget::LiquityV2Collateral(_) => {}
         }
 
         transaction

@@ -290,42 +290,7 @@ impl ResolverClient {
             .map_err(ResolveError::Deserialize)
     }
 
-    pub async fn resolve_liquity_v2_debt(
-        &self,
-        chain_id: i32,
-        brand: String,
-        collaterals: HashSet<Address>,
-    ) -> Result<f64, ResolveError> {
-        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
-        selector
-            .entry(chain_id)
-            .or_default()
-            .insert(brand.clone(), collaterals);
-
-        self.resolve_single::<_, HashMap<String, f64>, ()>(
-            "liquity-v2/debts",
-            chain_id,
-            selector,
-            None,
-        )
-        .await?
-        .remove(&brand)
-        .ok_or(ResolveError::Missing)
-    }
-
-    pub async fn resolve_liquity_v2_debts(
-        &self,
-        brands_and_collaterals_by_chain: HashMap<i32, HashMap<String, Vec<Address>>>,
-    ) -> Result<HashMap<i32, HashMap<String, f64>>, ResolveError> {
-        self.resolve_multiple(
-            "liquity-v2/debts",
-            brands_and_collaterals_by_chain,
-            None::<()>,
-        )
-        .await
-    }
-
-    pub async fn resolve_liquity_v2_collaterals(
+    pub async fn resolve_all_liquity_v2_collaterals_in_chain(
         &self,
         chain_id: i32,
         brands: HashSet<String>,
@@ -337,5 +302,82 @@ impl ResolverClient {
             None::<()>,
         )
         .await
+    }
+
+    pub async fn resolve_all_liquity_v2_collaterals_in_chain_for_brand(
+        &self,
+        chain_id: i32,
+        brand: String,
+    ) -> Result<HashMap<Address, LiquityV2Collateral>, ResolveError> {
+        let mut brands: HashMap<String, HashSet<Address>> = HashMap::new();
+        brands.insert(brand.clone(), HashSet::new());
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
+            "liquity-v2/collaterals",
+            chain_id,
+            brands,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_liquity_v2_collaterals_in_chain_for_brand(
+        &self,
+        chain_id: i32,
+        brand: String,
+        collaterals: HashSet<Address>,
+    ) -> Result<HashMap<Address, LiquityV2Collateral>, ResolveError> {
+        let mut brands: HashMap<String, HashSet<Address>> = HashMap::new();
+        brands.insert(brand.clone(), collaterals);
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
+            "liquity-v2/collaterals",
+            chain_id,
+            brands,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_all_liquity_v2_collaterals(
+        &self,
+        brands_by_chain: HashMap<i32, HashSet<String>>,
+    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>>, ResolveError>
+    {
+        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_id, brands) in brands_by_chain.into_iter() {
+            for brand in brands.into_iter() {
+                selector
+                    .entry(chain_id)
+                    .or_default()
+                    .insert(brand, HashSet::new());
+            }
+        }
+
+        self.resolve_multiple("liquity-v2/collaterals", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_liquity_v2_collaterals(
+        &self,
+        brands_by_chain: HashMap<i32, HashMap<String, HashSet<Address>>>,
+    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>>, ResolveError>
+    {
+        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_id, brands) in brands_by_chain.into_iter() {
+            for (brand, collaterals) in brands.into_iter() {
+                selector
+                    .entry(chain_id)
+                    .or_default()
+                    .insert(brand, collaterals);
+            }
+        }
+
+        self.resolve_multiple("liquity-v2/collaterals", selector, None::<()>)
+            .await
     }
 }

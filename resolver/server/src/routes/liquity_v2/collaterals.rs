@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -12,7 +12,7 @@ use crate::{
 
 pub async fn resolve(
     call_context: Arc<CallContext>,
-    body: HashMap<String, Vec<String>>,
+    body: HashMap<String, HashMap<String, Vec<Address>>>,
 ) -> Result<impl Reply, Rejection> {
     let body = convert_map_keys_to_i32(body).map_err(|err| {
         tracing::error!("Could not convert body keys to i32: {:?}", err);
@@ -20,7 +20,7 @@ pub async fn resolve(
     })?;
 
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_id, brands) in body.into_iter() {
+    for (chain_id, brands_and_collaterals) in body.into_iter() {
         let chain_resolvers = &call_context
             .get(&chain_id)
             .ok_or(warp::reject::custom(ApiError::ResolveLiquityV2Collaterals(
@@ -29,10 +29,16 @@ pub async fn resolve(
             .resolvers;
 
         futures.push(
-            chain_resolvers
-                .liquity_v2s
-                .collaterals
-                .resolve(brands.into_iter().collect(), &chain_resolvers.prices),
+            chain_resolvers.liquity_v2s.collaterals.resolve(
+                brands_and_collaterals
+                    .into_iter()
+                    .map(|(brand, collaterals)| {
+                        let collaterals: HashSet<Address> = collaterals.into_iter().collect();
+                        (brand, collaterals)
+                    })
+                    .collect(),
+                &chain_resolvers.prices,
+            ),
         );
     }
 
