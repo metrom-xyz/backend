@@ -1,7 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use alloy::{
-    primitives::{Address, B256},
+    primitives::{Address, Bytes, B256},
     sol_types::{
         sol_data::{Address as SolAddress, Array as SolArray, String as SolString},
         SolType,
@@ -183,13 +183,13 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
 #[derive(Error, Debug)]
 pub enum ResolveLiquityV2CampaignError {
     #[error("Could not decode data for campaign with id {0}")]
-    DecodeData(B256, #[source] alloy::sol_types::Error),
-    #[error("{0} collaterals provided in the filter for campaign with id {1}: maximum allowed amount: {MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH}")]
-    TooManyCollaterals(usize, B256),
-    #[error("Could not resolve collaterals in chain for campaign with id {0}")]
-    Resolve(B256, #[source] ResolveError),
-    #[error("Could not resolve collateral {0} in chain for campaign with id {1}")]
-    MissingResolvedCollateral(Address, B256),
+    DecodeData(Bytes, #[source] alloy::sol_types::Error),
+    #[error("Too many collaterals provided in filter: {0}")]
+    TooManyCollaterals(usize),
+    #[error("Could not resolve collaterals {0:?} in chain for campaign with")]
+    ResolveCollaterals(HashSet<Address>, #[source] ResolveError),
+    #[error("Could not find resolved collateral {0} in chain {1}")]
+    MissingResolvedCollateral(Address, i32),
 }
 
 async fn resolve_liquity_v2_campaign(
@@ -198,14 +198,15 @@ async fn resolve_liquity_v2_campaign(
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<IndexedLiquityV2Target, ResolveLiquityV2CampaignError> {
     type LiquityV2Data = (SolString, SolArray<SolAddress>);
-    let (brand, collaterals) = LiquityV2Data::abi_decode(&indexed_campaign.data.0, true)
-        .map_err(|err| ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.id, err))?;
+    let (brand, collaterals) =
+        LiquityV2Data::abi_decode(&indexed_campaign.data.0, true).map_err(|err| {
+            ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.data.clone(), err)
+        })?;
 
     let collaterals_len = collaterals.len();
     if collaterals_len > MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH {
         Err(ResolveLiquityV2CampaignError::TooManyCollaterals(
             collaterals_len,
-            indexed_campaign.id,
         ))?;
     }
 
@@ -218,13 +219,14 @@ async fn resolve_liquity_v2_campaign(
             collaterals.clone(),
         )
         .await
-        .map_err(|err| ResolveLiquityV2CampaignError::Resolve(indexed_campaign.id, err))?;
+        .map_err(|err| {
+            ResolveLiquityV2CampaignError::ResolveCollaterals(collaterals.clone(), err)
+        })?;
 
     for address in collaterals.iter() {
         if !resolved.contains_key(address) {
             Err(ResolveLiquityV2CampaignError::MissingResolvedCollateral(
-                *address,
-                indexed_campaign.id,
+                *address, chain_id,
             ))?;
         }
     }
