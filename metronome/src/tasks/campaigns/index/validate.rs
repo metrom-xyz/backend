@@ -23,6 +23,8 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, s3::S3Client};
 
+const MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH: usize = 10;
+
 #[tracing::instrument(skip_all)]
 pub async fn validate(
     chain_id: i32,
@@ -182,6 +184,8 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
 pub enum ResolveLiquityV2CampaignError {
     #[error("Could not decode data for campaign with id {0}")]
     DecodeData(B256, #[source] alloy::sol_types::Error),
+    #[error("{0} collaterals provided in the filter for campaign with id {1}: maximum allowed amount: {MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH}")]
+    TooManyCollaterals(usize, B256),
     #[error("Could not resolve collaterals in chain for campaign with id {0}")]
     Resolve(B256, #[source] ResolveError),
     #[error("Could not resolve collateral {0} in chain for campaign with id {1}")]
@@ -196,6 +200,14 @@ async fn resolve_liquity_v2_campaign(
     type LiquityV2Data = (SolString, SolArray<SolAddress>);
     let (brand, collaterals) = LiquityV2Data::abi_decode(&indexed_campaign.data.0, true)
         .map_err(|err| ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.id, err))?;
+
+    let collaterals_len = collaterals.len();
+    if collaterals_len > MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH {
+        Err(ResolveLiquityV2CampaignError::TooManyCollaterals(
+            collaterals_len,
+            indexed_campaign.id,
+        ))?;
+    }
 
     let collaterals: HashSet<Address> = collaterals.into_iter().collect();
 
