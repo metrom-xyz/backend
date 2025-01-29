@@ -1,6 +1,10 @@
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
-use alloy::primitives::{map::HashSet, Address};
+use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::clients::GetRetryableRpcHttpClientError;
 use metrom_resolver_commons::LiquityV2Collateral;

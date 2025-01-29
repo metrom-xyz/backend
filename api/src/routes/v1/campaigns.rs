@@ -1,7 +1,10 @@
-use std::{collections::HashMap, num::ParseFloatError, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    num::ParseFloatError,
+    sync::Arc,
+};
 
 use alloy::primitives::{
-    map::HashSet,
     ruint::ToUintError,
     utils::{format_units, UnitsError},
     Address, B256, U256,

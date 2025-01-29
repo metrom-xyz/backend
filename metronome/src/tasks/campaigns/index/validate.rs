@@ -2,10 +2,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use alloy::{
     primitives::{Address, Bytes, B256},
-    sol_types::{
-        sol_data::{Address as SolAddress, Array as SolArray, String as SolString},
-        SolType,
-    },
+    sol_types::SolType,
 };
 use metrom_commons::types::specification::Specification;
 use metrom_resolver_client::{ResolveError, ResolverClient};
@@ -35,8 +32,15 @@ pub async fn validate(
 ) -> IndexingBundle {
     let goal = match indexed_campaign.kind {
         1 => {
-            let pool_address = match SolAddress::abi_decode(&indexed_campaign.data.0, true) {
-                Ok(address) => address,
+            alloy::sol! {
+                struct AmmPoolLiquidityData {
+                    address pool_address;
+                }
+            }
+
+            let pool_address = match AmmPoolLiquidityData::abi_decode(&indexed_campaign.data, true)
+            {
+                Ok(data) => data.pool_address,
                 Err(err) => {
                     tracing::error!(
                             "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
@@ -197,11 +201,26 @@ async fn resolve_liquity_v2_campaign(
     resolver: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<IndexedLiquityV2Target, ResolveLiquityV2CampaignError> {
-    type LiquityV2Data = (SolString, SolArray<SolAddress>);
-    let (brand, collaterals) =
-        LiquityV2Data::abi_decode(&indexed_campaign.data.0, true).map_err(|err| {
-            ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.data.clone(), err)
-        })?;
+    alloy::sol! {
+        struct LiquityV2Data {
+            string brand;
+        }
+
+        struct LiquityV2DataWithFilter {
+            string brand;
+            address[] collaterals;
+        }
+    }
+
+    let (brand, collaterals): (String, HashSet<Address>) =
+        if let Ok(data) = LiquityV2Data::abi_decode(&indexed_campaign.data, true) {
+            (data.brand, HashSet::new())
+        } else {
+            let data = LiquityV2DataWithFilter::abi_decode(&indexed_campaign.data, true).map_err(
+                |err| ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.data.clone(), err),
+            )?;
+            (data.brand, data.collaterals.into_iter().collect())
+        };
 
     let collaterals_len = collaterals.len();
     if collaterals_len > MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH {
@@ -209,8 +228,6 @@ async fn resolve_liquity_v2_campaign(
             collaterals_len,
         ))?;
     }
-
-    let collaterals: HashSet<Address> = collaterals.into_iter().collect();
 
     let resolved = resolver
         .resolve_liquity_v2_collaterals_in_chain_for_brand(
@@ -232,4 +249,22 @@ async fn resolve_liquity_v2_campaign(
     }
 
     Ok(IndexedLiquityV2Target { brand, collaterals })
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_liquity_v2_abi_decode() {
+        alloy::sol! {
+            struct LiquityV2Data {
+                string brand;
+                address[] collaterals;
+            }
+        }
+
+        let data = "0x0000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000076c697175697479000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
+        LiquityV2Data::abi_decode_params(&data, true).unwrap();
+    }
 }

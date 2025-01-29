@@ -1,4 +1,5 @@
-use alloy::primitives::map::HashMap;
+use std::collections::HashMap;
+
 use metrom_commons::clients::subgraph::SubgraphClientError;
 use thiserror::Error;
 

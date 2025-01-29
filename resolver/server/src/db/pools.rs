@@ -1,7 +1,6 @@
-use alloy::primitives::{
-    map::{HashMap, HashSet},
-    Address, FixedBytes,
-};
+use std::collections::{HashMap, HashSet};
+
+use alloy::primitives::{Address, FixedBytes};
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use tokio_postgres::types::Type;
 

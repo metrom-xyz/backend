@@ -1,6 +1,11 @@
-use std::{collections::HashMap, fmt::Debug, num::ParseIntError, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Debug,
+    num::ParseIntError,
+    time::Duration,
+};
 
-use alloy::primitives::{map::HashSet, Address};
+use alloy::primitives::Address;
 use metrom_commons::{clients::get_retryable_http_client, types::amm::Amm};
 use metrom_resolver_commons::{convert_map_keys_to_i32, convert_map_keys_to_string};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::{map::HashMap, Address};
+use alloy::primitives::Address;
 use metrom_resolver_client::ResolveError;
 use serde::Serialize;
 use utoipa::ToSchema;

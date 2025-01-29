@@ -5,7 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "0.4.2", features = ["std"] }
+alloy = { version = "0.9.2", features = ["std"] }
 governor = "0.6.3"
 metrom-commons = { path = "../../commons" }
 metrom-resolver-commons = { path = "../commons" }

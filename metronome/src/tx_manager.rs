@@ -534,7 +534,6 @@ mod test {
                 blob_gas_price: None,
                 blob_gas_used: None,
                 block_hash: None,
-                state_root: None,
                 contract_address: None,
                 to: None,
                 effective_gas_price: 0,
@@ -1110,7 +1109,10 @@ mod test {
             "eth_getBlockByNumber",
             Block::<(), Header> {
                 header: Header {
-                    base_fee_per_gas: Some(10000000),
+                    inner: alloy::consensus::Header {
+                        base_fee_per_gas: Some(10000000),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
                 ..Default::default()

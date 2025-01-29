@@ -1,9 +1,6 @@
-use std::sync::Arc;
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
-use alloy::primitives::{
-    map::{HashMap, HashSet},
-    Address,
-};
+use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_resolver_commons::convert_map_keys_to_i32;
 use serde::{Deserialize, Serialize};
