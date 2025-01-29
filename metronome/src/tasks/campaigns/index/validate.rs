@@ -38,7 +38,7 @@ pub async fn validate(
                 }
             }
 
-            let pool_address = match AmmPoolLiquidityData::abi_decode(&indexed_campaign.data, true)
+            let pool_address = match AmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data, true)
             {
                 Ok(data) => data.pool_address,
                 Err(err) => {
@@ -213,10 +213,10 @@ async fn resolve_liquity_v2_campaign(
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> Result<IndexedLiquityV2Target, ResolveLiquityV2CampaignError> {
     let (brand, collaterals): (String, HashSet<Address>) =
-        if let Ok(data) = LiquityV2Data::abi_decode(&indexed_campaign.data, true) {
+        if let Ok(data) = LiquityV2Data::abi_decode_params(&indexed_campaign.data, true) {
             (data.brand, HashSet::new())
         } else {
-            let data = LiquityV2DataWithFilter::abi_decode(&indexed_campaign.data, true).map_err(
+            let data = LiquityV2DataWithFilter::abi_decode_params(&indexed_campaign.data, true).map_err(
                 |err| ResolveLiquityV2CampaignError::DecodeData(indexed_campaign.data.clone(), err),
             )?;
             (
@@ -276,5 +276,9 @@ mod test {
         let decoded = LiquityV2DataWithFilter::abi_decode_params(&data, true).unwrap();
         assert_eq!(decoded.brand, "liquity");
         assert_eq!(decoded.collaterals, vec![Address::ZERO]);
+
+        let data = "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000076c69717569747900000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
+        let decoded = LiquityV2Data::abi_decode_params(&data, true).unwrap();
+        assert_eq!(decoded.brand, "liquity");
     }
 }
