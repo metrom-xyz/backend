@@ -30,7 +30,6 @@ pub struct AmmPoolTvlsResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
     amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
-    minimum_base_token_usd_liquidity: f64,
 }
 
 impl AmmPoolTvlsResolver {
@@ -38,7 +37,6 @@ impl AmmPoolTvlsResolver {
         chain_id: i32,
         cache_ttl: Duration,
         amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
-        minimum_base_token_usd_liquidity: f64,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
             chain_id,
@@ -47,7 +45,6 @@ impl AmmPoolTvlsResolver {
                 .time_to_live(cache_ttl)
                 .build(),
             amm_subgraph_clients,
-            minimum_base_token_usd_liquidity,
         })
     }
 
@@ -95,11 +92,7 @@ impl AmmPoolTvlsResolver {
             .await
             .map_err(|err| ResolveAmmPoolTvlsError::ResolvePrices(self.chain_id, err))?;
 
-        let resolved = resolve_priceable_pools_tvl(
-            priceable_pools,
-            self.minimum_base_token_usd_liquidity,
-            &base_token_usd_prices,
-        );
+        let resolved = resolve_priceable_pools_tvl(priceable_pools, None, &base_token_usd_prices);
 
         for (address, usd_tvl) in resolved.iter() {
             self.cache.insert(*address, *usd_tvl).await;

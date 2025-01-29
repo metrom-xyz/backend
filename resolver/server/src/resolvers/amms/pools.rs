@@ -241,7 +241,7 @@ impl AmmPoolsResolver {
                     }
                 })
                 .collect(),
-            self.minimum_base_token_usd_liquidity,
+            Some(self.minimum_base_token_usd_liquidity),
             &base_token_usd_prices,
         );
 

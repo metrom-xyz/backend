@@ -6,7 +6,7 @@ use crate::subgraph::amms::PriceableAmmPool;
 
 pub fn resolve_priceable_pool_token_prices(
     priceable_pools: &[PriceableAmmPool],
-    minimum_base_token_usd_liquidity: f64,
+    minimum_base_token_usd_liquidity: Option<f64>,
     base_token_usd_prices: &HashMap<Address, f64>,
 ) -> HashMap<Address, f64> {
     #[derive(Debug)]
@@ -65,25 +65,31 @@ pub fn resolve_priceable_pool_token_prices(
                         }
                     };
 
-                if weighted_token0_usd_price.weight >= minimum_base_token_usd_liquidity
-                    && resolved.get(&priceable_pool.token0.address).map_or(
-                        true,
-                        |previous_weighted_price| {
-                            weighted_token0_usd_price.weight > previous_weighted_price.weight
-                        },
-                    )
-                {
+                if minimum_base_token_usd_liquidity.map_or(
+                    true,
+                    |minimum_base_token_usd_liquidity| {
+                        weighted_token0_usd_price.weight >= minimum_base_token_usd_liquidity
+                    },
+                ) && resolved.get(&priceable_pool.token0.address).map_or(
+                    true,
+                    |previous_weighted_price| {
+                        weighted_token0_usd_price.weight > previous_weighted_price.weight
+                    },
+                ) {
                     resolved.insert(priceable_pool.token0.address, weighted_token0_usd_price);
                 }
 
-                if weighted_token1_usd_price.weight >= minimum_base_token_usd_liquidity
-                    && resolved.get(&priceable_pool.token1.address).map_or(
-                        true,
-                        |previous_weighted_price| {
-                            weighted_token1_usd_price.weight > previous_weighted_price.weight
-                        },
-                    )
-                {
+                if minimum_base_token_usd_liquidity.map_or(
+                    true,
+                    |minimum_base_token_usd_liquidity| {
+                        weighted_token1_usd_price.weight >= minimum_base_token_usd_liquidity
+                    },
+                ) && resolved.get(&priceable_pool.token1.address).map_or(
+                    true,
+                    |previous_weighted_price| {
+                        weighted_token1_usd_price.weight > previous_weighted_price.weight
+                    },
+                ) {
                     resolved.insert(priceable_pool.token1.address, weighted_token1_usd_price);
                 }
             }
@@ -137,8 +143,10 @@ pub fn resolve_priceable_pool_token_prices(
                     }
                 }
 
-                if base_token_usd_tvl < minimum_base_token_usd_liquidity {
-                    continue;
+                if let Some(minimum_base_token_usd_liquidity) = minimum_base_token_usd_liquidity {
+                    if base_token_usd_tvl < minimum_base_token_usd_liquidity {
+                        continue;
+                    }
                 }
 
                 let average_base_token_usd_tvl = base_token_usd_tvl / total_measurements as f64;
@@ -171,7 +179,7 @@ pub fn resolve_priceable_pool_token_prices(
 
 pub fn resolve_priceable_pools_tvl(
     priceable_pools: Vec<PriceableAmmPool>,
-    minimum_base_token_usd_liquidity: f64,
+    minimum_base_token_usd_liquidity: Option<f64>,
     base_token_usd_prices: &HashMap<Address, f64>,
 ) -> HashMap<Address, f64> {
     let mut resolved = HashMap::new();

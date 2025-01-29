@@ -39,7 +39,6 @@ pub struct PricesResolver {
     base_tokens: HashMap<Address, String>,
     defillama_client: Arc<DefiLlamaClient>,
     amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
-    minimum_base_token_usd_liquidity: f64,
 }
 
 impl PricesResolver {
@@ -49,7 +48,6 @@ impl PricesResolver {
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
         amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
-        minimum_base_token_usd_liquidity: f64,
     ) -> Result<Self, GetRetryableRpcHttpClientError> {
         Ok(Self {
             chain_id,
@@ -60,7 +58,6 @@ impl PricesResolver {
             base_tokens,
             defillama_client,
             amm_subgraph_clients,
-            minimum_base_token_usd_liquidity,
         })
     }
 
@@ -172,11 +169,8 @@ impl PricesResolver {
             );
         }
 
-        let resolved_prices = resolve_priceable_pool_token_prices(
-            &priceable_pools,
-            self.minimum_base_token_usd_liquidity,
-            &base_token_usd_prices,
-        );
+        let resolved_prices =
+            resolve_priceable_pool_token_prices(&priceable_pools, None, &base_token_usd_prices);
 
         for address in unresolved_addresses.into_iter() {
             if let Some(usd_price) = resolved_prices.get(&address) {
@@ -217,7 +211,6 @@ mod test {
             base_tokens,
             Arc::new(defillama_client),
             Arc::new(vec![]),
-            0.0,
         )
         .unwrap();
 

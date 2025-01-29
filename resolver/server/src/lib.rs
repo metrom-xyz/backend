@@ -145,7 +145,6 @@ pub async fn start() {
             chain_config.base_tokens,
             defillama_client.clone(),
             amm_subgraph_clients.clone(),
-            config.pricing.minimum_base_token_usd_liquidity,
         )
         .unwrap_or_else(|err| {
             panic!(
@@ -154,18 +153,14 @@ pub async fn start() {
             )
         });
 
-        let amm_pool_tvls_resolver = AmmPoolTvlsResolver::new(
-            chain_id,
-            prices_cache_ttl,
-            amm_subgraph_clients,
-            config.pricing.minimum_base_token_usd_liquidity,
-        )
-        .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize AMM pool TVLs resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
-        });
+        let amm_pool_tvls_resolver =
+            AmmPoolTvlsResolver::new(chain_id, prices_cache_ttl, amm_subgraph_clients)
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "Could not initialize AMM pool TVLs resolver for chain with id {}: {:?}",
+                        chain_id, err
+                    )
+                });
 
         let liquity_v2_debts_resolver =
             LiquityV2DebtResolver::new(chain_id, liquity_v2_subgraph_clients.clone())
