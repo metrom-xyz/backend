@@ -7,16 +7,14 @@ use thiserror::Error;
 use crate::{
     db::{
         campaigns::{
-            LiquityV2Debt, LiquityV2DebtPosition, ProcessableCampaign, ProcessableCampaignTarget,
+            LiquityV2DebtPosition, LiquityV2Target, ProcessableCampaign, ProcessableCampaignTarget,
             SaveProcessedCampaignsError, TargetedProcessableCampaign, UpdatedPositions,
         },
         ReadDbError,
     },
     liquity_v2s_registry::{LiquityV2sRegistry, LiquityV2sRegistryError},
     subgraph::{
-        liquity_v2::{
-            FetchDebtUpdatesInRangeError, FetchInitialCampaignLiquityV2DebtPositionsError,
-        },
+        liquity_v2::{FetchLiquityV2PositionsAtBlockError, FetchUpdatesInRangeError},
         BlocksSubgraphClient, FetchBlockAtError,
     },
     types::LiquityV2DebtUpdate,
@@ -36,7 +34,7 @@ use super::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-impl DistributablePosition<LiquityV2Debt> for LiquityV2DebtPosition {
+impl DistributablePosition<LiquityV2Target> for LiquityV2DebtPosition {
     type Id = Bytes;
 
     fn id(&self) -> Self::Id {
@@ -49,7 +47,7 @@ impl DistributablePosition<LiquityV2Debt> for LiquityV2DebtPosition {
 
     fn active_weight(
         &self,
-        _: &TargetedProcessableCampaign<LiquityV2Debt>,
+        _: &TargetedProcessableCampaign<LiquityV2Target>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
         Ok(self.debt)
     }
@@ -58,7 +56,7 @@ impl DistributablePosition<LiquityV2Debt> for LiquityV2DebtPosition {
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<LiquityV2Debt, LiquityV2DebtPosition>),
+    Distribute(#[source] DistributeError<LiquityV2Target, LiquityV2DebtPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to remove from non existing position")]
@@ -67,11 +65,11 @@ pub enum ProcessUpdateError {
     RemoveMoreThanAllowed,
 }
 
-pub struct LiquityV2UpdatesProcessor(Distributor<LiquityV2Debt, LiquityV2DebtPosition>);
+pub struct LiquityV2UpdatesProcessor(Distributor<LiquityV2Target, LiquityV2DebtPosition>);
 
 impl LiquityV2UpdatesProcessor {
     pub async fn new(
-        campaign: TargetedProcessableCampaign<LiquityV2Debt>,
+        campaign: TargetedProcessableCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
         positions: Vec<LiquityV2DebtPosition>,
     ) -> Self {
@@ -91,7 +89,7 @@ impl LiquityV2UpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<LiquityV2Debt, LiquityV2DebtPosition, LiquityV2DebtUpdate>
+impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2DebtUpdate>
     for LiquityV2UpdatesProcessor
 {
     fn process_update(
@@ -141,7 +139,7 @@ impl UpdatesProcessor<LiquityV2Debt, LiquityV2DebtPosition, LiquityV2DebtUpdate>
     fn finalize(
         self: Box<Self>,
     ) -> Result<
-        FinalizedDistributionsBundle<LiquityV2Debt, LiquityV2DebtPosition>,
+        FinalizedDistributionsBundle<LiquityV2Target, LiquityV2DebtPosition>,
         Box<dyn std::error::Error + Send + Sync>,
     > {
         let finalized_bundle = self.0.finalize()?;
@@ -156,7 +154,7 @@ impl UpdatesProcessor<LiquityV2Debt, LiquityV2DebtPosition, LiquityV2DebtUpdate>
 }
 
 #[derive(Error, Debug)]
-pub enum ProcessLiquityV2CampaignError {
+pub enum ProcessLiquityV2DebtCampaignError {
     #[error("Unsupported Liquity v2 brand")]
     NoLiquityInfo(#[source] LiquityV2sRegistryError),
     #[error("Could not get positions from database")]
@@ -164,11 +162,11 @@ pub enum ProcessLiquityV2CampaignError {
     #[error("Could not fetch campaign's activation block")]
     FetchActivationBlock(#[source] FetchBlockAtError),
     #[error("Could not fetch campaign positions at activation block")]
-    FetchPositions(#[source] FetchInitialCampaignLiquityV2DebtPositionsError),
+    FetchPositions(#[source] FetchLiquityV2PositionsAtBlockError),
     #[error("Could not process distribution period")]
     GetDistributionPeriod(#[source] ProcessDistributionPeriodError),
     #[error("Could not fetch the on-chain events in range")]
-    FetchDebtChangesInRange(#[source] FetchDebtUpdatesInRangeError),
+    FetchDebtChangesInRange(#[source] FetchUpdatesInRangeError),
     #[error("Could not process an on-chain event")]
     ProcessUpdate(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("Could not finalize the on-chain updates processor")]
@@ -183,32 +181,32 @@ pub async fn process_liquity_v2_debt_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    mut campaign: TargetedProcessableCampaign<LiquityV2Debt>,
+    mut campaign: TargetedProcessableCampaign<LiquityV2Target>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     liquity_v2s_registry: Arc<LiquityV2sRegistry>,
-) -> Result<(), ProcessLiquityV2CampaignError> {
+) -> Result<(), ProcessLiquityV2DebtCampaignError> {
     let liquity_v2_info = liquity_v2s_registry
         .try_get(campaign.target.brand.clone())
-        .map_err(ProcessLiquityV2CampaignError::NoLiquityInfo)?;
+        .map_err(ProcessLiquityV2DebtCampaignError::NoLiquityInfo)?;
 
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_liquity_v2_debt_positions(chain_id, campaign.id)
             .await
-            .map_err(ProcessLiquityV2CampaignError::GetPositions)?
+            .map_err(ProcessLiquityV2DebtCampaignError::GetPositions)?
     } else {
         let campaign_activation_block = blocks_subgraph_client
             .fetch_block_at(campaign.from)
             .await
-            .map_err(ProcessLiquityV2CampaignError::FetchActivationBlock)?;
+            .map_err(ProcessLiquityV2DebtCampaignError::FetchActivationBlock)?;
 
         let positions = liquity_v2_info
             .subgraph_client
-            .fetch_initial_campaign_debt_positions(
+            .fetch_debt_positions_at_block(
                 campaign_activation_block.number,
                 campaign.target.collaterals.clone(),
             )
             .await
-            .map_err(ProcessLiquityV2CampaignError::FetchPositions)?;
+            .map_err(ProcessLiquityV2DebtCampaignError::FetchPositions)?;
 
         campaign.updated_at = Some(campaign.from);
 
@@ -216,7 +214,7 @@ pub async fn process_liquity_v2_debt_campaign(
     };
 
     let distribution_period = process_distribution_period(&campaign, to_timestamp)
-        .map_err(ProcessLiquityV2CampaignError::GetDistributionPeriod)?;
+        .map_err(ProcessLiquityV2DebtCampaignError::GetDistributionPeriod)?;
 
     if distribution_period.duration == 0.0 {
         tracing::info!("Empty range for campaign, skipping processing cycle");
@@ -236,17 +234,17 @@ pub async fn process_liquity_v2_debt_campaign(
             collaterals,
         )
         .await
-        .map_err(ProcessLiquityV2CampaignError::FetchDebtChangesInRange)?;
+        .map_err(ProcessLiquityV2DebtCampaignError::FetchDebtChangesInRange)?;
 
     for update in updates.into_iter() {
         updates_processor
             .process_update(update, &[])
-            .map_err(ProcessLiquityV2CampaignError::ProcessUpdate)?;
+            .map_err(ProcessLiquityV2DebtCampaignError::ProcessUpdate)?;
     }
 
     let finalized_updates_bundle = updates_processor
         .finalize()
-        .map_err(ProcessLiquityV2CampaignError::FinalizeUpdatesProcessor)?;
+        .map_err(ProcessLiquityV2DebtCampaignError::FinalizeUpdatesProcessor)?;
 
     db.save_processed_campaign(
         chain_id,
@@ -266,5 +264,5 @@ pub async fn process_liquity_v2_debt_campaign(
         finalized_updates_bundle.kpi_measurement,
     )
     .await
-    .map_err(ProcessLiquityV2CampaignError::UpdateDatabase)
+    .map_err(ProcessLiquityV2DebtCampaignError::UpdateDatabase)
 }

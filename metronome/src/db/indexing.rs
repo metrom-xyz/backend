@@ -26,14 +26,15 @@ pub struct IndexedAmmPool {
     pub amm: Amm,
 }
 
-pub struct IndexedLiquityV2DebtCampaign {
+pub struct IndexedLiquityV2Target {
     pub brand: String,
     pub collaterals: HashSet<Address>,
 }
 
 pub enum IndexedGoal {
     AmmPoolLiquidity(IndexedAmmPool),
-    LiquityV2Debt(IndexedLiquityV2DebtCampaign),
+    LiquityV2Debt(IndexedLiquityV2Target),
+    LiquityV2Collateral(IndexedLiquityV2Target),
 }
 
 pub struct IndexedReward {
@@ -85,7 +86,7 @@ struct InsertAmmPoolsParams {
     pub amms: Vec<Amm>,
 }
 
-struct InsertLiquityV2DebtTargetedBrandsParams {
+struct InsertLiquityV2TargetsParams {
     pub campaign_ids: Vec<B256>,
     pub brands: Vec<String>,
     pub collaterals: Vec<Vec<FixedBytes<20>>>,
@@ -112,7 +113,8 @@ struct AdvanceIndexingParams {
     pub invalid_campaigns: usize,
     pub campaigns: InsertCampaignsParams,
     pub amm_pools: InsertAmmPoolsParams,
-    pub liquity_v2_debt_targeted_brands: InsertLiquityV2DebtTargetedBrandsParams,
+    pub liquity_v2_debt_targets: InsertLiquityV2TargetsParams,
+    pub liquity_v2_collateral_targets: InsertLiquityV2TargetsParams,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -128,6 +130,12 @@ pub enum AdvanceIndexingError {
     Fetch(#[source] tokio_postgres::Error),
     #[error("Could not store indexed campaigns into the database")]
     InsertCampaigns(#[source] tokio_postgres::Error),
+    #[error("Could not store indexed campaigns AMM pools into the database")]
+    InsertAmmPools(#[source] tokio_postgres::Error),
+    #[error("Could not store indexed campaigns Liquity V2 debt targets into the database")]
+    InsertLiquityV2DebtTargets(#[source] tokio_postgres::Error),
+    #[error("Could not store indexed campaigns Liquity V2 collateral targets into the database")]
+    InsertLiquityV2CollateralTargets(#[source] tokio_postgres::Error),
     #[error("Could not store indexed campaign rewards into the database")]
     InsertRewards(#[source] tokio_postgres::Error),
     #[error("Could not store indexed campaign specifications into the database")]
@@ -189,7 +197,12 @@ impl Db {
                     dexes: vec![],
                     amms: vec![],
                 },
-                liquity_v2_debt_targeted_brands: InsertLiquityV2DebtTargetedBrandsParams {
+                liquity_v2_debt_targets: InsertLiquityV2TargetsParams {
+                    campaign_ids: vec![],
+                    brands: vec![],
+                    collaterals: vec![],
+                },
+                liquity_v2_collateral_targets: InsertLiquityV2TargetsParams {
                     campaign_ids: vec![],
                     brands: vec![],
                     collaterals: vec![],
@@ -230,16 +243,28 @@ impl Db {
                             acc.amm_pools.amms.push(pool.amm);
                         }
                         IndexedGoal::LiquityV2Debt(goal) => {
-                            acc.liquity_v2_debt_targeted_brands
+                            acc.liquity_v2_debt_targets
                                 .campaign_ids
                                 .push(bundle.campaign.id);
-                            acc.liquity_v2_debt_targeted_brands.collaterals.push(
+                            acc.liquity_v2_debt_targets.collaterals.push(
                                 goal.collaterals
                                     .into_iter()
                                     .map(|address| address.0)
                                     .collect(),
                             );
-                            acc.liquity_v2_debt_targeted_brands.brands.push(goal.brand);
+                            acc.liquity_v2_debt_targets.brands.push(goal.brand);
+                        }
+                        IndexedGoal::LiquityV2Collateral(goal) => {
+                            acc.liquity_v2_collateral_targets
+                                .campaign_ids
+                                .push(bundle.campaign.id);
+                            acc.liquity_v2_collateral_targets.collaterals.push(
+                                goal.collaterals
+                                    .into_iter()
+                                    .map(|address| address.0)
+                                    .collect(),
+                            );
+                            acc.liquity_v2_collateral_targets.brands.push(goal.brand);
                         }
                     }
                 }
@@ -315,65 +340,72 @@ impl Db {
             .await
             .map_err(AdvanceIndexingError::InsertCampaigns)?;
 
-        if !params.amm_pools.campaign_ids.is_empty() {
-            transaction
-                .execute(
-                    "INSERT INTO amm_pools(
-                        chain_id,
-                        campaign_id,
-                        address,
-                        dex,
-                        amm
-                    )
-                    SELECT 
-                        $1,
-                        campaign_id,
-                        address,
-                        dex,
-                        amm
-                    FROM UNNEST(
-                        $2::BYTEA[],
-                        $3::BYTEA[],
-                        $4::VARCHAR[],
-                        $5::VARCHAR[]
-                    ) AS t(
-                        campaign_id,
-                        address,
-                        dex,
-                        amm
-                    )",
-                    &[
-                        &chain_id,
-                        &params.amm_pools.campaign_ids,
-                        &params.amm_pools.addresses,
-                        &params.amm_pools.dexes,
-                        &params.amm_pools.amms,
-                    ],
+        transaction
+            .execute(
+                "INSERT INTO amm_pools(
+                    chain_id,
+                    campaign_id,
+                    address,
+                    dex,
+                    amm
                 )
-                .await
-                .map_err(AdvanceIndexingError::InsertCampaigns)?;
-        }
+                SELECT 
+                    $1,
+                    campaign_id,
+                    address,
+                    dex,
+                    amm
+                FROM UNNEST(
+                    $2::BYTEA[],
+                    $3::BYTEA[],
+                    $4::VARCHAR[],
+                    $5::VARCHAR[]
+                ) AS t(
+                    campaign_id,
+                    address,
+                    dex,
+                    amm
+                )",
+                &[
+                    &chain_id,
+                    &params.amm_pools.campaign_ids,
+                    &params.amm_pools.addresses,
+                    &params.amm_pools.dexes,
+                    &params.amm_pools.amms,
+                ],
+            )
+            .await
+            .map_err(AdvanceIndexingError::InsertAmmPools)?;
 
-        if !params
-            .liquity_v2_debt_targeted_brands
-            .campaign_ids
-            .is_empty()
-        {
-            transaction
-                .execute(
-                    "INSERT INTO liquity_v2_debt_targeted_brands(chain_id, campaign_id, brand, collaterals)
-                    SELECT $1, campaign_id, brand
-                    FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[][]) AS t(campaign_id, brand, collaterals)",
-                    &[
-                        &chain_id,
-                        &params.liquity_v2_debt_targeted_brands.campaign_ids,
-                        &params.liquity_v2_debt_targeted_brands.brands,
-                        &params.liquity_v2_debt_targeted_brands.collaterals,
-                    ],
-                )
-                .await
-                .map_err(AdvanceIndexingError::InsertCampaigns)?;
-        }
+        transaction
+            .execute(
+                "INSERT INTO liquity_v2_debt_targets(chain_id, campaign_id, brand, collaterals)
+                SELECT $1, campaign_id, brand, collaterals
+                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[][]) AS t(campaign_id, brand, collaterals)",
+                &[
+                    &chain_id,
+                    &params.liquity_v2_debt_targets.campaign_ids,
+                    &params.liquity_v2_debt_targets.brands,
+                    &params.liquity_v2_debt_targets.collaterals,
+                ],
+            )
+            .await
+            .map_err(AdvanceIndexingError::InsertLiquityV2DebtTargets)?;
+
+        transaction
+            .execute(
+                "INSERT INTO liquity_v2_collateral_targets(chain_id, campaign_id, brand, collaterals)
+                SELECT $1, campaign_id, brand, collaterals
+                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[][]) AS t(campaign_id, brand, collaterals)",
+                &[
+                    &chain_id,
+                    &params.liquity_v2_collateral_targets.campaign_ids,
+                    &params.liquity_v2_collateral_targets.brands,
+                    &params.liquity_v2_collateral_targets.collaterals,
+                ],
+            )
+            .await
+            .map_err(AdvanceIndexingError::InsertLiquityV2CollateralTargets)?;
 
         transaction
             .execute(

@@ -12,9 +12,9 @@ use thiserror::Error;
 use crate::db::{
     campaigns::{
         AmmPoolLiquidityPosition, GetProcessableCampaignsError, KpiMeasurement,
-        LiquityV2DebtPosition, MeasurableCampaign, ProcessableCampaign,
-        SaveProcessedCampaignsError, SnapshottableCampaign, UpdateSnapshotError,
-        UpdatedDistributions, UpdatedPositions,
+        LiquityV2CollateralPosition, LiquityV2DebtPosition, MeasurableCampaign,
+        ProcessableCampaign, SaveProcessedCampaignsError, SnapshottableCampaign,
+        UpdateSnapshotError, UpdatedDistributions, UpdatedPositions,
     },
     indexing::{AdvanceIndexingError, IndexingBundle},
     transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
@@ -107,6 +107,12 @@ mockall::mock! {
             chain_id: i32,
             campaign_id: B256,
         ) -> Result<Vec<LiquityV2DebtPosition>, ReadDbError>;
+
+        pub async fn get_campaign_liquity_v2_collateral_positions(
+            &self,
+            chain_id: i32,
+            campaign_id: B256,
+        ) -> Result<Vec<LiquityV2CollateralPosition>, ReadDbError>;
 
         pub async fn get_campaign_reward_assignments(
             &self,
