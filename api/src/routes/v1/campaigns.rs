@@ -332,8 +332,17 @@ pub async fn process_campaigns(
                         .or_default()
                         .insert(*pool_address);
                 }
-                CampaignTarget::LiquityV2Debt(ref target)
-                | CampaignTarget::LiquityV2Collateral(ref target) => {
+                CampaignTarget::LiquityV2Debt(ref target) => {
+                    acc.liquity_v2_brands_by_chain
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(target.brand.clone());
+                }
+                CampaignTarget::LiquityV2Collateral(ref target) => {
+                    acc.priced_token_addresses_by_chain
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .extend(target.collaterals.iter());
                     acc.liquity_v2_brands_by_chain
                         .entry(campaign.chain_id)
                         .or_default()
