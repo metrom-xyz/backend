@@ -87,9 +87,9 @@ struct InsertAmmPoolsParams {
 }
 
 struct InsertLiquityV2TargetsParams {
-    pub campaign_ids: Vec<B256>,
-    pub brands: Vec<String>,
-    pub collaterals: Vec<Vec<FixedBytes<20>>>,
+    pub campaign_id: B256,
+    pub brand: String,
+    pub collaterals: Vec<FixedBytes<20>>,
 }
 
 struct InsertRewardsParams {
@@ -113,8 +113,8 @@ struct AdvanceIndexingParams {
     pub invalid_campaigns: usize,
     pub campaigns: InsertCampaignsParams,
     pub amm_pools: InsertAmmPoolsParams,
-    pub liquity_v2_debt_targets: InsertLiquityV2TargetsParams,
-    pub liquity_v2_collateral_targets: InsertLiquityV2TargetsParams,
+    pub liquity_v2_debt_targets: Vec<InsertLiquityV2TargetsParams>,
+    pub liquity_v2_collateral_targets: Vec<InsertLiquityV2TargetsParams>,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -197,16 +197,8 @@ impl Db {
                     dexes: vec![],
                     amms: vec![],
                 },
-                liquity_v2_debt_targets: InsertLiquityV2TargetsParams {
-                    campaign_ids: vec![],
-                    brands: vec![],
-                    collaterals: vec![],
-                },
-                liquity_v2_collateral_targets: InsertLiquityV2TargetsParams {
-                    campaign_ids: vec![],
-                    brands: vec![],
-                    collaterals: vec![],
-                },
+                liquity_v2_debt_targets: vec![],
+                liquity_v2_collateral_targets: vec![],
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
                     token_addresses: vec![],
@@ -244,27 +236,27 @@ impl Db {
                         }
                         IndexedGoal::LiquityV2Debt(goal) => {
                             acc.liquity_v2_debt_targets
-                                .campaign_ids
-                                .push(bundle.campaign.id);
-                            acc.liquity_v2_debt_targets.collaterals.push(
-                                goal.collaterals
-                                    .into_iter()
-                                    .map(|address| address.0)
-                                    .collect(),
-                            );
-                            acc.liquity_v2_debt_targets.brands.push(goal.brand);
+                                .push(InsertLiquityV2TargetsParams {
+                                    campaign_id: bundle.campaign.id,
+                                    brand: goal.brand,
+                                    collaterals: goal
+                                        .collaterals
+                                        .into_iter()
+                                        .map(|address| address.0)
+                                        .collect(),
+                                });
                         }
                         IndexedGoal::LiquityV2Collateral(goal) => {
-                            acc.liquity_v2_collateral_targets
-                                .campaign_ids
-                                .push(bundle.campaign.id);
-                            acc.liquity_v2_collateral_targets.collaterals.push(
-                                goal.collaterals
-                                    .into_iter()
-                                    .map(|address| address.0)
-                                    .collect(),
-                            );
-                            acc.liquity_v2_collateral_targets.brands.push(goal.brand);
+                            acc.liquity_v2_debt_targets
+                                .push(InsertLiquityV2TargetsParams {
+                                    campaign_id: bundle.campaign.id,
+                                    brand: goal.brand,
+                                    collaterals: goal
+                                        .collaterals
+                                        .into_iter()
+                                        .map(|address| address.0)
+                                        .collect(),
+                                });
                         }
                     }
                 }
@@ -340,72 +332,64 @@ impl Db {
             .await
             .map_err(AdvanceIndexingError::InsertCampaigns)?;
 
-        transaction
-            .execute(
-                "INSERT INTO amm_pools(
-                    chain_id,
-                    campaign_id,
-                    address,
-                    dex,
-                    amm
+        if !params.amm_pools.campaign_ids.is_empty() {
+            transaction
+                .execute(
+                    "INSERT INTO amm_pools(
+                        chain_id,
+                        campaign_id,
+                        address,
+                        dex,
+                        amm
+                    )
+                    SELECT 
+                        $1,
+                        campaign_id,
+                        address,
+                        dex,
+                        amm
+                    FROM UNNEST(
+                        $2::BYTEA[],
+                        $3::BYTEA[],
+                        $4::VARCHAR[],
+                        $5::VARCHAR[]
+                    ) AS t(
+                        campaign_id,
+                        address,
+                        dex,
+                        amm
+                    )",
+                    &[
+                        &chain_id,
+                        &params.amm_pools.campaign_ids,
+                        &params.amm_pools.addresses,
+                        &params.amm_pools.dexes,
+                        &params.amm_pools.amms,
+                    ],
                 )
-                SELECT 
-                    $1,
-                    campaign_id,
-                    address,
-                    dex,
-                    amm
-                FROM UNNEST(
-                    $2::BYTEA[],
-                    $3::BYTEA[],
-                    $4::VARCHAR[],
-                    $5::VARCHAR[]
-                ) AS t(
-                    campaign_id,
-                    address,
-                    dex,
-                    amm
-                )",
-                &[
-                    &chain_id,
-                    &params.amm_pools.campaign_ids,
-                    &params.amm_pools.addresses,
-                    &params.amm_pools.dexes,
-                    &params.amm_pools.amms,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertAmmPools)?;
+                .await
+                .map_err(AdvanceIndexingError::InsertAmmPools)?;
+        }
 
-        transaction
-            .execute(
-                "INSERT INTO liquity_v2_debt_targets(chain_id, campaign_id, brand, collaterals)
-                SELECT $1, campaign_id, brand, collaterals
-                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[][]) AS t(campaign_id, brand, collaterals)",
-                &[
-                    &chain_id,
-                    &params.liquity_v2_debt_targets.campaign_ids,
-                    &params.liquity_v2_debt_targets.brands,
-                    &params.liquity_v2_debt_targets.collaterals,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertLiquityV2DebtTargets)?;
+        for target in params.liquity_v2_debt_targets.into_iter() {
+            transaction
+                .execute(
+                    "INSERT INTO liquity_v2_debt_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
+                    &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
+                )
+                .await
+                .map_err(AdvanceIndexingError::InsertLiquityV2DebtTargets)?;
+        }
 
-        transaction
-            .execute(
-                "INSERT INTO liquity_v2_collateral_targets(chain_id, campaign_id, brand, collaterals)
-                SELECT $1, campaign_id, brand, collaterals
-                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[][]) AS t(campaign_id, brand, collaterals)",
-                &[
-                    &chain_id,
-                    &params.liquity_v2_collateral_targets.campaign_ids,
-                    &params.liquity_v2_collateral_targets.brands,
-                    &params.liquity_v2_collateral_targets.collaterals,
-                ],
-            )
-            .await
-            .map_err(AdvanceIndexingError::InsertLiquityV2CollateralTargets)?;
+        for target in params.liquity_v2_collateral_targets.into_iter() {
+            transaction
+                .execute(
+                    "INSERT INTO liquity_v2_collateral_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
+                    &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
+                )
+                .await
+                .map_err(AdvanceIndexingError::InsertLiquityV2CollateralTargets)?;
+        }
 
         transaction
             .execute(
