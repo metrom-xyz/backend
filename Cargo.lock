@@ -673,7 +673,7 @@ checksum = "10f00e1f6e58a40e807377c75c6a7f97bf9044fab57816f2414e6f5f4499d7b8"
 
 [[package]]
 name = "api"
-version = "1.16.5"
+version = "1.17.0"
 dependencies = [
  "alloy",
  "chrono",
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "resolver-server"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "alloy",
  "async-trait",
