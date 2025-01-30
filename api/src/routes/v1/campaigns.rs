@@ -11,7 +11,10 @@ use alloy::primitives::{
 };
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::{subgraphs::SerdeU256, types::specification::KpiGoal};
+use metrom_commons::{
+    subgraphs::SerdeU256,
+    types::{liquity_v2::LiquityV2Target, specification::KpiGoal},
+};
 use metrom_resolver_client::{
     AmmPoolWithTvl as ResolverAmmPoolWithTvl, LiquityV2Collateral,
     PricedToken as ResolverPricedToken, ResolveError, ResolverClient, Token as ResolverToken,
@@ -24,7 +27,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::campaigns::{
-        Campaign, CampaignDistributables, CampaignStatus, CampaignTarget, LiquityV2Target,
+        Campaign, CampaignDistributables, CampaignStatus, CampaignTarget,
         SpecificationWithKpiMeasurement,
     },
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
@@ -297,20 +300,20 @@ pub async fn process_campaigns(
         token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         priced_token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-        liquity_v2_brands_by_chain: HashMap<i32, HashSet<String>>,
+        liquity_v2_collaterals_brands_by_chain: HashMap<i32, HashSet<String>>,
     }
 
     let Accumulator {
         token_addresses_by_chain,
         priced_token_addresses_by_chain,
         pool_addresses_by_chain,
-        liquity_v2_brands_by_chain,
+        liquity_v2_collaterals_brands_by_chain,
     } = campaigns.iter().fold(
         Accumulator {
             token_addresses_by_chain: HashMap::new(),
             priced_token_addresses_by_chain: HashMap::new(),
             pool_addresses_by_chain: HashMap::new(),
-            liquity_v2_brands_by_chain: HashMap::new(),
+            liquity_v2_collaterals_brands_by_chain: HashMap::new(),
         },
         |mut acc: Accumulator, campaign| {
             match campaign.distributables {
@@ -335,14 +338,9 @@ pub async fn process_campaigns(
                         .or_default()
                         .insert(*pool_address);
                 }
-                CampaignTarget::LiquityV2Debt(ref target) => {
-                    acc.liquity_v2_brands_by_chain
-                        .entry(campaign.chain_id)
-                        .or_default()
-                        .insert(target.brand.clone());
-                }
-                CampaignTarget::LiquityV2Collateral(ref target) => {
-                    acc.liquity_v2_brands_by_chain
+                CampaignTarget::LiquityV2Debt(ref target)
+                | CampaignTarget::LiquityV2Collateral(ref target) => {
+                    acc.liquity_v2_collaterals_brands_by_chain
                         .entry(campaign.chain_id)
                         .or_default()
                         .insert(target.brand.clone());
@@ -362,7 +360,7 @@ pub async fn process_campaigns(
         resolver.resolve_unpriced_tokens(token_addresses_by_chain),
         resolver.resolve_priced_tokens(priced_token_addresses_by_chain),
         resolver.resolve_amm_pools_with_tvl(pool_addresses_by_chain),
-        resolver.resolve_all_liquity_v2_collaterals(liquity_v2_brands_by_chain)
+        resolver.resolve_all_liquity_v2_collaterals(liquity_v2_collaterals_brands_by_chain)
     )
     .map_err(ProcessCampaignsError::Resolve)?;
 

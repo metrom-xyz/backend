@@ -2,14 +2,14 @@ use std::{collections::hash_map::Entry, sync::Arc};
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
 use chrono::NaiveDateTime;
+use metrom_commons::types::liquity_v2::LiquityV2Target;
 use thiserror::Error;
 
 use crate::{
     db::{
         campaigns::{
-            LiquityV2CollateralPosition, LiquityV2Target, ProcessableCampaign,
-            ProcessableCampaignTarget, SaveProcessedCampaignsError, TargetedProcessableCampaign,
-            UpdatedPositions,
+            LiquityV2CollateralPosition, ProcessableCampaign, ProcessableCampaignTarget,
+            SaveProcessedCampaignsError, TargetedProcessableCampaign, UpdatedPositions,
         },
         ReadDbError,
     },

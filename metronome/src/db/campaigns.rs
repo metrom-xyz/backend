@@ -3,12 +3,10 @@ use std::collections::{hash_map::Entry, HashMap};
 use alloy::primitives::{Address, Bytes, FixedBytes, B256, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    amm::Amm,
-    merkle_tree::{MerkleTree, RewardAssignment},
-    specification::{KpiSpecification, Specification},
+    amm::Amm, campaign_kind::CampaignKind, liquity_v2::LiquityV2Target, merkle_tree::{MerkleTree, RewardAssignment}, specification::{KpiSpecification, Specification}
 };
 use thiserror::Error;
-use tokio_postgres::types::Type;
+use tokio_postgres::{types::Type, Row};
 
 use super::{Db, ReadDbError, RECORDS_CHUNK_SIZE};
 
@@ -31,12 +29,6 @@ pub struct AmmPool {
     pub tick: Option<I256>,
 }
 
-#[derive(Clone, Debug)]
-pub struct LiquityV2Target {
-    pub brand: String,
-    pub collaterals: Vec<Address>,
-}
-
 #[derive(Debug)]
 pub struct Reward {
     pub token_address: Address,
@@ -54,7 +46,6 @@ pub enum ProcessableCampaignTarget {
     AmmPoolLiquidity(AmmPool),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2Collateral(LiquityV2Target),
-    // LiquityV2StabilityPoolDeposit(Address),
 }
 
 #[derive(Debug)]
@@ -309,14 +300,13 @@ impl Db {
                     c.from,
                     c.to,
                     c.updated_at,
+                    c.kind,
                     p.amm,
                     p.dex,
                     p.address AS pool_address,
                     p.tick,
-                    lv2debt.brand AS liquity_v2_debt_brand,
-                    lv2debt.collaterals AS liquity_v2_debt_collaterals,
-                    lv2collateral.brand AS liquity_v2_collateral_brand,
-                    lv2collateral.collaterals AS liquity_v2_collateral_collaterals,
+                    l.brand AS liquity_v2_targeted_brand,
+                    l.collaterals AS liquity_v2_targeted_collaterals,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -324,10 +314,8 @@ impl Db {
                 FROM campaigns c
                     LEFT JOIN amm_pools p ON c.chain_id = p.chain_id
                         AND c.id = p.campaign_id
-                    LEFT JOIN liquity_v2_debt_targets lv2debt ON c.chain_id = lv2debt.chain_id
-                        AND c.id = lv2debt.campaign_id
-                    LEFT JOIN liquity_v2_collateral_targets lv2collateral ON c.chain_id = lv2collateral.chain_id
-                        AND c.id = lv2collateral.campaign_id
+                    LEFT JOIN liquity_v2_targets l ON c.chain_id = l.chain_id
+                        AND c.id = l.campaign_id
                     LEFT JOIN rewards r ON c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
                     LEFT JOIN points po ON c.chain_id = po.chain_id
@@ -370,49 +358,37 @@ impl Db {
             let entry = campaigns.entry(id);
             match entry {
                 Entry::Vacant(entry) => {
-                    let pool_address: Option<FixedBytes<20>> = row
-                        .try_get("pool_address")
-                        .map_err(GetProcessableCampaignsError::Extract)?;
-                    let liquity_v2_debt_brand: Option<String> = row
-                        .try_get("liquity_v2_debt_brand")
-                        .map_err(GetProcessableCampaignsError::Extract)?;
-                    let liquity_v2_collateral_brand: Option<String> = row
-                        .try_get("liquity_v2_collateral_brand")
-                        .map_err(GetProcessableCampaignsError::Extract)?;
-
-                    let target = if let Some(pool_address) = pool_address {
-                        ProcessableCampaignTarget::AmmPoolLiquidity(AmmPool {
-                            address: Address(pool_address),
-                            amm: row
-                                .try_get("amm")
+                    let target = match row
+                        .try_get("kind")
+                        .map_err(GetProcessableCampaignsError::Extract)?
+                    {
+                        CampaignKind::AmmPoolLiquidity => {
+                            ProcessableCampaignTarget::AmmPoolLiquidity(AmmPool {
+                                address: Address(
+                                    row.try_get("pool_address")
+                                        .map_err(GetProcessableCampaignsError::Extract)?,
+                                ),
+                                amm: row
+                                    .try_get("amm")
+                                    .map_err(GetProcessableCampaignsError::Extract)?,
+                                dex: row
+                                    .try_get("dex")
+                                    .map_err(GetProcessableCampaignsError::Extract)?,
+                                tick: row
+                                    .try_get("tick")
+                                    .map_err(GetProcessableCampaignsError::Extract)?,
+                            })
+                        }
+                        CampaignKind::LiquityV2Debt => ProcessableCampaignTarget::LiquityV2Debt(
+                            decode_liquity_v2_target(&row)
                                 .map_err(GetProcessableCampaignsError::Extract)?,
-                            dex: row
-                                .try_get("dex")
-                                .map_err(GetProcessableCampaignsError::Extract)?,
-                            tick: row
-                                .try_get("tick")
-                                .map_err(GetProcessableCampaignsError::Extract)?,
-                        })
-                    } else if let Some(liquity_v2_debt_brand) = liquity_v2_debt_brand {
-                        let raw_collaterals: Vec<FixedBytes<20>> = row
-                            .try_get("liquity_v2_debt_collaterals")
-                            .map_err(GetProcessableCampaignsError::Extract)?;
-
-                        ProcessableCampaignTarget::LiquityV2Debt(LiquityV2Target {
-                            brand: liquity_v2_debt_brand,
-                            collaterals: raw_collaterals.into_iter().map(Address).collect(),
-                        })
-                    } else if let Some(liquity_v2_collateral_brand) = liquity_v2_collateral_brand {
-                        let raw_collaterals: Vec<FixedBytes<20>> = row
-                            .try_get("liquity_v2_collateral_collaterals")
-                            .map_err(GetProcessableCampaignsError::Extract)?;
-
-                        ProcessableCampaignTarget::LiquityV2Collateral(LiquityV2Target {
-                            brand: liquity_v2_collateral_brand,
-                            collaterals: raw_collaterals.into_iter().map(Address).collect(),
-                        })
-                    } else {
-                        return Err(GetProcessableCampaignsError::NoGoal(id));
+                        ),
+                        CampaignKind::LiquityV2Collateral => {
+                            ProcessableCampaignTarget::LiquityV2Collateral(
+                                decode_liquity_v2_target(&row)
+                                    .map_err(GetProcessableCampaignsError::Extract)?,
+                            )
+                        }
                     };
 
                     let specification: Option<metrom_commons::types::specification::Specification> =
@@ -1148,4 +1124,13 @@ impl Db {
 
         Ok(())
     }
+}
+
+fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres::error::Error> {
+    let collaterals: Vec<FixedBytes<20>> = row.try_get("liquity_v2_targeted_collaterals")?;
+
+    Ok(LiquityV2Target {
+        brand: row.try_get("liquity_v2_targeted_brand")?,
+        collaterals: collaterals.into_iter().map(Address).collect(),
+    })
 }

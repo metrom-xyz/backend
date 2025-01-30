@@ -4,7 +4,7 @@ use alloy::{
     primitives::{Address, Bytes, B256},
     sol_types::SolType,
 };
-use metrom_commons::types::specification::Specification;
+use metrom_commons::types::{campaign_kind::CampaignKind, specification::Specification};
 use metrom_resolver_client::{ResolveError, ResolverClient};
 use thiserror::Error;
 
@@ -37,6 +37,18 @@ alloy::sol! {
     }
 }
 
+macro_rules! unwrap_or_mark_as_invalid {
+    ($result:expr, $indexed_campaign:expr, $message:expr, $($tracing_params:expr),+) => {
+        match $result {
+            Ok(out) => out,
+            Err(err) => {
+                tracing::error!($message, $($tracing_params),+, err);
+                return mark_indexed_campaign_invalid($indexed_campaign);
+            }
+        }
+    };
+}
+
 #[tracing::instrument(skip_all)]
 pub async fn validate(
     chain_id: i32,
@@ -45,76 +57,49 @@ pub async fn validate(
     data_manager_client: Arc<DataManagerClient>,
     indexed_campaign: IndexedSubgraphCampaign,
 ) -> IndexingBundle {
-    let target = match indexed_campaign.kind {
-        1 => {
-            let pool_address = match AmmPoolLiquidityData::abi_decode_params(
-                &indexed_campaign.data,
-                true,
-            ) {
-                Ok(data) => data.pool_address,
-                Err(err) => {
-                    tracing::error!(
-                            "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
-                            indexed_campaign.id,
-                            err
-                        );
-                    return mark_indexed_campaign_invalid(indexed_campaign);
-                }
-            };
+    let kind = unwrap_or_mark_as_invalid!(
+        (indexed_campaign.kind as i32).try_into(),
+        indexed_campaign,
+        "Could not decode kind {} for campaign with id {}, marking the campaign as invalid: {:?}",
+        indexed_campaign.kind,
+        indexed_campaign.id
+    );
 
-            match resolver
-                .resolve_amm_pool_without_tvl(chain_id, pool_address)
-                .await
-            {
-                Ok(resolved_pool) => IndexedTarget::AmmPoolLiquidity(IndexedAmmPool {
-                    address: pool_address,
-                    dex: resolved_pool.dex,
-                    amm: resolved_pool.amm,
-                }),
-                Err(err) => {
-                    tracing::error!(
-                        "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
-                        indexed_campaign.id,
-                        err
-                    );
-                    return mark_indexed_campaign_invalid(indexed_campaign);
-                }
-            }
-        }
-        2 => {
-            match resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await {
-                Ok(target) => IndexedTarget::LiquityV2Debt(target),
-                Err(err) => {
-                    tracing::error!(
-                    "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
-                    indexed_campaign.id,
-                    err
-                );
-                    return mark_indexed_campaign_invalid(indexed_campaign);
-                }
-            }
-        }
-        3 => {
-            match resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await {
-                Ok(target) => IndexedTarget::LiquityV2Collateral(target),
-                Err(err) => {
-                    tracing::error!(
-                    "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
-                    indexed_campaign.id,
-                    err
-                );
-                    return mark_indexed_campaign_invalid(indexed_campaign);
-                }
-            }
-        }
-        kind => {
-            tracing::error!(
-                "Unsupported kind {} for campaign with id {}, marking the campaign as invalid",
-                kind,
+    let target = match kind {
+        CampaignKind::AmmPoolLiquidity => {
+            let decoded_data = unwrap_or_mark_as_invalid!(
+                AmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data, true),
+                indexed_campaign,
+                "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
                 indexed_campaign.id
             );
-            return mark_indexed_campaign_invalid(indexed_campaign);
+            let pool_address = decoded_data.pool_address;
+
+            let resolved_pool = unwrap_or_mark_as_invalid!(
+                resolver.resolve_amm_pool_without_tvl(chain_id, pool_address).await,
+                indexed_campaign,
+                "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
+                indexed_campaign.id
+            );
+
+            IndexedTarget::AmmPoolLiquidity(IndexedAmmPool {
+                address: pool_address,
+                dex: resolved_pool.dex,
+                amm: resolved_pool.amm,
+            })
         }
+        CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
+            resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
+            indexed_campaign,
+            "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
+            indexed_campaign.id
+        )),
+        CampaignKind::LiquityV2Collateral => IndexedTarget::LiquityV2Collateral(unwrap_or_mark_as_invalid!(
+            resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
+            indexed_campaign,
+            "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
+            indexed_campaign.id
+        )),
     };
 
     let mut specification = None;
@@ -126,17 +111,12 @@ pub async fn validate(
             indexed_campaign.id
         );
 
-        match resolve_specification(s3, indexed_campaign.specification_hash).await {
-            Ok(resolved_specification) => specification = Some(resolved_specification),
-            Err(err) => {
-                tracing::error!(
-                    "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
-                    indexed_campaign.id,
-                    err
-                );
-                return mark_indexed_campaign_invalid(indexed_campaign);
-            }
-        };
+        specification = Some(unwrap_or_mark_as_invalid!(
+            resolve_specification(s3, indexed_campaign.specification_hash).await,
+            indexed_campaign,
+            "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
+            indexed_campaign.id
+        ));
 
         if let Err(err) = data_manager_client
             .persist_hash(indexed_campaign.specification_hash)
@@ -158,6 +138,7 @@ pub async fn validate(
             to: indexed_campaign.to,
             valid: true,
             created_at: indexed_campaign.created_at,
+            kind,
         },
         target: Some(target),
         distributables: indexed_campaign.distributables.into(),
@@ -192,6 +173,7 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
             to: campaign.to,
             valid: false,
             created_at: campaign.created_at,
+            kind: CampaignKind::AmmPoolLiquidity,
         },
         target: None,
         distributables: campaign.distributables.into(),

@@ -1,0 +1,7 @@
+use alloy::primitives::Address;
+
+#[derive(Clone, Debug)]
+pub struct LiquityV2Target {
+    pub brand: String,
+    pub collaterals: Vec<Address>,
+}

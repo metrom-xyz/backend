@@ -2,7 +2,7 @@ use std::{collections::HashSet, fmt::Debug};
 
 use alloy::primitives::{Address, FixedBytes, B256, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::{amm::Amm, specification::Specification};
+use metrom_commons::types::{amm::Amm, campaign_kind::CampaignKind, specification::Specification};
 use thiserror::Error;
 use tokio_postgres::types::Type;
 
@@ -18,6 +18,7 @@ pub struct IndexedCampaign {
     pub to: NaiveDateTime,
     pub valid: bool,
     pub created_at: NaiveDateTime,
+    pub kind: CampaignKind,
 }
 
 pub struct IndexedAmmPool {
@@ -77,6 +78,7 @@ struct InsertCampaignsParams {
     pub tos: Vec<NaiveDateTime>,
     pub valids: Vec<bool>,
     pub created_ats: Vec<NaiveDateTime>,
+    pub kinds: Vec<CampaignKind>,
 }
 
 struct InsertAmmPoolsParams {
@@ -113,8 +115,7 @@ struct AdvanceIndexingParams {
     pub invalid_campaigns: usize,
     pub campaigns: InsertCampaignsParams,
     pub amm_pools: InsertAmmPoolsParams,
-    pub liquity_v2_debt_targets: Vec<InsertLiquityV2TargetsParams>,
-    pub liquity_v2_collateral_targets: Vec<InsertLiquityV2TargetsParams>,
+    pub liquity_v2_targets: Vec<InsertLiquityV2TargetsParams>,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -132,10 +133,8 @@ pub enum AdvanceIndexingError {
     InsertCampaigns(#[source] tokio_postgres::Error),
     #[error("Could not store indexed campaigns AMM pools into the database")]
     InsertAmmPools(#[source] tokio_postgres::Error),
-    #[error("Could not store indexed campaigns Liquity V2 debt targets into the database")]
-    InsertLiquityV2DebtTargets(#[source] tokio_postgres::Error),
-    #[error("Could not store indexed campaigns Liquity V2 collateral targets into the database")]
-    InsertLiquityV2CollateralTargets(#[source] tokio_postgres::Error),
+    #[error("Could not store indexed campaigns Liquity V2 targets into the database")]
+    InsertLiquityV2Targets(#[source] tokio_postgres::Error),
     #[error("Could not store indexed campaign rewards into the database")]
     InsertRewards(#[source] tokio_postgres::Error),
     #[error("Could not store indexed campaign specifications into the database")]
@@ -190,6 +189,7 @@ impl Db {
                     tos: vec![],
                     valids: vec![],
                     created_ats: vec![],
+                    kinds: vec![],
                 },
                 amm_pools: InsertAmmPoolsParams {
                     campaign_ids: vec![],
@@ -197,8 +197,7 @@ impl Db {
                     dexes: vec![],
                     amms: vec![],
                 },
-                liquity_v2_debt_targets: vec![],
-                liquity_v2_collateral_targets: vec![],
+                liquity_v2_targets: vec![],
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
                     token_addresses: vec![],
@@ -225,6 +224,7 @@ impl Db {
                 acc.campaigns.tos.push(bundle.campaign.to);
                 acc.campaigns.valids.push(bundle.campaign.valid);
                 acc.campaigns.created_ats.push(bundle.campaign.created_at);
+                acc.campaigns.kinds.push(bundle.campaign.kind);
 
                 if let Some(target) = bundle.target {
                     match target {
@@ -234,29 +234,17 @@ impl Db {
                             acc.amm_pools.dexes.push(pool.dex);
                             acc.amm_pools.amms.push(pool.amm);
                         }
-                        IndexedTarget::LiquityV2Debt(target) => {
-                            acc.liquity_v2_debt_targets
-                                .push(InsertLiquityV2TargetsParams {
-                                    campaign_id: bundle.campaign.id,
-                                    brand: target.brand,
-                                    collaterals: target
-                                        .collaterals
-                                        .into_iter()
-                                        .map(|address| address.0)
-                                        .collect(),
-                                });
-                        }
-                        IndexedTarget::LiquityV2Collateral(target) => {
-                            acc.liquity_v2_collateral_targets
-                                .push(InsertLiquityV2TargetsParams {
-                                    campaign_id: bundle.campaign.id,
-                                    brand: target.brand,
-                                    collaterals: target
-                                        .collaterals
-                                        .into_iter()
-                                        .map(|address| address.0)
-                                        .collect(),
-                                });
+                        IndexedTarget::LiquityV2Debt(target)
+                        | IndexedTarget::LiquityV2Collateral(target) => {
+                            acc.liquity_v2_targets.push(InsertLiquityV2TargetsParams {
+                                campaign_id: bundle.campaign.id,
+                                brand: target.brand,
+                                collaterals: target
+                                    .collaterals
+                                    .into_iter()
+                                    .map(|address| address.0)
+                                    .collect(),
+                            });
                         }
                     }
                 }
@@ -299,7 +287,8 @@ impl Db {
                         \"from\",
                         \"to\",
                         valid,
-                        created_at
+                        created_at,
+                        kind
                     )
                     SELECT 
                         $1,
@@ -307,19 +296,22 @@ impl Db {
                         \"from\",
                         \"to\",
                         valid,
-                        created_at
+                        created_at,
+                        kind
                     FROM UNNEST(
                         $2::BYTEA[],
                         $3::TIMESTAMP[],
                         $4::TIMESTAMP[],
                         $5::BOOLEAN[],
                         $6::TIMESTAMP[]
+                        $7::INTEGER[]
                     ) AS t(
                         id,
                         \"from\",
                         \"to\",
                         valid,
-                        created_at
+                        created_at,
+                        kind
                     )",
                     &[
                         &chain_id,
@@ -328,6 +320,7 @@ impl Db {
                         &params.campaigns.tos,
                         &params.campaigns.valids,
                         &params.campaigns.created_ats,
+                        &params.campaigns.kinds,
                     ],
                 )
                 .await
@@ -372,24 +365,14 @@ impl Db {
                     .map_err(AdvanceIndexingError::InsertAmmPools)?;
             }
 
-            for target in params.liquity_v2_debt_targets.into_iter() {
+            for target in params.liquity_v2_targets.into_iter() {
                 transaction
                     .execute(
-                        "INSERT INTO liquity_v2_debt_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
+                        "INSERT INTO liquity_v2_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
                         &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
                     )
                     .await
-                    .map_err(AdvanceIndexingError::InsertLiquityV2DebtTargets)?;
-            }
-
-            for target in params.liquity_v2_collateral_targets.into_iter() {
-                transaction
-                    .execute(
-                        "INSERT INTO liquity_v2_collateral_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
-                        &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
-                    )
-                    .await
-                    .map_err(AdvanceIndexingError::InsertLiquityV2CollateralTargets)?;
+                    .map_err(AdvanceIndexingError::InsertLiquityV2Targets)?;
             }
 
             transaction
