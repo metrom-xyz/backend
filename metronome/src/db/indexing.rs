@@ -303,7 +303,7 @@ impl Db {
                         $3::TIMESTAMP[],
                         $4::TIMESTAMP[],
                         $5::BOOLEAN[],
-                        $6::TIMESTAMP[]
+                        $6::TIMESTAMP[],
                         $7::INTEGER[]
                     ) AS t(
                         id,

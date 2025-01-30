@@ -75,6 +75,63 @@ struct CollateralsByAddressQuery {
     collaterals: Vec<SubgraphCollateral>,
 }
 
+// stability pools query struct
+
+#[derive(Debug)]
+pub struct PartiallyResolvedLiquityV2StabilityPool {
+    pub collateral: Address,
+    pub deposited_raw: U256,
+    pub deposited: f64,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Collateral")]
+struct SubgraphCollateralAddress {
+    id: SerdeAddress,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "StabilityPool")]
+struct SubgraphStabilityPoolDeposit {
+    collateral: SubgraphCollateralAddress,
+    deposited: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct StabilityPoolDepositsQueryVariables {
+    page_size: Option<i32>,
+    last_id: Option<SerdeAddress>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "StabilityPoolDepositsQueryVariables"
+)]
+struct StabilityPoolDepositsQuery {
+    #[arguments(first: $page_size, where: { id_gt: $last_id })]
+    stability_pools: Vec<SubgraphStabilityPoolDeposit>,
+}
+
+#[derive(QueryVariables, Debug)]
+struct StabilityPoolDepositsByAddressQueryVariables {
+    page_size: Option<i32>,
+    last_id: Option<SerdeAddress>,
+    collateral_in: Option<Vec<SerdeAddress>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "StabilityPoolDepositsByAddressQueryVariables"
+)]
+struct StabilityPoolDepositsByAddressQuery {
+    #[arguments(first: $page_size, where: { id_gt: $last_id, collateral_in: $collateral_in })]
+    stability_pools: Vec<SubgraphStabilityPoolDeposit>,
+}
+
 #[derive(Error, Debug)]
 pub enum LiquityV2SubgraphClientError {
     #[error("Could not instantiate subgraph client")]
@@ -182,5 +239,86 @@ impl LiquityV2SubgraphClient {
         }
 
         Ok((self.brand.clone(), collaterals))
+    }
+
+    pub async fn fetch_stability_pool_deposits(
+        &self,
+        collaterals: HashSet<Address>,
+    ) -> Result<
+        (
+            String,
+            HashMap<Address, PartiallyResolvedLiquityV2StabilityPool>,
+        ),
+        LiquityV2SubgraphClientError,
+    > {
+        let mut stability_pool_deposits = HashMap::new();
+        let mut last_id = Address::ZERO;
+
+        let collateral_in: Vec<SerdeAddress> = collaterals.into_iter().map(SerdeAddress).collect();
+
+        loop {
+            let subgraph_stability_pool_deposits = if collateral_in.is_empty() {
+                self.client
+                    .query(StabilityPoolDepositsQuery::build(
+                        StabilityPoolDepositsQueryVariables {
+                            page_size: Some(SUBGRAPH_PAGE_SIZE),
+                            last_id: Some(last_id.into()),
+                        },
+                    ))
+                    .await
+                    .map_err(LiquityV2SubgraphClientError::Fetch)?
+                    .stability_pools
+            } else {
+                self.client
+                    .query(StabilityPoolDepositsByAddressQuery::build(
+                        StabilityPoolDepositsByAddressQueryVariables {
+                            page_size: Some(SUBGRAPH_PAGE_SIZE),
+                            last_id: Some(last_id.into()),
+                            collateral_in: Some(collateral_in.clone()),
+                        },
+                    ))
+                    .await
+                    .map_err(LiquityV2SubgraphClientError::Fetch)?
+                    .stability_pools
+            };
+
+            last_id = if subgraph_stability_pool_deposits.len() < SUBGRAPH_PAGE_SIZE as usize {
+                Address::ZERO
+            } else {
+                subgraph_stability_pool_deposits.last().unwrap().id.0
+            };
+
+            for subgraph_stability_pool_deposit in subgraph_stability_pool_deposits.into_iter() {
+                let decimals = subgraph_stability_pool_deposit
+                    .decimals
+                    .0
+                    .try_into()
+                    .map_err(LiquityV2SubgraphClientError::ConvertDecimals)?;
+
+                let parsed_debt: f64 = format_units(subgraph_stability_pool_deposit.debt.0, 18)
+                    .map_err(LiquityV2SubgraphClientError::HumanizeAmount)?
+                    .parse()
+                    .map_err(LiquityV2SubgraphClientError::ParseHumanizedAmount)?;
+
+                stability_pool_deposits.insert(
+                    subgraph_stability_pool_deposit.id.0,
+                    PartiallyResolvedLiquityV2Collateral {
+                        symbol: subgraph_collateral.symbol,
+                        name: subgraph_collateral.name,
+                        decimals,
+                        debt: parsed_debt,
+                        deposited_raw: subgraph_collateral.deposited.0,
+                        deposited: convert_tvl(decimals, subgraph_collateral.deposited.0)
+                            .map_err(LiquityV2SubgraphClientError::Tvl)?,
+                    },
+                );
+            }
+
+            if last_id == Address::ZERO {
+                break;
+            }
+        }
+
+        Ok((self.brand.clone(), stability_pool_deposits))
     }
 }
