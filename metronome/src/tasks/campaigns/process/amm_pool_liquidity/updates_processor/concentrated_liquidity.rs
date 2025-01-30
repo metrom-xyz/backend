@@ -94,12 +94,18 @@ impl DistributablePosition<AmmPool> for ConcentratedPosition {
             let lower_bound = range_from.max(self.lower_tick);
             let upper_bound = range_to.min(self.upper_tick);
 
-            if self.upper_tick <= range_from
+            if self.lower_tick >= range_from && self.upper_tick <= range_to {
+                // the position is fully in the incentivized range, return its full weight
+                ONE_MILLION
+            } else if self.upper_tick <= range_from
                 || self.lower_tick >= range_to
                 || lower_bound > upper_bound
             {
+                // the position is completely outside the incentivized range, nullify it
                 U256::ZERO
             } else {
+                // the position is only partially in the incentivized range, its weight multiplier will have
+                // to be < 1, and its weight reduced
                 let intersecting_range: U256 =
                     (upper_bound - lower_bound).try_into().map_err(|err| {
                         ActiveLiquidityError::ComputeIntersectingTickRange(
@@ -2618,6 +2624,87 @@ mod test {
                             account: Address::ZERO,
                             token_address: reward_token,
                             amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_fully_contained_price_range() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    })
+                }),
+                staking_contracts: vec![],
+                pool: {
+                    amm: Amm::ConcentratedLiquidityV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [
+                // these positions are both fully contained in the range
+                AmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(25i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(50i32).unwrap()),
+                    direct: Some(false),
+                },
+                AmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: Some(<i32 as TryInto<I256>>::try_into(0i32).unwrap()),
+                    upper_tick: Some(<i32 as TryInto<I256>>::try_into(100i32).unwrap()),
+                    direct: Some(false),
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: reward_token,
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: reward_token,
+                            amount: "5000000000000000000".parse().unwrap()
                         }
                     ]
                 },
