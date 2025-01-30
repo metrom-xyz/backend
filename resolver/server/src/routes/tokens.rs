@@ -1,8 +1,10 @@
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_resolver_commons::convert_map_keys_to_i32;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
@@ -29,13 +31,8 @@ pub struct Query {
 pub async fn resolve(
     call_context: Arc<CallContext>,
     query: Query,
-    body: HashMap<String, Vec<Address>>,
+    body: HashMap<i32, Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
-    let body = convert_map_keys_to_i32(body).map_err(|err| {
-        tracing::error!("Could not convert body keys to i32: {:?}", err);
-        warp::reject::reject()
-    })?;
-
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_id, addresses) in body.into_iter() {
         futures.push(

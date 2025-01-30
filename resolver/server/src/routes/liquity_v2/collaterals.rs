@@ -1,8 +1,11 @@
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
-use metrom_resolver_commons::{convert_map_keys_to_i32, LiquityV2Collateral};
+use metrom_resolver_commons::LiquityV2Collateral;
 use warp::{Rejection, Reply};
 
 use crate::{
@@ -12,13 +15,8 @@ use crate::{
 
 pub async fn resolve(
     call_context: Arc<CallContext>,
-    body: HashMap<String, HashMap<String, Vec<Address>>>,
+    body: HashMap<i32, HashMap<String, Vec<Address>>>,
 ) -> Result<impl Reply, Rejection> {
-    let body = convert_map_keys_to_i32(body).map_err(|err| {
-        tracing::error!("Could not convert body keys to i32: {:?}", err);
-        warp::reject::reject()
-    })?;
-
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_id, brands_and_collaterals) in body.into_iter() {
         let chain_resolvers = &call_context

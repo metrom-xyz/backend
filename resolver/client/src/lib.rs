@@ -7,7 +7,6 @@ use std::{
 
 use alloy::primitives::Address;
 use metrom_commons::{clients::get_retryable_http_client, types::amm::Amm};
-use metrom_resolver_commons::{convert_map_keys_to_i32, convert_map_keys_to_string};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
 
@@ -88,18 +87,15 @@ impl ResolverClient {
             endpoint.push_str(&serde_qs::to_string(&query).map_err(ResolveError::SerializeQuery)?);
         }
 
-        convert_map_keys_to_i32(
-            self.client
-                .post(endpoint)
-                .json(&convert_map_keys_to_string(selector))
-                .send()
-                .await
-                .map_err(ResolveError::Network)?
-                .json::<HashMap<String, O>>()
-                .await
-                .map_err(ResolveError::Deserialize)?,
-        )
-        .map_err(ResolveError::Decode)
+        self.client
+            .post(endpoint)
+            .json(&selector)
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<HashMap<i32, O>>()
+            .await
+            .map_err(ResolveError::Deserialize)
     }
 
     async fn resolve_single<I: Serialize + Debug + Clone, O: DeserializeOwned, Q: Serialize>(
@@ -389,5 +385,55 @@ impl ResolverClient {
 
         self.resolve_multiple("liquity-v2/collaterals", selector, None::<()>)
             .await
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use serde_json::json;
+    use wiremock::{
+        matchers::{body_json, method},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_resolve_multiple_serde() {
+        let mock_server = MockServer::start().await;
+
+        Mock::given(method("POST"))
+            .and(body_json(json!({
+                "17000": ["0x0000000000000000000000000000000000000001"]
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!(
+                {
+                    "17000": {
+                        "0x0000000000000000000000000000000000000001": {
+                            "decimals": 18,
+                            "name": "Mocked",
+                            "symbol": "MCKD"
+                        }
+                    }
+                }
+            )))
+            .up_to_n_times(1)
+            .mount(&mock_server)
+            .await;
+
+        let client = ResolverClient::new(mock_server.uri(), Duration::from_secs(5)).unwrap();
+        let resolved_token = client
+            .resolve_unpriced_token(
+                17000,
+                "0x0000000000000000000000000000000000000001"
+                    .parse::<Address>()
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resolved_token.decimals, 18);
+        assert_eq!(resolved_token.name, "Mocked");
+        assert_eq!(resolved_token.symbol, "MCKD");
     }
 }
