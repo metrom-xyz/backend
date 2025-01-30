@@ -342,10 +342,6 @@ pub async fn process_campaigns(
                         .insert(target.brand.clone());
                 }
                 CampaignTarget::LiquityV2Collateral(ref target) => {
-                    acc.priced_token_addresses_by_chain
-                        .entry(campaign.chain_id)
-                        .or_default()
-                        .extend(target.collaterals.iter());
                     acc.liquity_v2_brands_by_chain
                         .entry(campaign.chain_id)
                         .or_default()
@@ -468,7 +464,7 @@ pub enum ProcessCampaignError {
 pub fn process_campaign(
     campaign: Campaign,
     resolved_tokens: &mut HashMap<Address, ResolverToken>,
-    resolved_priced_tokens: &HashMap<Address, ResolverPricedToken>,
+    resolved_priced_tokens: &mut HashMap<Address, ResolverPricedToken>,
     resolved_amm_pools: &HashMap<Address, ResolverAmmPoolWithTvl>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
@@ -547,6 +543,16 @@ pub fn process_campaign(
             let mut collaterals = HashMap::new();
             let mut usd_tvl = 0.0;
             for (address, collateral) in resolved_collaterals {
+                resolved_priced_tokens.insert(
+                    address,
+                    ResolverPricedToken {
+                        decimals: collateral.decimals,
+                        symbol: collateral.symbol.clone(),
+                        name: collateral.name.clone(),
+                        usd_price: collateral.usd_price,
+                    },
+                );
+
                 collaterals.insert(
                     UtoipaAddress(address),
                     UtoipaU256(SerdeU256(collateral.tvl.0)),

@@ -122,7 +122,7 @@ impl LiquityV2CollateralsResolver {
         let mut to_cache = HashMap::new();
         for (brand, partial_collaterals) in partially_resolved_by_brand.into_iter() {
             for (address, partial_collateral) in partial_collaterals.into_iter() {
-                let resolved_price = resolved_prices
+                let resolved_price = *resolved_prices
                     .get(&address)
                     .ok_or(ResolveLiquityV2CollateralsError::MissingPrice(address))?;
 
@@ -131,7 +131,8 @@ impl LiquityV2CollateralsResolver {
                     symbol: partial_collateral.symbol,
                     name: partial_collateral.name,
                     tvl: partial_collateral.deposited_raw.into(),
-                    usd_tvl: partial_collateral.deposited * *resolved_price,
+                    usd_tvl: partial_collateral.deposited * resolved_price,
+                    usd_price: resolved_price,
                     debt: partial_collateral.debt,
                 };
 

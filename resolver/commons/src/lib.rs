@@ -46,5 +46,6 @@ pub struct LiquityV2Collateral {
     pub name: String,
     pub tvl: SerdeU256,
     pub usd_tvl: f64,
+    pub usd_price: f64,
     pub debt: f64,
 }
