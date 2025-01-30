@@ -169,7 +169,8 @@ pub struct LiquityV2CollateralWithAddress {
     pub address: UtoipaAddress,
     pub tvl: UtoipaU256,
     pub usd_tvl: f64,
-    pub debt: f64,
+    pub minted_debt: f64,
+    pub stability_pool_debt: f64,
 }
 
 #[derive(Serialize)]

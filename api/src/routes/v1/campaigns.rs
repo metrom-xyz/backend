@@ -515,8 +515,8 @@ pub fn process_campaign(
                     },
                 );
 
-                resolved_debts.insert(UtoipaAddress(address), collateral.debt);
-                usd_tvl += collateral.debt;
+                resolved_debts.insert(UtoipaAddress(address), collateral.minted_debt);
+                usd_tvl += collateral.minted_debt;
             }
 
             (

@@ -27,7 +27,7 @@ use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 struct DebtPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
-    debt: SerdeU256,
+    minted_debt: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -38,7 +38,7 @@ struct DebtChangeEventPosition {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "DebtChangeEvent")]
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "MintedDebtChangeEvent")]
 struct DebtChangeEvent {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -58,7 +58,7 @@ struct CollateralPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
     collateral: WrappedCollateralAddress,
-    deposit: SerdeU256,
+    tvl: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -84,7 +84,7 @@ struct CollateralChangeEvent {
 struct DebtPositionsVariables {
     block: i32,
     page_size: i32,
-    debt_gt: Option<SerdeU256>,
+    minted_debt_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
 }
 
@@ -98,7 +98,7 @@ struct DebtPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { id_gt: $last_id, debt_gt: $debt_gt }
+        where: { id_gt: $last_id, mintedDebt_gt: $minted_debt_gt }
     )]
     troves: Vec<DebtPosition>,
 }
@@ -109,7 +109,7 @@ struct DebtPositionsQuery {
 struct DebtPositionsByCollateralVariables {
     block: i32,
     page_size: i32,
-    debt_gt: Option<SerdeU256>,
+    minted_debt_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
     collateral_in: Option<Vec<String>>,
 }
@@ -124,7 +124,7 @@ struct DebtPositionsByCollateralQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { id_gt: $last_id, debt_gt: $debt_gt, collateral_in: $collateral_in }
+        where: { id_gt: $last_id, mintedDebt_gt: $minted_debt_gt, collateral_in: $collateral_in }
     )]
     troves: Vec<DebtPosition>,
 }
@@ -147,7 +147,7 @@ struct DebtEventsInRangeVariables {
 )]
 struct DebtEventsInRangeQuery {
     #[arguments(first: $page_size, where: { id_gt: $last_id, timestamp_gt: $from, timestamp_lte: $to })]
-    debt_change_events: Vec<DebtChangeEvent>,
+    minted_debt_change_events: Vec<DebtChangeEvent>,
 }
 
 // debt updates in range (with collateral filter) query struct
@@ -177,7 +177,7 @@ struct DebtEventsInRangeByCollateralQuery {
             timestamp_lte: $to
         }
     )]
-    debt_change_events: Vec<DebtChangeEvent>,
+    minted_debt_change_events: Vec<DebtChangeEvent>,
 }
 
 // collateral positions at block (no collateral filter) query struct
@@ -186,7 +186,7 @@ struct DebtEventsInRangeByCollateralQuery {
 struct CollateralPositionsVariables {
     block: i32,
     page_size: i32,
-    deposit_gt: Option<SerdeU256>,
+    tvl_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
 }
 
@@ -200,7 +200,7 @@ struct CollateralPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { id_gt: $last_id, deposit_gt: $deposit_gt }
+        where: { id_gt: $last_id, tvl_gt: $tvl_gt }
     )]
     troves: Vec<CollateralPosition>,
 }
@@ -211,7 +211,7 @@ struct CollateralPositionsQuery {
 struct CollateralPositionsByCollateralVariables {
     block: i32,
     page_size: i32,
-    deposit_gt: Option<SerdeU256>,
+    tvl_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
     collateral_in: Option<Vec<String>>,
 }
@@ -226,7 +226,7 @@ struct CollateralPositionsByCollateralQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { id_gt: $last_id, deposit_gt: $deposit_gt, collateral_in: $collateral_in }
+        where: { id_gt: $last_id, tvl_gt: $tvl_gt, collateral_in: $collateral_in }
     )]
     troves: Vec<CollateralPosition>,
 }
@@ -350,7 +350,7 @@ impl LiquityV2SubgraphClient {
                         block: block_number as i32,
                         page_size: SUBGRAPH_PAGE_SIZE,
                         last_id: Some(last_id.into()),
-                        debt_gt: Some(U256::ZERO.into()),
+                        minted_debt_gt: Some(U256::ZERO.into()),
                     }))
                     .await
                     .map_err(FetchLiquityV2PositionsAtBlockError::Query)?
@@ -362,7 +362,7 @@ impl LiquityV2SubgraphClient {
                             block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             last_id: Some(last_id.into()),
-                            debt_gt: Some(U256::ZERO.into()),
+                            minted_debt_gt: Some(U256::ZERO.into()),
                             collateral_in: Some(collateral_in.clone()),
                         },
                     ))
@@ -381,7 +381,7 @@ impl LiquityV2SubgraphClient {
                 positions.push(LiquityV2DebtPosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
-                    debt: subgraph_position.debt.0,
+                    debt: subgraph_position.minted_debt.0,
                 });
             }
 
@@ -424,7 +424,7 @@ impl LiquityV2SubgraphClient {
                     }))
                     .await
                     .map_err(FetchUpdatesInRangeError::Query)?
-                    .debt_change_events
+                    .minted_debt_change_events
             } else {
                 self.0
                     .query(DebtEventsInRangeByCollateralQuery::build(
@@ -438,7 +438,7 @@ impl LiquityV2SubgraphClient {
                     ))
                     .await
                     .map_err(FetchUpdatesInRangeError::Query)?
-                    .debt_change_events
+                    .minted_debt_change_events
             };
 
             last_id = if response.len() < SUBGRAPH_PAGE_SIZE as usize {
@@ -497,7 +497,7 @@ impl LiquityV2SubgraphClient {
                             block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             last_id: Some(last_id.into()),
-                            deposit_gt: Some(U256::ZERO.into()),
+                            tvl_gt: Some(U256::ZERO.into()),
                         },
                     ))
                     .await
@@ -510,7 +510,7 @@ impl LiquityV2SubgraphClient {
                             block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             last_id: Some(last_id.into()),
-                            deposit_gt: Some(U256::ZERO.into()),
+                            tvl_gt: Some(U256::ZERO.into()),
                             collateral_in: Some(collateral_in.clone()),
                         },
                     ))
@@ -530,7 +530,7 @@ impl LiquityV2SubgraphClient {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
                     token_address: subgraph_position.collateral.id.0,
-                    deposited: subgraph_position.deposit.0,
+                    deposited: subgraph_position.tvl.0,
                 });
             }
 

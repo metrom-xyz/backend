@@ -82,7 +82,8 @@ pub async fn get_collaterals(
             address: address.into(),
             tvl: collateral.tvl.0.into(),
             usd_tvl: collateral.usd_tvl,
-            debt: collateral.debt,
+            minted_debt: collateral.minted_debt,
+            stability_pool_debt: collateral.stability_pool_debt,
         });
     }
 

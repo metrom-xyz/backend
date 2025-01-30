@@ -13,7 +13,11 @@ use thiserror::Error;
 
 use crate::{
     resolvers::prices::{PricesResolver, ResolvePricesError},
-    subgraph::liquity_v2::{LiquityV2SubgraphClient, LiquityV2SubgraphClientError},
+    subgraph::{
+        convert_tvl,
+        liquity_v2::{LiquityV2SubgraphClient, LiquityV2SubgraphClientError},
+        ConvertTvlError,
+    },
 };
 
 #[derive(Error, Debug)]
@@ -24,6 +28,8 @@ pub enum ResolveLiquityV2CollateralsError {
     ResolvePrices(#[source] ResolvePricesError),
     #[error("Could not find resolved price for token with address {0}")]
     MissingPrice(Address),
+    #[error("Could not humanize TVL for collateral with address {0}")]
+    ConvertTvl(Address, #[source] ConvertTvlError),
 }
 
 // TODO: to improve caching here we could store the full list of collateral addresses
@@ -126,14 +132,20 @@ impl LiquityV2CollateralsResolver {
                     .get(&address)
                     .ok_or(ResolveLiquityV2CollateralsError::MissingPrice(address))?;
 
+                let humanized_tvl =
+                    convert_tvl(partial_collateral.decimals, partial_collateral.tvl).map_err(
+                        |err| ResolveLiquityV2CollateralsError::ConvertTvl(address, err),
+                    )?;
+
                 let collateral = LiquityV2Collateral {
                     decimals: partial_collateral.decimals,
                     symbol: partial_collateral.symbol,
                     name: partial_collateral.name,
-                    tvl: partial_collateral.deposited_raw.into(),
-                    usd_tvl: partial_collateral.deposited * resolved_price,
+                    tvl: partial_collateral.tvl.into(),
+                    usd_tvl: humanized_tvl * resolved_price,
                     usd_price: resolved_price,
-                    debt: partial_collateral.debt,
+                    minted_debt: partial_collateral.minted_debt,
+                    stability_pool_debt: partial_collateral.stability_pool_debt,
                 };
 
                 resolved

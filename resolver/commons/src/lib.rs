@@ -47,5 +47,6 @@ pub struct LiquityV2Collateral {
     pub tvl: SerdeU256,
     pub usd_tvl: f64,
     pub usd_price: f64,
-    pub debt: f64,
+    pub minted_debt: f64,
+    pub stability_pool_debt: f64,
 }
