@@ -449,14 +449,14 @@ pub async fn process_campaigns(
 
 #[derive(Error, Debug)]
 pub enum ProcessCampaignError {
-    #[error("Could not find resolved pool with address {0}")]
-    NoResolvedPool(Address),
+    #[error("Could not find resolved pool with address {1} in chain with id {0}")]
+    NoResolvedPool(i32, Address),
     #[error("Could not convert full duration {0} to U256")]
     ConvertFullDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not convert full duration {0} to U256")]
     ConvertRemainingDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not find resolved reward token with address {0}")]
-    NoResolvedReward(Address),
+    NoResolvedReward(i32, Address),
     #[error("Could not humanize reward amount")]
     HumanizeRewardAmount(#[source] UnitsError),
     #[error("Could not parse humanized reward amount to f64")]
@@ -474,9 +474,9 @@ pub fn process_campaign(
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
     let (target, usd_tvl) = match campaign.target {
         CampaignTarget::AmmPoolLiquidity(pool_address) => {
-            let resolved_amm_pool = resolved_amm_pools
-                .get(&pool_address)
-                .ok_or(ProcessCampaignError::NoResolvedPool(pool_address))?;
+            let resolved_amm_pool = resolved_amm_pools.get(&pool_address).ok_or(
+                ProcessCampaignError::NoResolvedPool(campaign.chain_id, pool_address),
+            )?;
 
             let usd_tvl = resolved_amm_pool.usd_tvl;
 
@@ -594,9 +594,9 @@ pub fn process_campaign(
             let mut rewards_usd_value = 0.0;
             let mut processed_rewards = vec![];
             for reward in rewards.into_iter() {
-                let resolved_reward = resolved_priced_tokens
-                    .get(&reward.address)
-                    .ok_or(ProcessCampaignError::NoResolvedReward(reward.address))?;
+                let resolved_reward = resolved_priced_tokens.get(&reward.address).ok_or(
+                    ProcessCampaignError::NoResolvedReward(campaign.chain_id, reward.address),
+                )?;
 
                 let humanized_amount: f64 =
                     format_units(reward.amount, resolved_reward.decimals as u8)
