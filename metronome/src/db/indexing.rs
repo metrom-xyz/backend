@@ -31,7 +31,7 @@ pub struct IndexedLiquityV2Target {
     pub collaterals: HashSet<Address>,
 }
 
-pub enum IndexedGoal {
+pub enum IndexedTarget {
     AmmPoolLiquidity(IndexedAmmPool),
     LiquityV2Debt(IndexedLiquityV2Target),
     LiquityV2Collateral(IndexedLiquityV2Target),
@@ -66,7 +66,7 @@ impl From<IndexedSubgraphCampaignDistributables> for IndexedDistributables {
 
 pub struct IndexingBundle {
     pub campaign: IndexedCampaign,
-    pub goal: Option<IndexedGoal>, // None if the campaign is invalid
+    pub target: Option<IndexedTarget>, // None if the campaign is invalid
     pub specification: Option<Specification>,
     pub distributables: IndexedDistributables,
 }
@@ -226,32 +226,32 @@ impl Db {
                 acc.campaigns.valids.push(bundle.campaign.valid);
                 acc.campaigns.created_ats.push(bundle.campaign.created_at);
 
-                if let Some(goal) = bundle.goal {
-                    match goal {
-                        IndexedGoal::AmmPoolLiquidity(pool) => {
+                if let Some(target) = bundle.target {
+                    match target {
+                        IndexedTarget::AmmPoolLiquidity(pool) => {
                             acc.amm_pools.campaign_ids.push(bundle.campaign.id);
                             acc.amm_pools.addresses.push(pool.address.0);
                             acc.amm_pools.dexes.push(pool.dex);
                             acc.amm_pools.amms.push(pool.amm);
                         }
-                        IndexedGoal::LiquityV2Debt(goal) => {
+                        IndexedTarget::LiquityV2Debt(target) => {
                             acc.liquity_v2_debt_targets
                                 .push(InsertLiquityV2TargetsParams {
                                     campaign_id: bundle.campaign.id,
-                                    brand: goal.brand,
-                                    collaterals: goal
+                                    brand: target.brand,
+                                    collaterals: target
                                         .collaterals
                                         .into_iter()
                                         .map(|address| address.0)
                                         .collect(),
                                 });
                         }
-                        IndexedGoal::LiquityV2Collateral(goal) => {
-                            acc.liquity_v2_debt_targets
+                        IndexedTarget::LiquityV2Collateral(target) => {
+                            acc.liquity_v2_collateral_targets
                                 .push(InsertLiquityV2TargetsParams {
                                     campaign_id: bundle.campaign.id,
-                                    brand: goal.brand,
-                                    collaterals: goal
+                                    brand: target.brand,
+                                    collaterals: target
                                         .collaterals
                                         .into_iter()
                                         .map(|address| address.0)
