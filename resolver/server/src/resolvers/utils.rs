@@ -65,13 +65,9 @@ pub fn resolve_priceable_pool_token_prices(
                         }
                     };
 
-                if minimum_base_token_usd_liquidity.map_or(
-                    true,
-                    |minimum_base_token_usd_liquidity| {
-                        weighted_token0_usd_price.weight >= minimum_base_token_usd_liquidity
-                    },
-                ) && resolved.get(&priceable_pool.token0.address).map_or(
-                    true,
+                if minimum_base_token_usd_liquidity.is_none_or(|minimum_base_token_usd_liquidity| {
+                    weighted_token0_usd_price.weight >= minimum_base_token_usd_liquidity
+                }) && resolved.get(&priceable_pool.token0.address).is_none_or(
                     |previous_weighted_price| {
                         weighted_token0_usd_price.weight > previous_weighted_price.weight
                     },
@@ -79,13 +75,9 @@ pub fn resolve_priceable_pool_token_prices(
                     resolved.insert(priceable_pool.token0.address, weighted_token0_usd_price);
                 }
 
-                if minimum_base_token_usd_liquidity.map_or(
-                    true,
-                    |minimum_base_token_usd_liquidity| {
-                        weighted_token1_usd_price.weight >= minimum_base_token_usd_liquidity
-                    },
-                ) && resolved.get(&priceable_pool.token1.address).map_or(
-                    true,
+                if minimum_base_token_usd_liquidity.is_none_or(|minimum_base_token_usd_liquidity| {
+                    weighted_token1_usd_price.weight >= minimum_base_token_usd_liquidity
+                }) && resolved.get(&priceable_pool.token1.address).is_none_or(
                     |previous_weighted_price| {
                         weighted_token1_usd_price.weight > previous_weighted_price.weight
                     },
@@ -154,7 +146,7 @@ pub fn resolve_priceable_pool_token_prices(
                 for token in unpriced_tokens.iter() {
                     if resolved
                         .get(&token.address)
-                        .map_or(true, |previous_weighted_price| {
+                        .is_none_or(|previous_weighted_price| {
                             average_base_token_usd_tvl > previous_weighted_price.weight
                         })
                     {
