@@ -129,16 +129,23 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2CollateralPosition, LiquityV2Col
                         }
                     }
                     Entry::Vacant(entry) => {
-                        let resolved_delta: U256 = delta
-                            .try_into()
-                            .map_err(ProcessUpdateError::NegativeRemove)?;
+                        if delta.is_negative() {
+                            tracing::warn!(
+                                "Tried to apply a negative delta on empty position with id {}",
+                                position_id
+                            );
+                        } else {
+                            let resolved_delta: U256 = delta
+                                .try_into()
+                                .map_err(ProcessUpdateError::NegativeRemove)?;
 
-                        entry.insert(LiquityV2CollateralPosition {
-                            id: position_id,
-                            owner,
-                            token_address: collateral,
-                            deposited: resolved_delta,
-                        });
+                            entry.insert(LiquityV2CollateralPosition {
+                                id: position_id,
+                                owner,
+                                token_address: collateral,
+                                deposited: resolved_delta,
+                            });
+                        }
                     }
                 };
             }

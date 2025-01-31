@@ -124,15 +124,22 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDeb
                         }
                     }
                     Entry::Vacant(entry) => {
-                        let resolved_delta: U256 = delta
-                            .try_into()
-                            .map_err(ProcessUpdateError::NegativeRemove)?;
+                        if delta.is_negative() {
+                            tracing::warn!(
+                                "Tried to apply a negative delta on empty position with id {}",
+                                position_id
+                            );
+                        } else {
+                            let resolved_delta: U256 = delta
+                                .try_into()
+                                .map_err(ProcessUpdateError::NegativeRemove)?;
 
-                        entry.insert(LiquityV2DebtPosition {
-                            id: position_id,
-                            owner,
-                            debt: resolved_delta,
-                        });
+                            entry.insert(LiquityV2DebtPosition {
+                                id: position_id,
+                                owner,
+                                debt: resolved_delta,
+                            });
+                        }
                     }
                 };
             }
