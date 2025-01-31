@@ -153,8 +153,7 @@ pub async fn get_campaigns(
             .filter(|(chain_id, _)| {
                 query
                     .chain_id
-                    .map(|query_chain_id| query_chain_id == **chain_id)
-                    .unwrap_or(true)
+                    .is_none_or(|query_chain_id| query_chain_id == **chain_id)
             })
             .map(|(_, chain_context)| {
                 chain_context

@@ -135,7 +135,7 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2CollateralPosition, LiquityV2Col
 
                         entry.insert(LiquityV2CollateralPosition {
                             id: position_id,
-                            owner: owner,
+                            owner,
                             token_address: collateral,
                             deposited: resolved_delta,
                         });

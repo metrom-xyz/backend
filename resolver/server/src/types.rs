@@ -5,9 +5,7 @@ use metrom_commons::types::amm::Amm;
 use serde::Deserialize;
 
 use crate::resolvers::{
-    amms::{pools::AmmPoolsResolver, tvls::AmmPoolTvlsResolver},
-    liquity_v2::collaterals::LiquityV2CollateralsResolver,
-    prices::PricesResolver,
+    amms::AmmResolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
     tokens::TokensResolver,
 };
 
@@ -60,20 +58,11 @@ pub struct Config {
     pub chains: HashMap<i32, ChainConfig>,
 }
 
-pub struct AmmResolvers {
-    pub pools: AmmPoolsResolver,
-    pub tvls: AmmPoolTvlsResolver,
-}
-
-pub struct LiquityV2Resolvers {
-    pub collaterals: LiquityV2CollateralsResolver,
-}
-
 pub struct Resolvers {
     pub tokens: TokensResolver,
     pub prices: PricesResolver,
-    pub amms: AmmResolvers,
-    pub liquity_v2s: LiquityV2Resolvers,
+    pub amms: AmmResolver,
+    pub liquity_v2s: LiquityV2Resolver,
 }
 
 pub struct ChainCallContext {

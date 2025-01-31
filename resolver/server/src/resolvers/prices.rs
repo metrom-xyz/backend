@@ -160,7 +160,7 @@ impl PricesResolver {
             })
             .collect();
 
-        let mut priceable_pools = vec![];
+        let mut priceable_pools = HashMap::new();
         while let Some(result) = futures.next().await {
             priceable_pools.extend(
                 result

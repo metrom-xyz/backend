@@ -15,21 +15,17 @@ use metrom_commons::{
 use thiserror::Error;
 
 use super::{
-    convert_tvl, AmmSubgraphClient, ConcentratedFullPriceableAmmPool, ConcentratedPriceableAmmPool,
-    ConvertTvlError, FullPriceableAmmPool, FullTokenWithTvl, PartiallyResolvedAmmPool,
-    PriceableAmmPool, TokenWithTvl, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
+    convert_subgraph_fee, convert_tvl, AmmSubgraphClient, ConcentratedPriceableAmmPool,
+    ConvertTvlError, PriceableAmmPool, TokenWithTvl, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE,
+    SUBGRAPH_TIMEOUT,
 };
 
 #[derive(Error, Debug)]
 pub enum ConcentratedAmmSubgraphClientError {
     #[error("Could not fetch data from the subgraph")]
     Fetch(#[source] SubgraphQueryError),
-    #[error("Could not convert fee to u32")]
-    ConvertFee(#[source] FromUintError<u32>),
     #[error("Could not convert subgraph priceable pool")]
-    ConvertPriceableAmmPool(#[source] ConvertSubgraphPriceableAmmPoolError),
-    #[error("Could not convert subgraph priceable pool")]
-    ConvertFullPriceableAmmPool(#[source] ConvertFullSubgraphPriceableAmmPoolError),
+    ConvertPriceableAmmPool(#[source] ConvertPriceableAmmPoolError),
     #[error("This AMM does not support fetching all pools with TVL")]
     Unsupported,
 }
@@ -38,32 +34,29 @@ pub enum ConcentratedAmmSubgraphClientError {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Token")]
-pub struct FullSubgraphToken {
+pub struct SubgraphToken {
     pub id: SerdeAddress,
     pub decimals: SerdeU256,
     pub symbol: String,
     pub name: String,
 }
 
-// pools by addresses query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Token")]
-pub struct WrappedTokenAddress {
-    pub id: SerdeAddress,
-}
-
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Pool")]
-struct SubgraphAmmPool {
+struct SubgraphPriceableAmmPool {
     id: SerdeAddress,
-    token0: WrappedTokenAddress,
-    token1: WrappedTokenAddress,
+    token0: SubgraphToken,
+    token1: SubgraphToken,
+    token0_tvl: SerdeU256,
+    token1_tvl: SerdeU256,
+    price: SerdeF64,
     fee: SerdeU256,
 }
 
+// priceable pools by addresses query structs
+
 #[derive(QueryVariables, Debug)]
-struct AmmPoolsByAddressQueryVariables {
+struct PriceableAmmPoolsByAddressQueryVariables {
     page_size: Option<i32>,
     last_id: Option<SerdeAddress>,
     addresses: Option<Vec<SerdeAddress>>,
@@ -73,32 +66,17 @@ struct AmmPoolsByAddressQueryVariables {
 #[cynic(
     schema = "concentrated-liquidity-amm-subgraph",
     graphql_type = "Query",
-    variables = "AmmPoolsByAddressQueryVariables"
+    variables = "PriceableAmmPoolsByAddressQueryVariables"
 )]
-struct AmmPoolsByAddressQuery {
-    #[arguments(where: { id_in: $addresses })]
-    pools: Vec<SubgraphAmmPool>,
+struct PriceableAmmPoolsByAddressQuery {
+    #[arguments(
+        first: $page_size,
+        where: { id_gt: $last_id, id_in: $addresses }
+    )]
+    pools: Vec<SubgraphPriceableAmmPool>,
 }
 
 // priceable pools by tokens query
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Token")]
-pub struct SubgraphPriceableAmmPoolToken {
-    pub id: SerdeAddress,
-    pub decimals: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Pool")]
-pub struct SubgraphPriceableAmmPool {
-    pub id: SerdeAddress,
-    pub token0: SubgraphPriceableAmmPoolToken,
-    pub token1: SubgraphPriceableAmmPoolToken,
-    pub token0_tvl: SerdeU256,
-    pub token1_tvl: SerdeU256,
-    pub price: SerdeF64,
-}
 
 #[derive(QueryVariables, Debug)]
 struct PriceableAmmPoolsByTokensQueryVariables {
@@ -138,48 +116,10 @@ struct PriceableAmmPoolsByTokensQuery {
     token1_pools: Vec<SubgraphPriceableAmmPool>,
 }
 
-// priceable pools by addresses query struct
-
-#[derive(QueryVariables, Debug)]
-struct PriceableAmmPoolsByAddressesQueryVariables {
-    page_size: Option<i32>,
-    last_id: Option<SerdeAddress>,
-    addresses: Option<Vec<SerdeAddress>>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Query",
-    variables = "PriceableAmmPoolsByAddressesQueryVariables"
-)]
-struct PriceableAmmPoolsByAddressesQuery {
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_id,
-            id_in: $addresses,
-        }
-    )]
-    pools: Vec<SubgraphPriceableAmmPool>,
-}
-
 // all priceable pools query structs
 
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Pool")]
-struct FullSubgraphPriceableAmmPool {
-    id: SerdeAddress,
-    token0: FullSubgraphToken,
-    token1: FullSubgraphToken,
-    token0_tvl: SerdeU256,
-    token1_tvl: SerdeU256,
-    price: SerdeF64,
-    fee: SerdeU256,
-}
-
 #[derive(QueryVariables, Debug)]
-struct FullPriceableAmmPoolsContainingTokensQueryVariables {
+struct PriceableAmmPoolsContainingTokensQueryVariables {
     page_size: Option<i32>,
     last_token0_pool_id: Option<SerdeAddress>,
     last_token1_pool_id: Option<SerdeAddress>,
@@ -191,21 +131,21 @@ struct FullPriceableAmmPoolsContainingTokensQueryVariables {
 #[cynic(
     schema = "concentrated-liquidity-amm-subgraph",
     graphql_type = "Query",
-    variables = "FullPriceableAmmPoolsContainingTokensQueryVariables"
+    variables = "PriceableAmmPoolsContainingTokensQueryVariables"
 )]
-struct FullPriceableAmmPoolsContainingTokensQuery {
+struct PriceableAmmPoolsContainingTokensQuery {
     #[arguments(
         first: $page_size,
         where: { id_gt: $last_token0_pool_id, liquidity_gt: $liquidity_gt, token0_in: $addresses }
     )]
     #[cynic(rename = "pools")]
-    token0_pools: Vec<FullSubgraphPriceableAmmPool>,
+    token0_pools: Vec<SubgraphPriceableAmmPool>,
     #[arguments(
         first: $page_size,
         where: { id_gt: $last_token1_pool_id, liquidity_gt: $liquidity_gt, token1_in: $addresses }
     )]
     #[cynic(rename = "pools")]
-    token1_pools: Vec<FullSubgraphPriceableAmmPool>,
+    token1_pools: Vec<SubgraphPriceableAmmPool>,
 }
 
 pub struct ConcentratedAmmSubgraphClient {
@@ -244,11 +184,10 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         self.supports_get_all_pools_with_tvl
     }
 
-    async fn fetch_partially_resolved_pools_by_addresses(
+    async fn fetch_priceable_pools_by_addresses(
         &self,
         addresses: Vec<Address>,
-    ) -> Result<HashMap<Address, PartiallyResolvedAmmPool>, Box<dyn std::error::Error + Sync + Send>>
-    {
+    ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
         let mut pools = HashMap::new();
         let mut last_id = Address::ZERO;
 
@@ -256,8 +195,8 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         loop {
             let subgraph_pools = self
                 .client
-                .query(AmmPoolsByAddressQuery::build(
-                    AmmPoolsByAddressQueryVariables {
+                .query(PriceableAmmPoolsByAddressQuery::build(
+                    PriceableAmmPoolsByAddressQueryVariables {
                         page_size: Some(SUBGRAPH_PAGE_SIZE),
                         last_id: Some(SerdeAddress(last_id)),
                         addresses: Some(addresses.clone()),
@@ -276,17 +215,12 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
             for pool in subgraph_pools.into_iter() {
                 pools.insert(
                     pool.id.0,
-                    PartiallyResolvedAmmPool {
-                        dex: self.dex.clone(),
-                        amm: self.amm,
-                        token_addresses: vec![pool.token0.id.0, pool.token1.id.0],
-                        fee: convert_subgraph_fee(pool.fee, self.fee_unit)
-                            .map_err(ConcentratedAmmSubgraphClientError::ConvertFee)?,
-                    },
+                    convert_priceable_amm_pool(pool, self.dex.clone(), self.amm, self.fee_unit)
+                        .map_err(ConcentratedAmmSubgraphClientError::ConvertPriceableAmmPool)?,
                 );
             }
 
-            if last_id.is_zero() {
+            if last_id == Address::ZERO {
                 break;
             }
         }
@@ -298,8 +232,8 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         &self,
         base_token_addresses: Vec<Address>,
         quote_token_addresses: Vec<Address>,
-    ) -> Result<Vec<PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
-        let mut priceable_pools = vec![];
+    ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+        let mut priceable_pools = HashMap::new();
         let mut last_token0_pools_id = Address::ZERO;
         let mut last_token1_pools_id = Address::ZERO;
 
@@ -340,8 +274,9 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
             pools.extend(response.token1_pools);
 
             for pool in pools.into_iter() {
-                priceable_pools.push(
-                    convert_subgraph_pool_with_tvl(pool)
+                priceable_pools.insert(
+                    pool.id.0,
+                    convert_priceable_amm_pool(pool, self.dex.clone(), self.amm, self.fee_unit)
                         .map_err(ConcentratedAmmSubgraphClientError::ConvertPriceableAmmPool)?,
                 );
             }
@@ -354,58 +289,15 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         Ok(priceable_pools)
     }
 
-    async fn fetch_priceable_pools_by_addresses(
-        &self,
-        addresses: Vec<Address>,
-    ) -> Result<Vec<PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
-        let mut pools = vec![];
-        let mut last_id = Address::ZERO;
-
-        let addresses: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
-        loop {
-            let subgraph_pools = self
-                .client
-                .query(PriceableAmmPoolsByAddressesQuery::build(
-                    PriceableAmmPoolsByAddressesQueryVariables {
-                        page_size: Some(SUBGRAPH_PAGE_SIZE),
-                        last_id: Some(SerdeAddress(last_id)),
-                        addresses: Some(addresses.clone()),
-                    },
-                ))
-                .await
-                .map_err(ConcentratedAmmSubgraphClientError::Fetch)?
-                .pools;
-
-            last_id = if subgraph_pools.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Address::ZERO
-            } else {
-                subgraph_pools.last().unwrap().id.0
-            };
-
-            for pool in subgraph_pools.into_iter() {
-                pools.push(
-                    convert_subgraph_pool_with_tvl(pool)
-                        .map_err(ConcentratedAmmSubgraphClientError::ConvertPriceableAmmPool)?,
-                );
-            }
-
-            if last_id.is_zero() {
-                break;
-            }
-        }
-
-        Ok(pools)
-    }
-
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,
-    ) -> Result<Vec<FullPriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+    ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
         if !self.supports_get_all_pools_with_tvl {
             Err(ConcentratedAmmSubgraphClientError::Unsupported)?;
         }
 
-        let mut full_priceable_pools = vec![];
+        let mut priceable_pools = HashMap::new();
         let mut last_token0_pool_id = Address::ZERO;
         let mut last_token1_pool_id = Address::ZERO;
 
@@ -416,8 +308,8 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         loop {
             let response = self
                 .client
-                .query(FullPriceableAmmPoolsContainingTokensQuery::build(
-                    FullPriceableAmmPoolsContainingTokensQueryVariables {
+                .query(PriceableAmmPoolsContainingTokensQuery::build(
+                    PriceableAmmPoolsContainingTokensQueryVariables {
                         page_size: Some(SUBGRAPH_PAGE_SIZE),
                         last_token0_pool_id: Some(SerdeAddress(last_token0_pool_id)),
                         last_token1_pool_id: Some(SerdeAddress(last_token1_pool_id)),
@@ -442,14 +334,10 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
             pools.extend(response.token1_pools);
 
             for pool in pools.into_iter() {
-                full_priceable_pools.push(
-                    convert_full_subgraph_priceable_pool(
-                        pool,
-                        self.dex.clone(),
-                        self.amm,
-                        self.fee_unit,
-                    )
-                    .map_err(ConcentratedAmmSubgraphClientError::ConvertFullPriceableAmmPool)?,
+                priceable_pools.insert(
+                    pool.id.0,
+                    convert_priceable_amm_pool(pool, self.dex.clone(), self.amm, self.fee_unit)
+                        .map_err(ConcentratedAmmSubgraphClientError::ConvertPriceableAmmPool)?,
                 );
             }
 
@@ -458,122 +346,63 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
             }
         }
 
-        Ok(full_priceable_pools)
+        Ok(priceable_pools)
     }
 }
 
-fn convert_subgraph_fee(
-    fee: SerdeU256,
-    fee_unit: Option<f64>,
-) -> Result<Option<f64>, FromUintError<u32>> {
-    Ok(if let Some(fee_unit) = fee_unit {
-        let fee: u32 = fee.0.try_into()?;
-        Some(fee as f64 / fee_unit * 100.0)
-    } else {
-        None
-    })
-}
-
 #[derive(Error, Debug)]
-pub enum ConvertFullSubgraphTokenError {
+pub enum ConvertSubgraphTokenError {
     #[error("Could not convert decimals")]
     Decimals(#[source] FromUintError<i32>),
     #[error("Could not convert TVL")]
     Tvl(#[source] ConvertTvlError),
 }
 
-fn convert_full_subgraph_token(
-    token: FullSubgraphToken,
+fn convert_subgraph_token(
+    token: SubgraphToken,
     tvl: U256,
-) -> Result<FullTokenWithTvl, ConvertFullSubgraphTokenError> {
+) -> Result<TokenWithTvl, ConvertSubgraphTokenError> {
     let decimals = token
         .decimals
         .0
         .try_into()
-        .map_err(ConvertFullSubgraphTokenError::Decimals)?;
+        .map_err(ConvertSubgraphTokenError::Decimals)?;
 
-    Ok(FullTokenWithTvl {
+    Ok(TokenWithTvl {
         address: token.id.0,
         decimals,
         name: token.name,
         symbol: token.symbol,
-        tvl: convert_tvl(decimals, tvl).map_err(ConvertFullSubgraphTokenError::Tvl)?,
+        tvl: convert_tvl(decimals, tvl).map_err(ConvertSubgraphTokenError::Tvl)?,
     })
 }
 
 #[derive(Error, Debug)]
-pub enum ConvertSubgraphPriceableAmmPoolError {
+pub enum ConvertPriceableAmmPoolError {
     #[error("Could not convert decimals")]
-    Decimals(#[source] FromUintError<i32>),
-    #[error("Could not convert TVL")]
-    Tvl(#[source] ConvertTvlError),
-}
-
-fn convert_subgraph_pool_with_tvl(
-    pool: SubgraphPriceableAmmPool,
-) -> Result<PriceableAmmPool, ConvertSubgraphPriceableAmmPoolError> {
-    let decimals = pool
-        .token0
-        .decimals
-        .0
-        .try_into()
-        .map_err(ConvertSubgraphPriceableAmmPoolError::Decimals)?;
-
-    let token0 = TokenWithTvl {
-        address: pool.token0.id.0,
-        tvl: convert_tvl(decimals, pool.token0_tvl.0)
-            .map_err(ConvertSubgraphPriceableAmmPoolError::Tvl)?,
-    };
-
-    let decimals = pool
-        .token1
-        .decimals
-        .0
-        .try_into()
-        .map_err(ConvertSubgraphPriceableAmmPoolError::Decimals)?;
-
-    let token1 = TokenWithTvl {
-        address: pool.token1.id.0,
-        tvl: convert_tvl(decimals, pool.token1_tvl.0)
-            .map_err(ConvertSubgraphPriceableAmmPoolError::Tvl)?,
-    };
-
-    Ok(PriceableAmmPool::Concentrated(
-        ConcentratedPriceableAmmPool {
-            address: pool.id.0,
-            token0,
-            token1,
-            price: pool.price.0,
-        },
-    ))
-}
-
-#[derive(Error, Debug)]
-pub enum ConvertFullSubgraphPriceableAmmPoolError {
-    #[error("Could not convert decimals")]
-    Token(#[source] ConvertFullSubgraphTokenError),
+    Token(#[source] ConvertSubgraphTokenError),
     #[error("Could not convert fees")]
     Fee(#[source] FromUintError<u32>),
 }
 
-fn convert_full_subgraph_priceable_pool(
-    pool: FullSubgraphPriceableAmmPool,
+fn convert_priceable_amm_pool(
+    pool: SubgraphPriceableAmmPool,
     dex: String,
     amm: Amm,
     fee_unit: Option<f64>,
-) -> Result<FullPriceableAmmPool, ConvertFullSubgraphPriceableAmmPoolError> {
-    Ok(FullPriceableAmmPool::Concentrated(
-        ConcentratedFullPriceableAmmPool {
+) -> Result<PriceableAmmPool, ConvertPriceableAmmPoolError> {
+    Ok(PriceableAmmPool::Concentrated(
+        ConcentratedPriceableAmmPool {
             dex,
             amm,
             address: pool.id.0,
-            token0: convert_full_subgraph_token(pool.token0, pool.token0_tvl.0)
-                .map_err(ConvertFullSubgraphPriceableAmmPoolError::Token)?,
-            token1: convert_full_subgraph_token(pool.token1, pool.token1_tvl.0)
-                .map_err(ConvertFullSubgraphPriceableAmmPoolError::Token)?,
+            token0: convert_subgraph_token(pool.token0, pool.token0_tvl.0)
+                .map_err(ConvertPriceableAmmPoolError::Token)?,
+            token1: convert_subgraph_token(pool.token1, pool.token1_tvl.0)
+                .map_err(ConvertPriceableAmmPoolError::Token)?,
             price: pool.price.0,
             fee: convert_subgraph_fee(pool.fee, fee_unit)
-                .map_err(ConvertFullSubgraphPriceableAmmPoolError::Fee)?,
+                .map_err(ConvertPriceableAmmPoolError::Fee)?,
         },
     ))
 }

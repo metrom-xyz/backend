@@ -130,7 +130,7 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDeb
 
                         entry.insert(LiquityV2DebtPosition {
                             id: position_id,
-                            owner: owner,
+                            owner,
                             debt: resolved_delta,
                         });
                     }

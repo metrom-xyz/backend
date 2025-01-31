@@ -13,16 +13,12 @@ use metrom_commons::{
     tracing::warp::{handle_rejection, trace_route_success},
     types::amm::Amm,
 };
-use resolvers::liquity_v2::collaterals::LiquityV2CollateralsResolver;
+use resolvers::liquity_v2::LiquityV2Resolver;
 use warp::Filter;
 
 use crate::{
     db::Db,
-    resolvers::{
-        amms::{pools::AmmPoolsResolver, tvls::AmmPoolTvlsResolver},
-        prices::PricesResolver,
-        tokens::TokensResolver,
-    },
+    resolvers::{amms::AmmResolver, prices::PricesResolver, tokens::TokensResolver},
     subgraph::{
         amms::{
             concentrated::ConcentratedAmmSubgraphClient, stableswap::StableSwapAmmSubgraphClient,
@@ -30,7 +26,7 @@ use crate::{
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
-    types::{AmmResolvers, ChainCallContext, Config, LiquityV2Resolvers, Resolvers},
+    types::{ChainCallContext, Config, Resolvers},
 };
 
 const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
@@ -123,16 +119,17 @@ pub async fn start() {
             )
         });
 
-        let amm_pools_resolver = AmmPoolsResolver::new(
+        let amm_resolver = AmmResolver::new(
             chain_id,
             db.clone(),
             amm_subgraph_clients.clone(),
+            prices_cache_ttl,
             prices_cache_ttl,
             config.pricing.minimum_base_token_usd_liquidity,
         )
         .unwrap_or_else(|err| {
             panic!(
-                "Could not initialize AMM pools resolver for chain with id {}: {:?}",
+                "Could not initialize AMM resolver for chain with id {}: {:?}",
                 chain_id, err
             )
         });
@@ -151,23 +148,14 @@ pub async fn start() {
             )
         });
 
-        let amm_pool_tvls_resolver =
-            AmmPoolTvlsResolver::new(chain_id, prices_cache_ttl, amm_subgraph_clients)
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "Could not initialize AMM pool TVLs resolver for chain with id {}: {:?}",
-                        chain_id, err
-                    )
-                });
-
-        let liquity_v2_collaterals_resolver = LiquityV2CollateralsResolver::new(
+        let liquity_v2_resolver = LiquityV2Resolver::new(
             chain_id,
             liquity_v2_collaterals_cache_ttl,
             liquity_v2_subgraph_clients,
         )
         .unwrap_or_else(|err| {
             panic!(
-                "Could not initialize Liquity v2 collaterals resolver for chain with id {}: {:?}",
+                "Could not initialize Liquity v2 resolver for chain with id {}: {:?}",
                 chain_id, err
             )
         });
@@ -178,13 +166,8 @@ pub async fn start() {
                 resolvers: Resolvers {
                     tokens: token_resolver,
                     prices: prices_resolver,
-                    amms: AmmResolvers {
-                        pools: amm_pools_resolver,
-                        tvls: amm_pool_tvls_resolver,
-                    },
-                    liquity_v2s: LiquityV2Resolvers {
-                        collaterals: liquity_v2_collaterals_resolver,
-                    },
+                    amms: amm_resolver,
+                    liquity_v2s: liquity_v2_resolver,
                 },
             },
         );

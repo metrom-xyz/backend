@@ -2,11 +2,8 @@ use thiserror::Error;
 use warp::reject::Reject;
 
 use crate::resolvers::{
-    amms::{
-        pools::{ResolveAllAmmPoolsWithUsdTvlError, ResolveAmmPoolsError},
-        tvls::ResolveAmmPoolTvlsError,
-    },
-    liquity_v2::collaterals::ResolveLiquityV2CollateralsError,
+    amms::{ResolveAllAmmPoolsWithUsdTvlError, ResolveAmmPoolsError},
+    liquity_v2::ResolveLiquityV2CollateralsError,
     prices::ResolvePricesError,
     tokens::ResolveTokensError,
 };
@@ -29,10 +26,6 @@ pub enum PostResolveAmmPoolsError {
     UnsupportedChain(i32),
     #[error("Could not resolve AMM pools")]
     Resolve(#[source] ResolveAmmPoolsError),
-    #[error("Could not resolve AMM pool TVLs")]
-    ResolveTvls(#[source] ResolveAmmPoolTvlsError),
-    #[error("Could not get pools in chain with id {0} from resolved map")]
-    MissingChainId(i32),
 }
 
 #[derive(Error, Debug)]
@@ -48,7 +41,7 @@ pub enum PostResolveAmmPoolTvlsError {
     #[error("Chain with id {0} is not supported")]
     UnsupportedChain(i32),
     #[error("Could not resolve AMM pool TVLs")]
-    Resolve(#[source] ResolveAmmPoolTvlsError),
+    Resolve(#[source] ResolveAmmPoolsError),
 }
 
 #[derive(Error, Debug)]

@@ -59,8 +59,7 @@ pub async fn resolve(
 
     if query
         .with_usd_prices
-        .map(|with_usd_prices| !with_usd_prices)
-        .unwrap_or(true)
+        .is_none_or(|with_usd_prices| !with_usd_prices)
     {
         Ok(warp::reply::json(&tokens))
     } else {

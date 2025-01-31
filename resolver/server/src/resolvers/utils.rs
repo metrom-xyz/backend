@@ -5,7 +5,7 @@ use alloy::primitives::Address;
 use crate::subgraph::amms::PriceableAmmPool;
 
 pub fn resolve_priceable_pool_token_prices(
-    priceable_pools: &[PriceableAmmPool],
+    priceable_pools: &HashMap<Address, PriceableAmmPool>,
     minimum_base_token_usd_liquidity: Option<f64>,
     base_token_usd_prices: &HashMap<Address, f64>,
 ) -> HashMap<Address, f64> {
@@ -17,7 +17,7 @@ pub fn resolve_priceable_pool_token_prices(
 
     let mut resolved: HashMap<Address, PriceWithWeight> = HashMap::new();
 
-    for priceable_pool in priceable_pools.iter() {
+    for priceable_pool in priceable_pools.values() {
         match priceable_pool {
             PriceableAmmPool::Concentrated(priceable_pool) => {
                 let token0_usd_price = base_token_usd_prices
@@ -170,25 +170,25 @@ pub fn resolve_priceable_pool_token_prices(
 }
 
 pub fn resolve_priceable_pools_tvl(
-    priceable_pools: Vec<PriceableAmmPool>,
+    priceable_pools: &HashMap<Address, PriceableAmmPool>,
     minimum_base_token_usd_liquidity: Option<f64>,
     base_token_usd_prices: &HashMap<Address, f64>,
 ) -> HashMap<Address, f64> {
     let mut resolved = HashMap::new();
 
     let resolved_prices = resolve_priceable_pool_token_prices(
-        &priceable_pools,
+        priceable_pools,
         minimum_base_token_usd_liquidity,
         base_token_usd_prices,
     );
 
-    'outer: for priceable_pool in priceable_pools.into_iter() {
-        let (address, usd_tvl) = match priceable_pool {
+    'outer: for (pool_address, priceable_pool) in priceable_pools.iter() {
+        let usd_tvl = match priceable_pool {
             PriceableAmmPool::Concentrated(priceable_pool) => {
                 let token0_usd_price = resolved_prices.get(&priceable_pool.token0.address);
                 let token1_usd_price = resolved_prices.get(&priceable_pool.token1.address);
 
-                let usd_tvl = match (token0_usd_price, token1_usd_price) {
+                match (token0_usd_price, token1_usd_price) {
                     (Some(token0_usd_price), Some(token1_usd_price)) => {
                         (priceable_pool.token0.tvl) * token0_usd_price
                             + (priceable_pool.token1.tvl * token1_usd_price)
@@ -196,9 +196,7 @@ pub fn resolve_priceable_pools_tvl(
                     _ => {
                         continue 'outer;
                     }
-                };
-
-                (priceable_pool.address, usd_tvl)
+                }
             }
             PriceableAmmPool::StableSwap(priceable_pool) => {
                 let token0_usd_price = resolved_prices.get(&priceable_pool.token0.address);
@@ -209,7 +207,7 @@ pub fn resolve_priceable_pools_tvl(
                         let mut usd_tvl = (priceable_pool.token0.tvl) * token0_usd_price
                             + (priceable_pool.token1.tvl * token1_usd_price);
 
-                        if let Some(token2) = priceable_pool.token2 {
+                        if let Some(ref token2) = priceable_pool.token2 {
                             if let Some(usd_price) = resolved_prices.get(&token2.address) {
                                 usd_tvl += token2.tvl * usd_price;
                             } else {
@@ -224,11 +222,11 @@ pub fn resolve_priceable_pools_tvl(
                     }
                 };
 
-                (priceable_pool.address, usd_tvl)
+                usd_tvl
             }
         };
 
-        resolved.insert(address, usd_tvl);
+        resolved.insert(*pool_address, usd_tvl);
     }
 
     resolved

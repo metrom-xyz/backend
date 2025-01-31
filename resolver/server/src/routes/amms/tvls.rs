@@ -22,21 +22,28 @@ pub async fn resolve(
             )))?
             .resolvers;
 
-        futures.push(
-            chain_resolvers
-                .amms
-                .tvls
-                .resolve(addresses.into_iter().collect(), &chain_resolvers.prices),
-        );
+        futures.push(chain_resolvers.amms.resolve_pools(
+            addresses.into_iter().collect(),
+            &chain_resolvers.prices,
+            true,
+        ));
     }
 
-    let mut tvls = HashMap::new();
+    let mut tvls: HashMap<i32, HashMap<Address, f64>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_id, resolved_tvls) = result.map_err(|err| {
+        let (chain_id, resolved_pools) = result.map_err(|err| {
             warp::reject::custom(ApiError::ResolveAmmPoolTvls(
                 PostResolveAmmPoolTvlsError::Resolve(err),
             ))
         })?;
+
+        let mut resolved_tvls = HashMap::new();
+        for (address, pool) in resolved_pools.into_iter() {
+            if let Some(usd_tvl) = pool.usd_tvl {
+                resolved_tvls.insert(address, usd_tvl);
+            }
+        }
+
         tvls.insert(chain_id, resolved_tvls);
     }
 

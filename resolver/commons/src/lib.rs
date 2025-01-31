@@ -25,16 +25,9 @@ pub struct AmmPool {
     pub dex: String,
     pub amm: Amm,
     pub tokens: Vec<TokenWithAddress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fee: Option<f64>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct AmmPoolWithTvl {
-    pub dex: String,
-    pub amm: Amm,
-    pub tokens: Vec<TokenWithAddress>,
-    pub fee: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub usd_tvl: Option<f64>,
 }
 
