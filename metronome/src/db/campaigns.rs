@@ -3,12 +3,18 @@ use std::collections::{hash_map::Entry, HashMap};
 use alloy::primitives::{Address, Bytes, FixedBytes, B256, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    amm::Amm, campaign_kind::CampaignKind, liquity_v2::LiquityV2Target, merkle_tree::{MerkleTree, RewardAssignment}, specification::{KpiSpecification, Specification}
+    amm::Amm,
+    campaign_kind::CampaignKind,
+    liquity_v2::LiquityV2Target,
+    merkle_tree::{MerkleTree, RewardAssignment},
+    specification::{KpiSpecification, Specification},
 };
 use thiserror::Error;
 use tokio_postgres::{types::Type, Row};
 
-use super::{Db, ReadDbError, RECORDS_CHUNK_SIZE};
+use crate::constants::DB_MAX_RECORDS_CHUNK_SIZE;
+
+use super::{Db, ReadDbError};
 
 #[derive(Clone, Debug)]
 pub enum MeasurableCampaignTarget {
@@ -46,6 +52,7 @@ pub enum ProcessableCampaignTarget {
     AmmPoolLiquidity(AmmPool),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2Collateral(LiquityV2Target),
+    LiquityV2StabilityPool(LiquityV2Target),
 }
 
 #[derive(Debug)]
@@ -110,6 +117,7 @@ pub enum UpdatedPositions {
     AmmPoolLiquidity(Vec<AmmPoolLiquidityPosition>),
     LiquityV2Debt(Vec<LiquityV2DebtPosition>),
     LiquityV2Collateral(Vec<LiquityV2CollateralPosition>),
+    LiquityV2StabilityPool(Vec<LiquityV2DebtPosition>),
 }
 
 #[derive(Debug, PartialEq)]
@@ -385,6 +393,12 @@ impl Db {
                         ),
                         CampaignKind::LiquityV2Collateral => {
                             ProcessableCampaignTarget::LiquityV2Collateral(
+                                decode_liquity_v2_target(&row)
+                                    .map_err(GetProcessableCampaignsError::Extract)?,
+                            )
+                        }
+                        CampaignKind::LiquityV2StabilityPool => {
+                            ProcessableCampaignTarget::LiquityV2StabilityPool(
                                 decode_liquity_v2_target(&row)
                                     .map_err(GetProcessableCampaignsError::Extract)?,
                             )
@@ -674,7 +688,7 @@ impl Db {
 
         match updated_distributions {
             UpdatedDistributions::Rewards(assignments) => {
-                for updates in assignments.chunks(RECORDS_CHUNK_SIZE) {
+                for updates in assignments.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
                     let params = updates.iter().fold(
                         UpdateRewardAssignmentsParams {
                             token_addresses: vec![],
@@ -712,7 +726,7 @@ impl Db {
                 }
             }
             UpdatedDistributions::Points(assignments) => {
-                for updates in assignments.chunks(RECORDS_CHUNK_SIZE) {
+                for updates in assignments.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
                     let params = updates.iter().fold((vec![], vec![]), |mut acc, update| {
                         acc.0.push(update.account.0);
                         acc.1.push(update.amount);
@@ -738,7 +752,7 @@ impl Db {
 
         match updated_positions {
             UpdatedPositions::AmmPoolLiquidity(updated_positions) => {
-                for updates in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
+                for updates in updated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
                     let params = updates.iter().fold(
                         UpdateAmmPoolLiquidityPositionsParams {
                             ids: vec![],
@@ -821,8 +835,9 @@ impl Db {
                         .map_err(SaveProcessedCampaignsError::UpdateAmmPoolLiquidityPositions)?;
                 }
             }
-            UpdatedPositions::LiquityV2Debt(updated_positions) => {
-                for updates in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
+            UpdatedPositions::LiquityV2Debt(updated_positions)
+            | UpdatedPositions::LiquityV2StabilityPool(updated_positions) => {
+                for updates in updated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
                     let params = updates.iter().fold(
                         UpdateLiquityV2DebtPositionsParams {
                             ids: vec![],
@@ -885,7 +900,7 @@ impl Db {
                 }
             }
             UpdatedPositions::LiquityV2Collateral(updated_positions) => {
-                for updates in updated_positions.chunks(RECORDS_CHUNK_SIZE) {
+                for updates in updated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
                     let params = updates.iter().fold(
                         UpdateLiquityV2CollateralPositionsParams {
                             ids: vec![],
@@ -969,7 +984,8 @@ impl Db {
                     .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
             }
             ProcessableCampaignTarget::LiquityV2Debt(_)
-            | ProcessableCampaignTarget::LiquityV2Collateral(_) => {}
+            | ProcessableCampaignTarget::LiquityV2Collateral(_)
+            | ProcessableCampaignTarget::LiquityV2StabilityPool(_) => {}
         }
 
         transaction
@@ -1011,7 +1027,7 @@ impl Db {
             .await
             .map_err(UpdateSnapshotError::Transaction)?;
 
-        for updates in reward_assignments.chunks(RECORDS_CHUNK_SIZE) {
+        for updates in reward_assignments.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
             let params = updates.iter().fold(
                 UpdateClaimsParams {
                     accounts: vec![],

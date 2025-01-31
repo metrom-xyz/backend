@@ -9,7 +9,7 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
+use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
 // latest block with offset query structs
 

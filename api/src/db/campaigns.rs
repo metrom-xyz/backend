@@ -63,6 +63,7 @@ pub enum CampaignTarget {
     AmmPoolLiquidity(Address),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2Collateral(LiquityV2Target),
+    LiquityV2StabilityPool(LiquityV2Target),
 }
 
 pub struct Campaign {
@@ -357,6 +358,9 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                         decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
                     ),
                     CampaignKind::LiquityV2Collateral => CampaignTarget::LiquityV2Collateral(
+                        decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
+                    ),
+                    CampaignKind::LiquityV2StabilityPool => CampaignTarget::LiquityV2StabilityPool(
                         decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
                     ),
                 };

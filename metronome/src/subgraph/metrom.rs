@@ -9,7 +9,7 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
+use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 // metrom deployment tx query structs
 

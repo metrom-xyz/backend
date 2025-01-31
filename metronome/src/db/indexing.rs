@@ -6,11 +6,9 @@ use metrom_commons::types::{amm::Amm, campaign_kind::CampaignKind, specification
 use thiserror::Error;
 use tokio_postgres::types::Type;
 
-use crate::subgraph::IndexedSubgraphCampaignDistributables;
+use crate::{constants::CAMPAIGNS_CHECKPOINT_ID, subgraph::IndexedSubgraphCampaignDistributables};
 
 use super::{Db, ReadDbError};
-
-pub const CAMPAIGNS_CHECKPOINT_ID: i32 = 1;
 
 pub struct IndexedCampaign {
     pub id: B256,
@@ -36,6 +34,7 @@ pub enum IndexedTarget {
     AmmPoolLiquidity(IndexedAmmPool),
     LiquityV2Debt(IndexedLiquityV2Target),
     LiquityV2Collateral(IndexedLiquityV2Target),
+    LiquityV2StabilityPool(IndexedLiquityV2Target),
 }
 
 pub struct IndexedReward {
@@ -235,7 +234,8 @@ impl Db {
                             acc.amm_pools.amms.push(pool.amm);
                         }
                         IndexedTarget::LiquityV2Debt(target)
-                        | IndexedTarget::LiquityV2Collateral(target) => {
+                        | IndexedTarget::LiquityV2Collateral(target)
+                        | IndexedTarget::LiquityV2StabilityPool(target) => {
                             acc.liquity_v2_targets.push(InsertLiquityV2TargetsParams {
                                 campaign_id: bundle.campaign.id,
                                 brand: target.brand,

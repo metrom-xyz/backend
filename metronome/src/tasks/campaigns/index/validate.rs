@@ -9,6 +9,7 @@ use metrom_resolver_client::{ResolveError, ResolverClient};
 use thiserror::Error;
 
 use crate::{
+    constants::MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH,
     db::indexing::{
         IndexedAmmPool, IndexedCampaign, IndexedLiquityV2Target, IndexedTarget, IndexingBundle,
     },
@@ -19,8 +20,6 @@ use crate::{
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, s3::S3Client};
-
-const MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH: usize = 10;
 
 alloy::sol! {
     struct AmmPoolLiquidityData {
@@ -91,13 +90,19 @@ pub async fn validate(
         CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
             resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
             indexed_campaign,
-            "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
+            "Could not resolve Liquity v2 target for debt campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
         CampaignKind::LiquityV2Collateral => IndexedTarget::LiquityV2Collateral(unwrap_or_mark_as_invalid!(
             resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
             indexed_campaign,
-            "Could not resolve Liquity v2 target for campaign with id {}, marking the campaign as invalid: {:?}",
+            "Could not resolve Liquity v2 target for collateral campaign with id {}, marking the campaign as invalid: {:?}",
+            indexed_campaign.id
+        )),
+        CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
+            resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
+            indexed_campaign,
+            "Could not resolve Liquity v2 target for stability pool campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
     };

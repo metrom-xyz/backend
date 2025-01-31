@@ -20,10 +20,10 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
-use crate::types::S3Config;
-
-const MAX_SPECIFICATION_LENGTH: i64 = 5120; // 5 kibibytes
-const RPS: u32 = 5;
+use crate::{
+    constants::{MAX_SPECIFICATION_LENGTH, S3_MAX_RPS},
+    types::S3Config,
+};
 
 #[derive(Error, Debug)]
 pub enum FetchSpecificationError {
@@ -72,7 +72,7 @@ impl S3Client {
                     )
                     .build(),
             ),
-            rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(RPS).unwrap())),
+            rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(S3_MAX_RPS).unwrap())),
         }
     }
 

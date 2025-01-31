@@ -1,6 +1,6 @@
 use std::{collections::hash_map::Entry, sync::Arc};
 
-use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
+use alloy::primitives::{Address, BigIntConversionError, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::liquity_v2::LiquityV2Target;
 use thiserror::Error;
@@ -18,41 +18,20 @@ use crate::{
         liquity_v2::{FetchLiquityV2PositionsAtBlockError, FetchUpdatesInRangeError},
         BlocksSubgraphClient, FetchBlockAtError,
     },
-    types::LiquityV2DebtUpdate,
+    types::LiquityV2StabilityPoolUpdate,
 };
 
 use super::{
-    distribution_period::{
-        process_distribution_period, DistributionPeriod, ProcessDistributionPeriodError,
+    super::{
+        distribution_period::{process_distribution_period, ProcessDistributionPeriodError},
+        distributor::{DistributeError, FinalizedDistributionsBundle},
+        updates_processor::UpdatesProcessor,
     },
-    distributor::{
-        DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
-        ProcessedKpi, ONE_MILLION,
-    },
-    updates_processor::UpdatesProcessor,
+    debt::LiquityV2UpdatesProcessor,
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
-
-impl DistributablePosition<LiquityV2Target> for LiquityV2DebtPosition {
-    type Id = Bytes;
-
-    fn id(&self) -> Self::Id {
-        self.id.clone()
-    }
-
-    fn owner(&self) -> Address {
-        self.owner
-    }
-
-    fn active_weight(
-        &self,
-        _: &TargetedProcessableCampaign<LiquityV2Target>,
-    ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.debt)
-    }
-}
 
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
@@ -66,43 +45,26 @@ pub enum ProcessUpdateError {
     RemoveMoreThanAllowed,
 }
 
-pub struct LiquityV2UpdatesProcessor(Distributor<LiquityV2Target, LiquityV2DebtPosition>);
+// We can reuse the same debt position struct and the same updates processor here as
+// with the debt stuff. For the position struct, its schema is the exact same. What we
+// will do is write a different implementation that works with stability pool updates.
+// The debt is the weight and instead of representing the minted debt from a trove,
+// in this case we're representing a deposit by an account in the stability pool.
+// In both cases `debt` can be used as the weight for the position as-is.
 
-impl LiquityV2UpdatesProcessor {
-    pub async fn new(
-        campaign: TargetedProcessableCampaign<LiquityV2Target>,
-        distribution_period: DistributionPeriod,
-        positions: Vec<LiquityV2DebtPosition>,
-    ) -> Self {
-        Self(
-            Distributor::new(
-                campaign,
-                distribution_period,
-                positions,
-                vec![],
-                ProcessedKpi {
-                    distributable_percentage: ONE_MILLION,
-                    measurement: None,
-                },
-            )
-            .await,
-        )
-    }
-}
-
-impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2DebtUpdate>
+impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2StabilityPoolUpdate>
     for LiquityV2UpdatesProcessor
 {
     fn process_update(
         &mut self,
-        update: LiquityV2DebtUpdate,
+        update: LiquityV2StabilityPoolUpdate,
         _: &[Address],
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.0
             .distribute(update.timestamp)
             .map_err(ProcessUpdateError::Distribute)?;
 
-        let position_id = update.id;
+        let position_id = update.position_id;
         match self.0.position(position_id.clone()) {
             Entry::Occupied(mut entry) => {
                 let position = entry.get_mut();
@@ -155,7 +117,7 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2DebtUpdat
 }
 
 #[derive(Error, Debug)]
-pub enum ProcessLiquityV2DebtCampaignError {
+pub enum ProcessLiquityV2StabilityPoolCampaignError {
     #[error("Unsupported Liquity v2 brand")]
     NoLiquityInfo(#[source] LiquityV2sRegistryError),
     #[error("Could not get positions from database")]
@@ -178,36 +140,36 @@ pub enum ProcessLiquityV2DebtCampaignError {
 
 #[tracing::instrument(skip_all, fields(to_timestamp = %to_timestamp, campaign_id = %campaign.id))]
 #[allow(clippy::too_many_arguments)]
-pub async fn process_liquity_v2_debt_campaign(
+pub async fn process_liquity_v2_stability_pool_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     mut campaign: TargetedProcessableCampaign<LiquityV2Target>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     liquity_v2s_registry: Arc<LiquityV2sRegistry>,
-) -> Result<(), ProcessLiquityV2DebtCampaignError> {
+) -> Result<(), ProcessLiquityV2StabilityPoolCampaignError> {
     let liquity_v2_info = liquity_v2s_registry
         .try_get(campaign.target.brand.clone())
-        .map_err(ProcessLiquityV2DebtCampaignError::NoLiquityInfo)?;
+        .map_err(ProcessLiquityV2StabilityPoolCampaignError::NoLiquityInfo)?;
 
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_liquity_v2_debt_positions(chain_id, campaign.id)
             .await
-            .map_err(ProcessLiquityV2DebtCampaignError::GetPositions)?
+            .map_err(ProcessLiquityV2StabilityPoolCampaignError::GetPositions)?
     } else {
         let campaign_activation_block = blocks_subgraph_client
             .fetch_block_at(campaign.from)
             .await
-            .map_err(ProcessLiquityV2DebtCampaignError::FetchActivationBlock)?;
+            .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchActivationBlock)?;
 
         let positions = liquity_v2_info
             .subgraph_client
-            .fetch_debt_positions_at_block(
+            .fetch_stability_pool_positions_at_block(
                 campaign_activation_block.number,
                 campaign.target.collaterals.clone(),
             )
             .await
-            .map_err(ProcessLiquityV2DebtCampaignError::FetchPositions)?;
+            .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchPositions)?;
 
         campaign.updated_at = Some(campaign.from);
 
@@ -215,7 +177,7 @@ pub async fn process_liquity_v2_debt_campaign(
     };
 
     let distribution_period = process_distribution_period(&campaign, to_timestamp)
-        .map_err(ProcessLiquityV2DebtCampaignError::GetDistributionPeriod)?;
+        .map_err(ProcessLiquityV2StabilityPoolCampaignError::GetDistributionPeriod)?;
 
     if distribution_period.duration == 0.0 {
         tracing::info!("Empty range for campaign, skipping processing cycle");
@@ -229,23 +191,26 @@ pub async fn process_liquity_v2_debt_campaign(
 
     let updates = liquity_v2_info
         .subgraph_client
-        .fetch_debt_updates_in_range(
+        .fetch_stability_pool_updates_in_range(
             distribution_period.from,
             distribution_period.to,
             collaterals,
         )
         .await
-        .map_err(ProcessLiquityV2DebtCampaignError::FetchDebtChangesInRange)?;
+        .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchDebtChangesInRange)?;
 
     for update in updates.into_iter() {
         updates_processor
             .process_update(update, &[])
-            .map_err(ProcessLiquityV2DebtCampaignError::ProcessUpdate)?;
+            .map_err(ProcessLiquityV2StabilityPoolCampaignError::ProcessUpdate)?;
     }
 
-    let finalized_updates_bundle = updates_processor
-        .finalize()
-        .map_err(ProcessLiquityV2DebtCampaignError::FinalizeUpdatesProcessor)?;
+    let finalized_updates_bundle = <self::LiquityV2UpdatesProcessor as UpdatesProcessor<
+        LiquityV2Target,
+        LiquityV2DebtPosition,
+        LiquityV2StabilityPoolUpdate,
+    >>::finalize(updates_processor)
+    .map_err(ProcessLiquityV2StabilityPoolCampaignError::FinalizeUpdatesProcessor)?;
 
     db.save_processed_campaign(
         chain_id,
@@ -253,7 +218,7 @@ pub async fn process_liquity_v2_debt_campaign(
             id: finalized_updates_bundle.campaign.id,
             from: finalized_updates_bundle.campaign.from,
             to: finalized_updates_bundle.campaign.to,
-            target: ProcessableCampaignTarget::LiquityV2Debt(
+            target: ProcessableCampaignTarget::LiquityV2StabilityPool(
                 finalized_updates_bundle.campaign.target,
             ),
             specification: finalized_updates_bundle.campaign.specification,
@@ -261,9 +226,9 @@ pub async fn process_liquity_v2_debt_campaign(
             distributables: finalized_updates_bundle.campaign.distributables,
         },
         finalized_updates_bundle.distributions,
-        UpdatedPositions::LiquityV2Debt(finalized_updates_bundle.positions),
+        UpdatedPositions::LiquityV2StabilityPool(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
     .await
-    .map_err(ProcessLiquityV2DebtCampaignError::UpdateDatabase)
+    .map_err(ProcessLiquityV2StabilityPoolCampaignError::UpdateDatabase)
 }

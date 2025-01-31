@@ -139,17 +139,37 @@ pub struct AmmPoolUpdate {
     pub payload: AmmPoolUpdatePayload,
 }
 
-pub struct LiquityV2DebtUpdate {
+pub enum LiquityV2MintedDebtUpdatePayload {
+    DebtChange { owner: Address, delta: I256 },
+    TroveTransfer { to: Address },
+}
+
+pub struct LiquityV2MintedDebtUpdate {
     pub timestamp: NaiveDateTime,
-    pub id: Bytes,
-    pub owner: Address,
-    pub delta: I256,
+    pub position_id: Bytes,
+    pub payload: LiquityV2MintedDebtUpdatePayload,
+}
+
+pub enum LiquityV2CollateralUpdatePayload {
+    CollateralChange {
+        owner: Address,
+        collateral: Address,
+        delta: I256,
+    },
+    TroveTransfer {
+        to: Address,
+    },
 }
 
 pub struct LiquityV2CollateralUpdate {
     pub timestamp: NaiveDateTime,
-    pub id: Bytes,
+    pub position_id: Bytes,
+    pub payload: LiquityV2CollateralUpdatePayload,
+}
+
+pub struct LiquityV2StabilityPoolUpdate {
+    pub timestamp: NaiveDateTime,
+    pub position_id: Bytes,
     pub owner: Address,
-    pub collateral: Address,
     pub delta: I256,
 }

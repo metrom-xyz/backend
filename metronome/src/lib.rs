@@ -1,4 +1,5 @@
 pub mod amms_registry;
+pub mod constants;
 pub mod data_manager;
 pub mod db;
 pub mod liquity_v2s_registry;
@@ -9,7 +10,7 @@ pub mod tasks;
 pub mod tx_manager;
 pub mod types;
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc};
 
 use alloy::{
     network::{Ethereum, EthereumWallet, NetworkWallet},
@@ -17,6 +18,7 @@ use alloy::{
     signers::local::PrivateKeySigner,
 };
 use amms_registry::AmmsRegistry;
+use constants::RESOLVER_TIMEOUT;
 use futures::stream::{FuturesUnordered, StreamExt};
 use futures::FutureExt;
 use liquity_v2s_registry::LiquityV2sRegistry;
@@ -39,8 +41,6 @@ use crate::{subgraph::BlocksSubgraphClient, types::Config};
 use crate::{
     data_manager::DataManagerClient, db::Db, s3::S3Client, subgraph::MetromSubgraphClient,
 };
-
-const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn get_amms_registry(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmsRegistry {
     let mut registry = AmmsRegistry::default();

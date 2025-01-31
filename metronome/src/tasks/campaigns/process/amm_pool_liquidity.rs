@@ -21,6 +21,7 @@ use updates_processor::{
 
 use crate::{
     amms_registry::{AmmInfo, AmmsRegistry, AmmsRegistryError},
+    constants::ONE_MILLION,
     db::{
         campaigns::{
             AmmPool, AmmPoolLiquidityPosition, KpiMeasurement, ProcessableCampaign,
@@ -43,7 +44,7 @@ use super::{
     distribution_period::{
         process_distribution_period, DistributionPeriod, ProcessDistributionPeriodError,
     },
-    distributor::{ProcessedKpi, ONE_MILLION},
+    distributor::ProcessedKpi,
     updates_processor::UpdatesProcessor,
 };
 

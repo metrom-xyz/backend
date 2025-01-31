@@ -4,8 +4,7 @@ use alloy::primitives::Address;
 use metrom_commons::types::specification::{KpiGoal, KpiSpecification, PriceRange, Specification};
 use thiserror::Error;
 
-const MAX_WHITELIST_LENGTH: usize = 20;
-const MAX_BLACKLIST_LENGTH: usize = 20;
+use crate::constants::{MAX_BLACKLIST_LENGTH, MAX_WHITELIST_LENGTH};
 
 #[derive(Error, Debug)]
 pub enum ValidateRawCampaignSpecificationError {

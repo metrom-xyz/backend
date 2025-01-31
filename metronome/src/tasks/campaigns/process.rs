@@ -1,8 +1,7 @@
 mod amm_pool_liquidity;
 mod distribution_period;
 mod distributor;
-mod liquity_v2_collateral;
-mod liquity_v2_debt;
+mod liquity_v2;
 mod updates_processor;
 
 use std::sync::Arc;
@@ -12,10 +11,13 @@ use amm_pool_liquidity::{
     process_amm_pool_liquidity_campaign, ProcessAmmPoolLiquidityCampaignError,
 };
 use chrono::NaiveDateTime;
-use liquity_v2_collateral::{
-    process_liquity_v2_collateral_campaign, ProcessLiquityV2CollateralCampaignError,
+use liquity_v2::{
+    collateral::{process_liquity_v2_collateral_campaign, ProcessLiquityV2CollateralCampaignError},
+    debt::{process_liquity_v2_debt_campaign, ProcessLiquityV2DebtCampaignError},
+    stability_pool::{
+        process_liquity_v2_stability_pool_campaign, ProcessLiquityV2StabilityPoolCampaignError,
+    },
 };
-use liquity_v2_debt::{process_liquity_v2_debt_campaign, ProcessLiquityV2DebtCampaignError};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
@@ -96,6 +98,8 @@ pub enum ProcessCampaignError {
     LiquityV2DebtCampaign(B256, #[source] ProcessLiquityV2DebtCampaignError),
     #[error("Error while processing Liquity V2 debt campaign {0}")]
     LiquityV2CollateralCampaign(B256, #[source] ProcessLiquityV2CollateralCampaignError),
+    #[error("Error while processing Liquity V2 stability pool campaign {0}")]
+    LiquityV2StabilityPoolCampaign(B256, #[source] ProcessLiquityV2StabilityPoolCampaignError),
 }
 
 pub async fn process_campaign(
@@ -167,6 +171,28 @@ pub async fn process_campaign(
             )
             .await
             .map_err(move |err| ProcessCampaignError::LiquityV2CollateralCampaign(campaign_id, err))
+        }
+        ProcessableCampaignTarget::LiquityV2StabilityPool(brand) => {
+            process_liquity_v2_stability_pool_campaign(
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                TargetedProcessableCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target: brand,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                blocks_subgraph_client.clone(),
+                liquity_v2s_registry.clone(),
+            )
+            .await
+            .map_err(move |err| {
+                ProcessCampaignError::LiquityV2StabilityPoolCampaign(campaign_id, err)
+            })
         }
     }
 }

@@ -4,12 +4,13 @@ use alloy::primitives::{Address, BigIntConversionError, Bytes, B256, I256, U256}
 use thiserror::Error;
 
 use crate::{
+    constants::ONE_MILLION,
     db::campaigns::{AmmPool, AmmPoolLiquidityPosition, TargetedProcessableCampaign},
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
             DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
-            ProcessedKpi, ONE_MILLION,
+            ProcessedKpi,
         },
         updates_processor::UpdatesProcessor,
     },

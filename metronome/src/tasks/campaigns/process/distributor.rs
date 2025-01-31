@@ -4,27 +4,23 @@ use std::{
     hash::Hash,
 };
 
-use alloy::primitives::{address, Address, B256, U256};
+use alloy::primitives::{Address, B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::{
     types::merkle_tree::RewardAssignment,
     utils::{f64_to_scaled_u256, get_elapsed_seconds, GetElapsedSecondsError},
 };
-use ruint::uint;
 use thiserror::Error;
 
-use crate::db::campaigns::{
-    KpiMeasurement, PointAssignment, ProcessableCampaignDistributables,
-    TargetedProcessableCampaign, UpdatedDistributions,
+use crate::{
+    constants::{DEFAULT_BLACKLISTED_ADDRESSES, ONE_MILLION},
+    db::campaigns::{
+        KpiMeasurement, PointAssignment, ProcessableCampaignDistributables,
+        TargetedProcessableCampaign, UpdatedDistributions,
+    },
 };
 
 use super::distribution_period::DistributionPeriod;
-
-pub static ONE_MILLION: U256 = uint!(1_000_000_U256);
-static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
-    address!("0000000000000000000000000000000000000000"),
-    address!("000000000000000000000000000000000000dead"),
-];
 
 pub trait DistributablePosition<G> {
     type Id: Hash + Eq + Display;

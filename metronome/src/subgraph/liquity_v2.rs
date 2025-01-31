@@ -14,17 +14,19 @@ use metrom_commons::{
 use thiserror::Error;
 
 use crate::{
+    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     db::campaigns::{LiquityV2CollateralPosition, LiquityV2DebtPosition},
-    types::{LiquityV2CollateralUpdate, LiquityV2DebtUpdate},
+    types::{
+        LiquityV2CollateralUpdate, LiquityV2CollateralUpdatePayload, LiquityV2MintedDebtUpdate,
+        LiquityV2MintedDebtUpdatePayload, LiquityV2StabilityPoolUpdate,
+    },
 };
-
-use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 // common query structs
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct DebtPosition {
+struct MintedDebtTrove {
     id: SerdeBytes,
     owner: SerdeAddress,
     minted_debt: SerdeU256,
@@ -32,18 +34,33 @@ struct DebtPosition {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct DebtChangeEventPosition {
+struct WrappedTroveOwnerAndId {
     id: SerdeBytes,
     owner: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "MintedDebtChangeEvent")]
-struct DebtChangeEvent {
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "MintedDebtChange")]
+struct MintedDebtChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
     delta: SerdeI256,
-    trove: DebtChangeEventPosition,
+    trove: WrappedTroveOwnerAndId,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
+struct WrappedTroveId {
+    id: SerdeBytes,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "TroveTransfer")]
+struct TroveTransfer {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    trove: WrappedTroveId,
+    to: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -54,7 +71,7 @@ struct WrappedCollateralAddress {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct CollateralPosition {
+struct CollateralTrove {
     id: SerdeBytes,
     owner: SerdeAddress,
     collateral: WrappedCollateralAddress,
@@ -63,25 +80,52 @@ struct CollateralPosition {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct CollateralChangeEventPosition {
+struct CollateralChangeTrove {
     id: SerdeBytes,
     owner: SerdeAddress,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "CollateralChange")]
+struct CollateralChange {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    delta: SerdeI256,
+    trove: CollateralChangeTrove,
     collateral: WrappedCollateralAddress,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "CollateralChangeEvent")]
-struct CollateralChangeEvent {
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "StabilityPoolPosition")]
+struct StabilityPoolPosition {
     id: SerdeBytes,
-    timestamp: SerdeU256,
-    delta: SerdeI256,
-    trove: CollateralChangeEventPosition,
+    owner: SerdeAddress,
+    tvl: SerdeU256,
 }
 
-// debt positions at block (no collateral filter) query struct
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "liquity-v2-subgraph", graphql_type = "StabilityPoolPosition")]
+struct StabilityPoolDebtChangePosition {
+    id: SerdeBytes,
+    owner: SerdeAddress,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "StabilityPoolDebtChange"
+)]
+struct StabilityPoolDebtChange {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    position: StabilityPoolDebtChangePosition,
+    delta: SerdeI256,
+}
+
+// minted debt troves at block (no collateral filter) query struct
 
 #[derive(QueryVariables, Debug)]
-struct DebtPositionsVariables {
+struct MintedDebtTrovesVariables {
     block: i32,
     page_size: i32,
     minted_debt_gt: Option<SerdeU256>,
@@ -92,21 +136,21 @@ struct DebtPositionsVariables {
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "DebtPositionsVariables"
+    variables = "MintedDebtTrovesVariables"
 )]
-struct DebtPositionsQuery {
+struct MintedDebtTrovesQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
         where: { id_gt: $last_id, mintedDebt_gt: $minted_debt_gt }
     )]
-    troves: Vec<DebtPosition>,
+    troves: Vec<MintedDebtTrove>,
 }
 
-// debt positions at block by collateral query struct
+// minted debt troves at block by collateral query struct
 
 #[derive(QueryVariables, Debug)]
-struct DebtPositionsByCollateralVariables {
+struct MintedDebtTrovesByCollateralVariables {
     block: i32,
     page_size: i32,
     minted_debt_gt: Option<SerdeU256>,
@@ -118,46 +162,50 @@ struct DebtPositionsByCollateralVariables {
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "DebtPositionsByCollateralVariables"
+    variables = "MintedDebtTrovesByCollateralVariables"
 )]
-struct DebtPositionsByCollateralQuery {
+struct MintedDebtTrovesByCollateralQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
         where: { id_gt: $last_id, mintedDebt_gt: $minted_debt_gt, collateral_in: $collateral_in }
     )]
-    troves: Vec<DebtPosition>,
+    troves: Vec<MintedDebtTrove>,
 }
 
-// debt updates in range (no collateral filter) query struct
+// minted debt updates in range (no collateral filter) query struct
 
 #[derive(QueryVariables, Debug)]
-struct DebtEventsInRangeVariables {
+struct MintedDebtUpdatesInRangeVariables {
     from: Option<SerdeU256>,
     to: Option<SerdeU256>,
     page_size: i32,
-    last_id: Option<SerdeBytes>,
+    last_minted_debt_change_id: Option<SerdeBytes>,
+    last_trove_transfer_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "DebtEventsInRangeVariables"
+    variables = "MintedDebtUpdatesInRangeVariables"
 )]
-struct DebtEventsInRangeQuery {
-    #[arguments(first: $page_size, where: { id_gt: $last_id, timestamp_gt: $from, timestamp_lte: $to })]
-    minted_debt_change_events: Vec<DebtChangeEvent>,
+struct MintedDebtUpdatesInRangeQuery {
+    #[arguments(first: $page_size, where: { id_gt: $last_minted_debt_change_id, timestamp_gt: $from, timestamp_lte: $to })]
+    minted_debt_changes: Vec<MintedDebtChange>,
+    #[arguments(first: $page_size, where: { id_gt: $last_trove_transfer_id, timestamp_gt: $from, timestamp_lte: $to })]
+    trove_transfers: Vec<TroveTransfer>,
 }
 
-// debt updates in range (with collateral filter) query struct
+// minted debt updates in range (with collateral filter) query struct
 
 #[derive(QueryVariables, Debug)]
-struct DebtEventsInRangeByCollateralVariables {
+struct MintedDebtChangesInRangeByCollateralVariables {
     from: Option<SerdeU256>,
     to: Option<SerdeU256>,
     page_size: i32,
-    last_id: Option<SerdeBytes>,
+    last_minted_debt_change_id: Option<SerdeBytes>,
+    last_trove_transfer_id: Option<SerdeBytes>,
     collateral_in: Option<Vec<String>>,
 }
 
@@ -165,25 +213,35 @@ struct DebtEventsInRangeByCollateralVariables {
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "DebtEventsInRangeByCollateralVariables"
+    variables = "MintedDebtChangesInRangeByCollateralVariables"
 )]
-struct DebtEventsInRangeByCollateralQuery {
+struct MintedDebtChangesInRangeByCollateralQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_id,
+            id_gt: $last_minted_debt_change_id,
+            collateral_in: $collateral_in,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    minted_debt_changes: Vec<MintedDebtChange>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_trove_transfer_id,
             trove_: { collateral_in: $collateral_in },
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    minted_debt_change_events: Vec<DebtChangeEvent>,
+    trove_transfers: Vec<TroveTransfer>,
 }
 
-// collateral positions at block (no collateral filter) query struct
+// collateral troves at block (no collateral filter) query struct
 
 #[derive(QueryVariables, Debug)]
-struct CollateralPositionsVariables {
+struct CollateralTrovesVariables {
     block: i32,
     page_size: i32,
     tvl_gt: Option<SerdeU256>,
@@ -194,21 +252,21 @@ struct CollateralPositionsVariables {
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "CollateralPositionsVariables"
+    variables = "CollateralTrovesVariables"
 )]
-struct CollateralPositionsQuery {
+struct CollateralTrovesQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
         where: { id_gt: $last_id, tvl_gt: $tvl_gt }
     )]
-    troves: Vec<CollateralPosition>,
+    troves: Vec<CollateralTrove>,
 }
 
-// debt positions at block by collateral query struct
+// collateral troves at block by collateral query struct
 
 #[derive(QueryVariables, Debug)]
-struct CollateralPositionsByCollateralVariables {
+struct CollateralTrovesByCollateralVariables {
     block: i32,
     page_size: i32,
     tvl_gt: Option<SerdeU256>,
@@ -220,21 +278,137 @@ struct CollateralPositionsByCollateralVariables {
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "CollateralPositionsByCollateralVariables"
+    variables = "CollateralTrovesByCollateralVariables"
 )]
-struct CollateralPositionsByCollateralQuery {
+struct CollateralTrovesByCollateralQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
         where: { id_gt: $last_id, tvl_gt: $tvl_gt, collateral_in: $collateral_in }
     )]
-    troves: Vec<CollateralPosition>,
+    troves: Vec<CollateralTrove>,
 }
 
 // collateral updates in range (no collateral filter) query struct
 
 #[derive(QueryVariables, Debug)]
-struct CollateralEventsInRangeVariables {
+struct CollateralUpdatesInRangeVariables {
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
+    page_size: i32,
+    last_collateral_change_id: Option<SerdeBytes>,
+    last_trove_transfer_id: Option<SerdeBytes>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "CollateralUpdatesInRangeVariables"
+)]
+struct CollateralUpdatesInRangeQuery {
+    #[arguments(first: $page_size, where: { id_gt: $last_collateral_change_id, timestamp_gt: $from, timestamp_lte: $to })]
+    collateral_changes: Vec<CollateralChange>,
+    #[arguments(first: $page_size, where: { id_gt: $last_trove_transfer_id, timestamp_gt: $from, timestamp_lte: $to })]
+    trove_transfers: Vec<TroveTransfer>,
+}
+
+// debt updates in range (with collateral filter) query struct
+
+#[derive(QueryVariables, Debug)]
+struct CollateralUpdatesInRangeByCollateralVariables {
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
+    page_size: i32,
+    last_collateral_change_id: Option<SerdeBytes>,
+    last_trove_transfer_id: Option<SerdeBytes>,
+    collateral_in: Option<Vec<String>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "CollateralUpdatesInRangeByCollateralVariables"
+)]
+struct CollateralUpdatesInRangeByCollateralQuery {
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_collateral_change_id,
+            collateral_in: $collateral_in,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    collateral_changes: Vec<CollateralChange>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_trove_transfer_id,
+            trove_: { collateral_in: $collateral_in },
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    trove_transfers: Vec<TroveTransfer>,
+}
+
+// stability pool positions at block (no collateral filter) query struct
+
+#[derive(QueryVariables, Debug)]
+struct StabilityPoolPositionsVariables {
+    block: i32,
+    page_size: i32,
+    tvl_gt: Option<SerdeU256>,
+    last_id: Option<SerdeBytes>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "StabilityPoolPositionsVariables"
+)]
+struct StabilityPoolPositionsQuery {
+    #[arguments(
+        block: { number: $block },
+        first: $page_size,
+        where: { id_gt: $last_id, tvl_gt: $tvl_gt }
+    )]
+    stability_pool_positions: Vec<StabilityPoolPosition>,
+}
+
+// stability pool positions at block by collateral query struct
+
+#[derive(QueryVariables, Debug)]
+struct StabilityPoolPositionsByCollateralVariables {
+    block: i32,
+    page_size: i32,
+    tvl_gt: Option<SerdeU256>,
+    last_id: Option<SerdeBytes>,
+    collateral_in: Option<Vec<String>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "StabilityPoolPositionsByCollateralVariables"
+)]
+struct StabilityPoolPositionsByCollateralQuery {
+    #[arguments(
+        block: { number: $block },
+        first: $page_size,
+        where: { id_gt: $last_id, tvl_gt: $tvl_gt, collateral_in: $collateral_in }
+    )]
+    stability_pool_positions: Vec<StabilityPoolPosition>,
+}
+
+// debt updates in range (no collateral filter) query struct
+
+#[derive(QueryVariables, Debug)]
+struct StabilityPoolDebtUpdatesInRangeVariables {
     from: Option<SerdeU256>,
     to: Option<SerdeU256>,
     page_size: i32,
@@ -245,17 +419,17 @@ struct CollateralEventsInRangeVariables {
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "CollateralEventsInRangeVariables"
+    variables = "StabilityPoolDebtUpdatesInRangeVariables"
 )]
-struct CollateralEventsInRangeQuery {
+struct StabilityPoolDebtUpdatesInRangeQuery {
     #[arguments(first: $page_size, where: { id_gt: $last_id, timestamp_gt: $from, timestamp_lte: $to })]
-    collateral_change_events: Vec<CollateralChangeEvent>,
+    stability_pool_debt_changes: Vec<StabilityPoolDebtChange>,
 }
 
 // debt updates in range (with collateral filter) query struct
 
 #[derive(QueryVariables, Debug)]
-struct CollateralEventsInRangeByCollateralVariables {
+struct StabilityPoolDebtUpdatesInRangeByCollateralVariables {
     from: Option<SerdeU256>,
     to: Option<SerdeU256>,
     page_size: i32,
@@ -267,35 +441,40 @@ struct CollateralEventsInRangeByCollateralVariables {
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "Query",
-    variables = "CollateralEventsInRangeByCollateralVariables"
+    variables = "StabilityPoolDebtUpdatesInRangeByCollateralVariables"
 )]
-struct CollateralEventsInRangeByCollateralQuery {
+struct StabilityPoolDebtUpdatesInRangeByCollateralQuery {
     #[arguments(
         first: $page_size,
         where: {
             id_gt: $last_id,
-            trove_: { collateral_in: $collateral_in },
+            collateral_in: $collateral_in,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    collateral_change_events: Vec<CollateralChangeEvent>,
+    stability_pool_debt_changes: Vec<StabilityPoolDebtChange>,
 }
 
-pub struct SortableDebtUpdate {
+pub struct SortableMintedDebtUpdate {
     pub id: Bytes,
     pub timestamp: NaiveDateTime,
     pub position_id: Bytes,
-    pub owner: Address,
-    pub delta: I256,
+    pub payload: LiquityV2MintedDebtUpdatePayload,
 }
 
 pub struct SortableCollateralUpdate {
     pub id: Bytes,
     pub timestamp: NaiveDateTime,
     pub position_id: Bytes,
+    pub payload: LiquityV2CollateralUpdatePayload,
+}
+
+pub struct SortableStabilityPoolUpdate {
+    pub id: Bytes,
+    pub timestamp: NaiveDateTime,
+    pub position_id: Bytes,
     pub owner: Address,
-    pub collateral: Address,
     pub delta: I256,
 }
 
@@ -330,7 +509,7 @@ impl LiquityV2SubgraphClient {
         )?))
     }
 
-    pub async fn fetch_debt_positions_at_block(
+    pub async fn fetch_minted_debt_positions_at_block(
         &self,
         block_number: i64,
         collaterals: Vec<Address>,
@@ -346,7 +525,7 @@ impl LiquityV2SubgraphClient {
         loop {
             let subgraph_positions = if collateral_in.is_empty() {
                 self.0
-                    .query(DebtPositionsQuery::build(DebtPositionsVariables {
+                    .query(MintedDebtTrovesQuery::build(MintedDebtTrovesVariables {
                         block: block_number as i32,
                         page_size: SUBGRAPH_PAGE_SIZE,
                         last_id: Some(last_id.into()),
@@ -357,8 +536,8 @@ impl LiquityV2SubgraphClient {
                     .troves
             } else {
                 self.0
-                    .query(DebtPositionsByCollateralQuery::build(
-                        DebtPositionsByCollateralVariables {
+                    .query(MintedDebtTrovesByCollateralQuery::build(
+                        MintedDebtTrovesByCollateralVariables {
                             block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             last_id: Some(last_id.into()),
@@ -393,12 +572,12 @@ impl LiquityV2SubgraphClient {
         Ok(positions)
     }
 
-    pub async fn fetch_debt_updates_in_range(
+    pub async fn fetch_minted_debt_updates_in_range(
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
         collaterals: Vec<Address>,
-    ) -> Result<Vec<LiquityV2DebtUpdate>, FetchUpdatesInRangeError> {
+    ) -> Result<Vec<LiquityV2MintedDebtUpdate>, FetchUpdatesInRangeError> {
         if to <= from {
             return Err(FetchUpdatesInRangeError::InvalidRange(to, from));
         }
@@ -409,56 +588,86 @@ impl LiquityV2SubgraphClient {
             .into_iter()
             .map(|collateral| collateral.encode_hex_with_prefix())
             .collect();
+        const PAGE_SIZE: i32 = SUBGRAPH_PAGE_SIZE / 2;
 
-        let mut last_id = Bytes::new();
+        let mut last_minted_debt_change_id = Bytes::new();
+        let mut last_trove_transfer_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
-            let response = if collateral_in.is_empty() {
-                self.0
-                    .query(DebtEventsInRangeQuery::build(DebtEventsInRangeVariables {
-                        from,
-                        to,
-                        page_size: SUBGRAPH_PAGE_SIZE,
-                        last_id: Some(last_id.clone().into()),
-                    }))
-                    .await
-                    .map_err(FetchUpdatesInRangeError::Query)?
-                    .minted_debt_change_events
-            } else {
-                self.0
-                    .query(DebtEventsInRangeByCollateralQuery::build(
-                        DebtEventsInRangeByCollateralVariables {
+            let (minted_debt_changes, trove_transfers) = if collateral_in.is_empty() {
+                let response = self
+                    .0
+                    .query(MintedDebtUpdatesInRangeQuery::build(
+                        MintedDebtUpdatesInRangeVariables {
                             from,
                             to,
-                            page_size: SUBGRAPH_PAGE_SIZE,
-                            last_id: Some(last_id.clone().into()),
+                            page_size: PAGE_SIZE,
+                            last_minted_debt_change_id: Some(
+                                last_minted_debt_change_id.clone().into(),
+                            ),
+                            last_trove_transfer_id: Some(last_trove_transfer_id.clone().into()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchUpdatesInRangeError::Query)?;
+                (response.minted_debt_changes, response.trove_transfers)
+            } else {
+                let response = self
+                    .0
+                    .query(MintedDebtChangesInRangeByCollateralQuery::build(
+                        MintedDebtChangesInRangeByCollateralVariables {
+                            from,
+                            to,
+                            page_size: PAGE_SIZE,
+                            last_minted_debt_change_id: Some(
+                                last_minted_debt_change_id.clone().into(),
+                            ),
+                            last_trove_transfer_id: Some(last_trove_transfer_id.clone().into()),
                             collateral_in: Some(collateral_in.clone()),
                         },
                     ))
                     .await
-                    .map_err(FetchUpdatesInRangeError::Query)?
-                    .minted_debt_change_events
+                    .map_err(FetchUpdatesInRangeError::Query)?;
+                (response.minted_debt_changes, response.trove_transfers)
             };
 
-            last_id = if response.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Bytes::new()
-            } else {
-                response.last().unwrap().id.0.clone()
-            };
+            if let Some(last) = minted_debt_changes.last() {
+                last_minted_debt_change_id = last.id.0.clone();
+            }
+            if let Some(last) = trove_transfers.last() {
+                last_trove_transfer_id = last.id.0.clone();
+            }
 
-            for debt_change in response.into_iter() {
-                updates.push(SortableDebtUpdate {
-                    id: debt_change.id.0,
-                    timestamp: u256_to_naive_date_time(debt_change.timestamp.0)
+            let should_break = minted_debt_changes.len() < PAGE_SIZE as usize
+                && trove_transfers.len() < PAGE_SIZE as usize;
+
+            for minted_debt_change in minted_debt_changes.into_iter() {
+                updates.push(SortableMintedDebtUpdate {
+                    id: minted_debt_change.id.0,
+                    position_id: minted_debt_change.trove.id.0,
+                    timestamp: u256_to_naive_date_time(minted_debt_change.timestamp.0)
                         .map_err(FetchUpdatesInRangeError::ConvertTimestamp)?,
-                    position_id: debt_change.trove.id.0,
-                    owner: debt_change.trove.owner.0,
-                    delta: debt_change.delta.0,
+                    payload: LiquityV2MintedDebtUpdatePayload::DebtChange {
+                        owner: minted_debt_change.trove.owner.0,
+                        delta: minted_debt_change.delta.0,
+                    },
                 });
             }
 
-            if last_id.is_empty() {
+            for trove_transfer in trove_transfers.into_iter() {
+                updates.push(SortableMintedDebtUpdate {
+                    id: trove_transfer.id.0,
+                    position_id: trove_transfer.trove.id.0,
+                    timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)
+                        .map_err(FetchUpdatesInRangeError::ConvertTimestamp)?,
+                    payload: LiquityV2MintedDebtUpdatePayload::TroveTransfer {
+                        to: trove_transfer.to.0,
+                    },
+                });
+            }
+
+            if should_break {
                 break;
             }
         }
@@ -467,11 +676,10 @@ impl LiquityV2SubgraphClient {
 
         Ok(updates
             .into_iter()
-            .map(|update| LiquityV2DebtUpdate {
+            .map(|update| LiquityV2MintedDebtUpdate {
                 timestamp: update.timestamp,
-                id: update.id,
-                owner: update.owner,
-                delta: update.delta,
+                position_id: update.position_id,
+                payload: update.payload,
             })
             .collect())
     }
@@ -492,21 +700,19 @@ impl LiquityV2SubgraphClient {
         loop {
             let subgraph_positions = if collateral_in.is_empty() {
                 self.0
-                    .query(CollateralPositionsQuery::build(
-                        CollateralPositionsVariables {
-                            block: block_number as i32,
-                            page_size: SUBGRAPH_PAGE_SIZE,
-                            last_id: Some(last_id.into()),
-                            tvl_gt: Some(U256::ZERO.into()),
-                        },
-                    ))
+                    .query(CollateralTrovesQuery::build(CollateralTrovesVariables {
+                        block: block_number as i32,
+                        page_size: SUBGRAPH_PAGE_SIZE,
+                        last_id: Some(last_id.into()),
+                        tvl_gt: Some(U256::ZERO.into()),
+                    }))
                     .await
                     .map_err(FetchLiquityV2PositionsAtBlockError::Query)?
                     .troves
             } else {
                 self.0
-                    .query(CollateralPositionsByCollateralQuery::build(
-                        CollateralPositionsByCollateralVariables {
+                    .query(CollateralTrovesByCollateralQuery::build(
+                        CollateralTrovesByCollateralVariables {
                             block: block_number as i32,
                             page_size: SUBGRAPH_PAGE_SIZE,
                             last_id: Some(last_id.into()),
@@ -559,14 +765,191 @@ impl LiquityV2SubgraphClient {
             .map(|collateral| collateral.encode_hex_with_prefix())
             .collect();
 
+        let mut last_collateral_change_id = Bytes::new();
+        let mut last_trove_transfer_id = Bytes::new();
+
+        let mut updates = vec![];
+        loop {
+            let (collateral_changes, trove_transfers) = if collateral_in.is_empty() {
+                let response = self
+                    .0
+                    .query(CollateralUpdatesInRangeQuery::build(
+                        CollateralUpdatesInRangeVariables {
+                            from,
+                            to,
+                            page_size: SUBGRAPH_PAGE_SIZE,
+                            last_collateral_change_id: Some(
+                                last_collateral_change_id.clone().into(),
+                            ),
+                            last_trove_transfer_id: Some(last_trove_transfer_id.clone().into()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchUpdatesInRangeError::Query)?;
+                (response.collateral_changes, response.trove_transfers)
+            } else {
+                let response = self
+                    .0
+                    .query(CollateralUpdatesInRangeByCollateralQuery::build(
+                        CollateralUpdatesInRangeByCollateralVariables {
+                            from,
+                            to,
+                            page_size: SUBGRAPH_PAGE_SIZE,
+                            last_collateral_change_id: Some(
+                                last_collateral_change_id.clone().into(),
+                            ),
+                            last_trove_transfer_id: Some(last_trove_transfer_id.clone().into()),
+                            collateral_in: Some(collateral_in.clone()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchUpdatesInRangeError::Query)?;
+                (response.collateral_changes, response.trove_transfers)
+            };
+
+            if let Some(last) = collateral_changes.last() {
+                last_collateral_change_id = last.id.0.clone();
+            }
+            if let Some(last) = trove_transfers.last() {
+                last_trove_transfer_id = last.id.0.clone();
+            }
+
+            let should_break = collateral_changes.len() < SUBGRAPH_PAGE_SIZE as usize
+                && trove_transfers.len() < SUBGRAPH_PAGE_SIZE as usize;
+
+            for collateral_change in collateral_changes.into_iter() {
+                updates.push(SortableCollateralUpdate {
+                    id: collateral_change.id.0,
+                    timestamp: u256_to_naive_date_time(collateral_change.timestamp.0)
+                        .map_err(FetchUpdatesInRangeError::ConvertTimestamp)?,
+                    position_id: collateral_change.trove.id.0,
+                    payload: LiquityV2CollateralUpdatePayload::CollateralChange {
+                        owner: collateral_change.trove.owner.0,
+                        collateral: collateral_change.collateral.id.0,
+                        delta: collateral_change.delta.0,
+                    },
+                });
+            }
+
+            for trove_transfer in trove_transfers.into_iter() {
+                updates.push(SortableCollateralUpdate {
+                    id: trove_transfer.id.0,
+                    position_id: trove_transfer.trove.id.0,
+                    timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)
+                        .map_err(FetchUpdatesInRangeError::ConvertTimestamp)?,
+                    payload: LiquityV2CollateralUpdatePayload::TroveTransfer {
+                        to: trove_transfer.to.0,
+                    },
+                });
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        updates.sort_by_key(|update| update.id.clone());
+
+        Ok(updates
+            .into_iter()
+            .map(|update| LiquityV2CollateralUpdate {
+                timestamp: update.timestamp,
+                position_id: update.position_id,
+                payload: update.payload,
+            })
+            .collect())
+    }
+
+    pub async fn fetch_stability_pool_positions_at_block(
+        &self,
+        block_number: i64,
+        collaterals: Vec<Address>,
+    ) -> Result<Vec<LiquityV2DebtPosition>, FetchLiquityV2PositionsAtBlockError> {
+        let mut last_id = Bytes::new();
+
+        let collateral_in: Vec<String> = collaterals
+            .into_iter()
+            .map(|collateral| collateral.encode_hex_with_prefix())
+            .collect();
+
+        let mut positions = vec![];
+        loop {
+            let subgraph_positions = if collateral_in.is_empty() {
+                self.0
+                    .query(StabilityPoolPositionsQuery::build(
+                        StabilityPoolPositionsVariables {
+                            block: block_number as i32,
+                            page_size: SUBGRAPH_PAGE_SIZE,
+                            last_id: Some(last_id.into()),
+                            tvl_gt: Some(U256::ZERO.into()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchLiquityV2PositionsAtBlockError::Query)?
+                    .stability_pool_positions
+            } else {
+                self.0
+                    .query(StabilityPoolPositionsByCollateralQuery::build(
+                        StabilityPoolPositionsByCollateralVariables {
+                            block: block_number as i32,
+                            page_size: SUBGRAPH_PAGE_SIZE,
+                            last_id: Some(last_id.into()),
+                            tvl_gt: Some(U256::ZERO.into()),
+                            collateral_in: Some(collateral_in.clone()),
+                        },
+                    ))
+                    .await
+                    .map_err(FetchLiquityV2PositionsAtBlockError::Query)?
+                    .stability_pool_positions
+            };
+
+            last_id = if subgraph_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
+                Bytes::new()
+            } else {
+                subgraph_positions.last().unwrap().id.0.clone()
+            };
+
+            for subgraph_position in subgraph_positions.into_iter() {
+                positions.push(LiquityV2DebtPosition {
+                    id: subgraph_position.id.0,
+                    owner: subgraph_position.owner.0,
+                    debt: subgraph_position.tvl.0,
+                });
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        Ok(positions)
+    }
+
+    pub async fn fetch_stability_pool_updates_in_range(
+        &self,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+        collaterals: Vec<Address>,
+    ) -> Result<Vec<LiquityV2StabilityPoolUpdate>, FetchUpdatesInRangeError> {
+        if to <= from {
+            return Err(FetchUpdatesInRangeError::InvalidRange(to, from));
+        }
+
+        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
+        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
+        let collateral_in: Vec<String> = collaterals
+            .into_iter()
+            .map(|collateral| collateral.encode_hex_with_prefix())
+            .collect();
+
         let mut last_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
-            let response = if collateral_in.is_empty() {
+            let stability_pool_debt_changes = if collateral_in.is_empty() {
                 self.0
-                    .query(CollateralEventsInRangeQuery::build(
-                        CollateralEventsInRangeVariables {
+                    .query(StabilityPoolDebtUpdatesInRangeQuery::build(
+                        StabilityPoolDebtUpdatesInRangeVariables {
                             from,
                             to,
                             page_size: SUBGRAPH_PAGE_SIZE,
@@ -575,11 +958,11 @@ impl LiquityV2SubgraphClient {
                     ))
                     .await
                     .map_err(FetchUpdatesInRangeError::Query)?
-                    .collateral_change_events
+                    .stability_pool_debt_changes
             } else {
                 self.0
-                    .query(CollateralEventsInRangeByCollateralQuery::build(
-                        CollateralEventsInRangeByCollateralVariables {
+                    .query(StabilityPoolDebtUpdatesInRangeByCollateralQuery::build(
+                        StabilityPoolDebtUpdatesInRangeByCollateralVariables {
                             from,
                             to,
                             page_size: SUBGRAPH_PAGE_SIZE,
@@ -589,24 +972,23 @@ impl LiquityV2SubgraphClient {
                     ))
                     .await
                     .map_err(FetchUpdatesInRangeError::Query)?
-                    .collateral_change_events
+                    .stability_pool_debt_changes
             };
 
-            last_id = if response.len() < SUBGRAPH_PAGE_SIZE as usize {
+            last_id = if stability_pool_debt_changes.len() < SUBGRAPH_PAGE_SIZE as usize {
                 Bytes::new()
             } else {
-                response.last().unwrap().id.0.clone()
+                stability_pool_debt_changes.last().unwrap().id.0.clone()
             };
 
-            for collateral_change in response.into_iter() {
-                updates.push(SortableCollateralUpdate {
-                    id: collateral_change.id.0,
-                    timestamp: u256_to_naive_date_time(collateral_change.timestamp.0)
+            for stability_pool_debt_change in stability_pool_debt_changes.into_iter() {
+                updates.push(SortableStabilityPoolUpdate {
+                    id: stability_pool_debt_change.id.0,
+                    timestamp: u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)
                         .map_err(FetchUpdatesInRangeError::ConvertTimestamp)?,
-                    position_id: collateral_change.trove.id.0,
-                    owner: collateral_change.trove.owner.0,
-                    collateral: collateral_change.trove.collateral.id.0,
-                    delta: collateral_change.delta.0,
+                    position_id: stability_pool_debt_change.position.id.0,
+                    owner: stability_pool_debt_change.position.owner.0,
+                    delta: stability_pool_debt_change.delta.0,
                 });
             }
 
@@ -619,11 +1001,10 @@ impl LiquityV2SubgraphClient {
 
         Ok(updates
             .into_iter()
-            .map(|update| LiquityV2CollateralUpdate {
+            .map(|update| LiquityV2StabilityPoolUpdate {
                 timestamp: update.timestamp,
-                id: update.id,
+                position_id: update.position_id,
                 owner: update.owner,
-                collateral: update.collateral,
                 delta: update.delta,
             })
             .collect())

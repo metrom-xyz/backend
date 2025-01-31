@@ -1,4 +1,4 @@
-use std::{fmt::Debug, num::NonZeroU32, time::Duration};
+use std::{fmt::Debug, num::NonZeroU32};
 
 use alloy::primitives::B256;
 use governor::{
@@ -12,8 +12,7 @@ use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-const DATA_MANAGER_TIMEOUT: Duration = Duration::from_secs(10);
-const DATA_MANAGER_MAX_RPS: u32 = 5;
+use crate::constants::{DATA_MANAGER_MAX_RPS, DATA_MANAGER_TIMEOUT};
 
 #[derive(Serialize, Deserialize)]
 struct WrappedHash {

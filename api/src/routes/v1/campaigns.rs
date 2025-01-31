@@ -78,6 +78,11 @@ pub enum ProcessedCampaignTargetPayload {
         brand: String,
         collaterals: HashMap<UtoipaAddress, UtoipaU256>,
     },
+    #[serde(rename_all = "camelCase")]
+    LiquityV2StabilityPool {
+        brand: String,
+        stability_pools: HashMap<UtoipaAddress, f64>,
+    },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -339,7 +344,8 @@ pub async fn process_campaigns(
                         .insert(*pool_address);
                 }
                 CampaignTarget::LiquityV2Debt(ref target)
-                | CampaignTarget::LiquityV2Collateral(ref target) => {
+                | CampaignTarget::LiquityV2Collateral(ref target)
+                | CampaignTarget::LiquityV2StabilityPool(ref target) => {
                     acc.liquity_v2_collaterals_brands_by_chain
                         .entry(campaign.chain_id)
                         .or_default()
@@ -567,6 +573,42 @@ pub fn process_campaign(
                     payload: ProcessedCampaignTargetPayload::LiquityV2Collateral {
                         brand: target.brand,
                         collaterals,
+                    },
+                },
+                usd_tvl,
+            )
+        }
+        CampaignTarget::LiquityV2StabilityPool(target) => {
+            let resolved_collaterals =
+                preprocess_liquity_v2_target(resolved_liquity_v2_collaterals, &target)
+                    .map_err(ProcessCampaignError::PreProcessLiquityV2Target)?;
+
+            let mut resolved_stability_pools = HashMap::new();
+            let mut usd_tvl = 0.0;
+            for (address, collateral) in resolved_collaterals {
+                resolved_tokens.insert(
+                    address,
+                    ResolverToken {
+                        decimals: collateral.decimals,
+                        symbol: collateral.symbol.clone(),
+                        name: collateral.name.clone(),
+                    },
+                );
+
+                resolved_stability_pools
+                    .insert(UtoipaAddress(address), collateral.stability_pool_debt);
+                usd_tvl += collateral.stability_pool_debt;
+            }
+
+            (
+                ProcessedCampaignTarget {
+                    // TODO: when implementing cross-chain campaigns this should come
+                    // directly from the pool, it won't necessarily be the same as the
+                    // campaign's chain id
+                    chain_id: campaign.chain_id,
+                    payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
+                        brand: target.brand,
+                        stability_pools: resolved_stability_pools,
                     },
                 },
                 usd_tvl,

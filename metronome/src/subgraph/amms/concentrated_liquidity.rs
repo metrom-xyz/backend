@@ -15,6 +15,7 @@ use metrom_commons::{
 };
 
 use crate::{
+    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     db::campaigns::AmmPoolLiquidityPosition,
     subgraph::amms::{
         AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
@@ -22,8 +23,6 @@ use crate::{
     },
     types::{AmmPoolUpdate, AmmPoolUpdatePayload, ConcentratedAmmPoolUpdatePayload},
 };
-
-use super::super::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 // pool tick at block query structs
 

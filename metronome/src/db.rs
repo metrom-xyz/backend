@@ -26,8 +26,6 @@ use chrono::NaiveDateTime;
 #[cfg(test)]
 use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
 
-const RECORDS_CHUNK_SIZE: usize = 200;
-
 #[derive(Error, Debug)]
 pub enum ReadDbError {
     #[error("Could not get database connection")]
