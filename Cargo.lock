@@ -3403,7 +3403,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.15.0"
+version = "1.15.1"
 dependencies = [
  "alloy",
  "async-trait",
