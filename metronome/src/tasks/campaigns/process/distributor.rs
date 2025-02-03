@@ -14,9 +14,9 @@ use thiserror::Error;
 
 use crate::{
     constants::{DEFAULT_BLACKLISTED_ADDRESSES, ONE_MILLION},
-    db::campaigns::{
-        KpiMeasurement, PointAssignment, ProcessableCampaignDistributables,
-        TargetedProcessableCampaign, UpdatedDistributions,
+    types::campaigns::{
+        Distributions, KpiMeasurement, PointAssignment, ProcessableDistributables,
+        ProcessableTargetedCampaign,
     },
 };
 
@@ -31,7 +31,7 @@ pub trait DistributablePosition<G> {
 
     fn active_weight(
         &self,
-        campaign: &TargetedProcessableCampaign<G>,
+        campaign: &ProcessableTargetedCampaign<G>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>>;
 }
 
@@ -41,9 +41,9 @@ struct ActivePosition {
 }
 
 pub struct FinalizedDistributionsBundle<G, P> {
-    pub campaign: TargetedProcessableCampaign<G>,
+    pub campaign: ProcessableTargetedCampaign<G>,
     pub positions: Vec<P>,
-    pub distributions: UpdatedDistributions,
+    pub distributions: Distributions,
     pub kpi_measurement: Option<KpiMeasurement>,
 }
 
@@ -103,7 +103,7 @@ impl Distributables {
         }
     }
 
-    pub fn finalize(self) -> UpdatedDistributions {
+    pub fn finalize(self) -> Distributions {
         match self {
             Distributables::Points(points) => {
                 let assignments = points
@@ -115,7 +115,7 @@ impl Distributables {
                     })
                     .collect();
 
-                UpdatedDistributions::Points(assignments)
+                Distributions::Points(assignments)
             }
             Distributables::Rewards(rewards) => {
                 let mut assignments = vec![];
@@ -134,7 +134,7 @@ impl Distributables {
                     }
                 }
 
-                UpdatedDistributions::Rewards(assignments)
+                Distributions::Rewards(assignments)
             }
         }
     }
@@ -162,7 +162,7 @@ pub enum DistributeError<G, P: DistributablePosition<G>> {
 }
 
 pub struct Distributor<G, P: DistributablePosition<G>> {
-    campaign: TargetedProcessableCampaign<G>,
+    campaign: ProcessableTargetedCampaign<G>,
     kpi_measurement: Option<KpiMeasurement>,
     distribution_period: DistributionPeriod,
     distributables: Distributables,
@@ -172,7 +172,7 @@ pub struct Distributor<G, P: DistributablePosition<G>> {
 
 impl<G, P: DistributablePosition<G>> Distributor<G, P> {
     pub async fn new(
-        campaign: TargetedProcessableCampaign<G>,
+        campaign: ProcessableTargetedCampaign<G>,
         distribution_period: DistributionPeriod,
         positions: Vec<P>,
         staking_contracts: Vec<Address>,
@@ -180,13 +180,13 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
     ) -> Self {
         // get distributables
         let distributables = match campaign.distributables {
-            ProcessableCampaignDistributables::Points(amount) => {
+            ProcessableDistributables::Points(amount) => {
                 Distributables::Points(DistributablePoints {
                     amount: amount * distribution_period.distributable_percentage / ONE_MILLION,
                     distributed: HashMap::new(),
                 })
             }
-            ProcessableCampaignDistributables::Rewards(ref rewards) => Distributables::Rewards(
+            ProcessableDistributables::Rewards(ref rewards) => Distributables::Rewards(
                 rewards
                     .iter()
                     .map(|reward| {
@@ -230,7 +230,7 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         }
     }
 
-    pub fn campaign(&mut self) -> &mut TargetedProcessableCampaign<G> {
+    pub fn campaign(&mut self) -> &mut ProcessableTargetedCampaign<G> {
         &mut self.campaign
     }
 

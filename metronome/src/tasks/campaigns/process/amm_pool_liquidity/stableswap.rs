@@ -4,7 +4,6 @@ use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
 use thiserror::Error;
 
 use crate::{
-    db::campaigns::{AmmPool, AmmPoolLiquidityPosition, TargetedProcessableCampaign},
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
@@ -13,7 +12,11 @@ use crate::{
         },
         updates_processor::UpdatesProcessor,
     },
-    types::{AmmPoolUpdate, AmmPoolUpdatePayload, StableSwapAmmPoolUpdatePayload},
+    types::{
+        campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
+        positions::AmmPoolLiquidityPosition,
+        updates::{AmmPoolUpdate, AmmPoolUpdatePayload, StableSwapAmmPoolUpdatePayload},
+    },
 };
 
 #[derive(Debug)]
@@ -36,7 +39,7 @@ impl From<StableSwapAmmPoolLiquidityPosition> for AmmPoolLiquidityPosition {
     }
 }
 
-impl DistributablePosition<AmmPool> for StableSwapAmmPoolLiquidityPosition {
+impl DistributablePosition<ProcessableAmmPool> for StableSwapAmmPoolLiquidityPosition {
     type Id = Address;
 
     fn id(&self) -> Self::Id {
@@ -49,7 +52,7 @@ impl DistributablePosition<AmmPool> for StableSwapAmmPoolLiquidityPosition {
 
     fn active_weight(
         &self,
-        _campaign: &TargetedProcessableCampaign<AmmPool>,
+        _campaign: &ProcessableTargetedCampaign<ProcessableAmmPool>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
         Ok(self.liquidity)
     }
@@ -68,7 +71,7 @@ impl From<AmmPoolLiquidityPosition> for StableSwapAmmPoolLiquidityPosition {
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<AmmPool, StableSwapAmmPoolLiquidityPosition>),
+    Distribute(#[source] DistributeError<ProcessableAmmPool, StableSwapAmmPoolLiquidityPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -82,12 +85,12 @@ pub enum ProcessUpdateError {
 }
 
 pub struct StableSwapLiquidityUpdatesProcessor {
-    distributor: Distributor<AmmPool, StableSwapAmmPoolLiquidityPosition>,
+    distributor: Distributor<ProcessableAmmPool, StableSwapAmmPoolLiquidityPosition>,
 }
 
 impl StableSwapLiquidityUpdatesProcessor {
     pub async fn new(
-        campaign: TargetedProcessableCampaign<AmmPool>,
+        campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
         positions: Vec<AmmPoolLiquidityPosition>,
         staking_contracts: Vec<Address>,
@@ -109,7 +112,7 @@ impl StableSwapLiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
+impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
     for StableSwapLiquidityUpdatesProcessor
 {
     fn process_update(
@@ -194,7 +197,7 @@ impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
     fn finalize(
         self: Box<Self>,
     ) -> Result<
-        FinalizedDistributionsBundle<AmmPool, AmmPoolLiquidityPosition>,
+        FinalizedDistributionsBundle<ProcessableAmmPool, AmmPoolLiquidityPosition>,
         Box<dyn std::error::Error + Send + Sync>,
     > {
         let finalized_bundle = self.distributor.finalize()?;
@@ -226,11 +229,11 @@ mod test {
     #[mockall_double::double]
     use crate::db::Db;
     use crate::{
-        db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward, UpdatedDistributions},
         tasks::campaigns::process::{
             amm_pool_liquidity::process_kpi, distribution_period::process_distribution_period,
         },
         test_updates_processor_scenario,
+        types::campaigns::{Distributions, ProcessableDistributables, Reward},
     };
 
     use super::*;
@@ -322,18 +325,18 @@ mod test {
 
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: Address::random(),
                 tick: Some("0".parse().unwrap()),
             },
             // 1 point
-            distributables: ProcessableCampaignDistributables::Points(
+            distributables: ProcessableDistributables::Points(
                 "10000000000000000000".parse().unwrap(),
             ),
             updated_at: Some(from),
@@ -387,7 +390,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let assignments = match assignments {
-            UpdatedDistributions::Points(value) => value,
+            Distributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -415,17 +418,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: None,
         };
@@ -497,7 +500,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -532,18 +535,18 @@ mod test {
         let chain_id = 1;
         let pool_address = Address::random();
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
             // 1 point
-            distributables: ProcessableCampaignDistributables::Points(
+            distributables: ProcessableDistributables::Points(
                 "10000000000000000000".parse().unwrap(),
             ),
             updated_at: Some(from),
@@ -617,7 +620,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut assignments = match assignments {
-            UpdatedDistributions::Points(value) => value,
+            Distributions::Points(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -668,17 +671,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: None,
         };
@@ -750,7 +753,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -811,17 +814,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -906,7 +909,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -959,17 +962,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1054,7 +1057,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1107,17 +1110,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1202,7 +1205,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1248,17 +1251,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1343,7 +1346,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1398,17 +1401,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1493,7 +1496,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1532,17 +1535,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1627,7 +1630,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1666,17 +1669,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1761,7 +1764,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1806,17 +1809,17 @@ mod test {
             amount: reward_amount,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward]),
+            distributables: ProcessableDistributables::Rewards(vec![reward]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -1901,7 +1904,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -1949,17 +1952,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2044,7 +2047,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2119,17 +2122,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2214,7 +2217,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2311,17 +2314,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2406,7 +2409,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2481,17 +2484,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2576,7 +2579,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2673,17 +2676,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2768,7 +2771,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -2840,17 +2843,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -2935,7 +2938,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3006,17 +3009,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -3101,7 +3104,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;
@@ -3176,17 +3179,17 @@ mod test {
             amount: reward_amount_2,
         };
 
-        let campaign = TargetedProcessableCampaign {
+        let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
             from,
             to,
-            target: AmmPool {
+            target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::ConcentratedLiquidityV3,
                 address: pool_address,
                 tick: Some("0".parse().unwrap()),
             },
-            distributables: ProcessableCampaignDistributables::Rewards(vec![reward_1, reward_2]),
+            distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
             updated_at: Some(from),
             specification: Some(Specification {
                 whitelist: None,
@@ -3271,7 +3274,7 @@ mod test {
         let finalized = updater.finalize().unwrap();
         let assignments = finalized.distributions;
         let mut reward_assignments = match assignments {
-            UpdatedDistributions::Rewards(value) => value,
+            Distributions::Rewards(value) => value,
             _ => panic!("unexpected updated assignments variant"),
         };
         let kpi_measurement = finalized.kpi_measurement;

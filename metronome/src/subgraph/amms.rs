@@ -6,7 +6,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::{clients::subgraph::SubgraphQueryError, utils::NaiveDateTimeFromU256Error};
 use thiserror::Error;
 
-use crate::{db::campaigns::AmmPoolLiquidityPosition, types::AmmPoolUpdate};
+use crate::types::{positions::AmmPoolLiquidityPosition, updates::AmmPoolUpdate};
 
 #[derive(Error, Debug)]
 pub enum FetchPoolTickAtBlockError {

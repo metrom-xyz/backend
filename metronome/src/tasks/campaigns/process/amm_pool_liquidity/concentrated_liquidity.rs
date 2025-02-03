@@ -5,7 +5,6 @@ use thiserror::Error;
 
 use crate::{
     constants::ONE_MILLION,
-    db::campaigns::{AmmPool, AmmPoolLiquidityPosition, TargetedProcessableCampaign},
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
@@ -14,11 +13,15 @@ use crate::{
         },
         updates_processor::UpdatesProcessor,
     },
-    types::{AmmPoolUpdate, AmmPoolUpdatePayload, ConcentratedAmmPoolUpdatePayload},
+    types::{
+        campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
+        positions::AmmPoolLiquidityPosition,
+        updates::{AmmPoolUpdate, AmmPoolUpdatePayload, ConcentratedAmmPoolUpdatePayload},
+    },
 };
 
 fn process_incentivized_tick_range(
-    campaign: &TargetedProcessableCampaign<AmmPool>,
+    campaign: &ProcessableTargetedCampaign<ProcessableAmmPool>,
 ) -> Result<Option<(I256, I256)>, BigIntConversionError> {
     let range = if let Some(price_range) = campaign
         .specification
@@ -68,7 +71,7 @@ impl From<ConcentratedPosition> for AmmPoolLiquidityPosition {
     }
 }
 
-impl DistributablePosition<AmmPool> for ConcentratedPosition {
+impl DistributablePosition<ProcessableAmmPool> for ConcentratedPosition {
     type Id = Bytes;
 
     fn id(&self) -> Self::Id {
@@ -81,7 +84,7 @@ impl DistributablePosition<AmmPool> for ConcentratedPosition {
 
     fn active_weight(
         &self,
-        campaign: &TargetedProcessableCampaign<AmmPool>,
+        campaign: &ProcessableTargetedCampaign<ProcessableAmmPool>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
         let current_tick = campaign
             .target
@@ -173,7 +176,7 @@ impl TryFrom<AmmPoolLiquidityPosition> for ConcentratedPosition {
 #[derive(Error, Debug)]
 pub enum ProcessUpdateError {
     #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<AmmPool, ConcentratedPosition>),
+    Distribute(#[source] DistributeError<ProcessableAmmPool, ConcentratedPosition>),
     #[error("Invalid delta {0}")]
     InvalidDelta(I256, #[source] BigIntConversionError),
     #[error("Tried to burn from non existing position")]
@@ -185,12 +188,12 @@ pub enum ProcessUpdateError {
 }
 
 pub struct ConcentratedLiquidityUpdatesProcessor {
-    distributor: Distributor<AmmPool, ConcentratedPosition>,
+    distributor: Distributor<ProcessableAmmPool, ConcentratedPosition>,
 }
 
 impl ConcentratedLiquidityUpdatesProcessor {
     pub async fn new(
-        campaign: TargetedProcessableCampaign<AmmPool>,
+        campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
         positions: Vec<AmmPoolLiquidityPosition>,
         staking_contracts: Vec<Address>,
@@ -214,7 +217,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
+impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
     for ConcentratedLiquidityUpdatesProcessor
 {
     fn process_update(
@@ -292,7 +295,7 @@ impl UpdatesProcessor<AmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
     fn finalize(
         self: Box<Self>,
     ) -> Result<
-        FinalizedDistributionsBundle<AmmPool, AmmPoolLiquidityPosition>,
+        FinalizedDistributionsBundle<ProcessableAmmPool, AmmPoolLiquidityPosition>,
         Box<dyn std::error::Error + Send + Sync>,
     > {
         let finalized_bundle = self.distributor.finalize()?;
@@ -322,9 +325,9 @@ mod test {
     };
 
     use crate::{
-        db::campaigns::{AmmPool, ProcessableCampaignDistributables, Reward},
         tasks::campaigns::process::amm_pool_liquidity::process_kpi,
         test_updates_processor_scenario,
+        types::campaigns::{ProcessableAmmPool, ProcessableDistributables, Reward},
     };
 
     #[mockall_double::double]

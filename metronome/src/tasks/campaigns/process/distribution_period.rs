@@ -3,7 +3,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::utils::{f64_to_scaled_u256, get_elapsed_seconds, GetElapsedSecondsError};
 use thiserror::Error;
 
-use crate::db::campaigns::TargetedProcessableCampaign;
+use crate::types::campaigns::ProcessableTargetedCampaign;
 
 #[derive(Copy, Clone)]
 pub struct DistributionPeriod {
@@ -24,7 +24,7 @@ pub enum ProcessDistributionPeriodError {
 }
 
 pub fn process_distribution_period<G>(
-    campaign: &TargetedProcessableCampaign<G>,
+    campaign: &ProcessableTargetedCampaign<G>,
     updating_to: NaiveDateTime,
 ) -> Result<DistributionPeriod, ProcessDistributionPeriodError> {
     let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)

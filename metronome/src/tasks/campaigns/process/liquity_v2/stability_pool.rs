@@ -6,19 +6,17 @@ use metrom_commons::types::liquity_v2::LiquityV2Target;
 use thiserror::Error;
 
 use crate::{
-    db::{
-        campaigns::{
-            LiquityV2DebtPosition, ProcessableCampaign, ProcessableCampaignTarget,
-            SaveProcessedCampaignsError, TargetedProcessableCampaign, UpdatedPositions,
-        },
-        ReadDbError,
-    },
+    db::{campaigns::process::SaveProcessedCampaignsError, ReadDbError},
     liquity_v2s_registry::{LiquityV2sRegistry, LiquityV2sRegistryError},
     subgraph::{
         liquity_v2::{FetchLiquityV2PositionsAtBlockError, FetchUpdatesInRangeError},
         BlocksSubgraphClient, FetchBlockAtError,
     },
-    types::LiquityV2StabilityPoolUpdate,
+    types::{
+        campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+        positions::{LiquityV2DebtPosition, UpdatedPositions},
+        updates::LiquityV2StabilityPoolUpdate,
+    },
 };
 
 use super::{
@@ -151,7 +149,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    mut campaign: TargetedProcessableCampaign<LiquityV2Target>,
+    mut campaign: ProcessableTargetedCampaign<LiquityV2Target>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     liquity_v2s_registry: Arc<LiquityV2sRegistry>,
 ) -> Result<(), ProcessLiquityV2StabilityPoolCampaignError> {
@@ -225,7 +223,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
             id: finalized_updates_bundle.campaign.id,
             from: finalized_updates_bundle.campaign.from,
             to: finalized_updates_bundle.campaign.to,
-            target: ProcessableCampaignTarget::LiquityV2StabilityPool(
+            target: ProcessableTarget::LiquityV2StabilityPool(
                 finalized_updates_bundle.campaign.target,
             ),
             specification: finalized_updates_bundle.campaign.specification,

@@ -615,7 +615,7 @@ pub fn process_campaign(
         }
     };
 
-    match campaign.distributables {
+    let (apr, distributables, snapshotted_at) = match campaign.distributables {
         CampaignDistributables::Rewards(rewards) => {
             let now = Utc::now().timestamp() as i32;
             let full_duration = campaign.to - campaign.from;
@@ -696,36 +696,35 @@ pub fn process_campaign(
                 }
             };
 
-            Ok(ProcessedCampaign {
-                chain_id: campaign.chain_id,
-                id: campaign.id.into(),
-                from: campaign.from,
-                to: campaign.to,
-                created_at: campaign.created_at,
-                snapshotted_at: campaign.snapshotted_at,
-                target,
-                specification: campaign.specification,
-                distributables: ProcessedCampaignDistributables::Tokens {
+            (
+                apr,
+                ProcessedCampaignDistributables::Tokens {
                     list: processed_rewards,
                 },
-                apr,
-            })
+                campaign.snapshotted_at,
+            )
         }
-        CampaignDistributables::Points(points) => Ok(ProcessedCampaign {
-            chain_id: campaign.chain_id,
-            id: campaign.id.into(),
-            from: campaign.from,
-            to: campaign.to,
-            created_at: campaign.created_at,
-            snapshotted_at: campaign.updated_at,
-            target,
-            specification: campaign.specification,
-            distributables: ProcessedCampaignDistributables::Points {
+        CampaignDistributables::Points(points) => (
+            None,
+            ProcessedCampaignDistributables::Points {
                 amount: UtoipaU256(SerdeU256(points)),
             },
-            apr: None,
-        }),
-    }
+            campaign.updated_at,
+        ),
+    };
+
+    Ok(ProcessedCampaign {
+        chain_id: campaign.chain_id,
+        id: campaign.id.into(),
+        from: campaign.from,
+        to: campaign.to,
+        created_at: campaign.created_at,
+        snapshotted_at,
+        target,
+        specification: campaign.specification,
+        distributables,
+        apr,
+    })
 }
 
 #[derive(Error, Debug)]

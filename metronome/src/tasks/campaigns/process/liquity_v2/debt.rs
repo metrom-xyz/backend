@@ -7,19 +7,17 @@ use thiserror::Error;
 
 use crate::{
     constants::ONE_MILLION,
-    db::{
-        campaigns::{
-            LiquityV2DebtPosition, ProcessableCampaign, ProcessableCampaignTarget,
-            SaveProcessedCampaignsError, TargetedProcessableCampaign, UpdatedPositions,
-        },
-        ReadDbError,
-    },
+    db::{campaigns::process::SaveProcessedCampaignsError, ReadDbError},
     liquity_v2s_registry::{LiquityV2sRegistry, LiquityV2sRegistryError},
     subgraph::{
         liquity_v2::{FetchLiquityV2PositionsAtBlockError, FetchUpdatesInRangeError},
         BlocksSubgraphClient, FetchBlockAtError,
     },
-    types::{LiquityV2MintedDebtUpdate, LiquityV2MintedDebtUpdatePayload},
+    types::{
+        campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+        positions::{LiquityV2DebtPosition, UpdatedPositions},
+        updates::{LiquityV2MintedDebtUpdate, LiquityV2MintedDebtUpdatePayload},
+    },
 };
 
 use super::super::{
@@ -49,7 +47,7 @@ impl DistributablePosition<LiquityV2Target> for LiquityV2DebtPosition {
 
     fn active_weight(
         &self,
-        _: &TargetedProcessableCampaign<LiquityV2Target>,
+        _: &ProcessableTargetedCampaign<LiquityV2Target>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
         Ok(self.debt)
     }
@@ -71,7 +69,7 @@ pub struct LiquityV2UpdatesProcessor(pub Distributor<LiquityV2Target, LiquityV2D
 
 impl LiquityV2UpdatesProcessor {
     pub async fn new(
-        campaign: TargetedProcessableCampaign<LiquityV2Target>,
+        campaign: ProcessableTargetedCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
         positions: Vec<LiquityV2DebtPosition>,
     ) -> Self {
@@ -198,7 +196,7 @@ pub async fn process_liquity_v2_debt_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    mut campaign: TargetedProcessableCampaign<LiquityV2Target>,
+    mut campaign: ProcessableTargetedCampaign<LiquityV2Target>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     liquity_v2s_registry: Arc<LiquityV2sRegistry>,
 ) -> Result<(), ProcessLiquityV2DebtCampaignError> {
@@ -272,9 +270,7 @@ pub async fn process_liquity_v2_debt_campaign(
             id: finalized_updates_bundle.campaign.id,
             from: finalized_updates_bundle.campaign.from,
             to: finalized_updates_bundle.campaign.to,
-            target: ProcessableCampaignTarget::LiquityV2Debt(
-                finalized_updates_bundle.campaign.target,
-            ),
+            target: ProcessableTarget::LiquityV2Debt(finalized_updates_bundle.campaign.target),
             specification: finalized_updates_bundle.campaign.specification,
             updated_at: finalized_updates_bundle.campaign.updated_at,
             distributables: finalized_updates_bundle.campaign.distributables,

@@ -159,24 +159,6 @@ pub struct IndexedSubgraphCampaign {
     pub distributables: IndexedSubgraphCampaignDistributables,
 }
 
-impl IndexedSubgraphCampaign {
-    pub fn points(&self) -> Option<U256> {
-        if let IndexedSubgraphCampaignDistributables::Points(points) = self.distributables {
-            Some(points)
-        } else {
-            None
-        }
-    }
-
-    pub fn rewards(&self) -> Vec<IndexedSubgraphReward> {
-        if let IndexedSubgraphCampaignDistributables::Rewards(rewards) = &self.distributables {
-            rewards.clone()
-        } else {
-            vec![]
-        }
-    }
-}
-
 #[derive(Error, Debug)]
 pub enum FetchMetromDeploymentBlockError {
     #[error("An error occurred when executing the subgraph query")]

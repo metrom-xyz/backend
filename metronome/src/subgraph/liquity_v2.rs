@@ -15,10 +15,12 @@ use thiserror::Error;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    db::campaigns::{LiquityV2CollateralPosition, LiquityV2DebtPosition},
     types::{
-        LiquityV2CollateralUpdate, LiquityV2CollateralUpdatePayload, LiquityV2MintedDebtUpdate,
-        LiquityV2MintedDebtUpdatePayload, LiquityV2StabilityPoolUpdate,
+        positions::{LiquityV2CollateralPosition, LiquityV2DebtPosition},
+        updates::{
+            LiquityV2CollateralUpdate, LiquityV2CollateralUpdatePayload, LiquityV2MintedDebtUpdate,
+            LiquityV2MintedDebtUpdatePayload, LiquityV2StabilityPoolUpdate,
+        },
     },
 };
 

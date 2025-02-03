@@ -21,12 +21,12 @@ use liquity_v2::{
 use thiserror::Error;
 use tokio::task::JoinSet;
 
-use crate::db::campaigns::{
-    ProcessableCampaign, ProcessableCampaignTarget, TargetedProcessableCampaign,
-};
 use crate::{
-    amms_registry::AmmsRegistry, db::campaigns::GetProcessableCampaignsError,
-    liquity_v2s_registry::LiquityV2sRegistry, subgraph::BlocksSubgraphClient,
+    amms_registry::AmmsRegistry,
+    db::campaigns::process::GetProcessableCampaignsError,
+    liquity_v2s_registry::LiquityV2sRegistry,
+    subgraph::BlocksSubgraphClient,
+    types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -114,31 +114,29 @@ pub async fn process_campaign(
     let campaign_id = campaign.id;
 
     match campaign.target {
-        ProcessableCampaignTarget::AmmPoolLiquidity(amm_pool) => {
-            process_amm_pool_liquidity_campaign(
-                chain_id,
-                db.clone(),
-                to_timestamp,
-                TargetedProcessableCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target: amm_pool,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                blocks_subgraph_client.clone(),
-                amms_registry.clone(),
-            )
-            .await
-            .map_err(move |err| ProcessCampaignError::AmmPoolLiquidityCampaign(campaign_id, err))
-        }
-        ProcessableCampaignTarget::LiquityV2Debt(brand) => process_liquity_v2_debt_campaign(
+        ProcessableTarget::AmmPoolLiquidity(amm_pool) => process_amm_pool_liquidity_campaign(
             chain_id,
             db.clone(),
             to_timestamp,
-            TargetedProcessableCampaign {
+            ProcessableTargetedCampaign {
+                id: campaign.id,
+                from: campaign.from,
+                to: campaign.to,
+                target: amm_pool,
+                specification: campaign.specification,
+                updated_at: campaign.updated_at,
+                distributables: campaign.distributables,
+            },
+            blocks_subgraph_client.clone(),
+            amms_registry.clone(),
+        )
+        .await
+        .map_err(move |err| ProcessCampaignError::AmmPoolLiquidityCampaign(campaign_id, err)),
+        ProcessableTarget::LiquityV2Debt(brand) => process_liquity_v2_debt_campaign(
+            chain_id,
+            db.clone(),
+            to_timestamp,
+            ProcessableTargetedCampaign {
                 id: campaign.id,
                 from: campaign.from,
                 to: campaign.to,
@@ -152,32 +150,30 @@ pub async fn process_campaign(
         )
         .await
         .map_err(move |err| ProcessCampaignError::LiquityV2DebtCampaign(campaign_id, err)),
-        ProcessableCampaignTarget::LiquityV2Collateral(brand) => {
-            process_liquity_v2_collateral_campaign(
-                chain_id,
-                db.clone(),
-                to_timestamp,
-                TargetedProcessableCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target: brand,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                blocks_subgraph_client.clone(),
-                liquity_v2s_registry.clone(),
-            )
-            .await
-            .map_err(move |err| ProcessCampaignError::LiquityV2CollateralCampaign(campaign_id, err))
-        }
-        ProcessableCampaignTarget::LiquityV2StabilityPool(brand) => {
+        ProcessableTarget::LiquityV2Collateral(brand) => process_liquity_v2_collateral_campaign(
+            chain_id,
+            db.clone(),
+            to_timestamp,
+            ProcessableTargetedCampaign {
+                id: campaign.id,
+                from: campaign.from,
+                to: campaign.to,
+                target: brand,
+                specification: campaign.specification,
+                updated_at: campaign.updated_at,
+                distributables: campaign.distributables,
+            },
+            blocks_subgraph_client.clone(),
+            liquity_v2s_registry.clone(),
+        )
+        .await
+        .map_err(move |err| ProcessCampaignError::LiquityV2CollateralCampaign(campaign_id, err)),
+        ProcessableTarget::LiquityV2StabilityPool(brand) => {
             process_liquity_v2_stability_pool_campaign(
                 chain_id,
                 db.clone(),
                 to_timestamp,
-                TargetedProcessableCampaign {
+                ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
                     to: campaign.to,

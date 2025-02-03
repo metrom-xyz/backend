@@ -7,19 +7,17 @@ use thiserror::Error;
 
 use crate::{
     constants::ONE_MILLION,
-    db::{
-        campaigns::{
-            LiquityV2CollateralPosition, ProcessableCampaign, ProcessableCampaignTarget,
-            SaveProcessedCampaignsError, TargetedProcessableCampaign, UpdatedPositions,
-        },
-        ReadDbError,
-    },
+    db::{campaigns::process::SaveProcessedCampaignsError, ReadDbError},
     liquity_v2s_registry::{LiquityV2sRegistry, LiquityV2sRegistryError},
     subgraph::{
         liquity_v2::{FetchLiquityV2PositionsAtBlockError, FetchUpdatesInRangeError},
         BlocksSubgraphClient, FetchBlockAtError,
     },
-    types::{LiquityV2CollateralUpdate, LiquityV2CollateralUpdatePayload},
+    types::{
+        campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+        positions::{LiquityV2CollateralPosition, UpdatedPositions},
+        updates::{LiquityV2CollateralUpdate, LiquityV2CollateralUpdatePayload},
+    },
 };
 
 use super::super::{
@@ -49,7 +47,7 @@ impl DistributablePosition<LiquityV2Target> for LiquityV2CollateralPosition {
 
     fn active_weight(
         &self,
-        _: &TargetedProcessableCampaign<LiquityV2Target>,
+        _: &ProcessableTargetedCampaign<LiquityV2Target>,
     ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
         // TODO: take into account the decimals of the tokens, as if we only use the absolute values here,
         // the reward assignments are going to be skewed by the decimal place amounts specific to each token
@@ -73,7 +71,7 @@ pub struct LiquityV2UpdatesProcessor(Distributor<LiquityV2Target, LiquityV2Colla
 
 impl LiquityV2UpdatesProcessor {
     pub async fn new(
-        campaign: TargetedProcessableCampaign<LiquityV2Target>,
+        campaign: ProcessableTargetedCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
         positions: Vec<LiquityV2CollateralPosition>,
     ) -> Self {
@@ -204,7 +202,7 @@ pub async fn process_liquity_v2_collateral_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    mut campaign: TargetedProcessableCampaign<LiquityV2Target>,
+    mut campaign: ProcessableTargetedCampaign<LiquityV2Target>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     liquity_v2s_registry: Arc<LiquityV2sRegistry>,
 ) -> Result<(), ProcessLiquityV2CollateralCampaignError> {
@@ -275,7 +273,7 @@ pub async fn process_liquity_v2_collateral_campaign(
             id: finalized_updates_bundle.campaign.id,
             from: finalized_updates_bundle.campaign.from,
             to: finalized_updates_bundle.campaign.to,
-            target: ProcessableCampaignTarget::LiquityV2Collateral(
+            target: ProcessableTarget::LiquityV2Collateral(
                 finalized_updates_bundle.campaign.target,
             ),
             specification: finalized_updates_bundle.campaign.specification,

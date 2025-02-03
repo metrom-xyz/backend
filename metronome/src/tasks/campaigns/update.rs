@@ -7,10 +7,10 @@ use tokio::try_join;
 
 use super::{
     index::{self, IndexCampaignsError},
-    process::{self},
+    process,
 };
 use crate::{
-    amms_registry::AmmsRegistry, db::campaigns::GetProcessableCampaignsError,
+    amms_registry::AmmsRegistry, db::campaigns::process::GetProcessableCampaignsError,
     liquity_v2s_registry::LiquityV2sRegistry, subgraph::BlocksSubgraphClient,
 };
 

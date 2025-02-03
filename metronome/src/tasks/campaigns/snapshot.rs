@@ -13,11 +13,9 @@ use tokio::task::JoinSet;
 
 use crate::{
     data_manager::PersistLeavesError,
-    db::{
-        campaigns::{SnapshottableCampaign, UpdateSnapshotError},
-        ReadDbError,
-    },
+    db::{campaigns::snapshot::UpdateSnapshotError, ReadDbError},
     tx_manager::{SendTransactionsError, TransactionsManager},
+    types::campaigns::SnapshottableCampaign,
 };
 
 #[cfg_attr(test, mockall_double::double)]

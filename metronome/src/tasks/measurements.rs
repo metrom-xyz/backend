@@ -9,7 +9,10 @@ use thiserror::Error;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
-use crate::db::{campaigns::MeasurableCampaignTarget, ReadDbError, WriteDbError};
+use crate::{
+    db::{ReadDbError, WriteDbError},
+    types::campaigns::MeasurableTarget,
+};
 
 pub struct MeasureParams {
     pub chain_id: i32,
@@ -45,7 +48,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> Result<
                 lower_usd_target: _,
                 upper_usd_target: _,
             } => match measurable_campaign.target {
-                MeasurableCampaignTarget::AmmPoolTvl(pool_address) => {
+                MeasurableTarget::AmmPoolTvl(pool_address) => {
                     measurable_tvl_pool_addresses.insert(pool_address)
                 }
             },

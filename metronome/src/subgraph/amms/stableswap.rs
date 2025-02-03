@@ -15,12 +15,14 @@ use metrom_commons::{
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    db::campaigns::AmmPoolLiquidityPosition,
     subgraph::amms::{
         AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
         FetchPoolUpdatesInRangeError,
     },
-    types::{AmmPoolUpdate, AmmPoolUpdatePayload, StableSwapAmmPoolUpdatePayload},
+    types::{
+        positions::AmmPoolLiquidityPosition,
+        updates::{AmmPoolUpdate, AmmPoolUpdatePayload, StableSwapAmmPoolUpdatePayload},
+    },
 };
 
 // initial campaign positions unrestricted query struct

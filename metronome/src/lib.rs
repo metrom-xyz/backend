@@ -17,25 +17,29 @@ use alloy::{
     providers::{fillers::ChainIdFiller, ProviderBuilder},
     signers::local::PrivateKeySigner,
 };
-use amms_registry::AmmsRegistry;
-use constants::RESOLVER_TIMEOUT;
-use futures::stream::{FuturesUnordered, StreamExt};
-use futures::FutureExt;
-use liquity_v2s_registry::LiquityV2sRegistry;
+use futures::{
+    stream::{FuturesUnordered, StreamExt},
+    FutureExt,
+};
 use metrom_commons::{
     clients::get_retryable_http_rpc_client,
     contracts::{Metrom, Multicall3},
     cron_scheduler::CronScheduler,
 };
 use metrom_resolver_client::ResolverClient;
-use tasks::{
-    MeasureParams, SnapshotCampaignsParams, UpdateCampaignsParams, UpdateTokenRatesParams,
-};
 use tokio::sync::Mutex;
-use tx_manager::TransactionsManager;
-use types::AmmConfig;
 
-use crate::{subgraph::BlocksSubgraphClient, types::Config};
+use crate::{
+    amms_registry::AmmsRegistry,
+    constants::RESOLVER_TIMEOUT,
+    liquity_v2s_registry::LiquityV2sRegistry,
+    subgraph::BlocksSubgraphClient,
+    tasks::{
+        MeasureParams, SnapshotCampaignsParams, UpdateCampaignsParams, UpdateTokenRatesParams,
+    },
+    tx_manager::TransactionsManager,
+    types::config::{AmmConfig, Config},
+};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{

@@ -20,7 +20,7 @@ use thiserror::Error;
 
 use crate::{
     tx_manager::{SendTransactionsError, TransactionsManager},
-    types::WhitelistedToken,
+    types::config::WhitelistedToken,
 };
 
 #[derive(Error, Debug)]

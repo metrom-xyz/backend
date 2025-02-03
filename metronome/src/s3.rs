@@ -22,7 +22,7 @@ use thiserror::Error;
 
 use crate::{
     constants::{MAX_SPECIFICATION_LENGTH, S3_MAX_RPS},
-    types::S3Config,
+    types::config::S3Config,
 };
 
 #[derive(Error, Debug)]
@@ -72,7 +72,9 @@ impl S3Client {
                     )
                     .build(),
             ),
-            rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(S3_MAX_RPS).unwrap())),
+            rate_limiter: RateLimiter::direct(Quota::per_second(
+                NonZeroU32::new(S3_MAX_RPS).unwrap(),
+            )),
         }
     }
 

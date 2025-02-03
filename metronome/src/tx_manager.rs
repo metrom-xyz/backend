@@ -23,11 +23,11 @@ use thiserror::Error;
 use tokio::{sync::Mutex, task::JoinHandle};
 
 use crate::{
-    db::{
-        transactions::{Transaction, UpdateTransactionsError, UpdatedTransaction},
-        ReadDbError, WriteDbError,
+    db::{transactions::UpdateTransactionsError, ReadDbError, WriteDbError},
+    types::{
+        transactions::{Transaction, UpdatedTransaction},
+        MetromUpdaterProvider,
     },
-    types::MetromUpdaterProvider,
 };
 
 #[cfg_attr(test, mockall_double::double)]
