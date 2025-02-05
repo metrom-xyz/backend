@@ -18,14 +18,6 @@ pub struct LiquityV2DebtPosition {
 }
 
 #[derive(Debug)]
-pub struct LiquityV2CollateralPosition {
-    pub id: Bytes,
-    pub owner: Address,
-    pub token_address: Address,
-    pub deposited: U256,
-}
-
-#[derive(Debug)]
 pub enum UpdatedPositions {
     AmmPoolLiquidity(Vec<AmmPoolLiquidityPosition>),
     LiquityV2Debt(Vec<LiquityV2DebtPosition>),

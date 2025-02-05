@@ -512,6 +512,16 @@ pub fn process_campaign(
                     campaign.chain_id,
                 ))?;
 
+            resolved_priced_tokens.insert(
+                target.collateral_address,
+                ResolverPricedToken {
+                    decimals: resolved_collateral.decimals,
+                    symbol: resolved_collateral.symbol.clone(),
+                    name: resolved_collateral.name.clone(),
+                    usd_price: resolved_collateral.usd_price,
+                },
+            );
+
             (
                 ProcessedCampaignTarget {
                     // TODO: when implementing cross-chain campaigns this should come
@@ -539,6 +549,16 @@ pub fn process_campaign(
                     target.collateral_address,
                     campaign.chain_id,
                 ))?;
+
+            resolved_priced_tokens.insert(
+                target.collateral_address,
+                ResolverPricedToken {
+                    decimals: resolved_collateral.decimals,
+                    symbol: resolved_collateral.symbol.clone(),
+                    name: resolved_collateral.name.clone(),
+                    usd_price: resolved_collateral.usd_price,
+                },
+            );
 
             (
                 ProcessedCampaignTarget {

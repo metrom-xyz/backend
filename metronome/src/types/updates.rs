@@ -57,25 +57,6 @@ pub struct LiquityV2MintedDebtUpdate {
 }
 
 #[derive(Debug)]
-pub enum LiquityV2CollateralUpdatePayload {
-    CollateralChange {
-        owner: Address,
-        collateral: Address,
-        delta: I256,
-    },
-    TroveTransfer {
-        to: Address,
-    },
-}
-
-#[derive(Debug)]
-pub struct LiquityV2CollateralUpdate {
-    pub timestamp: NaiveDateTime,
-    pub position_id: Bytes,
-    pub payload: LiquityV2CollateralUpdatePayload,
-}
-
-#[derive(Debug)]
 pub struct LiquityV2StabilityPoolUpdate {
     pub timestamp: NaiveDateTime,
     pub position_id: Bytes,

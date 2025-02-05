@@ -72,8 +72,6 @@ pub enum SaveProcessedCampaignsError {
     UpdateAmmPoolLiquidityPositions(#[source] tokio_postgres::Error),
     #[error("Could not update Liquity v2 debt positions into the database")]
     UpdateLiquityV2DebtPositions(#[source] tokio_postgres::Error),
-    #[error("Could not update Liquity v2 collateral positions into the database")]
-    UpdateLiquityV2CollateralPositions(#[source] tokio_postgres::Error),
     #[error("Could not update the campaign into the database")]
     UpdateCampaign(#[source] tokio_postgres::Error),
     #[error("Could not insert KPI measurement into the database")]

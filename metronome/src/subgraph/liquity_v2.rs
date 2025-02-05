@@ -16,21 +16,15 @@ use thiserror::Error;
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     types::{
-        positions::{LiquityV2CollateralPosition, LiquityV2DebtPosition},
+        positions::LiquityV2DebtPosition,
         updates::{
-            LiquityV2CollateralUpdate, LiquityV2CollateralUpdatePayload, LiquityV2MintedDebtUpdate,
-            LiquityV2MintedDebtUpdatePayload, LiquityV2StabilityPoolUpdate,
+            LiquityV2MintedDebtUpdate, LiquityV2MintedDebtUpdatePayload,
+            LiquityV2StabilityPoolUpdate,
         },
     },
 };
 
 // common query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Collateral")]
-struct WrappedCollateralAddress {
-    id: SerdeAddress,
-}
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
@@ -69,32 +63,6 @@ struct TroveTransfer {
     timestamp: SerdeU256,
     trove: WrappedTroveId,
     to: SerdeAddress,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct CollateralTrove {
-    id: SerdeBytes,
-    owner: SerdeAddress,
-    collateral: WrappedCollateralAddress,
-    tvl: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct CollateralChangeTrove {
-    id: SerdeBytes,
-    owner: SerdeAddress,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "CollateralChange")]
-struct CollateralChange {
-    id: SerdeBytes,
-    timestamp: SerdeU256,
-    delta: SerdeI256,
-    trove: CollateralChangeTrove,
-    collateral: WrappedCollateralAddress,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -191,73 +159,6 @@ struct MintedDebtChangesInRangeByCollateralQuery {
     trove_transfers: Vec<TroveTransfer>,
 }
 
-// collateral troves at block by collateral query structs
-
-#[derive(QueryVariables, Debug)]
-struct CollateralTrovesByCollateralVariables {
-    block: i32,
-    page_size: i32,
-    tvl_gt: Option<SerdeU256>,
-    last_id: Option<SerdeBytes>,
-    collateral: Option<String>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "liquity-v2-subgraph",
-    graphql_type = "Query",
-    variables = "CollateralTrovesByCollateralVariables"
-)]
-struct CollateralTrovesByCollateralQuery {
-    #[arguments(
-        block: { number: $block },
-        first: $page_size,
-        where: { id_gt: $last_id, tvl_gt: $tvl_gt, collateral: $collateral }
-    )]
-    troves: Vec<CollateralTrove>,
-}
-
-// debt updates in range by collateral query structs
-
-#[derive(QueryVariables, Debug)]
-struct CollateralUpdatesInRangeByCollateralVariables {
-    from: Option<SerdeU256>,
-    to: Option<SerdeU256>,
-    page_size: i32,
-    last_collateral_change_id: Option<SerdeBytes>,
-    last_trove_transfer_id: Option<SerdeBytes>,
-    collateral: Option<String>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "liquity-v2-subgraph",
-    graphql_type = "Query",
-    variables = "CollateralUpdatesInRangeByCollateralVariables"
-)]
-struct CollateralUpdatesInRangeByCollateralQuery {
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_collateral_change_id,
-            collateral: $collateral,
-            timestamp_gt: $from,
-            timestamp_lte: $to
-        }
-    )]
-    collateral_changes: Vec<CollateralChange>,
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_trove_transfer_id,
-            trove_: { collateral: $collateral },
-            timestamp_gt: $from,
-            timestamp_lte: $to
-        }
-    )]
-    trove_transfers: Vec<TroveTransfer>,
-}
-
 // stability pool positions at block by collateral query structs
 
 #[derive(QueryVariables, Debug)]
@@ -319,13 +220,6 @@ pub struct SortableMintedDebtUpdate {
     pub timestamp: NaiveDateTime,
     pub position_id: Bytes,
     pub payload: LiquityV2MintedDebtUpdatePayload,
-}
-
-pub struct SortableCollateralUpdate {
-    pub id: Bytes,
-    pub timestamp: NaiveDateTime,
-    pub position_id: Bytes,
-    pub payload: LiquityV2CollateralUpdatePayload,
 }
 
 pub struct SortableStabilityPoolUpdate {
@@ -495,142 +389,6 @@ impl LiquityV2SubgraphClient {
         Ok(updates
             .into_iter()
             .map(|update| LiquityV2MintedDebtUpdate {
-                timestamp: update.timestamp,
-                position_id: update.position_id,
-                payload: update.payload,
-            })
-            .collect())
-    }
-
-    pub async fn fetch_collateral_positions_at_block(
-        &self,
-        block_number: i64,
-        collateral: Address,
-    ) -> Result<Vec<LiquityV2CollateralPosition>, FetchLiquityV2PositionsAtBlockError> {
-        let mut last_id = Bytes::new();
-
-        let mut positions = vec![];
-        loop {
-            let subgraph_positions = self
-                .0
-                .query(CollateralTrovesByCollateralQuery::build(
-                    CollateralTrovesByCollateralVariables {
-                        block: block_number as i32,
-                        page_size: SUBGRAPH_PAGE_SIZE,
-                        last_id: Some(last_id.into()),
-                        tvl_gt: Some(U256::ZERO.into()),
-                        collateral: Some(collateral.encode_hex_with_prefix()),
-                    },
-                ))
-                .await
-                .map_err(FetchLiquityV2PositionsAtBlockError::Query)?
-                .troves;
-
-            last_id = if subgraph_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
-                Bytes::new()
-            } else {
-                subgraph_positions.last().unwrap().id.0.clone()
-            };
-
-            for subgraph_position in subgraph_positions.into_iter() {
-                positions.push(LiquityV2CollateralPosition {
-                    id: subgraph_position.id.0,
-                    owner: subgraph_position.owner.0,
-                    token_address: subgraph_position.collateral.id.0,
-                    deposited: subgraph_position.tvl.0,
-                });
-            }
-
-            if last_id.is_empty() {
-                break;
-            }
-        }
-
-        Ok(positions)
-    }
-
-    pub async fn fetch_collateral_updates_in_range(
-        &self,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-        collateral: Address,
-    ) -> Result<Vec<LiquityV2CollateralUpdate>, FetchUpdatesInRangeError> {
-        if to <= from {
-            return Err(FetchUpdatesInRangeError::InvalidRange(to, from));
-        }
-
-        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
-        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
-
-        let mut last_collateral_change_id = Bytes::new();
-        let mut last_trove_transfer_id = Bytes::new();
-
-        let mut updates = vec![];
-        loop {
-            let response = self
-                .0
-                .query(CollateralUpdatesInRangeByCollateralQuery::build(
-                    CollateralUpdatesInRangeByCollateralVariables {
-                        from,
-                        to,
-                        page_size: SUBGRAPH_PAGE_SIZE,
-                        last_collateral_change_id: Some(last_collateral_change_id.clone().into()),
-                        last_trove_transfer_id: Some(last_trove_transfer_id.clone().into()),
-                        collateral: Some(collateral.encode_hex_with_prefix()),
-                    },
-                ))
-                .await
-                .map_err(FetchUpdatesInRangeError::Query)?;
-
-            let collateral_changes = response.collateral_changes;
-            let trove_transfers = response.trove_transfers;
-
-            if let Some(last) = collateral_changes.last() {
-                last_collateral_change_id = last.id.0.clone();
-            }
-            if let Some(last) = trove_transfers.last() {
-                last_trove_transfer_id = last.id.0.clone();
-            }
-
-            let should_break = collateral_changes.len() < SUBGRAPH_PAGE_SIZE as usize
-                && trove_transfers.len() < SUBGRAPH_PAGE_SIZE as usize;
-
-            for collateral_change in collateral_changes.into_iter() {
-                updates.push(SortableCollateralUpdate {
-                    id: collateral_change.id.0,
-                    timestamp: u256_to_naive_date_time(collateral_change.timestamp.0)
-                        .map_err(FetchUpdatesInRangeError::ConvertTimestamp)?,
-                    position_id: collateral_change.trove.id.0,
-                    payload: LiquityV2CollateralUpdatePayload::CollateralChange {
-                        owner: collateral_change.trove.owner.0,
-                        collateral: collateral_change.collateral.id.0,
-                        delta: collateral_change.delta.0,
-                    },
-                });
-            }
-
-            for trove_transfer in trove_transfers.into_iter() {
-                updates.push(SortableCollateralUpdate {
-                    id: trove_transfer.id.0,
-                    position_id: trove_transfer.trove.id.0,
-                    timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)
-                        .map_err(FetchUpdatesInRangeError::ConvertTimestamp)?,
-                    payload: LiquityV2CollateralUpdatePayload::TroveTransfer {
-                        to: trove_transfer.to.0,
-                    },
-                });
-            }
-
-            if should_break {
-                break;
-            }
-        }
-
-        updates.sort_by_key(|update| update.id.clone());
-
-        Ok(updates
-            .into_iter()
-            .map(|update| LiquityV2CollateralUpdate {
                 timestamp: update.timestamp,
                 position_id: update.position_id,
                 payload: update.payload,

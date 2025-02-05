@@ -15,10 +15,7 @@ use crate::types::{
         Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign,
         SnapshottableCampaign,
     },
-    positions::{
-        AmmPoolLiquidityPosition, LiquityV2CollateralPosition, LiquityV2DebtPosition,
-        UpdatedPositions,
-    },
+    positions::{AmmPoolLiquidityPosition, LiquityV2DebtPosition, UpdatedPositions},
     transactions::{Transaction, UpdatedTransaction},
 };
 #[cfg(test)]
@@ -103,12 +100,6 @@ mockall::mock! {
             chain_id: i32,
             campaign_id: B256,
         ) -> Result<Vec<LiquityV2DebtPosition>, ReadDbError>;
-
-        pub async fn get_campaign_liquity_v2_collateral_positions(
-            &self,
-            chain_id: i32,
-            campaign_id: B256,
-        ) -> Result<Vec<LiquityV2CollateralPosition>, ReadDbError>;
 
         // transactions related
 
