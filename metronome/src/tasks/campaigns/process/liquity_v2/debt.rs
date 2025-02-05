@@ -236,7 +236,7 @@ pub async fn process_liquity_v2_debt_campaign(
         return Ok(());
     }
 
-    let collateral = campaign.target.collateral_address.clone();
+    let collateral = campaign.target.collateral_address;
 
     let mut updates_processor =
         Box::new(LiquityV2UpdatesProcessor::new(campaign, distribution_period, positions).await);
