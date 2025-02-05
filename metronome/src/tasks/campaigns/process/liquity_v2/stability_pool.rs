@@ -171,7 +171,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
             .subgraph_client
             .fetch_stability_pool_positions_at_block(
                 campaign_activation_block.number,
-                campaign.target.collaterals.clone(),
+                campaign.target.collateral_address,
             )
             .await
             .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchPositions)?;
@@ -189,7 +189,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
         return Ok(());
     }
 
-    let collaterals = campaign.target.collaterals.clone();
+    let collateral = campaign.target.collateral_address;
 
     let mut updates_processor =
         Box::new(LiquityV2UpdatesProcessor::new(campaign, distribution_period, positions).await);
@@ -199,7 +199,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
         .fetch_stability_pool_updates_in_range(
             distribution_period.from,
             distribution_period.to,
-            collaterals,
+            collateral,
         )
         .await
         .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchDebtChangesInRange)?;

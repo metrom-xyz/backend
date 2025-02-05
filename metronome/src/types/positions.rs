@@ -29,6 +29,5 @@ pub struct LiquityV2CollateralPosition {
 pub enum UpdatedPositions {
     AmmPoolLiquidity(Vec<AmmPoolLiquidityPosition>),
     LiquityV2Debt(Vec<LiquityV2DebtPosition>),
-    LiquityV2Collateral(Vec<LiquityV2CollateralPosition>),
     LiquityV2StabilityPool(Vec<LiquityV2DebtPosition>),
 }

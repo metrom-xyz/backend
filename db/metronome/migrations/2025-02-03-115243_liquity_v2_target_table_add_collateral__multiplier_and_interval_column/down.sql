@@ -1,0 +1,1 @@
+ALTER TABLE liquity_v2_targets DROP COLUMN collateral_address;

@@ -13,23 +13,26 @@ pub struct ProcessableAmmPool {
     pub tick: Option<I256>,
 }
 
+#[derive(Debug)]
 pub enum ProcessableTarget {
     AmmPoolLiquidity(ProcessableAmmPool),
     LiquityV2Debt(LiquityV2Target),
-    LiquityV2Collateral(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
 }
 
+#[derive(Debug)]
 pub struct Reward {
     pub token_address: Address,
     pub amount: U256,
 }
 
+#[derive(Debug)]
 pub enum ProcessableDistributables {
     Rewards(Vec<Reward>),
     Points(U256),
 }
 
+#[derive(Debug)]
 pub struct ProcessableCampaign {
     pub id: B256,
     pub from: NaiveDateTime,
@@ -40,6 +43,7 @@ pub struct ProcessableCampaign {
     pub distributables: ProcessableDistributables,
 }
 
+#[derive(Debug)]
 pub struct ProcessableTargetedCampaign<T> {
     pub id: B256,
     pub from: NaiveDateTime,
@@ -50,17 +54,19 @@ pub struct ProcessableTargetedCampaign<T> {
     pub distributables: ProcessableDistributables,
 }
 
-#[derive(PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct PointAssignment {
     pub account: Address,
     pub amount: U256,
 }
 
+#[derive(Debug)]
 pub enum Distributions {
     Rewards(Vec<RewardAssignment>),
     Points(Vec<PointAssignment>),
 }
 
+#[derive(Debug)]
 pub struct KpiMeasurement {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,

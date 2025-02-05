@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fmt::Debug};
+use std::fmt::Debug;
 
 use alloy::primitives::{Address, FixedBytes, B256, U256};
 use chrono::NaiveDateTime;
@@ -27,13 +27,12 @@ pub struct IndexedAmmPool {
 
 pub struct IndexedLiquityV2Target {
     pub brand: String,
-    pub collaterals: HashSet<Address>,
+    pub collateral_address: Address,
 }
 
 pub enum IndexedTarget {
     AmmPoolLiquidity(IndexedAmmPool),
     LiquityV2Debt(IndexedLiquityV2Target),
-    LiquityV2Collateral(IndexedLiquityV2Target),
     LiquityV2StabilityPool(IndexedLiquityV2Target),
 }
 
@@ -88,9 +87,9 @@ struct InsertAmmPoolsParams {
 }
 
 struct InsertLiquityV2TargetsParams {
-    pub campaign_id: B256,
-    pub brand: String,
-    pub collaterals: Vec<FixedBytes<20>>,
+    pub campaign_ids: Vec<B256>,
+    pub brands: Vec<String>,
+    pub collateral_addresses: Vec<FixedBytes<20>>,
 }
 
 struct InsertRewardsParams {
@@ -114,7 +113,7 @@ struct AdvanceIndexingParams {
     pub invalid_campaigns: usize,
     pub campaigns: InsertCampaignsParams,
     pub amm_pools: InsertAmmPoolsParams,
-    pub liquity_v2_targets: Vec<InsertLiquityV2TargetsParams>,
+    pub liquity_v2_targets: InsertLiquityV2TargetsParams,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -196,7 +195,11 @@ impl Db {
                     dexes: vec![],
                     amms: vec![],
                 },
-                liquity_v2_targets: vec![],
+                liquity_v2_targets: InsertLiquityV2TargetsParams {
+                    brands: vec![],
+                    campaign_ids: vec![],
+                    collateral_addresses: vec![],
+                },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
                     token_addresses: vec![],
@@ -234,17 +237,12 @@ impl Db {
                             acc.amm_pools.amms.push(pool.amm);
                         }
                         IndexedTarget::LiquityV2Debt(target)
-                        | IndexedTarget::LiquityV2Collateral(target)
                         | IndexedTarget::LiquityV2StabilityPool(target) => {
-                            acc.liquity_v2_targets.push(InsertLiquityV2TargetsParams {
-                                campaign_id: bundle.campaign.id,
-                                brand: target.brand,
-                                collaterals: target
-                                    .collaterals
-                                    .into_iter()
-                                    .map(|address| address.0)
-                                    .collect(),
-                            });
+                            acc.liquity_v2_targets.campaign_ids.push(bundle.campaign.id);
+                            acc.liquity_v2_targets.brands.push(target.brand);
+                            acc.liquity_v2_targets
+                                .collateral_addresses
+                                .push(target.collateral_address.0);
                         }
                     }
                 }
@@ -365,11 +363,19 @@ impl Db {
                     .map_err(AdvanceIndexingError::InsertAmmPools)?;
             }
 
-            for target in params.liquity_v2_targets.into_iter() {
+            if !params.liquity_v2_targets.campaign_ids.is_empty() {
                 transaction
                     .execute(
-                        "INSERT INTO liquity_v2_targets(chain_id, campaign_id, brand, collaterals) VALUES ($1, $2, $3, $4)",
-                        &[&chain_id, &target.campaign_id, &target.brand, &target.collaterals],
+                        "INSERT INTO liquity_v2_targets(chain_id, campaign_id, brand, collateral_address)
+                        SELECT $1, campaign_id, brand, collateral_address
+                        FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[])
+                        AS t(campaign_id, brand, collateral_address)",
+                        &[
+                            &chain_id,
+                            &params.liquity_v2_targets.campaign_ids,
+                            &params.liquity_v2_targets.brands,
+                            &params.liquity_v2_targets.collateral_addresses,
+                        ],
                     )
                     .await
                     .map_err(AdvanceIndexingError::InsertLiquityV2Targets)?;

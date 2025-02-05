@@ -218,7 +218,7 @@ pub async fn process_liquity_v2_debt_campaign(
             .subgraph_client
             .fetch_minted_debt_positions_at_block(
                 campaign_activation_block.number,
-                campaign.target.collaterals.clone(),
+                campaign.target.collateral_address,
             )
             .await
             .map_err(ProcessLiquityV2DebtCampaignError::FetchPositions)?;
@@ -236,7 +236,7 @@ pub async fn process_liquity_v2_debt_campaign(
         return Ok(());
     }
 
-    let collaterals = campaign.target.collaterals.clone();
+    let collateral = campaign.target.collateral_address.clone();
 
     let mut updates_processor =
         Box::new(LiquityV2UpdatesProcessor::new(campaign, distribution_period, positions).await);
@@ -246,7 +246,7 @@ pub async fn process_liquity_v2_debt_campaign(
         .fetch_minted_debt_updates_in_range(
             distribution_period.from,
             distribution_period.to,
-            collaterals,
+            collateral,
         )
         .await
         .map_err(ProcessLiquityV2DebtCampaignError::FetchDebtChangesInRange)?;

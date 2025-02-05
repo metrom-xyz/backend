@@ -62,7 +62,6 @@ pub enum CampaignDistributables {
 pub enum CampaignTarget {
     AmmPoolLiquidity(Address),
     LiquityV2Debt(LiquityV2Target),
-    LiquityV2Collateral(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
 }
 
@@ -121,8 +120,8 @@ impl Db {
                 EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                 c.kind,
                 p.address AS pool_address,
-                l.brand AS liquity_v2_targeted_brand,
-                l.collaterals AS liquity_v2_targeted_collaterals,
+                l.brand AS lv2t_brand,
+                l.collateral_address AS lv2t_collateral_address,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -211,8 +210,8 @@ impl Db {
                     EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                     c.kind,
                     p.address AS pool_address,
-                    l.brand AS liquity_v2_targeted_brand,
-                    l.collaterals AS liquity_v2_targeted_collaterals,
+                    l.brand AS lv2t_brand,
+                    l.collateral_address AS lv2t_collateral_address,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -263,8 +262,8 @@ impl Db {
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                         c.kind,
                         p.address AS pool_address,
-                        l.brand AS liquity_v2_targeted_brand,
-                        l.collaterals AS liquity_v2_targeted_collaterals,
+                        l.brand AS lv2t_brand,
+                        l.collateral_address AS lv2t_collateral_address,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -357,9 +356,6 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                     CampaignKind::LiquityV2Debt => CampaignTarget::LiquityV2Debt(
                         decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
                     ),
-                    CampaignKind::LiquityV2Collateral => CampaignTarget::LiquityV2Collateral(
-                        decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
-                    ),
                     CampaignKind::LiquityV2StabilityPool => CampaignTarget::LiquityV2StabilityPool(
                         decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
                     ),
@@ -422,10 +418,8 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
 }
 
 fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres::error::Error> {
-    let collaterals: Vec<FixedBytes<20>> = row.try_get("liquity_v2_targeted_collaterals")?;
-
     Ok(LiquityV2Target {
-        brand: row.try_get("liquity_v2_targeted_brand")?,
-        collaterals: collaterals.into_iter().map(Address).collect(),
+        brand: row.try_get("lv2t_brand")?,
+        collateral_address: Address(row.try_get("lv2t_collateral_address")?),
     })
 }

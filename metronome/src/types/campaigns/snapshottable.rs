@@ -3,6 +3,7 @@ use chrono::NaiveDateTime;
 
 use super::processable::Reward;
 
+#[derive(Debug)]
 pub struct SnapshottableCampaign {
     pub id: B256,
     pub valid: bool,

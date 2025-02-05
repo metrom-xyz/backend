@@ -11,10 +11,7 @@ use alloy::primitives::{
 };
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::{
-    subgraphs::SerdeU256,
-    types::{liquity_v2::LiquityV2Target, specification::KpiGoal},
-};
+use metrom_commons::{subgraphs::SerdeU256, types::specification::KpiGoal};
 use metrom_resolver_client::{
     AmmPoolWithTvl as ResolverAmmPoolWithTvl, LiquityV2Collateral,
     PricedToken as ResolverPricedToken, ResolveError, ResolverClient, Token as ResolverToken,
@@ -71,17 +68,12 @@ pub enum ProcessedCampaignTargetPayload {
     #[serde(rename_all = "camelCase")]
     LiquityV2Debt {
         brand: String,
-        debts: HashMap<UtoipaAddress, f64>,
-    },
-    #[serde(rename_all = "camelCase")]
-    LiquityV2Collateral {
-        brand: String,
-        collaterals: HashMap<UtoipaAddress, UtoipaU256>,
+        collateral: UtoipaAddress,
     },
     #[serde(rename_all = "camelCase")]
     LiquityV2StabilityPool {
         brand: String,
-        stability_pools: HashMap<UtoipaAddress, f64>,
+        collateral: UtoipaAddress,
     },
 }
 
@@ -343,7 +335,6 @@ pub async fn process_campaigns(
                         .insert(*pool_address);
                 }
                 CampaignTarget::LiquityV2Debt(ref target)
-                | CampaignTarget::LiquityV2Collateral(ref target)
                 | CampaignTarget::LiquityV2StabilityPool(ref target) => {
                     acc.liquity_v2_collaterals_brands_by_chain
                         .entry(campaign.chain_id)
@@ -450,6 +441,12 @@ pub async fn process_campaigns(
 pub enum ProcessCampaignError {
     #[error("Could not find resolved pool with address {1} in chain with id {0}")]
     NoResolvedPool(i32, Address),
+    #[error("Could not find collaterals by Liquity v2 brand {0} in chain with id {1}")]
+    NoResolvedCollaterals(String, i32),
+    #[error(
+        "Could not find collateral by Liquity v2 brand {0} and address {1} in chain with id {2}"
+    )]
+    NoResolvedCollateral(String, Address, i32),
     #[error("Could not convert full duration {0} to U256")]
     ConvertFullDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not convert full duration {0} to U256")]
@@ -460,8 +457,6 @@ pub enum ProcessCampaignError {
     HumanizeRewardAmount(#[source] UnitsError),
     #[error("Could not parse humanized reward amount to f64")]
     ParseHumanizedRewardAmount(#[source] ParseFloatError),
-    #[error("Could not preprocess Liquity v2 target")]
-    PreProcessLiquityV2Target(#[source] PreProcessLiquityV2TargetError),
 }
 
 pub fn process_campaign(
@@ -504,25 +499,18 @@ pub fn process_campaign(
             )
         }
         CampaignTarget::LiquityV2Debt(target) => {
-            let resolved_collaterals =
-                preprocess_liquity_v2_target(resolved_liquity_v2_collaterals, &target)
-                    .map_err(ProcessCampaignError::PreProcessLiquityV2Target)?;
-
-            let mut resolved_debts = HashMap::new();
-            let mut usd_tvl = 0.0;
-            for (address, collateral) in resolved_collaterals {
-                resolved_tokens.insert(
-                    address,
-                    ResolverToken {
-                        decimals: collateral.decimals,
-                        symbol: collateral.symbol.clone(),
-                        name: collateral.name.clone(),
-                    },
-                );
-
-                resolved_debts.insert(UtoipaAddress(address), collateral.minted_debt);
-                usd_tvl += collateral.minted_debt;
-            }
+            let resolved_collateral = resolved_liquity_v2_collaterals
+                .get(&target.brand)
+                .ok_or(ProcessCampaignError::NoResolvedCollaterals(
+                    target.brand.clone(),
+                    campaign.chain_id,
+                ))?
+                .get(&target.collateral_address)
+                .ok_or(ProcessCampaignError::NoResolvedCollateral(
+                    target.brand.clone(),
+                    target.collateral_address,
+                    campaign.chain_id,
+                ))?;
 
             (
                 ProcessedCampaignTarget {
@@ -532,72 +520,25 @@ pub fn process_campaign(
                     chain_id: campaign.chain_id,
                     payload: ProcessedCampaignTargetPayload::LiquityV2Debt {
                         brand: target.brand,
-                        debts: resolved_debts,
+                        collateral: target.collateral_address.into(),
                     },
                 },
-                usd_tvl,
-            )
-        }
-        CampaignTarget::LiquityV2Collateral(target) => {
-            let resolved_collaterals =
-                preprocess_liquity_v2_target(resolved_liquity_v2_collaterals, &target)
-                    .map_err(ProcessCampaignError::PreProcessLiquityV2Target)?;
-
-            let mut collaterals = HashMap::new();
-            let mut usd_tvl = 0.0;
-            for (address, collateral) in resolved_collaterals {
-                resolved_priced_tokens.insert(
-                    address,
-                    ResolverPricedToken {
-                        decimals: collateral.decimals,
-                        symbol: collateral.symbol.clone(),
-                        name: collateral.name.clone(),
-                        usd_price: collateral.usd_price,
-                    },
-                );
-
-                collaterals.insert(
-                    UtoipaAddress(address),
-                    UtoipaU256(SerdeU256(collateral.tvl.0)),
-                );
-                usd_tvl += collateral.usd_tvl;
-            }
-
-            (
-                ProcessedCampaignTarget {
-                    // TODO: when implementing cross-chain campaigns this should come
-                    // directly from the pool, it won't necessarily be the same as the
-                    // campaign's chain id
-                    chain_id: campaign.chain_id,
-                    payload: ProcessedCampaignTargetPayload::LiquityV2Collateral {
-                        brand: target.brand,
-                        collaterals,
-                    },
-                },
-                usd_tvl,
+                resolved_collateral.minted_debt,
             )
         }
         CampaignTarget::LiquityV2StabilityPool(target) => {
-            let resolved_collaterals =
-                preprocess_liquity_v2_target(resolved_liquity_v2_collaterals, &target)
-                    .map_err(ProcessCampaignError::PreProcessLiquityV2Target)?;
-
-            let mut resolved_stability_pools = HashMap::new();
-            let mut usd_tvl = 0.0;
-            for (address, collateral) in resolved_collaterals {
-                resolved_tokens.insert(
-                    address,
-                    ResolverToken {
-                        decimals: collateral.decimals,
-                        symbol: collateral.symbol.clone(),
-                        name: collateral.name.clone(),
-                    },
-                );
-
-                resolved_stability_pools
-                    .insert(UtoipaAddress(address), collateral.stability_pool_debt);
-                usd_tvl += collateral.stability_pool_debt;
-            }
+            let resolved_collateral = resolved_liquity_v2_collaterals
+                .get(&target.brand)
+                .ok_or(ProcessCampaignError::NoResolvedCollaterals(
+                    target.brand.clone(),
+                    campaign.chain_id,
+                ))?
+                .get(&target.collateral_address)
+                .ok_or(ProcessCampaignError::NoResolvedCollateral(
+                    target.brand.clone(),
+                    target.collateral_address,
+                    campaign.chain_id,
+                ))?;
 
             (
                 ProcessedCampaignTarget {
@@ -607,10 +548,10 @@ pub fn process_campaign(
                     chain_id: campaign.chain_id,
                     payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
                         brand: target.brand,
-                        stability_pools: resolved_stability_pools,
+                        collateral: target.collateral_address.into(),
                     },
                 },
-                usd_tvl,
+                resolved_collateral.stability_pool_debt,
             )
         }
     };
@@ -725,38 +666,4 @@ pub fn process_campaign(
         distributables,
         apr,
     })
-}
-
-#[derive(Error, Debug)]
-pub enum PreProcessLiquityV2TargetError {
-    #[error("Could not resolve collateral for Liquity v2 brand {0}")]
-    NoResolvedCollaterals(String),
-    #[error("Could not resolve collateral {0} for Liquity v2 brand {0}")]
-    NoResolvedCollateral(Address, String),
-}
-
-fn preprocess_liquity_v2_target(
-    resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
-    target: &LiquityV2Target,
-) -> Result<HashMap<Address, LiquityV2Collateral>, PreProcessLiquityV2TargetError> {
-    let resolved_collaterals = resolved_liquity_v2_collaterals.get(&target.brand).ok_or(
-        PreProcessLiquityV2TargetError::NoResolvedCollaterals(target.brand.clone()),
-    )?;
-
-    if target.collaterals.is_empty() {
-        Ok(resolved_collaterals.clone())
-    } else {
-        let mut out = HashMap::new();
-        for address in target.collaterals.iter() {
-            if let Some(collateral) = resolved_collaterals.get(address).cloned() {
-                out.insert(*address, collateral);
-            } else {
-                Err(PreProcessLiquityV2TargetError::NoResolvedCollateral(
-                    *address,
-                    target.brand.clone(),
-                ))?;
-            }
-        }
-        Ok(out)
-    }
 }

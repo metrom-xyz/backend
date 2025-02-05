@@ -1,4 +1,5 @@
-use std::{collections::HashSet, sync::Arc};
+use core::str;
+use std::{collections::HashSet, str::Utf8Error, sync::Arc};
 
 use alloy::{
     primitives::{Address, Bytes, B256},
@@ -9,7 +10,6 @@ use metrom_resolver_client::{ResolveError, ResolverClient};
 use thiserror::Error;
 
 use crate::{
-    constants::MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH,
     db::indexing::{
         IndexedAmmPool, IndexedCampaign, IndexedLiquityV2Target, IndexedTarget, IndexingBundle,
     },
@@ -27,12 +27,8 @@ alloy::sol! {
     }
 
     struct LiquityV2Data {
-        string brand;
-    }
-
-    struct LiquityV2DataWithFilter {
-        string brand;
-        address[] collaterals;
+        bytes32 brand;
+        address collateral;
     }
 }
 
@@ -88,21 +84,15 @@ pub async fn validate(
             })
         }
         CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
-            resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
+            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).await,
             indexed_campaign,
-            "Could not resolve Liquity v2 target for debt campaign with id {}, marking the campaign as invalid: {:?}",
-            indexed_campaign.id
-        )),
-        CampaignKind::LiquityV2Collateral => IndexedTarget::LiquityV2Collateral(unwrap_or_mark_as_invalid!(
-            resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
-            indexed_campaign,
-            "Could not resolve Liquity v2 target for collateral campaign with id {}, marking the campaign as invalid: {:?}",
+            "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
         CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
-            resolve_liquity_v2_campaign_target(chain_id, resolver, &indexed_campaign).await,
+            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).await,
             indexed_campaign,
-            "Could not resolve Liquity v2 target for stability pool campaign with id {}, marking the campaign as invalid: {:?}",
+            "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
     };
@@ -187,102 +177,52 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
 }
 
 #[derive(Error, Debug)]
-pub enum ResolveLiquityV2CampaignTargetError {
-    #[error("Could not decode data for campaign with id {0}")]
-    DecodeData(Bytes, #[source] alloy::sol_types::Error),
-    #[error("Too many collaterals provided in filter: {0}")]
-    TooManyCollaterals(usize),
-    #[error("Could not resolve collaterals {0:?} in chain for campaign with")]
-    ResolveCollaterals(HashSet<Address>, #[source] ResolveError),
-    #[error("Could not find resolved collateral {0} in chain {1}")]
-    MissingResolvedCollateral(Address, i32),
+pub enum ValidateLiquityV2CampaignTargetError {
+    #[error("Could not decode data for campaign with id {0}: {1}")]
+    DecodeData(B256, Bytes, #[source] alloy::sol_types::Error),
+    #[error("Could not decode brand for campaign with id {0}")]
+    DecodeBrand(B256, #[source] Utf8Error),
+    #[error("Zero address collateral provided for campaign with id {0}")]
+    ZeroAddressCollateral(B256),
+    #[error("Could not resolve collateral {0}")]
+    ResolveCollateral(Address, #[source] ResolveError),
 }
 
-async fn resolve_liquity_v2_campaign_target(
+async fn validate_liquity_v2_campaign(
     chain_id: i32,
     resolver: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
-) -> Result<IndexedLiquityV2Target, ResolveLiquityV2CampaignTargetError> {
-    let (brand, collaterals): (String, HashSet<Address>) = if let Ok(data) =
-        LiquityV2Data::abi_decode_params(&indexed_campaign.data, true)
-    {
-        (data.brand, HashSet::new())
-    } else {
-        let data = LiquityV2DataWithFilter::abi_decode_params(&indexed_campaign.data, true)
-            .map_err(|err| {
-                ResolveLiquityV2CampaignTargetError::DecodeData(indexed_campaign.data.clone(), err)
-            })?;
-        (
-            data.brand,
-            data.collaterals
-                .into_iter()
-                .filter(|collateral| *collateral != Address::ZERO)
-                .collect(),
+) -> Result<IndexedLiquityV2Target, ValidateLiquityV2CampaignTargetError> {
+    let data = LiquityV2Data::abi_decode_params(&indexed_campaign.data, true).map_err(|err| {
+        ValidateLiquityV2CampaignTargetError::DecodeData(
+            indexed_campaign.id,
+            indexed_campaign.data.clone(),
+            err,
         )
-    };
+    })?;
 
-    let collaterals_len = collaterals.len();
-    if collaterals_len > MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH {
-        Err(ResolveLiquityV2CampaignTargetError::TooManyCollaterals(
-            collaterals_len,
-        ))?;
+    let brand: String = str::from_utf8(&data.brand.0)
+        .map_err(|err| ValidateLiquityV2CampaignTargetError::DecodeBrand(indexed_campaign.id, err))?
+        .into();
+
+    if data.collateral == Address::ZERO {
+        return Err(ValidateLiquityV2CampaignTargetError::ZeroAddressCollateral(
+            indexed_campaign.id,
+        ));
     }
 
-    let resolved = resolver
-        .resolve_liquity_v2_collaterals_in_chain_for_brand(
-            chain_id,
-            brand.clone(),
-            collaterals.clone(),
-        )
+    let mut collaterals = HashSet::new();
+    collaterals.insert(data.collateral);
+
+    resolver
+        .resolve_liquity_v2_collaterals_in_chain_for_brand(chain_id, brand.clone(), collaterals)
         .await
         .map_err(|err| {
-            ResolveLiquityV2CampaignTargetError::ResolveCollaterals(collaterals.clone(), err)
+            ValidateLiquityV2CampaignTargetError::ResolveCollateral(data.collateral, err)
         })?;
 
-    for address in collaterals.iter() {
-        if !resolved.contains_key(address) {
-            Err(
-                ResolveLiquityV2CampaignTargetError::MissingResolvedCollateral(*address, chain_id),
-            )?;
-        }
-    }
-
-    Ok(IndexedLiquityV2Target { brand, collaterals })
-}
-
-#[cfg(test)]
-mod test {
-    use super::*;
-
-    #[test]
-    fn test_liquity_v2_abi_decode() {
-        let data = "0x0000000000000000000000001000000000000000000000000000000000000020"
-            .parse::<Bytes>()
-            .unwrap();
-        let decoded = AmmPoolLiquidityData::abi_decode_params(&data, true).unwrap();
-        assert_eq!(
-            decoded.pool_address,
-            "1000000000000000000000000000000000000020"
-                .parse::<Address>()
-                .unwrap()
-        );
-
-        let data = "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000076c69717569747900000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
-        let decoded = LiquityV2Data::abi_decode_params(&data, true).unwrap();
-        assert_eq!(decoded.brand, "liquity");
-
-        let data = "0x0000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000076c697175697479000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
-        let decoded = LiquityV2DataWithFilter::abi_decode_params(&data, true).unwrap();
-        assert_eq!(decoded.brand, "liquity");
-        assert!(decoded.collaterals.is_empty());
-
-        let data = "0x0000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000076c6971756974790000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
-        let decoded = LiquityV2DataWithFilter::abi_decode_params(&data, true).unwrap();
-        assert_eq!(decoded.brand, "liquity");
-        assert_eq!(decoded.collaterals, vec![Address::ZERO]);
-
-        let data = "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000076c69717569747900000000000000000000000000000000000000000000000000".parse::<Bytes>().unwrap();
-        let decoded = LiquityV2Data::abi_decode_params(&data, true).unwrap();
-        assert_eq!(decoded.brand, "liquity");
-    }
+    Ok(IndexedLiquityV2Target {
+        brand,
+        collateral_address: data.collateral,
+    })
 }

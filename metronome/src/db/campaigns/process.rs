@@ -2,6 +2,7 @@ use std::collections::{hash_map::Entry, HashMap};
 
 use alloy::primitives::{Address, FixedBytes, B256, I256, U256};
 use chrono::NaiveDateTime;
+use deadpool_postgres::Transaction;
 use metrom_commons::types::{campaign_kind::CampaignKind, liquity_v2::LiquityV2Target};
 use thiserror::Error;
 use tokio_postgres::{types::Type, Row};
@@ -14,7 +15,7 @@ use crate::{
             Distributions, KpiMeasurement, ProcessableAmmPool, ProcessableCampaign,
             ProcessableDistributables, ProcessableTarget, Reward,
         },
-        positions::UpdatedPositions,
+        positions::{AmmPoolLiquidityPosition, LiquityV2DebtPosition, UpdatedPositions},
     },
 };
 
@@ -39,13 +40,6 @@ struct UpdateLiquityV2DebtPositionsParams<'a> {
     pub debts: Vec<U256>,
 }
 
-struct UpdateLiquityV2CollateralPositionsParams<'a> {
-    pub ids: Vec<&'a [u8]>,
-    pub owners: Vec<FixedBytes<20>>,
-    pub token_addresses: Vec<FixedBytes<20>>,
-    pub depositeds: Vec<U256>,
-}
-
 #[derive(Error, Debug)]
 pub enum GetProcessableCampaignsError {
     #[error("Could not get database connection")]
@@ -60,6 +54,8 @@ pub enum GetProcessableCampaignsError {
     NoGoal(B256),
     #[error("Row with no reward returned for rewards campaign with id {0}")]
     NoReward(B256),
+    #[error("Unexpected row with reward returned for points campaign with id {0}")]
+    UnexpectedReward(B256),
 }
 
 #[derive(Error, Debug)]
@@ -108,8 +104,8 @@ impl Db {
                     p.dex,
                     p.address AS pool_address,
                     p.tick,
-                    l.brand AS liquity_v2_targeted_brand,
-                    l.collaterals AS liquity_v2_targeted_collaterals,
+                    l.brand AS lv2t_brand,
+                    l.collateral_address AS lv2t_collateral_address,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -186,12 +182,6 @@ impl Db {
                             decode_liquity_v2_target(&row)
                                 .map_err(GetProcessableCampaignsError::Extract)?,
                         ),
-                        CampaignKind::LiquityV2Collateral => {
-                            ProcessableTarget::LiquityV2Collateral(
-                                decode_liquity_v2_target(&row)
-                                    .map_err(GetProcessableCampaignsError::Extract)?,
-                            )
-                        }
                         CampaignKind::LiquityV2StabilityPool => {
                             ProcessableTarget::LiquityV2StabilityPool(
                                 decode_liquity_v2_target(&row)
@@ -240,7 +230,7 @@ impl Db {
                     match entry.into_mut().distributables {
                         ProcessableDistributables::Rewards(ref mut rewards) => rewards.push(reward),
                         ProcessableDistributables::Points(_) => {
-                            return Err(GetProcessableCampaignsError::NoReward(id))
+                            return Err(GetProcessableCampaignsError::UnexpectedReward(id))
                         }
                     };
                 }
@@ -332,225 +322,27 @@ impl Db {
             }
         }
 
-        // TODO: split this into separate functions to tidy up
         match updated_positions {
-            UpdatedPositions::AmmPoolLiquidity(updated_positions) => {
-                for updates in updated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
-                    let params = updates.iter().fold(
-                        UpdateAmmPoolLiquidityPositionsParams {
-                            ids: vec![],
-                            owners: vec![],
-                            directs: vec![],
-                            lower_ticks: vec![],
-                            upper_ticks: vec![],
-                            liquidities: vec![],
-                        },
-                        |mut acc, update| {
-                            acc.ids.push(&update.id);
-                            acc.owners.push(update.owner.0);
-                            acc.directs.push(update.direct);
-                            acc.lower_ticks.push(update.lower_tick);
-                            acc.upper_ticks.push(update.upper_tick);
-                            acc.liquidities.push(update.liquidity);
-
-                            acc
-                        },
-                    );
-
-                    transaction
-                        .execute(
-                            "INSERT INTO amm_pool_liquidity_positions(
-                                chain_id,
-                                campaign_id,
-                                id,
-                                owner,
-                                direct,
-                                lower_tick,
-                                upper_tick,
-                                liquidity
-                            )
-                            SELECT 
-                                $1,
-                                $2,
-                                id,
-                                owner,
-                                direct,
-                                lower_tick,
-                                upper_tick,
-                                liquidity
-                            FROM UNNEST (
-                                $3::BYTEA[],
-                                $4::BYTEA[],
-                                $5::BOOLEAN[],
-                                $6::NUMERIC[],
-                                $7::NUMERIC[],
-                                $8::NUMERIC[]
-                            ) AS t(
-                                id,
-                                owner,
-                                direct,
-                                lower_tick,
-                                upper_tick,
-                                liquidity
-                            )
-                            ON CONFLICT (
-                                chain_id,
-                                campaign_id,
-                                id
-                            )
-                            DO UPDATE
-                            SET
-                                liquidity = EXCLUDED.liquidity,
-                                owner = EXCLUDED.owner
-                            ",
-                            &[
-                                &chain_id,
-                                &updated_campaign.id,
-                                &params.ids,
-                                &params.owners,
-                                &params.directs,
-                                &params.lower_ticks,
-                                &params.upper_ticks,
-                                &params.liquidities,
-                            ],
-                        )
-                        .await
-                        .map_err(SaveProcessedCampaignsError::UpdateAmmPoolLiquidityPositions)?;
-                }
+            UpdatedPositions::AmmPoolLiquidity(positions) => {
+                update_amm_pool_liquidity_positions(
+                    &transaction,
+                    chain_id,
+                    updated_campaign.id,
+                    positions,
+                )
+                .await
+                .map_err(SaveProcessedCampaignsError::UpdateAmmPoolLiquidityPositions)?;
             }
-            UpdatedPositions::LiquityV2Debt(updated_positions)
-            | UpdatedPositions::LiquityV2StabilityPool(updated_positions) => {
-                for updates in updated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
-                    let params = updates.iter().fold(
-                        UpdateLiquityV2DebtPositionsParams {
-                            ids: vec![],
-                            owners: vec![],
-                            debts: vec![],
-                        },
-                        |mut acc, update| {
-                            acc.ids.push(&update.id);
-                            acc.owners.push(update.owner.0);
-                            acc.debts.push(update.debt);
-
-                            acc
-                        },
-                    );
-
-                    transaction
-                        .execute(
-                            "INSERT INTO liquity_v2_debt_positions(
-                                chain_id,
-                                campaign_id,
-                                id,
-                                owner,
-                                debt
-                            )
-                            SELECT 
-                                $1,
-                                $2,
-                                id,
-                                owner,
-                                debt
-                            FROM UNNEST (
-                                $3::BYTEA[],
-                                $4::BYTEA[],
-                                $5::NUMERIC[]
-                            ) AS t(
-                                id,
-                                owner,
-                                debt
-                            )
-                            ON CONFLICT (
-                                chain_id,
-                                campaign_id,
-                                id
-                            )
-                            DO UPDATE
-                            SET
-                                owner = EXCLUDED.owner,
-                                debt = EXCLUDED.debt
-                            ",
-                            &[
-                                &chain_id,
-                                &updated_campaign.id,
-                                &params.ids,
-                                &params.owners,
-                                &params.debts,
-                            ],
-                        )
-                        .await
-                        .map_err(SaveProcessedCampaignsError::UpdateLiquityV2DebtPositions)?;
-                }
-            }
-            UpdatedPositions::LiquityV2Collateral(updated_positions) => {
-                for updates in updated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
-                    let params = updates.iter().fold(
-                        UpdateLiquityV2CollateralPositionsParams {
-                            ids: vec![],
-                            owners: vec![],
-                            token_addresses: vec![],
-                            depositeds: vec![],
-                        },
-                        |mut acc, update| {
-                            acc.ids.push(&update.id);
-                            acc.owners.push(update.owner.0);
-                            acc.token_addresses.push(update.token_address.0);
-                            acc.depositeds.push(update.deposited);
-
-                            acc
-                        },
-                    );
-
-                    transaction
-                        .execute(
-                            "INSERT INTO liquity_v2_collateral_positions(
-                                chain_id,
-                                campaign_id,
-                                id,
-                                owner,
-                                token_address,
-                                deposited
-                            )
-                            SELECT 
-                                $1,
-                                $2,
-                                id,
-                                owner,
-                                token_address,
-                                deposited
-                            FROM UNNEST (
-                                $3::BYTEA[],
-                                $4::BYTEA[],
-                                $5::BYTEA[],
-                                $6::NUMERIC[]
-                            ) AS t(
-                                id,
-                                owner,
-                                token_address,
-                                deposited
-                            )
-                            ON CONFLICT (
-                                chain_id,
-                                campaign_id,
-                                id,
-                                token_address
-                            )
-                            DO UPDATE
-                            SET
-                                owner = EXCLUDED.owner,
-                                deposited = EXCLUDED.deposited",
-                            &[
-                                &chain_id,
-                                &updated_campaign.id,
-                                &params.ids,
-                                &params.owners,
-                                &params.token_addresses,
-                                &params.depositeds,
-                            ],
-                        )
-                        .await
-                        .map_err(SaveProcessedCampaignsError::UpdateLiquityV2CollateralPositions)?;
-                }
+            UpdatedPositions::LiquityV2Debt(positions)
+            | UpdatedPositions::LiquityV2StabilityPool(positions) => {
+                update_liquity_v2_debt_positions(
+                    &transaction,
+                    chain_id,
+                    updated_campaign.id,
+                    positions,
+                )
+                .await
+                .map_err(SaveProcessedCampaignsError::UpdateLiquityV2DebtPositions)?;
             }
         }
 
@@ -566,9 +358,7 @@ impl Db {
                     .await
                     .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
             }
-            ProcessableTarget::LiquityV2Debt(_)
-            | ProcessableTarget::LiquityV2Collateral(_)
-            | ProcessableTarget::LiquityV2StabilityPool(_) => {}
+            ProcessableTarget::LiquityV2Debt(_) | ProcessableTarget::LiquityV2StabilityPool(_) => {}
         }
 
         transaction
@@ -597,11 +387,170 @@ impl Db {
     }
 }
 
-fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres::error::Error> {
-    let collaterals: Vec<FixedBytes<20>> = row.try_get("liquity_v2_targeted_collaterals")?;
+async fn update_amm_pool_liquidity_positions(
+    transaction: &Transaction<'_>,
+    chain_id: i32,
+    campaign_id: B256,
+    positions: Vec<AmmPoolLiquidityPosition>,
+) -> Result<(), tokio_postgres::error::Error> {
+    for updates in positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+        let params = updates.iter().fold(
+            UpdateAmmPoolLiquidityPositionsParams {
+                ids: vec![],
+                owners: vec![],
+                directs: vec![],
+                lower_ticks: vec![],
+                upper_ticks: vec![],
+                liquidities: vec![],
+            },
+            |mut acc, update| {
+                acc.ids.push(&update.id);
+                acc.owners.push(update.owner.0);
+                acc.directs.push(update.direct);
+                acc.lower_ticks.push(update.lower_tick);
+                acc.upper_ticks.push(update.upper_tick);
+                acc.liquidities.push(update.liquidity);
 
+                acc
+            },
+        );
+
+        transaction
+            .execute(
+                "INSERT INTO amm_pool_liquidity_positions(
+                    chain_id,
+                    campaign_id,
+                    id,
+                    owner,
+                    direct,
+                    lower_tick,
+                    upper_tick,
+                    liquidity
+                )
+                SELECT 
+                    $1,
+                    $2,
+                    id,
+                    owner,
+                    direct,
+                    lower_tick,
+                    upper_tick,
+                    liquidity
+                FROM UNNEST (
+                    $3::BYTEA[],
+                    $4::BYTEA[],
+                    $5::BOOLEAN[],
+                    $6::NUMERIC[],
+                    $7::NUMERIC[],
+                    $8::NUMERIC[]
+                ) AS t(
+                    id,
+                    owner,
+                    direct,
+                    lower_tick,
+                    upper_tick,
+                    liquidity
+                )
+                ON CONFLICT (
+                    chain_id,
+                    campaign_id,
+                    id
+                )
+                DO UPDATE
+                SET
+                    liquidity = EXCLUDED.liquidity,
+                    owner = EXCLUDED.owner
+                ",
+                &[
+                    &chain_id,
+                    &campaign_id,
+                    &params.ids,
+                    &params.owners,
+                    &params.directs,
+                    &params.lower_ticks,
+                    &params.upper_ticks,
+                    &params.liquidities,
+                ],
+            )
+            .await?;
+    }
+
+    Ok(())
+}
+
+async fn update_liquity_v2_debt_positions(
+    transaction: &Transaction<'_>,
+    chain_id: i32,
+    campaign_id: B256,
+    positions: Vec<LiquityV2DebtPosition>,
+) -> Result<(), tokio_postgres::error::Error> {
+    for updates in positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+        let params = updates.iter().fold(
+            UpdateLiquityV2DebtPositionsParams {
+                ids: vec![],
+                owners: vec![],
+                debts: vec![],
+            },
+            |mut acc, update| {
+                acc.ids.push(&update.id);
+                acc.owners.push(update.owner.0);
+                acc.debts.push(update.debt);
+
+                acc
+            },
+        );
+
+        transaction
+            .execute(
+                "INSERT INTO liquity_v2_debt_positions(
+                    chain_id,
+                    campaign_id,
+                    id,
+                    owner,
+                    debt
+                )
+                SELECT 
+                    $1,
+                    $2,
+                    id,
+                    owner,
+                    debt
+                FROM UNNEST (
+                    $3::BYTEA[],
+                    $4::BYTEA[],
+                    $5::NUMERIC[]
+                ) AS t(
+                    id,
+                    owner,
+                    debt
+                )
+                ON CONFLICT (
+                    chain_id,
+                    campaign_id,
+                    id
+                )
+                DO UPDATE
+                SET
+                    owner = EXCLUDED.owner,
+                    debt = EXCLUDED.debt
+                ",
+                &[
+                    &chain_id,
+                    &campaign_id,
+                    &params.ids,
+                    &params.owners,
+                    &params.debts,
+                ],
+            )
+            .await?;
+    }
+
+    Ok(())
+}
+
+fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres::error::Error> {
     Ok(LiquityV2Target {
-        brand: row.try_get("liquity_v2_targeted_brand")?,
-        collaterals: collaterals.into_iter().map(Address).collect(),
+        brand: row.try_get("lv2t_brand")?,
+        collateral_address: Address(row.try_get("lv2t_collateral_address")?),
     })
 }

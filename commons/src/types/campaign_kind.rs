@@ -7,8 +7,7 @@ use utoipa::ToSchema;
 pub enum CampaignKind {
     AmmPoolLiquidity = 1,
     LiquityV2Debt = 2,
-    LiquityV2Collateral = 3,
-    LiquityV2StabilityPool = 4,
+    LiquityV2StabilityPool = 3,
 }
 
 impl<'a> FromSql<'a> for CampaignKind {

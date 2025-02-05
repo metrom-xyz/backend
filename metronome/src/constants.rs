@@ -13,8 +13,6 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
 pub const MAX_WHITELIST_LENGTH: usize = 20;
 pub const MAX_BLACKLIST_LENGTH: usize = 20;
 
-pub const MAX_LIQUITY_V2_COLLATERALS_FILTER_LENGTH: usize = 10;
-
 // microservice related (timeouts, rps etc)
 
 pub const DATA_MANAGER_TIMEOUT: Duration = Duration::from_secs(10);
