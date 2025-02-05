@@ -681,24 +681,15 @@ dependencies = [
  "cynic-codegen",
  "deadpool-postgres",
  "futures",
- "governor",
  "metrom-commons",
  "metrom-resolver-client",
- "native-tls",
- "num-traits",
- "postgres-native-tls",
  "reqwest",
- "reqwest-middleware",
- "reqwest-retry",
- "rustc-hex",
  "serde",
  "serde_json",
  "thiserror 2.0.11",
  "tokio",
  "tokio-postgres",
  "tracing",
- "tracing-futures",
- "tracing-subscriber",
  "utoipa",
  "utoipa-swagger-ui",
  "warp",
@@ -3412,7 +3403,6 @@ dependencies = [
  "aws-sdk-s3",
  "aws-smithy-types",
  "chrono",
- "cron",
  "cynic",
  "cynic-codegen",
  "deadpool-postgres",
@@ -3422,11 +3412,8 @@ dependencies = [
  "metrom-resolver-client",
  "mockall",
  "mockall_double",
- "native-tls",
- "postgres-native-tls",
  "reqwest",
  "reqwest-middleware",
- "reqwest-retry",
  "ruint",
  "serde",
  "serde_json",
@@ -3434,8 +3421,6 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tracing",
- "tracing-futures",
- "tracing-subscriber",
  "url",
  "wiremock",
 ]
@@ -4450,8 +4435,6 @@ dependencies = [
  "metrom-commons",
  "metrom-resolver-commons",
  "moka",
- "native-tls",
- "postgres-native-tls",
  "reqwest",
  "reqwest-middleware",
  "serde",
@@ -5748,16 +5731,6 @@ checksum = "e672c95779cf947c5311f83787af4fa8fffd12fb27e4993211a84bdfd9610f9c"
 dependencies = [
  "once_cell",
  "valuable",
-]
-
-[[package]]
-name = "tracing-futures"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d095ae15e245a057c8e8451bab9b3ee1e1f68e9ba2b4fbc18d0ac5237835f2"
-dependencies = [
- "pin-project",
- "tracing",
 ]
 
 [[package]]

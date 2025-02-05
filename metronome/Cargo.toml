@@ -20,18 +20,14 @@ aws-credential-types = { version = "1.2.1", features = [
 aws-sdk-s3 = { version = "1.71.0", features = ["behavior-version-latest"] }
 aws-smithy-types = "1.2.12"
 chrono = "0.4.39"
-cron = "0.15.0"
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
 governor = "0.8.0"
 metrom-commons = { path = "../commons" }
 metrom-resolver-client = { path = "../resolver/client" }
-native-tls = "0.2.13"
-postgres-native-tls = "0.5.0"
 reqwest = { version = "0.12.12", features = ["json"] }
 reqwest-middleware = { version = "0.4.0", features = ["json"] }
-reqwest-retry = "0.7.0"
 ruint = "1.12.4"
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.138"
@@ -39,12 +35,6 @@ thiserror = "2.0.11"
 tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
 tokio-postgres = { version = "0.7.12", features = ["with-chrono-0_4"] }
 tracing = "0.1.41"
-tracing-futures = { version = "0.2.5" }
-tracing-subscriber = { version = "0.3.19", features = [
-    "fmt",
-    "env-filter",
-    "json",
-] }
 url = "2.5.4"
 
 [build-dependencies]

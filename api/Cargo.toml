@@ -10,28 +10,15 @@ chrono = { version = "0.4.39", features = ["serde"] }
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
-governor = "0.8.0"
 metrom-commons = { path = "../commons" }
 metrom-resolver-client = { path = "../resolver/client" }
-native-tls = "0.2.13"
-num-traits = "0.2.19"
-postgres-native-tls = "0.5.0"
 reqwest = { version = "0.12.12", features = ["json"] }
-reqwest-middleware = { version = "0.4.0", features = ["json"] }
-reqwest-retry = "0.7.0"
-rustc-hex = "2.1.0"
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.138"
 thiserror = "2.0.11"
 tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
 tokio-postgres = { version = "0.7.12", features = ["with-chrono-0_4"] }
 tracing = "0.1.41"
-tracing-futures = { version = "0.2.5" }
-tracing-subscriber = { version = "0.3.19", features = [
-    "fmt",
-    "env-filter",
-    "json",
-] }
 utoipa = "5.3.1"
 utoipa-swagger-ui = "9.0.0"
 warp = "0.3.7"
