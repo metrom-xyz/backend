@@ -184,8 +184,8 @@ pub enum ValidateLiquityV2CampaignTargetError {
     DecodeBrand(B256, #[source] Utf8Error),
     #[error("Zero address collateral provided for campaign with id {0}")]
     ZeroAddressCollateral(B256),
-    #[error("Could not resolve collateral {0}")]
-    ResolveCollateral(Address, #[source] ResolveError),
+    #[error("Could not resolve collateral {0} for Liquity v2 brand {1}")]
+    ResolveCollateral(Address, String, #[source] ResolveError),
 }
 
 async fn validate_liquity_v2_campaign(
@@ -218,7 +218,11 @@ async fn validate_liquity_v2_campaign(
         .resolve_liquity_v2_collaterals_in_chain_for_brand(chain_id, brand.clone(), collaterals)
         .await
         .map_err(|err| {
-            ValidateLiquityV2CampaignTargetError::ResolveCollateral(data.collateral, err)
+            ValidateLiquityV2CampaignTargetError::ResolveCollateral(
+                data.collateral,
+                brand.clone(),
+                err,
+            )
         })?;
 
     Ok(IndexedLiquityV2Target {
