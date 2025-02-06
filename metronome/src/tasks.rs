@@ -216,7 +216,7 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
             params.config.rates_updater.update_schedule,
             UpdateTokenRatesParams {
                 chain_id: params.chain_id,
-                multicall_contract: multicall_contract,
+                multicall_contract,
                 metrom_contract: metrom_contract.clone(),
                 tx_manager: tx_manager.clone(),
                 reward_tokens: Arc::new(params.config.rates_updater.rewards),
@@ -239,7 +239,7 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
         }).expect("Could not start campaigns update task")
     );
 
-    while let Some(res) = tasks.next().await {
+    if let Some(res) = tasks.next().await {
         return Err(match res {
             Ok(res) => match res {
                 Ok(_) => StartTasksError::Stopped,
