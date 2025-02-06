@@ -65,12 +65,8 @@ pub struct RatesUpdaterConfig {
 }
 
 #[derive(Deserialize)]
-pub struct Config {
-    pub db: DbConfig,
-    pub data_manager: DataManagerConfig,
-    pub s3: S3Config,
-    pub resolver_endpoint: String,
-    pub chain_id: i32,
+pub struct ChainConfig {
+    pub name: String,
     pub measurements_schedule: String,
     pub update_schedule: String,
     pub snapshot_schedule: String,
@@ -82,4 +78,13 @@ pub struct Config {
     pub dexes: HashMap<String, Vec<AmmConfig>>,
     pub liquity_v2s: HashMap<String, String>,
     pub rates_updater: RatesUpdaterConfig,
+}
+
+#[derive(Deserialize)]
+pub struct Config {
+    pub db: DbConfig,
+    pub data_manager: DataManagerConfig,
+    pub s3: S3Config,
+    pub resolver_endpoint: String,
+    pub chains: HashMap<i32, ChainConfig>,
 }
