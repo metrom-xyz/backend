@@ -203,6 +203,7 @@ async fn validate_liquity_v2_campaign(
 
     let brand: String = str::from_utf8(&data.brand.0)
         .map_err(|err| ValidateLiquityV2CampaignTargetError::DecodeBrand(indexed_campaign.id, err))?
+        .trim_end_matches('\0')
         .into();
 
     if data.collateral == Address::ZERO {
