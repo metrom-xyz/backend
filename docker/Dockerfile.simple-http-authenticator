@@ -4,7 +4,7 @@ FROM rust:latest AS builder
 
 WORKDIR /metrom
 COPY . .
-WORKDIR /metrom/sha
+WORKDIR /metrom/simple-http-authenticator
 
 RUN cargo fetch
 RUN cargo build -p simple-http-authenticator --release --offline
@@ -16,7 +16,7 @@ RUN apt-get install -y openssl
 RUN apt-get install -y ca-certificates
 RUN update-ca-certificates
 
-COPY --from=builder /metrom/target/release/sha /sha
+COPY --from=builder /metrom/target/release/simple-http-authenticator /simple-http-authenticator
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH
@@ -28,4 +28,4 @@ RUN groupadd -r metrom-sha-runners
 RUN useradd -r -g metrom-sha-runners metrom-sha-runner
 USER metrom-sha-runner
 
-CMD ["/sha"]
+CMD ["/simple-http-authenticator"]
