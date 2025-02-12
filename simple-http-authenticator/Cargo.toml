@@ -1,0 +1,12 @@
+[package]
+name = "simple-http-authenticator"
+version = "1.0.0"
+edition = "2021"
+rust-version.workspace = true
+
+[dependencies]
+metrom-commons = { path = "../commons" }
+serde = { version = "1.0.217", features = ["derive"] }
+tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1.41"
+warp = "0.3.7"

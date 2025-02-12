@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["api", "commons", "metronome", "resolver/server", "resolver/client"]
+members = [
+    "api",
+    "simple-http-authenticator",
+    "commons",
+    "metronome",
+    "resolver/server",
+    "resolver/client",
+]
 
 [workspace.package]
 rust-version = "1.84.0"
