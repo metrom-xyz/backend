@@ -1,7 +1,5 @@
 use std::net::IpAddr;
 
-use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
-
 use serde::Deserialize;
 use warp::{
     http::{HeaderMap, StatusCode},
@@ -25,20 +23,10 @@ async fn main() {
     let token = config.token;
 
     warp::serve(
-        warp::get()
-            .and(warp::path!("auth"))
-            .and(warp::any().map(move || token.clone()))
+        warp::any()
+            .map(move || token.clone())
             .and(warp::header::headers_cloned())
-            .and_then(authorize)
-            .with(trace_route_success("/v1/amm-pools/{chainId}/{dex}"))
-            .recover(handle_rejection)
-            .with(
-                warp::cors()
-                    .allow_any_origin()
-                    .allow_method(warp::http::Method::GET)
-                    .allow_header("Content-Type")
-                    .max_age(600),
-            ),
+            .and_then(authorize),
     )
     .run((config.host, config.port))
     .await;
