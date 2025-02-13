@@ -44,10 +44,10 @@ async fn authorize(
             Ok(value) => value.into(),
             Err(err) => {
                 tracing::error!("Could not convert Authorization header to string: {err:?}");
-                return Ok(StatusCode::BAD_REQUEST);
+                return Ok(StatusCode::UNAUTHORIZED);
             }
         },
-        None => return Ok(StatusCode::BAD_REQUEST),
+        None => return Ok(StatusCode::UNAUTHORIZED),
     };
 
     if authorization != expected_authorization_header {
