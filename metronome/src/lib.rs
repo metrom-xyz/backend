@@ -95,7 +95,7 @@ pub async fn start() {
                 data_manager_client: data_manager_client.clone(),
                 config,
             })
-            .instrument(error_span!("chain", chain))
+            .instrument(error_span!("chain-tasks", chain))
         })
         .collect();
 

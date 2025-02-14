@@ -21,11 +21,11 @@ pub fn setup() -> Result<(), SetupTracingError> {
 
     let subscriber = FmtSubscriber::builder()
         .json()
-        .with_target(false)
+        .with_target(true)
         .with_span_list(true)
         .with_current_span(false)
         .with_env_filter(tracing_env_filter)
-        .with_ansi(true)
+        .with_ansi(false)
         .finish();
 
     tracing::subscriber::set_global_default(subscriber).map_err(SetupTracingError::GlobalSubscriber)
