@@ -171,7 +171,7 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
             let snapshot_campaigns_task = snapshot_campaigns_task.clone();
             async move {
                 update_campaigns(params).in_current_span().await;
-                if let Err(err) = snapshot_campaigns_task.lock().in_current_span().await.run_if_allowed().in_current_span().await {
+                if let Err(err) = snapshot_campaigns_task.lock().await.run_if_allowed().in_current_span().await {
                     tracing::error!(
                         "An error occurred while running the campaigns snapshotting task if allowed by the cron expression: {err:?}"
                     )
@@ -246,11 +246,12 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
                     )
                 }
             }
+            .in_current_span()
             .boxed()
         }).expect("Could not start campaigns update task").in_current_span()
     );
 
-    if let Some(res) = tasks.next().in_current_span().await {
+    if let Some(res) = tasks.next().await {
         return Err(match res {
             Ok(res) => match res {
                 Ok(_) => StartTasksError::Stopped,
