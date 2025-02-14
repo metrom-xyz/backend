@@ -199,7 +199,7 @@ pub struct StableSwapAmmSubgraphClient {
     pub dex: String,
     pub amm: Amm,
     pub supports_get_all_pools_with_tvl: bool,
-    fee_unit: Option<f64>,
+    fee_unit: Option<u32>,
     client: SubgraphClient,
 }
 
@@ -207,7 +207,7 @@ impl StableSwapAmmSubgraphClient {
     pub fn new(
         dex: String,
         amm: Amm,
-        fee_unit: Option<f64>,
+        fee_unit: Option<u32>,
         supports_get_all_pools_with_tvl: bool,
         endpoint: String,
     ) -> Result<Self, SubgraphClientError> {
@@ -235,6 +235,10 @@ impl AmmSubgraphClient for StableSwapAmmSubgraphClient {
         &self,
         addresses: Vec<Address>,
     ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
         let mut pools = HashMap::new();
         let mut last_id = Address::ZERO;
 
@@ -280,6 +284,10 @@ impl AmmSubgraphClient for StableSwapAmmSubgraphClient {
         base_token_addresses: Vec<Address>,
         quote_token_addresses: Vec<Address>,
     ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+        if base_token_addresses.is_empty() || quote_token_addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
         let mut priceable_pools = HashMap::new();
         let mut last_p0_id = Address::ZERO;
         let mut last_p1_id = Address::ZERO;
@@ -368,6 +376,10 @@ impl AmmSubgraphClient for StableSwapAmmSubgraphClient {
         &self,
         addresses: Vec<Address>,
     ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
         if !self.supports_get_all_pools_with_tvl {
             Err(StableSwapAmmSubgraphClientError::Unsupported)?;
         }
@@ -471,7 +483,7 @@ fn convert_priceable_amm_pool(
     pool: SubgraphPriceableAmmPool,
     dex: String,
     amm: Amm,
-    fee_unit: Option<f64>,
+    fee_unit: Option<u32>,
 ) -> Result<PriceableAmmPool, ConvertPriceableAmmPoolError> {
     let token2 = if let Some(token2) = pool.token2 {
         if let Some(token2_tvl) = pool.token2_tvl {

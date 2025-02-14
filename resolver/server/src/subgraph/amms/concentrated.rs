@@ -2,7 +2,11 @@ use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{ruint::FromUintError, Address, U256},
+    primitives::{aliases::U24, keccak256, ruint::FromUintError, Address, U256},
+    sol_types::{
+        sol_data::{Address as SolAddress, Uint as SolUint},
+        SolType,
+    },
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -14,10 +18,12 @@ use metrom_commons::{
 };
 use thiserror::Error;
 
+use crate::types::PoolAddressAlgorithm;
+
 use super::{
-    convert_subgraph_fee, convert_tvl, AmmSubgraphClient, ConcentratedPriceableAmmPool,
-    ConvertTvlError, PriceableAmmPool, TokenWithTvl, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE,
-    SUBGRAPH_TIMEOUT,
+    convert_subgraph_fee, convert_tvl, sorted_unique_addresses_combinations, AmmSubgraphClient,
+    ConcentratedPriceableAmmPool, ConvertTvlError, PriceableAmmPool, TokenWithTvl,
+    SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT,
 };
 
 #[derive(Error, Debug)]
@@ -56,7 +62,7 @@ struct SubgraphPriceableAmmPool {
 // priceable pools by addresses query structs
 
 #[derive(QueryVariables, Debug)]
-struct PriceableAmmPoolsByAddressQueryVariables {
+struct PriceableAmmPoolsByAddressesQueryVariables {
     page_size: Option<i32>,
     last_id: Option<SerdeAddress>,
     addresses: Option<Vec<SerdeAddress>>,
@@ -66,9 +72,9 @@ struct PriceableAmmPoolsByAddressQueryVariables {
 #[cynic(
     schema = "concentrated-liquidity-amm-subgraph",
     graphql_type = "Query",
-    variables = "PriceableAmmPoolsByAddressQueryVariables"
+    variables = "PriceableAmmPoolsByAddressesQueryVariables"
 )]
-struct PriceableAmmPoolsByAddressQuery {
+struct PriceableAmmPoolsByAddressesQuery {
     #[arguments(
         first: $page_size,
         where: { id_gt: $last_id, id_in: $addresses }
@@ -152,7 +158,8 @@ pub struct ConcentratedAmmSubgraphClient {
     pub dex: String,
     pub amm: Amm,
     pub supports_get_all_pools_with_tvl: bool,
-    fee_unit: Option<f64>,
+    pool_address_algorithm: Option<PoolAddressAlgorithm>,
+    fee_unit: Option<u32>,
     client: SubgraphClient,
 }
 
@@ -160,14 +167,16 @@ impl ConcentratedAmmSubgraphClient {
     pub fn new(
         dex: String,
         amm: Amm,
-        fee_unit: Option<f64>,
+        fee_unit: Option<u32>,
         supports_get_all_pools_with_tvl: bool,
+        pool_address_algorithm: Option<PoolAddressAlgorithm>,
         endpoint: String,
     ) -> Result<Self, SubgraphClientError> {
         Ok(Self {
             dex: dex.clone(),
             amm,
             supports_get_all_pools_with_tvl,
+            pool_address_algorithm,
             fee_unit,
             client: SubgraphClient::new(endpoint.clone(), SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
         })
@@ -188,6 +197,10 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         &self,
         addresses: Vec<Address>,
     ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
         let mut pools = HashMap::new();
         let mut last_id = Address::ZERO;
 
@@ -195,8 +208,8 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         loop {
             let subgraph_pools = self
                 .client
-                .query(PriceableAmmPoolsByAddressQuery::build(
-                    PriceableAmmPoolsByAddressQueryVariables {
+                .query(PriceableAmmPoolsByAddressesQuery::build(
+                    PriceableAmmPoolsByAddressesQueryVariables {
                         page_size: Some(SUBGRAPH_PAGE_SIZE),
                         last_id: Some(SerdeAddress(last_id)),
                         addresses: Some(addresses.clone()),
@@ -233,6 +246,63 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         base_token_addresses: Vec<Address>,
         quote_token_addresses: Vec<Address>,
     ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+        if base_token_addresses.is_empty() || quote_token_addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        if let Some(ref pool_address_algorithm) = self.pool_address_algorithm {
+            let address_combinations =
+                sorted_unique_addresses_combinations(base_token_addresses, quote_token_addresses);
+
+            let pool_addresses = match pool_address_algorithm {
+                PoolAddressAlgorithm::DeterministicFeeTiers {
+                    deployer,
+                    init_code_hash,
+                    fee_tiers,
+                } => {
+                    let mut pool_addresses = vec![];
+
+                    type Salt = (SolAddress, SolAddress, SolUint<24>);
+                    for (address0, address1) in address_combinations {
+                        for fee_tier in fee_tiers {
+                            let converted_fee_tier: U24 = (*fee_tier).try_into()?;
+                            let computed_address = deployer.create2(
+                                keccak256(Salt::abi_encode(&(
+                                    address0,
+                                    address1,
+                                    converted_fee_tier,
+                                ))),
+                                init_code_hash,
+                            );
+                            pool_addresses.push(computed_address);
+                        }
+                    }
+
+                    pool_addresses
+                }
+                PoolAddressAlgorithm::DynamicFee {
+                    deployer,
+                    init_code_hash,
+                } => {
+                    type Salt = (SolAddress, SolAddress);
+
+                    address_combinations
+                        .into_iter()
+                        .map(|(address0, address1)| {
+                            deployer.create2(
+                                keccak256(Salt::abi_encode(&(address0, address1))),
+                                init_code_hash,
+                            )
+                        })
+                        .collect()
+                }
+            };
+
+            return self
+                .fetch_priceable_pools_by_addresses(pool_addresses)
+                .await;
+        }
+
         let mut priceable_pools = HashMap::new();
         let mut last_token0_pools_id = Address::ZERO;
         let mut last_token1_pools_id = Address::ZERO;
@@ -293,6 +363,10 @@ impl AmmSubgraphClient for ConcentratedAmmSubgraphClient {
         &self,
         addresses: Vec<Address>,
     ) -> Result<HashMap<Address, PriceableAmmPool>, Box<dyn std::error::Error + Sync + Send>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
         if !self.supports_get_all_pools_with_tvl {
             Err(ConcentratedAmmSubgraphClientError::Unsupported)?;
         }
@@ -389,7 +463,7 @@ fn convert_priceable_amm_pool(
     pool: SubgraphPriceableAmmPool,
     dex: String,
     amm: Amm,
-    fee_unit: Option<f64>,
+    fee_unit: Option<u32>,
 ) -> Result<PriceableAmmPool, ConvertPriceableAmmPoolError> {
     Ok(PriceableAmmPool::Concentrated(
         ConcentratedPriceableAmmPool {
