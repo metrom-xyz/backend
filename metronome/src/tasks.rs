@@ -22,6 +22,7 @@ use std::sync::Arc;
 use thiserror::Error;
 use token_rates::{update_token_rates, UpdateTokenRatesParams};
 use tokio::{sync::Mutex, task::JoinError};
+use tracing::Instrument;
 
 use crate::{
     get_amms_registry, get_liquity_v2s_registry, subgraph::BlocksSubgraphClient,
@@ -124,7 +125,8 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
         tx_manager
             .clone()
             .start_background_checker(params.config.transactions_manager.refresh_schedule)
-            .expect("Could not start tx manager background checker"),
+            .expect("Could not start tx manager background checker")
+            .in_current_span(),
     );
 
     let snapshot_campaigns_task = CronScheduler::new(
@@ -175,6 +177,7 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
                     )
                 }
             }
+            .in_current_span()
             .boxed()
         }
     )
@@ -205,10 +208,12 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
                         )
                     }
                 }
+                .in_current_span()
                 .boxed()
             },
         )
-        .expect("Could not start campaigns related tasks"),
+        .expect("Could not start campaigns related tasks")
+        .in_current_span(),
     );
 
     tasks.push(
@@ -235,8 +240,9 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
                     )
                 }
             }
+            .in_current_span()
             .boxed()
-        }).expect("Could not start campaigns update task")
+        }).expect("Could not start campaigns update task").in_current_span()
     );
 
     if let Some(res) = tasks.next().await {

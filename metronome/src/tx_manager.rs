@@ -21,6 +21,7 @@ use metrom_commons::{
 };
 use thiserror::Error;
 use tokio::{sync::Mutex, task::JoinHandle};
+use tracing::Instrument;
 
 use crate::{
     db::{transactions::UpdateTransactionsError, ReadDbError, WriteDbError},
@@ -118,6 +119,7 @@ impl TransactionsManager {
                     tracing::error!("Could not refresh transactions state: {err:?}");
                 }
             }
+            .in_current_span()
             .boxed()
         })
     }
