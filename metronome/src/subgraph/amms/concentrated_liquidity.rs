@@ -13,6 +13,7 @@ use metrom_commons::{
     types::amm::Amm,
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
+use tracing::Instrument;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
@@ -248,6 +249,7 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
                     block: block_number as i32,
                     pool: pool.clone().into(),
                 }))
+                .in_current_span()
                 .await
                 .map_err(FetchPoolTickAtBlockError::Query)?
                 .pool
@@ -278,6 +280,7 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
                         liquidity_gt: Some(U256::ZERO.into()),
                     },
                 ))
+                .in_current_span()
                 .await
                 .map_err(FetchInitialCampaignAmmPoolLiquidityPositionsError::Query)?
                 .positions;
@@ -339,6 +342,7 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                     last_tick_update_id: Some(last_tick_update_id.clone().into()),
                 }))
+                .in_current_span()
                 .await
                 .map_err(FetchPoolUpdatesInRangeError::Query)?;
 

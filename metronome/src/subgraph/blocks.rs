@@ -8,6 +8,7 @@ use metrom_commons::{
     utils::{naive_date_time_to_u256, u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
@@ -102,6 +103,7 @@ impl BlocksSubgraphClient {
             .query(LatestBlockWithOffsetQuery::build(
                 LatestBlockWithOffsetVariables { skip },
             ))
+            .in_current_span()
             .await
             .map_err(FetchLatestBlockError::Query)?
             .blocks
@@ -130,6 +132,7 @@ impl BlocksSubgraphClient {
             .query(BlockAtTimestampQuery::build(BlockAtTimestampVariables {
                 timestamp: Some(SerdeU256(naive_date_time_to_u256(timestamp))),
             }))
+            .in_current_span()
             .await
             .map_err(FetchBlockAtError::Query)?
             .blocks

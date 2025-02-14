@@ -2,6 +2,7 @@ use std::{collections::hash_map::Entry, convert::Infallible};
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     tasks::campaigns::process::{
@@ -107,6 +108,7 @@ impl StableSwapLiquidityUpdatesProcessor {
                 staking_contracts,
                 processed_kpi,
             )
+            .in_current_span()
             .await,
         })
     }

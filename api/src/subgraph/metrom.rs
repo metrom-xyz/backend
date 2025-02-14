@@ -243,7 +243,6 @@ impl MetromSubgraphClient {
         })
     }
 
-    #[tracing::instrument(skip_all)]
     pub async fn fetch_whitelisted_reward_tokens(
         &self,
     ) -> Result<Vec<SubgraphWhitelistedToken>, SubgraphQueryError> {
@@ -264,7 +263,6 @@ impl MetromSubgraphClient {
         Ok(whitelisted_reward_tokens)
     }
 
-    #[tracing::instrument(skip_all)]
     pub async fn fetch_whitelisted_fee_tokens(
         &self,
     ) -> Result<Vec<SubgraphWhitelistedToken>, SubgraphQueryError> {
@@ -285,7 +283,6 @@ impl MetromSubgraphClient {
         Ok(whitelisted_fee_tokens)
     }
 
-    #[tracing::instrument(skip_all)]
     pub async fn fetch_activities(
         &self,
         address: Address,
@@ -398,7 +395,6 @@ impl MetromSubgraphClient {
         Ok(activities)
     }
 
-    #[tracing::instrument(skip_all)]
     pub async fn fetch_campaign_ids_by_owner(
         &self,
         address: Address,

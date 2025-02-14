@@ -103,7 +103,6 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         })
     }
 
-    #[tracing::instrument(skip_all)]
     pub async fn fetch_pool_active_tick(
         &self,
         pool: Address,
@@ -131,7 +130,6 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         }
     }
 
-    #[tracing::instrument(skip_all)]
     pub async fn fetch_pool_ticks_in_range(
         &self,
         pool: Address,

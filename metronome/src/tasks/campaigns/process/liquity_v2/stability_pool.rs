@@ -4,6 +4,7 @@ use alloy::primitives::{Address, BigIntConversionError, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::liquity_v2::LiquityV2Target;
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     db::{campaigns::process::SaveProcessedCampaignsError, ReadDbError},
@@ -143,7 +144,6 @@ pub enum ProcessLiquityV2StabilityPoolCampaignError {
     UpdateDatabase(#[source] SaveProcessedCampaignsError),
 }
 
-#[tracing::instrument(skip_all, fields(to_timestamp = %to_timestamp, campaign_id = %campaign.id))]
 #[allow(clippy::too_many_arguments)]
 pub async fn process_liquity_v2_stability_pool_campaign(
     chain_id: i32,
@@ -159,11 +159,13 @@ pub async fn process_liquity_v2_stability_pool_campaign(
 
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_liquity_v2_debt_positions(chain_id, campaign.id)
+            .in_current_span()
             .await
             .map_err(ProcessLiquityV2StabilityPoolCampaignError::GetPositions)?
     } else {
         let campaign_activation_block = blocks_subgraph_client
             .fetch_block_at(campaign.from)
+            .in_current_span()
             .await
             .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchActivationBlock)?;
 
@@ -173,6 +175,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
                 campaign_activation_block.number,
                 campaign.target.collateral_address,
             )
+            .in_current_span()
             .await
             .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchPositions)?;
 
@@ -191,8 +194,11 @@ pub async fn process_liquity_v2_stability_pool_campaign(
 
     let collateral = campaign.target.collateral_address;
 
-    let mut updates_processor =
-        Box::new(LiquityV2UpdatesProcessor::new(campaign, distribution_period, positions).await);
+    let mut updates_processor = Box::new(
+        LiquityV2UpdatesProcessor::new(campaign, distribution_period, positions)
+            .in_current_span()
+            .await,
+    );
 
     let updates = liquity_v2_info
         .subgraph_client
@@ -201,6 +207,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
             distribution_period.to,
             collateral,
         )
+        .in_current_span()
         .await
         .map_err(ProcessLiquityV2StabilityPoolCampaignError::FetchDebtChangesInRange)?;
 
@@ -234,6 +241,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
         UpdatedPositions::LiquityV2StabilityPool(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
+    .in_current_span()
     .await
     .map_err(ProcessLiquityV2StabilityPoolCampaignError::UpdateDatabase)
 }

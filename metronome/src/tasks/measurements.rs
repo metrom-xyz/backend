@@ -6,6 +6,7 @@ use std::{
     sync::Arc,
 };
 use thiserror::Error;
+use tracing::Instrument;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -38,6 +39,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> Result<
     let measurable_campaigns = params
         .db
         .get_measurable_campaigns(params.chain_id, time)
+        .in_current_span()
         .await
         .map_err(MeasureError::GetMeasurableCampaigns)?;
 
@@ -61,6 +63,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> Result<
     let mut measurements = params
         .resolver
         .resolve_amm_pool_tvls(tvl_resolver_params)
+        .in_current_span()
         .await
         .map_err(MeasureError::Resolve)?
         .remove(&params.chain_id)
@@ -82,6 +85,7 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> Result<
     params
         .db
         .insert_amm_pool_tvl_measurements(params.chain_id, time, tvl_measurements)
+        .in_current_span()
         .await
         .map_err(MeasureError::SaveMeasurements)
 }

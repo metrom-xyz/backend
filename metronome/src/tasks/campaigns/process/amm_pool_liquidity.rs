@@ -17,6 +17,7 @@ use metrom_commons::{
 };
 use stableswap::StableSwapLiquidityUpdatesProcessor;
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     amms_registry::{AmmInfo, AmmsRegistry, AmmsRegistryError},
@@ -74,7 +75,6 @@ pub enum ProcessAmmPoolLiquidityCampaignError {
     UpdateDatabase(#[source] SaveProcessedCampaignsError),
 }
 
-#[tracing::instrument(skip_all, fields(to_timestamp = %to_timestamp, campaign_id = %campaign.id))]
 #[allow(clippy::too_many_arguments)]
 pub async fn process_amm_pool_liquidity_campaign(
     chain_id: i32,
@@ -90,10 +90,12 @@ pub async fn process_amm_pool_liquidity_campaign(
 
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_amm_pool_liquidity_positions(chain_id, campaign.id)
+            .in_current_span()
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::GetPositions)?
     } else {
         activate_campaign(&mut campaign, amm_info, blocks_subgraph_client.clone())
+            .in_current_span()
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::ActivateCampaign)?
     };
@@ -115,6 +117,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         distribution_period,
         campaign.specification.as_ref(),
     )
+    .in_current_span()
     .await
     .map_err(ProcessAmmPoolLiquidityCampaignError::ProcessKpi)?;
 
@@ -129,6 +132,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 amm_info.staking_contracts.clone(),
                 processed_kpi,
             )
+            .in_current_span()
             .await
             .map_err(
                 ProcessAmmPoolLiquidityCampaignError::NewConcentratedLiquidityUpdatesProcessor,
@@ -142,6 +146,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 amm_info.staking_contracts.clone(),
                 processed_kpi,
             )
+            .in_current_span()
             .await
             .unwrap(),
         ),
@@ -154,6 +159,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             distribution_period.from,
             distribution_period.to,
         )
+        .in_current_span()
         .await
         .map_err(ProcessAmmPoolLiquidityCampaignError::FetchPoolUpdatesInRange)?;
 
@@ -182,6 +188,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         UpdatedPositions::AmmPoolLiquidity(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
+    .in_current_span()
     .await
     .map_err(ProcessAmmPoolLiquidityCampaignError::UpdateDatabase)
 }
@@ -197,7 +204,6 @@ pub enum ActivateAmmPoolLiquidityCampaignError {
     FetchPositions(#[source] FetchInitialCampaignAmmPoolLiquidityPositionsError),
 }
 
-#[tracing::instrument(skip_all, fields(campaign_id = %campaign.id))]
 async fn activate_campaign(
     campaign: &mut ProcessableTargetedCampaign<ProcessableAmmPool>,
     amm_info: &AmmInfo,
@@ -207,12 +213,14 @@ async fn activate_campaign(
 
     let campaign_activation_block = blocks_subgraph_client
         .fetch_block_at(campaign.from)
+        .in_current_span()
         .await
         .map_err(ActivateAmmPoolLiquidityCampaignError::FetchActivationBlock)?;
 
     let pool_tick = amm_info
         .subgraph_client
         .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.address)
+        .in_current_span()
         .await
         .map_err(ActivateAmmPoolLiquidityCampaignError::FetchPoolTick)?;
     campaign.target.tick = pool_tick;
@@ -220,6 +228,7 @@ async fn activate_campaign(
     let positions = amm_info
         .subgraph_client
         .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.address)
+        .in_current_span()
         .await
         .map_err(ActivateAmmPoolLiquidityCampaignError::FetchPositions)?;
 
@@ -243,6 +252,7 @@ pub async fn process_kpi(
             pool_address,
             distribution_period,
         )
+        .in_current_span()
         .await?;
 
         let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
@@ -286,6 +296,7 @@ async fn reached_goal_percentage(
                     distribution_period.from,
                     distribution_period.to,
                 )
+                .in_current_span()
                 .await?;
 
             if let Some(average_tvl) = average_tvl {

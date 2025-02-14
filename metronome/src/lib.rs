@@ -67,6 +67,7 @@ pub async fn start() {
 
     let data_manager_client =
         DataManagerClient::new(config.data_manager.endpoint, config.data_manager.jwt)
+            .in_current_span()
             .await
             .map(Arc::new)
             .expect("Could not get data manager client");
@@ -76,6 +77,7 @@ pub async fn start() {
         .expect("Could not instantiate resolver client");
 
     let db = Db::connect(config.db.connection_string, config.db.ca_certificate_path)
+        .in_current_span()
         .await
         .map(Arc::new)
         .expect("Could not connect to the database");
@@ -99,7 +101,7 @@ pub async fn start() {
         })
         .collect();
 
-    while let Some(res) = tasks.next().await {
+    while let Some(res) = tasks.next().in_current_span().await {
         tracing::error!("A task unexpectedly stopped, address immediately: {res:?}");
     }
 }

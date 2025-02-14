@@ -6,6 +6,7 @@ use deadpool_postgres::Transaction;
 use metrom_commons::types::{campaign_kind::CampaignKind, liquity_v2::LiquityV2Target};
 use thiserror::Error;
 use tokio_postgres::{types::Type, Row};
+use tracing::Instrument;
 
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
@@ -89,6 +90,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(GetProcessableCampaignsError::Connect)?
             .query_typed(
@@ -125,6 +127,7 @@ impl Db {
                     AND (c.updated_at IS NULL OR c.updated_at < c.to)",
                 &[(&chain_id, Type::INT4), (&update_time, Type::TIMESTAMP)],
             )
+            .in_current_span()
             .await
             .map_err(GetProcessableCampaignsError::Fetch)?;
 
@@ -249,10 +252,12 @@ impl Db {
         let mut client = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(SaveProcessedCampaignsError::Connect)?;
         let transaction = client
             .transaction()
+            .in_current_span()
             .await
             .map_err(SaveProcessedCampaignsError::Transaction)?;
 
@@ -291,7 +296,7 @@ impl Db {
                                 &params.amounts,
                             ],
                         )
-                        .await
+                        .in_current_span().await
                         .map_err(SaveProcessedCampaignsError::UpdateRewardAssignments)?;
                 }
             }
@@ -314,6 +319,7 @@ impl Db {
                             SET amount = point_assignments.amount + EXCLUDED.amount",
                             &[&chain_id, &updated_campaign.id, &params.0, &params.1],
                         )
+                        .in_current_span()
                         .await
                         .map_err(SaveProcessedCampaignsError::UpdatePointAssignments)?;
                 }
@@ -328,6 +334,7 @@ impl Db {
                     updated_campaign.id,
                     positions,
                 )
+                .in_current_span()
                 .await
                 .map_err(SaveProcessedCampaignsError::UpdateAmmPoolLiquidityPositions)?;
             }
@@ -339,6 +346,7 @@ impl Db {
                     updated_campaign.id,
                     positions,
                 )
+                .in_current_span()
                 .await
                 .map_err(SaveProcessedCampaignsError::UpdateLiquityV2DebtPositions)?;
             }
@@ -353,6 +361,7 @@ impl Db {
                         "UPDATE amm_pools SET tick = $1 WHERE chain_id = $2 AND campaign_id = $3",
                         &[&amm_pool.tick, &chain_id, &updated_campaign.id],
                     )
+                    .in_current_span()
                     .await
                     .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
             }
@@ -364,6 +373,7 @@ impl Db {
                 "UPDATE campaigns SET updated_at = $1 WHERE chain_id = $2 AND id = $3",
                 &[&updated_at, &chain_id, &updated_campaign.id],
             )
+            .in_current_span()
             .await
             .map_err(SaveProcessedCampaignsError::UpdateCampaign)?;
 
@@ -372,12 +382,13 @@ impl Db {
                 "INSERT INTO kpi_measurements(chain_id, campaign_id, \"from\", \"to\", \"percentage\") VALUES ($1, $2, $3, $4, $5)",
                 &[&chain_id, &updated_campaign.id, &kpi_reward_distribution.from, &kpi_reward_distribution.to, &kpi_reward_distribution.percentage],
             )
-            .await
+            .in_current_span().await
             .map_err(SaveProcessedCampaignsError::InsertKpiMeasurement)?;
         }
 
         transaction
             .commit()
+            .in_current_span()
             .await
             .map_err(SaveProcessedCampaignsError::Commit)?;
 
@@ -470,6 +481,7 @@ async fn update_amm_pool_liquidity_positions(
                     &params.liquidities,
                 ],
             )
+            .in_current_span()
             .await?;
     }
 
@@ -540,6 +552,7 @@ async fn update_liquity_v2_debt_positions(
                     &params.debts,
                 ],
             )
+            .in_current_span()
             .await?;
     }
 

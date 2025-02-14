@@ -1,6 +1,7 @@
 use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use tokio_postgres::types::Type;
+use tracing::Instrument;
 
 use crate::{
     db::{Db, ReadDbError},
@@ -18,6 +19,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
@@ -43,6 +45,7 @@ impl Db {
                     (&measurement_time, Type::TIMESTAMP),
                 ],
             )
+            .in_current_span()
             .await
             .map_err(ReadDbError::Fetch)?;
 

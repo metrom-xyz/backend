@@ -1,6 +1,7 @@
 use alloy::primitives::B256;
 use thiserror::Error;
 use tokio_postgres::types::Type;
+use tracing::Instrument;
 
 use crate::{
     db::{Db, ReadDbError, WriteDbError},
@@ -29,6 +30,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
@@ -42,6 +44,7 @@ impl Db {
                 ORDER BY nonce ASC",
                 &[(&chain_id, Type::INT4)],
             )
+            .in_current_span()
             .await
             .map_err(ReadDbError::Fetch)?;
 
@@ -67,12 +70,14 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT MAX(nonce) AS nonce FROM transactions WHERE chain_id = $1",
                 &[(&chain_id, Type::INT4)],
             )
+            .in_current_span()
             .await
             .map_err(ReadDbError::Fetch)?;
 
@@ -90,6 +95,7 @@ impl Db {
     ) -> Result<(), WriteDbError> {
         self.0
             .get()
+            .in_current_span()
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
@@ -97,6 +103,7 @@ impl Db {
                 VALUES ($1, $2, $3, $4, $5)",
                 &[&chain_id, &tx.hash, &tx.nonce, &tx.body, &tx.broadcasted_at],
             )
+            .in_current_span()
             .await
             .map_err(WriteDbError::Write)?;
 
@@ -112,10 +119,12 @@ impl Db {
         let mut client = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(UpdateTransactionsError::Connect)?;
         let transaction = client
             .transaction()
+            .in_current_span()
             .await
             .map_err(UpdateTransactionsError::Transaction)?;
 
@@ -127,7 +136,7 @@ impl Db {
                     &deletable_transaction_hashes
                 ],
             )
-            .await
+            .in_current_span().await
             .map_err(UpdateTransactionsError::DeleteTransactions)?;
 
         if let Some(updated_transaction) = updated_transaction {
@@ -144,12 +153,14 @@ impl Db {
                         &updated_transaction.old_hash,
                     ],
                 )
+                .in_current_span()
                 .await
                 .map_err(UpdateTransactionsError::DeleteTransactions)?;
         }
 
         transaction
             .commit()
+            .in_current_span()
             .await
             .map_err(UpdateTransactionsError::Commit)?;
 

@@ -4,6 +4,7 @@ use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
 use thiserror::Error;
 use tokio::task::JoinSet;
+use tracing::Instrument;
 
 use crate::{
     db::{indexing::AdvanceIndexingError, ReadDbError},
@@ -25,7 +26,6 @@ pub enum IndexCampaignsError {
     Advance(#[source] AdvanceIndexingError),
 }
 
-#[tracing::instrument(skip_all)]
 #[allow(clippy::too_many_arguments)]
 pub async fn index_campaigns(
     chain_id: i32,
@@ -39,11 +39,13 @@ pub async fn index_campaigns(
     tracing::info!("Indexing new campaigns");
 
     let from_block = resolve_from_block(chain_id, db.clone(), metrom_subgraph_client.clone())
+        .in_current_span()
         .await
         .map_err(IndexCampaignsError::ResolveFromBlock)?;
 
     let indexed_campaigns = metrom_subgraph_client
         .fetch_new_campaigns_in_blocks_range(from_block, to_block)
+        .in_current_span()
         .await
         .map_err(|err| {
             IndexCampaignsError::FetchNewCampaignsInBlocksRange(from_block, to_block, err)
@@ -51,17 +53,20 @@ pub async fn index_campaigns(
 
     let mut join_set = JoinSet::new();
     for indexed_campaign in indexed_campaigns.into_iter() {
-        join_set.spawn(validate::validate(
-            chain_id,
-            resolver.clone(),
-            s3.clone(),
-            data_manager_client.clone(),
-            indexed_campaign,
-        ));
+        join_set.spawn(
+            validate::validate(
+                chain_id,
+                resolver.clone(),
+                s3.clone(),
+                data_manager_client.clone(),
+                indexed_campaign,
+            )
+            .in_current_span(),
+        );
     }
 
     let mut indexed_campaigns = vec![];
-    while let Some(join_result) = join_set.join_next().await {
+    while let Some(join_result) = join_set.join_next().in_current_span().await {
         match join_result {
             Err(err) => {
                 tracing::error!(
@@ -74,6 +79,7 @@ pub async fn index_campaigns(
 
     let (valid, invalid) = db
         .advance_indexing(chain_id, to_block, indexed_campaigns)
+        .in_current_span()
         .await
         .map_err(IndexCampaignsError::Advance)?;
 
@@ -112,6 +118,7 @@ pub async fn resolve_from_block(
 ) -> Result<i64, ResolveFromBlockError> {
     let checkpoint_block_number = db
         .get_checkpoint_block_number(chain_id)
+        .in_current_span()
         .await
         .map_err(ResolveFromBlockError::GetCheckpoint)?;
 
@@ -120,6 +127,7 @@ pub async fn resolve_from_block(
     } else {
         metrom_subgraph_client
             .fetch_metrom_deployment_block()
+            .in_current_span()
             .await
             .map_err(ResolveFromBlockError::FetchMetromDeploymentBlock)?
             .number

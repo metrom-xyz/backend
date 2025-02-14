@@ -4,6 +4,7 @@ use futures::TryFutureExt;
 use metrom_resolver_client::ResolverClient;
 use thiserror::Error;
 use tokio::try_join;
+use tracing::Instrument;
 
 use super::{
     index::{self, IndexCampaignsError},
@@ -41,13 +42,13 @@ pub struct UpdateCampaignsParams {
     pub resolver: Arc<ResolverClient>,
 }
 
-#[tracing::instrument(skip_all)]
 pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
     tracing::info!("Updating campaigns");
 
     let latest_valid_block = match params
         .blocks_subgraph_client
         .fetch_latest_block(params.reorg_offset)
+        .in_current_span()
         .await
     {
         Ok(res) => res,
@@ -69,7 +70,8 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.metrom_subgraph_client.clone(),
             params.resolver.clone(),
         )
-        .map_err(InnerTaskError::Index),
+        .map_err(InnerTaskError::Index)
+        .in_current_span(),
         process::process_campaigns(
             params.chain_id,
             params.db.clone(),
@@ -79,6 +81,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.liquity_v2s_registry.clone(),
         )
         .map_err(InnerTaskError::Process)
+        .in_current_span()
     ) {
         tracing::error!("An error occurred in a campaigns indexing/processing task: {err:?}");
     }

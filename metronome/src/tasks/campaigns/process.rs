@@ -19,6 +19,7 @@ use liquity_v2::{
 };
 use thiserror::Error;
 use tokio::task::JoinSet;
+use tracing::Instrument;
 
 use crate::{
     amms_registry::AmmsRegistry,
@@ -31,10 +32,6 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-#[tracing::instrument(
-    skip_all,
-    fields(timestamp = %to_timestamp)
-)]
 pub async fn process_campaigns(
     chain_id: i32,
     db: Arc<Db>,
@@ -45,6 +42,7 @@ pub async fn process_campaigns(
 ) -> Result<(), GetProcessableCampaignsError> {
     let processable_campaigns = db
         .get_processable_campaigns(chain_id, &to_timestamp)
+        .in_current_span()
         .await?;
 
     if !processable_campaigns.is_empty() {
@@ -59,18 +57,21 @@ pub async fn process_campaigns(
 
     let mut join_set = JoinSet::new();
     for campaign in processable_campaigns.into_iter() {
-        join_set.spawn(process_campaign(
-            chain_id,
-            db.clone(),
-            to_timestamp,
-            campaign,
-            blocks_subgraph_client.clone(),
-            amms_registry.clone(),
-            liquity_v2s_registry.clone(),
-        ));
+        join_set.spawn(
+            process_campaign(
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                campaign,
+                blocks_subgraph_client.clone(),
+                amms_registry.clone(),
+                liquity_v2s_registry.clone(),
+            )
+            .in_current_span(),
+        );
     }
 
-    while let Some(join_result) = join_set.join_next().await {
+    while let Some(join_result) = join_set.join_next().in_current_span().await {
         match join_result {
             Err(err) => {
                 tracing::error!(
@@ -127,6 +128,7 @@ pub async fn process_campaign(
             blocks_subgraph_client.clone(),
             amms_registry.clone(),
         )
+        .in_current_span()
         .await
         .map_err(move |err| ProcessCampaignError::AmmPoolLiquidityCampaign(campaign_id, err)),
         ProcessableTarget::LiquityV2Debt(brand) => process_liquity_v2_debt_campaign(
@@ -145,6 +147,7 @@ pub async fn process_campaign(
             blocks_subgraph_client.clone(),
             liquity_v2s_registry.clone(),
         )
+        .in_current_span()
         .await
         .map_err(move |err| ProcessCampaignError::LiquityV2DebtCampaign(campaign_id, err)),
         ProcessableTarget::LiquityV2StabilityPool(brand) => {
@@ -164,6 +167,7 @@ pub async fn process_campaign(
                 blocks_subgraph_client.clone(),
                 liquity_v2s_registry.clone(),
             )
+            .in_current_span()
             .await
             .map_err(move |err| {
                 ProcessCampaignError::LiquityV2StabilityPoolCampaign(campaign_id, err)

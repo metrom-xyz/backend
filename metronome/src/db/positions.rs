@@ -1,5 +1,6 @@
 use alloy::primitives::{Address, B256};
 use tokio_postgres::types::Type;
+use tracing::Instrument;
 
 use crate::types::positions::{AmmPoolLiquidityPosition, LiquityV2DebtPosition};
 
@@ -14,6 +15,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
@@ -29,6 +31,7 @@ impl Db {
                     AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
             )
+            .in_current_span()
             .await
             .map_err(ReadDbError::Fetch)?;
 
@@ -56,6 +59,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
@@ -68,6 +72,7 @@ impl Db {
                     AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
             )
+            .in_current_span()
             .await
             .map_err(ReadDbError::Fetch)?;
 

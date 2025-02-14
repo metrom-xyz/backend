@@ -2,6 +2,7 @@ use std::collections::hash_map::Entry;
 
 use alloy::primitives::{Address, BigIntConversionError, Bytes, B256, I256, U256};
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     constants::ONE_MILLION,
@@ -212,6 +213,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
                 staking_contracts,
                 processed_kpi,
             )
+            .in_current_span()
             .await,
         })
     }

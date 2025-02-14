@@ -17,6 +17,7 @@ use metrom_commons::contracts::{
 };
 use metrom_resolver_client::{ResolveError, ResolverClient};
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     tx_manager::{SendTransactionsError, TransactionsManager},
@@ -50,7 +51,6 @@ pub struct UpdateTokenRatesParams {
     pub resolver: Arc<ResolverClient>,
 }
 
-#[tracing::instrument(skip_all)]
 pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> Result<(), UpdateError> {
     if params.reward_tokens.is_empty() && params.fee_tokens.is_empty() {
         tracing::info!("No reward nor fee tokens specified, returning");
@@ -119,6 +119,7 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> Result<(
     let mut updated_prices = params
         .resolver
         .resolve_prices(resolve_prices_params)
+        .in_current_span()
         .await
         .map_err(UpdateError::ResolvePrices)?
         .remove(&params.chain_id)
@@ -150,6 +151,7 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> Result<(
         params
             .tx_manager
             .update_token_rates(reward_token_updates, fee_token_updates)
+            .in_current_span()
             .await
             .map_err(UpdateError::OnChain)?;
     }

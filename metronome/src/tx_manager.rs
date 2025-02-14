@@ -115,7 +115,7 @@ impl TransactionsManager {
         CronScheduler::start(schedule, (), move |_, _| {
             let this = self.clone();
             async move {
-                if let Err(err) = this.refresh_transactions().await {
+                if let Err(err) = this.refresh_transactions().in_current_span().await {
                     tracing::error!("Could not refresh transactions state: {err:?}");
                 }
             }
@@ -124,17 +124,18 @@ impl TransactionsManager {
         })
     }
 
-    #[tracing::instrument(skip_all)]
     async fn refresh_transactions(&self) -> Result<(), RefreshTransactionsError> {
         let current_block_number = self
             .updater_provider
             .get_block_number()
+            .in_current_span()
             .await
             .map_err(RefreshTransactionsError::GetCurrentBlockNumber)?;
 
         let transactions = self
             .db
             .get_transactions_sorted_by_nonce_asc(self.chain_id)
+            .in_current_span()
             .await
             .map_err(RefreshTransactionsError::GetTransactions)?;
 
@@ -150,6 +151,7 @@ impl TransactionsManager {
             let receipt = match self
                 .updater_provider
                 .get_transaction_receipt(transaction.hash)
+                .in_current_span()
                 .await
             {
                 Ok(receipt) => receipt,
@@ -240,6 +242,7 @@ impl TransactionsManager {
                 let envelope = match transaction_request
                     .clone()
                     .build(&self.updater_wallet)
+                    .in_current_span()
                     .await
                 {
                     Ok(envelope) => envelope,
@@ -253,7 +256,12 @@ impl TransactionsManager {
                     }
                 };
 
-                match self.updater_provider.send_tx_envelope(envelope).await {
+                match self
+                    .updater_provider
+                    .send_tx_envelope(envelope)
+                    .in_current_span()
+                    .await
+                {
                     Ok(sent_transaction) => {
                         let new_hash: B256 = *sent_transaction.tx_hash();
                         tracing::info!(
@@ -305,6 +313,7 @@ impl TransactionsManager {
                     deletable_transaction_hashes,
                     updated_transaction,
                 )
+                .in_current_span()
                 .await
                 .map_err(RefreshTransactionsError::UpdateDb)?;
         }
@@ -316,11 +325,12 @@ impl TransactionsManager {
         &self,
         transactions: Vec<TransactionRequest>,
     ) -> Result<(), SendTransactionsError> {
-        let _lock = self.state_lock.lock().await;
+        let _lock = self.state_lock.lock().in_current_span().await;
 
         let mut nonce = if let Some(nonce) = self
             .db
             .get_max_transactions_nonce(self.chain_id)
+            .in_current_span()
             .await
             .map_err(SendTransactionsError::GetDatabaseNonce)?
         {
@@ -353,6 +363,7 @@ impl TransactionsManager {
                 transaction.set_gas_price(
                     self.updater_provider
                         .get_gas_price()
+                        .in_current_span()
                         .await
                         .map_err(SendTransactionsError::GetGasPrice)?,
                 );
@@ -360,6 +371,7 @@ impl TransactionsManager {
                 let estimate = self
                     .updater_provider
                     .estimate_eip1559_fees(None)
+                    .in_current_span()
                     .await
                     .map_err(SendTransactionsError::EstimateEip1559Fees)?;
                 transaction.set_max_fee_per_gas(estimate.max_fee_per_gas);
@@ -369,6 +381,7 @@ impl TransactionsManager {
             let filled_transaction = &self
                 .updater_provider
                 .fill(transaction)
+                .in_current_span()
                 .await
                 .map_err(SendTransactionsError::FillTransaction)?;
             let filled_transaction = filled_transaction
@@ -378,12 +391,14 @@ impl TransactionsManager {
             let envelope = filled_transaction
                 .clone()
                 .build(&self.updater_wallet)
+                .in_current_span()
                 .await
                 .map_err(SendTransactionsError::SignTransaction)?;
 
             let sent_transaction = self
                 .updater_provider
                 .send_tx_envelope(envelope)
+                .in_current_span()
                 .await
                 .map_err(SendTransactionsError::SendTransaction)?;
 
@@ -397,6 +412,7 @@ impl TransactionsManager {
                         broadcasted_at: Utc::now().naive_utc(),
                     },
                 )
+                .in_current_span()
                 .await
                 .map_err(SendTransactionsError::UpdateDb)?;
 
@@ -424,6 +440,7 @@ impl TransactionsManager {
                 })
                 .collect(),
         )
+        .in_current_span()
         .await
     }
 
@@ -436,6 +453,7 @@ impl TransactionsManager {
             .metrom_contract
             .setMinimumTokenRates(reward_token_updates, fee_token_updates)
             .into_transaction_request()])
+            .in_current_span()
             .await
     }
 }

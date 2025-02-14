@@ -12,6 +12,7 @@ use metrom_commons::{
     utils::{naive_date_time_to_u256, u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
@@ -281,6 +282,7 @@ impl LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
+                .in_current_span()
                 .await
                 .map_err(FetchLiquityV2PositionsAtBlockError::Query)?
                 .troves;
@@ -338,6 +340,7 @@ impl LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
+                .in_current_span()
                 .await
                 .map_err(FetchUpdatesInRangeError::Query)?;
 
@@ -416,6 +419,7 @@ impl LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
+                .in_current_span()
                 .await
                 .map_err(FetchLiquityV2PositionsAtBlockError::Query)?
                 .stability_pool_positions;
@@ -470,6 +474,7 @@ impl LiquityV2SubgraphClient {
                         collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
+                .in_current_span()
                 .await
                 .map_err(FetchUpdatesInRangeError::Query)?
                 .stability_pool_debt_changes;

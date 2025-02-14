@@ -5,6 +5,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::{amm::Amm, campaign_kind::CampaignKind, specification::Specification};
 use thiserror::Error;
 use tokio_postgres::types::Type;
+use tracing::Instrument;
 
 use crate::{constants::CAMPAIGNS_CHECKPOINT_ID, subgraph::IndexedSubgraphCampaignDistributables};
 
@@ -151,6 +152,7 @@ impl Db {
         let rows = self
             .0
             .get()
+            .in_current_span()
             .await
             .map_err(ReadDbError::Connect)?
             .query_typed(
@@ -160,6 +162,7 @@ impl Db {
                     (&CAMPAIGNS_CHECKPOINT_ID, Type::INT4),
                 ],
             )
+            .in_current_span()
             .await
             .map_err(ReadDbError::Fetch)?;
 
@@ -270,9 +273,15 @@ impl Db {
             },
         );
 
-        let mut client = self.0.get().await.map_err(AdvanceIndexingError::Connect)?;
+        let mut client = self
+            .0
+            .get()
+            .in_current_span()
+            .await
+            .map_err(AdvanceIndexingError::Connect)?;
         let transaction = client
             .transaction()
+            .in_current_span()
             .await
             .map_err(AdvanceIndexingError::Transaction)?;
 
@@ -321,6 +330,7 @@ impl Db {
                         &params.campaigns.kinds,
                     ],
                 )
+                .in_current_span()
                 .await
                 .map_err(AdvanceIndexingError::InsertCampaigns)?;
 
@@ -359,6 +369,7 @@ impl Db {
                             &params.amm_pools.amms,
                         ],
                     )
+                    .in_current_span()
                     .await
                     .map_err(AdvanceIndexingError::InsertAmmPools)?;
             }
@@ -377,7 +388,7 @@ impl Db {
                             &params.liquity_v2_targets.collateral_addresses,
                         ],
                     )
-                    .await
+                    .in_current_span().await
                     .map_err(AdvanceIndexingError::InsertLiquityV2Targets)?;
             }
 
@@ -410,6 +421,7 @@ impl Db {
                         &params.rewards.amounts,
                     ],
                 )
+                .in_current_span()
                 .await
                 .map_err(AdvanceIndexingError::InsertRewards)?;
 
@@ -424,6 +436,7 @@ impl Db {
                         &params.points.amounts,
                     ],
                 )
+                .in_current_span()
                 .await
                 .map_err(AdvanceIndexingError::InsertRewards)?;
 
@@ -451,6 +464,7 @@ impl Db {
                         &params.specifications.bodies,
                     ],
                 )
+                .in_current_span()
                 .await
                 .map_err(AdvanceIndexingError::InsertSpecifications)?;
         }
@@ -464,11 +478,13 @@ impl Db {
                 SET block_number = EXCLUDED.block_number",
                 &[&chain_id, &CAMPAIGNS_CHECKPOINT_ID, &checkpoint_block],
             )
+            .in_current_span()
             .await
             .map_err(AdvanceIndexingError::UpdateCheckpoint)?;
 
         transaction
             .commit()
+            .in_current_span()
             .await
             .map_err(AdvanceIndexingError::Commit)?;
 

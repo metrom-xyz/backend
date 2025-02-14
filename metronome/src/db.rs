@@ -8,6 +8,7 @@ use std::fmt::Debug;
 
 use metrom_commons::db::DbConnectError;
 use thiserror::Error;
+use tracing::Instrument;
 
 #[cfg(test)]
 use crate::types::{
@@ -60,7 +61,9 @@ impl Db {
         ca_certificate_path: Option<String>,
     ) -> Result<Self, DbConnectError> {
         Ok(Self(
-            metrom_commons::db::connect(connection_string, ca_certificate_path, 5).await?,
+            metrom_commons::db::connect(connection_string, ca_certificate_path, 5)
+                .in_current_span()
+                .await?,
         ))
     }
 }

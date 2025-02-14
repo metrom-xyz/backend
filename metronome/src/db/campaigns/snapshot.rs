@@ -5,6 +5,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
 use thiserror::Error;
 use tokio_postgres::types::Type;
+use tracing::Instrument;
 
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
@@ -46,7 +47,7 @@ impl Db {
         let rows = self
             .0
             .get()
-            .await
+            .in_current_span().await
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT 
@@ -67,7 +68,7 @@ impl Db {
                     )",
                 &[(&chain_id, Type::INT4)],
             )
-            .await
+            .in_current_span().await
             .map_err(ReadDbError::Fetch)?;
 
         let mut campaigns = HashMap::new();
@@ -111,13 +112,13 @@ impl Db {
         let rows = self
             .0
             .get()
-            .await
+            .in_current_span().await
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT token_address, account, amount FROM reward_assignments WHERE chain_id = $1 AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
             )
-            .await
+            .in_current_span().await
             .map_err(ReadDbError::Fetch)?;
 
         let mut reward_assignments = vec![];
@@ -140,9 +141,15 @@ impl Db {
         reward_assignments: Vec<RewardAssignment>,
         merkle_tree: Option<MerkleTree>,
     ) -> Result<(), UpdateSnapshotError> {
-        let mut client = self.0.get().await.map_err(UpdateSnapshotError::Connect)?;
+        let mut client = self
+            .0
+            .get()
+            .in_current_span()
+            .await
+            .map_err(UpdateSnapshotError::Connect)?;
         let transaction = client
             .transaction()
+            .in_current_span()
             .await
             .map_err(UpdateSnapshotError::Transaction)?;
 
@@ -202,6 +209,7 @@ impl Db {
                         &params.amounts,
                     ],
                 )
+                .in_current_span()
                 .await
                 .map_err(UpdateSnapshotError::UpdateClaims)?;
         }
@@ -224,6 +232,7 @@ impl Db {
                     SET leaves = EXCLUDED.leaves",
                     &[&chain_id, &updated_campaign.id, &merkle_tree],
                 )
+                .in_current_span()
                 .await
                 .map_err(UpdateSnapshotError::UpdateMerkleTree)?;
         }
@@ -233,6 +242,7 @@ impl Db {
                 "UPDATE campaigns SET snapshotted_at = $1 WHERE chain_id = $2 AND id = $3",
                 &[&snapshot_time, &chain_id, &updated_campaign.id],
             )
+            .in_current_span()
             .await
             .map_err(UpdateSnapshotError::UpdateCampaign)?;
 
@@ -248,12 +258,14 @@ impl Db {
                     "DELETE FROM reward_assignments WHERE chain_id = $1 AND campaign_id = $2",
                     &[&chain_id, &updated_campaign.id],
                 )
+                .in_current_span()
                 .await
                 .map_err(UpdateSnapshotError::DeleteRewardAssignments)?;
         }
 
         transaction
             .commit()
+            .in_current_span()
             .await
             .map_err(UpdateSnapshotError::Commit)?;
 

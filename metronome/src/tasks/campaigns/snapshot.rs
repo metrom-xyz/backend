@@ -10,6 +10,7 @@ use metrom_commons::{
 use serde::Serialize;
 use thiserror::Error;
 use tokio::task::JoinSet;
+use tracing::Instrument;
 
 use crate::{
     data_manager::PersistLeavesError,
@@ -44,13 +45,13 @@ pub struct SnapshotCampaignsParams {
     pub tx_manager: Arc<TransactionsManager>,
 }
 
-#[tracing::instrument(skip_all)]
 pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<(), SnapshotError> {
     tracing::info!("Running snapshotter");
 
     let snapshottable_campaigns = params
         .db
         .get_snapshottable_campaigns(params.chain_id)
+        .in_current_span()
         .await
         .map_err(SnapshotError::GetSnapshottableCampaigns)?;
 
@@ -66,12 +67,15 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<
 
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
-        join_set.spawn(snapshot_campaign(
-            params.chain_id,
-            params.db.clone(),
-            params.data_manager_client.clone(),
-            campaign,
-        ));
+        join_set.spawn(
+            snapshot_campaign(
+                params.chain_id,
+                params.db.clone(),
+                params.data_manager_client.clone(),
+                campaign,
+            )
+            .in_current_span(),
+        );
     }
 
     let mut on_chain_updates = vec![];
@@ -101,6 +105,7 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<
         params
             .tx_manager
             .update_campaigns(on_chain_updates)
+            .in_current_span()
             .await
             .map_err(SnapshotError::OnChain)?;
     } else {
@@ -137,11 +142,13 @@ async fn snapshot_campaign(
 
         let reward_assignments = db
             .get_campaign_reward_assignments(chain_id, campaign.id)
+            .in_current_span()
             .await
             .map_err(SnapshotCampaignError::GetRewardAssignments)?;
 
         if reward_assignments.is_empty() {
             db.update_snapshot(chain_id, snapshot_time, campaign, vec![], None)
+                .in_current_span()
                 .await
                 .map_err(SnapshotCampaignError::UpdateDb)?;
             return Ok(None);
@@ -175,6 +182,7 @@ async fn snapshot_campaign(
 
     let snapshot_data_hash = data_manager_client
         .persist_snapshot(snapshot)
+        .in_current_span()
         .await
         .map_err(SnapshotCampaignError::PersistLeaves)?;
 
@@ -191,6 +199,7 @@ async fn snapshot_campaign(
         reward_assignments,
         Some(merkle_tree),
     )
+    .in_current_span()
     .await
     .map_err(SnapshotCampaignError::UpdateDb)?;
 

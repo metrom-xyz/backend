@@ -8,6 +8,7 @@ use metrom_commons::{
     utils::{u256_to_naive_date_time, NaiveDateTimeFromU256Error},
 };
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
@@ -203,6 +204,7 @@ impl MetromSubgraphClient {
         let deployment_tx = self
             .0
             .query(MetromDeploymentTxQuery::build(()))
+            .in_current_span()
             .await
             .map_err(FetchMetromDeploymentBlockError::Query)?
             .metroms
@@ -243,6 +245,7 @@ impl MetromSubgraphClient {
                         last_points_campaigns_id: Some(SerdeB256(last_points_campaigns_id)),
                     },
                 ))
+                .in_current_span()
                 .await
                 .map_err(FetchNewCampaignsInRangeError::Query)?;
 

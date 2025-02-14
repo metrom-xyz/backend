@@ -19,6 +19,7 @@ use metrom_commons::{
     types::specification::Specification,
 };
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     constants::{MAX_SPECIFICATION_LENGTH, S3_MAX_RPS},
@@ -84,13 +85,14 @@ impl S3Client {
     ) -> Result<Specification, FetchSpecificationError> {
         let key = specification.encode_hex();
 
-        self.rate_limiter.until_ready().await;
+        self.rate_limiter.until_ready().in_current_span().await;
         let head = self
             .inner
             .head_object()
             .bucket(self.bucket.clone())
             .key(key.clone())
             .send()
+            .in_current_span()
             .await
             .map_err(|err| FetchSpecificationError::Head(key.clone(), err))?;
 
@@ -101,17 +103,23 @@ impl S3Client {
             Err(FetchSpecificationError::TooLarge(content_length))?
         }
 
-        self.rate_limiter.until_ready().await;
+        self.rate_limiter
+            .until_ready()
+            .in_current_span()
+            .in_current_span()
+            .await;
         let bytes = self
             .inner
             .get_object()
             .bucket(self.bucket.clone())
             .key(key.clone())
             .send()
+            .in_current_span()
             .await
             .map_err(|err| FetchSpecificationError::Get(key.clone(), err))?
             .body
             .collect()
+            .in_current_span()
             .await
             .map_err(|err| FetchSpecificationError::ReadBody(key.clone(), err))?
             .into_bytes();

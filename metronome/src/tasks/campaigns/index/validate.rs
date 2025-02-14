@@ -8,6 +8,7 @@ use alloy::{
 use metrom_commons::types::{campaign_kind::CampaignKind, specification::Specification};
 use metrom_resolver_client::{ResolveError, ResolverClient};
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::{
     db::indexing::{
@@ -44,7 +45,6 @@ macro_rules! unwrap_or_mark_as_invalid {
     };
 }
 
-#[tracing::instrument(skip_all)]
 pub async fn validate(
     chain_id: i32,
     resolver: Arc<ResolverClient>,
@@ -71,7 +71,7 @@ pub async fn validate(
             let pool_address = decoded_data.pool_address;
 
             let resolved_pool = unwrap_or_mark_as_invalid!(
-                resolver.resolve_amm_pool_without_tvl(chain_id, pool_address).await,
+                resolver.resolve_amm_pool_without_tvl(chain_id, pool_address).in_current_span().await,
                 indexed_campaign,
                 "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
                 indexed_campaign.id
@@ -84,13 +84,13 @@ pub async fn validate(
             })
         }
         CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).await,
+            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).in_current_span().await,
             indexed_campaign,
             "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
         CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).await,
+            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).in_current_span().await,
             indexed_campaign,
             "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
@@ -107,7 +107,9 @@ pub async fn validate(
         );
 
         specification = Some(unwrap_or_mark_as_invalid!(
-            resolve_specification(s3, indexed_campaign.specification_hash).await,
+            resolve_specification(s3, indexed_campaign.specification_hash)
+                .in_current_span()
+                .await,
             indexed_campaign,
             "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
             indexed_campaign.id
@@ -115,6 +117,7 @@ pub async fn validate(
 
         if let Err(err) = data_manager_client
             .persist_hash(indexed_campaign.specification_hash)
+            .in_current_span()
             .await
         {
             tracing::error!(
@@ -154,6 +157,7 @@ async fn resolve_specification(
     hash: B256,
 ) -> Result<Specification, ResolveSpecificationError> {
     s3.fetch_specification(hash)
+        .in_current_span()
         .await
         .map_err(ResolveSpecificationError::Fetch)?
         .validate()
@@ -217,6 +221,7 @@ async fn validate_liquity_v2_campaign(
 
     resolver
         .resolve_liquity_v2_collaterals_in_chain_for_brand(chain_id, brand.clone(), collaterals)
+        .in_current_span()
         .await
         .map_err(|err| {
             ValidateLiquityV2CampaignTargetError::ResolveCollateral(

@@ -11,6 +11,7 @@ use metrom_commons::clients::get_retryable_http_client;
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tracing::Instrument;
 
 use crate::constants::{DATA_MANAGER_MAX_RPS, DATA_MANAGER_TIMEOUT};
 
@@ -67,7 +68,7 @@ impl DataManagerClient {
     }
 
     pub async fn persist_hash(&self, hash: B256) -> Result<(), PersistHashError> {
-        self.rate_limiter.until_ready().await;
+        self.rate_limiter.until_ready().in_current_span().await;
         self.inner
             .post(
                 self.url
@@ -80,6 +81,7 @@ impl DataManagerClient {
             .header("content-type", "application/json")
             .json(&WrappedHash { hash })
             .send()
+            .in_current_span()
             .await
             .map_err(PersistHashError::Send)?;
 
@@ -90,7 +92,7 @@ impl DataManagerClient {
         &self,
         snapshot: J,
     ) -> Result<B256, PersistLeavesError> {
-        self.rate_limiter.until_ready().await;
+        self.rate_limiter.until_ready().in_current_span().await;
         Ok(self
             .inner
             .post(
@@ -107,6 +109,7 @@ impl DataManagerClient {
             .await
             .map_err(PersistLeavesError::Send)?
             .json::<WrappedHash>()
+            .in_current_span()
             .await
             .map_err(PersistLeavesError::Deserialize)?
             .hash)

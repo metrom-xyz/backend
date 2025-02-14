@@ -1,6 +1,7 @@
 use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use tokio_postgres::types::Type;
+use tracing::Instrument;
 
 use super::{Db, ReadDbError, WriteDbError};
 
@@ -22,6 +23,7 @@ impl Db {
 
         self.0
             .get()
+            .in_current_span()
             .await
             .map_err(WriteDbError::Connect)?
             .execute(
@@ -31,6 +33,7 @@ impl Db {
                 AS t(pool_address, value)",
                 &[&chain_id, &measured_at, &pool_addresses, &values],
             )
+            .in_current_span()
             .await
             .map_err(WriteDbError::Write)?;
 
@@ -47,7 +50,7 @@ impl Db {
         let rows = self
             .0
             .get()
-            .await
+            .in_current_span().await
             .map_err(ReadDbError::Connect)?
             .query_typed(
                 "SELECT AVG(value) AS average_tvl FROM tvl_measurements WHERE chain_id = $1 AND pool_address = $2 AND measured_at BETWEEN $3 AND $4",
@@ -58,7 +61,7 @@ impl Db {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .await
+            .in_current_span().await
             .map_err(ReadDbError::Fetch)?;
 
         Ok(if let Some(row) = rows.first() {
