@@ -77,6 +77,7 @@ pub async fn start() {
                             amm_config.amm,
                             amm_config.fee_unit,
                             amm_config.supports_get_all_pools_with_tvl,
+                            amm_config.pool_address_algorithm,
                             amm_config.subgraph_url
                         )
                         .unwrap_or_else(|err| {

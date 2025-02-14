@@ -1,7 +1,7 @@
 pub mod concentrated;
 pub mod stableswap;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use alloy::primitives::{ruint::FromUintError, Address};
 use metrom_commons::{subgraphs::SerdeU256, types::amm::Amm};
@@ -82,12 +82,32 @@ pub trait AmmSubgraphClient: Send + Sync + 'static {
 
 fn convert_subgraph_fee(
     fee: SerdeU256,
-    fee_unit: Option<f64>,
+    fee_unit: Option<u32>,
 ) -> Result<Option<f64>, FromUintError<u32>> {
     Ok(if let Some(fee_unit) = fee_unit {
         let fee: u32 = fee.0.try_into()?;
-        Some(fee as f64 / fee_unit * 100.0)
+        Some(fee as f64 / (fee_unit * 100) as f64)
     } else {
         None
     })
+}
+
+fn sorted_unique_addresses_combinations(
+    addresses0: Vec<Address>,
+    addresses1: Vec<Address>,
+) -> HashSet<(Address, Address)> {
+    let mut set = HashSet::new();
+    for address0 in addresses0 {
+        for address1 in &addresses1 {
+            let address1 = *address1;
+            if address0 != address1 {
+                set.insert(if address0 < address1 {
+                    (address0, address1)
+                } else {
+                    (address1, address0)
+                });
+            }
+        }
+    }
+    set
 }
