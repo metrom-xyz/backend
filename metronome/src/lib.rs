@@ -15,6 +15,7 @@ use std::{collections::HashMap, sync::Arc};
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_resolver_client::ResolverClient;
 use tasks::StartTasksParams;
+use tracing::{trace_span, Instrument};
 
 use crate::{
     amms_registry::AmmsRegistry,
@@ -85,6 +86,7 @@ pub async fn start() {
         .chains
         .into_iter()
         .map(|(id, config)| {
+            let chain_name = config.name.clone();
             tasks::start(StartTasksParams {
                 chain_id: id,
                 db: db.clone(),
@@ -93,6 +95,7 @@ pub async fn start() {
                 data_manager_client: data_manager_client.clone(),
                 config,
             })
+            .instrument(trace_span!("chain", chain_name))
         })
         .collect();
 
