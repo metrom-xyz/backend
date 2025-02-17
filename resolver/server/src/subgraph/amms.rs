@@ -86,7 +86,7 @@ fn convert_subgraph_fee(
 ) -> Result<Option<f64>, FromUintError<u32>> {
     Ok(if let Some(fee_unit) = fee_unit {
         let fee: u32 = fee.0.try_into()?;
-        Some(fee as f64 / (fee_unit * 100) as f64)
+        Some((fee as f64 / fee_unit as f64) * 100.0)
     } else {
         None
     })
