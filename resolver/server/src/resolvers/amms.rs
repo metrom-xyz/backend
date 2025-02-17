@@ -6,7 +6,6 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::clients::GetRetryableRpcHttpClientError;
 use metrom_resolver_commons::AmmPool;
 use moka::future::Cache;
 use thiserror::Error;
@@ -57,8 +56,8 @@ impl AmmResolver {
         all_pools_with_tvl_cache_ttl: Duration,
         tvl_cache_ttl: Duration,
         minimum_base_token_usd_liquidity: f64,
-    ) -> Result<Self, GetRetryableRpcHttpClientError> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             chain_id,
             db,
             all_pools_with_tvl_cache: Cache::builder()
@@ -67,7 +66,7 @@ impl AmmResolver {
             tvl_cache: Cache::builder().time_to_live(tvl_cache_ttl).build(),
             amm_subgraph_clients,
             minimum_base_token_usd_liquidity,
-        })
+        }
     }
 
     pub async fn resolve_pools(

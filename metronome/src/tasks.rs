@@ -4,7 +4,6 @@ mod token_rates;
 
 use alloy::{
     network::{Ethereum, EthereumWallet, NetworkWallet},
-    providers::{fillers::ChainIdFiller, ProviderBuilder},
     signers::local::PrivateKeySigner,
 };
 use campaigns::{
@@ -13,7 +12,7 @@ use campaigns::{
 use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
 use measurements::{measure, MeasureParams};
 use metrom_commons::{
-    clients::get_retryable_http_rpc_client,
+    clients::get_chain_http_provider,
     contracts::{Metrom, Multicall3},
     cron_scheduler::{CronScheduler, TaskError},
 };
@@ -57,9 +56,9 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
     let amms_registry = Arc::new(get_amms_registry(params.config.dexes));
     let liquity_v2s_registry = Arc::new(get_liquity_v2s_registry(params.config.liquity_v2s));
 
-    let rpc_client = get_retryable_http_rpc_client(params.config.rpc_url.clone())
-        .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
-    let rpc_provider = ProviderBuilder::new().on_client(rpc_client);
+    let rpc_provider = get_chain_http_provider(params.chain_id, params.config.rpc_url)
+        .map(Arc::new)
+        .unwrap_or_else(|err| panic!("Could not build chain RPC provider: {err:?}"));
 
     let metrom_contract = Arc::new(Metrom::new(
         params.config.metrom_contract_address,
@@ -70,12 +69,6 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
         params.config.rates_updater.multicall_address,
         rpc_provider.clone(),
     ));
-
-    let rpc_client = get_retryable_http_rpc_client(params.config.rpc_url)
-        .unwrap_or_else(|err| panic!("Could not build retryable RPC client: {err:?}"));
-    let updater_provider = ProviderBuilder::new()
-        .filler(ChainIdFiller::new(Some(params.chain_id as u64)))
-        .on_client(rpc_client);
 
     let updater_wallet = params
         .config
@@ -100,7 +93,6 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
     let tx_manager = Arc::new(TransactionsManager::new(
         params.chain_id,
         params.db.clone(),
-        updater_provider,
         updater_wallet,
         metrom_contract.clone(),
         params

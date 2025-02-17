@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use alloy::{
+    eips::BlockNumberOrTag,
     network::{
         Ethereum, EthereumWallet, NetworkWallet, TransactionBuilder, TransactionBuilderError,
     },
@@ -25,10 +26,7 @@ use tracing::Instrument;
 
 use crate::{
     db::{transactions::UpdateTransactionsError, ReadDbError, WriteDbError},
-    types::{
-        transactions::{Transaction, UpdatedTransaction},
-        MetromUpdaterProvider,
-    },
+    types::transactions::{Transaction, UpdatedTransaction},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -72,7 +70,6 @@ pub struct TransactionsManager {
     state_lock: Arc<Mutex<()>>,
     chain_id: i32,
     db: Arc<Db>,
-    updater_provider: MetromUpdaterProvider,
     updater_wallet: EthereumWallet,
     metrom_contract: Arc<MetromClient>,
     force_legacy: bool,
@@ -86,7 +83,6 @@ impl TransactionsManager {
     pub fn new(
         chain_id: i32,
         db: Arc<Db>,
-        updater_provider: MetromUpdaterProvider,
         updater_wallet: EthereumWallet,
         metrom_contract: Arc<MetromClient>,
         force_legacy: bool,
@@ -98,7 +94,6 @@ impl TransactionsManager {
             state_lock: Arc::new(Mutex::new(())),
             chain_id,
             db,
-            updater_provider,
             updater_wallet,
             metrom_contract,
             force_legacy,
@@ -125,8 +120,9 @@ impl TransactionsManager {
     }
 
     async fn refresh_transactions(&self) -> Result<(), RefreshTransactionsError> {
-        let current_block_number = self
-            .updater_provider
+        let provider = self.metrom_contract.provider();
+
+        let current_block_number = provider
             .get_block_number()
             .in_current_span()
             .await
@@ -148,8 +144,7 @@ impl TransactionsManager {
         let mut updated_transaction = None;
 
         for transaction in transactions.into_iter() {
-            let receipt = match self
-                .updater_provider
+            let receipt = match provider
                 .get_transaction_receipt(transaction.hash)
                 .in_current_span()
                 .await
@@ -256,12 +251,7 @@ impl TransactionsManager {
                     }
                 };
 
-                match self
-                    .updater_provider
-                    .send_tx_envelope(envelope)
-                    .in_current_span()
-                    .await
-                {
+                match provider.send_tx_envelope(envelope).in_current_span().await {
                     Ok(sent_transaction) => {
                         let new_hash: B256 = *sent_transaction.tx_hash();
                         tracing::info!(
@@ -327,6 +317,8 @@ impl TransactionsManager {
     ) -> Result<(), SendTransactionsError> {
         let _lock = self.state_lock.lock().in_current_span().await;
 
+        let provider = self.metrom_contract.provider();
+
         let mut nonce = if let Some(nonce) = self
             .db
             .get_max_transactions_nonce(self.chain_id)
@@ -336,7 +328,7 @@ impl TransactionsManager {
         {
             (nonce + 1) as u64
         } else {
-            self.updater_provider
+            provider
                 .get_transaction_count(NetworkWallet::<Ethereum>::default_signer_address(
                     &self.updater_wallet,
                 ))
@@ -353,23 +345,23 @@ impl TransactionsManager {
             );
 
             transaction.set_gas_limit(
-                self.updater_provider
+                provider
                     .estimate_gas(&transaction)
+                    .block(BlockNumberOrTag::Latest.into())
                     .await
                     .map_err(SendTransactionsError::EstimateGas)?,
             );
 
             if self.force_legacy {
                 transaction.set_gas_price(
-                    self.updater_provider
+                    provider
                         .get_gas_price()
                         .in_current_span()
                         .await
                         .map_err(SendTransactionsError::GetGasPrice)?,
                 );
             } else {
-                let estimate = self
-                    .updater_provider
+                let estimate = provider
                     .estimate_eip1559_fees(None)
                     .in_current_span()
                     .await
@@ -378,8 +370,7 @@ impl TransactionsManager {
                 transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
             }
 
-            let filled_transaction = &self
-                .updater_provider
+            let filled_transaction = &provider
                 .fill(transaction)
                 .in_current_span()
                 .await
@@ -395,8 +386,7 @@ impl TransactionsManager {
                 .await
                 .map_err(SendTransactionsError::SignTransaction)?;
 
-            let sent_transaction = self
-                .updater_provider
+            let sent_transaction = provider
                 .send_tx_envelope(envelope)
                 .in_current_span()
                 .await
@@ -462,12 +452,11 @@ impl TransactionsManager {
 mod test {
     use alloy::{
         primitives::{Address, TxKind, B256},
-        providers::{fillers::ChainIdFiller, ProviderBuilder},
         rpc::types::{Block, FeeHistory, Header},
         signers::local::PrivateKeySigner,
     };
     use metrom_commons::{
-        clients::{get_retryable_http_rpc_client, RetryableReqwestProvider},
+        clients::{get_chain_http_provider, MetromProvider},
         contracts::Metrom,
     };
     use wiremock::MockServer;
@@ -550,7 +539,6 @@ mod test {
                 transaction_hash: TxHash::random(),
                 block_number: Some(block_number),
                 transaction_index: None,
-                authorization_list: None,
                 blob_gas_price: None,
                 blob_gas_used: None,
                 block_hash: None,
@@ -563,32 +551,21 @@ mod test {
         }
     }
 
-    fn get_providers_and_signer(
-        mock_server: &MockServer,
-    ) -> (
-        RetryableReqwestProvider,
-        MetromUpdaterProvider,
-        EthereumWallet,
-    ) {
-        let rpc_client = get_retryable_http_rpc_client(mock_server.uri()).unwrap();
-        let provider = ProviderBuilder::new().on_client(rpc_client);
-
-        let rpc_client = get_retryable_http_rpc_client(mock_server.uri()).unwrap();
-        let updater_provider = ProviderBuilder::new()
-            .filler(ChainIdFiller::new(Some(1)))
-            .on_client(rpc_client);
-
-        let updater_wallet = EthereumWallet::new(PrivateKeySigner::random());
-
-        (provider, updater_provider, updater_wallet)
+    fn get_provider_and_signer(mock_server: &MockServer) -> (Arc<MetromProvider>, EthereumWallet) {
+        (
+            get_chain_http_provider(1, mock_server.uri())
+                .map(Arc::new)
+                .unwrap(),
+            EthereumWallet::new(PrivateKeySigner::random()),
+        )
     }
 
     #[tokio::test]
     async fn test_refresh_transactions_nothing_in_queue() {
         let mut db: Db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
+        let metrom_contract = Metrom::new(Address::random(), provider.clone());
 
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0x1").await;
 
@@ -599,7 +576,6 @@ mod test {
         let manager = TransactionsManager::new(
             1,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -615,7 +591,7 @@ mod test {
     async fn test_refresh_transactions_one_in_queue_fails_get_block_number() {
         let db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
 
         jrpc::mock_failure(&mock_server, "eth_blockNumber", "Test purposes").await;
@@ -623,7 +599,6 @@ mod test {
         let manager = TransactionsManager::new(
             1,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -641,7 +616,7 @@ mod test {
     async fn test_refresh_transactions_one_in_queue_fails_get_receipt() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
@@ -668,7 +643,6 @@ mod test {
         let manager = TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -684,7 +658,7 @@ mod test {
     async fn test_refresh_transactions_2_in_queue_second_fails_get_receipt() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
@@ -734,7 +708,6 @@ mod test {
         let manager = TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -750,7 +723,7 @@ mod test {
     async fn test_refresh_transactions_1_in_queue_confirmed_not_enough_confirmations() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let min_confirmations = 10;
         let chain_id = 1i32;
@@ -783,7 +756,6 @@ mod test {
         let manager = TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -799,7 +771,7 @@ mod test {
     async fn test_refresh_transactions_1_in_queue_confirmed_enough_confirmations() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let min_confirmations = 10;
         let chain_id = 1i32;
@@ -842,7 +814,6 @@ mod test {
         let manager = TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -858,7 +829,7 @@ mod test {
     async fn test_refresh_transactions_2_in_queue_one_confirmed_legacy() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
@@ -939,7 +910,6 @@ mod test {
         let manager = TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             true,
@@ -955,7 +925,7 @@ mod test {
     async fn test_refresh_transactions_2_in_queue_one_confirmed_eip_1559() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
@@ -1042,7 +1012,6 @@ mod test {
         let manager = TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -1058,7 +1027,7 @@ mod test {
     async fn test_refresh_transactions_one_in_queue_not_enough_time_passed() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
@@ -1087,7 +1056,6 @@ mod test {
         let manager = TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,
@@ -1103,7 +1071,7 @@ mod test {
     async fn test_send_transactions_single_no_previous() {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
-        let (provider, updater_provider, updater_wallet) = get_providers_and_signer(&mock_server);
+        let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
         let metrom_contract = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
@@ -1172,7 +1140,6 @@ mod test {
         TransactionsManager::new(
             chain_id,
             Arc::new(db),
-            updater_provider,
             updater_wallet,
             Arc::new(metrom_contract),
             false,

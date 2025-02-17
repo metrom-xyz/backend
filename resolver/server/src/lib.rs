@@ -127,13 +127,7 @@ pub async fn start() {
             prices_cache_ttl,
             prices_cache_ttl,
             config.pricing.minimum_base_token_usd_liquidity,
-        )
-        .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize AMM resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
-        });
+        );
 
         let prices_resolver = PricesResolver::new(
             chain_id,
@@ -141,25 +135,13 @@ pub async fn start() {
             chain_config.base_tokens,
             defillama_client.clone(),
             amm_subgraph_clients.clone(),
-        )
-        .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize prices resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
-        });
+        );
 
         let liquity_v2_resolver = LiquityV2Resolver::new(
             chain_id,
             liquity_v2_collaterals_cache_ttl,
             liquity_v2_subgraph_clients,
-        )
-        .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize Liquity v2 resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
-        });
+        );
 
         call_context.insert(
             chain_id,

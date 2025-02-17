@@ -1,6 +1,8 @@
-use alloy::{network::Ethereum, sol};
+use std::sync::Arc;
 
-use crate::clients::{RetryableReqwestProvider, RetryableReqwestTransport};
+use alloy::sol;
+
+use crate::clients::MetromProvider;
 
 sol! {
     #[sol(rpc)]
@@ -58,7 +60,5 @@ sol! {
     }
 }
 
-pub type MetromClient =
-    Metrom::MetromInstance<RetryableReqwestTransport, RetryableReqwestProvider, Ethereum>;
-pub type Multicall3Client =
-    Multicall3::Multicall3Instance<RetryableReqwestTransport, RetryableReqwestProvider, Ethereum>;
+pub type MetromClient = Metrom::MetromInstance<(), Arc<MetromProvider>>;
+pub type Multicall3Client = Multicall3::Multicall3Instance<(), Arc<MetromProvider>>;

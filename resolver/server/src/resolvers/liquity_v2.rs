@@ -6,7 +6,6 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::clients::GetRetryableRpcHttpClientError;
 use metrom_resolver_commons::LiquityV2Collateral;
 use moka::future::Cache;
 use thiserror::Error;
@@ -50,12 +49,12 @@ impl LiquityV2Resolver {
         chain_id: i32,
         cache_ttl: Duration,
         liquity_v2_subgraph_clients: Arc<Vec<LiquityV2SubgraphClient>>,
-    ) -> Result<Self, GetRetryableRpcHttpClientError> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             chain_id,
             cache: Cache::builder().time_to_live(cache_ttl).build(),
             liquity_v2_subgraph_clients,
-        })
+        }
     }
 
     pub async fn resolve_collaterals(

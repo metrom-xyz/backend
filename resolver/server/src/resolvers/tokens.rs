@@ -7,11 +7,10 @@ use std::{
 
 use alloy::{
     primitives::{ruint::FromUintError, Address},
-    providers::ProviderBuilder,
     sol_types::SolCall,
 };
 use metrom_commons::{
-    clients::{get_retryable_http_rpc_client, GetRetryableRpcHttpClientError},
+    clients::get_chain_http_provider,
     contracts::{
         Erc20, Erc20Bytes32,
         Multicall3::{self, Call3, Multicall3Instance},
@@ -47,13 +46,13 @@ impl TokensResolver {
         db: Arc<Db>,
         rpc_url: String,
         multicall3_address: Address,
-    ) -> Result<Self, GetRetryableRpcHttpClientError> {
+    ) -> Result<Self, url::ParseError> {
         Ok(Self {
             chain_id,
             db,
             multicall3: Multicall3Instance::new(
                 multicall3_address,
-                ProviderBuilder::new().on_client(get_retryable_http_rpc_client(rpc_url)?),
+                get_chain_http_provider(chain_id, rpc_url).map(Arc::new)?,
             ),
         })
     }

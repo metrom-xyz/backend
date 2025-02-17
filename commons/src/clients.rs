@@ -1,16 +1,15 @@
 use std::time::Duration;
 
 use alloy::{
-    providers::RootProvider,
-    rpc::client::RpcClient,
-    transports::{
-        http::ReqwestTransport,
-        layers::{RetryBackoffLayer, RetryBackoffService},
+    providers::{
+        fillers::{ChainIdFiller, FillProvider, JoinFill},
+        Identity, ProviderBuilder, RootProvider,
     },
+    rpc::client::RpcClient,
+    transports::layers::RetryBackoffLayer,
 };
 use reqwest_middleware::ClientBuilder;
 use reqwest_retry::{policies::ExponentialBackoff, RetryTransientMiddleware};
-use thiserror::Error;
 
 pub mod subgraph;
 
@@ -40,25 +39,20 @@ pub fn get_retryable_http_client(
     )
 }
 
-pub type RetryableReqwestTransport = RetryBackoffService<ReqwestTransport>;
-pub type RetryableReqwestProvider = RootProvider<RetryableReqwestTransport>;
+pub type MetromProvider = FillProvider<JoinFill<Identity, ChainIdFiller>, RootProvider>;
 
-#[derive(Error, Debug)]
-pub enum GetRetryableRpcHttpClientError {
-    #[error("Could not parse URL")]
-    ParseUrl(#[source] url::ParseError),
-    #[error("Could not build retryable HTTP client")]
-    BuildClient(#[source] reqwest::Error),
-}
-
-pub fn get_retryable_http_rpc_client(
+pub fn get_chain_http_provider(
+    chain_id: i32,
     rpc_url: String,
-) -> Result<RpcClient<RetryableReqwestTransport>, GetRetryableRpcHttpClientError> {
-    let rpc_url: reqwest::Url = rpc_url
-        .parse()
-        .map_err(GetRetryableRpcHttpClientError::ParseUrl)?;
+) -> Result<MetromProvider, url::ParseError> {
+    let rpc_url: reqwest::Url = rpc_url.parse()?;
 
-    Ok(RpcClient::builder()
+    let client = RpcClient::builder()
         .layer(RetryBackoffLayer::new(5, 500, u64::MAX))
-        .http(rpc_url))
+        .http(rpc_url);
+
+    Ok(ProviderBuilder::new()
+        .disable_recommended_fillers()
+        .filler(ChainIdFiller::new(Some(chain_id as u64)))
+        .on_client(client))
 }

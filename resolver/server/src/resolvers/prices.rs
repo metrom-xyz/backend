@@ -6,7 +6,6 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::clients::GetRetryableRpcHttpClientError;
 use moka::future::Cache;
 use thiserror::Error;
 
@@ -48,8 +47,8 @@ impl PricesResolver {
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
         amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
-    ) -> Result<Self, GetRetryableRpcHttpClientError> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             chain_id,
             cache: Cache::builder()
                 .max_capacity(10000)
@@ -58,7 +57,7 @@ impl PricesResolver {
             base_tokens,
             defillama_client,
             amm_subgraph_clients,
-        })
+        }
     }
 
     pub async fn resolve_base_token_usd_prices(
@@ -211,8 +210,7 @@ mod test {
             base_tokens,
             Arc::new(defillama_client),
             Arc::new(vec![]),
-        )
-        .unwrap();
+        );
 
         Mock::given(method("GET"))
             .and(path("/prices/current/coingecko:foo"))
