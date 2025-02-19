@@ -349,20 +349,24 @@ pub async fn process_campaigns(
                         .or_default()
                         .insert(target.pool_address);
 
-                    if let Some(price_range) = campaign
-                        .specification
-                        .as_ref()
-                        .and_then(|specification| specification.price_range.as_ref())
-                    {
-                        acc.pools_with_range_goal_by_chain
-                            .entry(campaign.chain_id)
-                            .or_default()
-                            .insert(AmmPoolWithRange {
-                                pool_address: target.pool_address,
-                                dex: target.dex.clone(),
-                                from: price_range.from,
-                                to: price_range.to,
-                            });
+                    // we need to fetch price range info only in case we need to show
+                    // the APR, so let's skip this for ended campaigns
+                    if Utc::now().timestamp() < campaign.to as i64 {
+                        if let Some(price_range) = campaign
+                            .specification
+                            .as_ref()
+                            .and_then(|specification| specification.price_range.as_ref())
+                        {
+                            acc.pools_with_range_goal_by_chain
+                                .entry(campaign.chain_id)
+                                .or_default()
+                                .insert(AmmPoolWithRange {
+                                    pool_address: target.pool_address,
+                                    dex: target.dex.clone(),
+                                    from: price_range.from,
+                                    to: price_range.to,
+                                });
+                        }
                     }
                 }
                 CampaignTarget::LiquityV2Debt(ref target)
