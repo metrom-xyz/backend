@@ -508,8 +508,6 @@ pub enum ProcessCampaignError {
     ConvertRemainingDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not find resolved reward token with address {0}")]
     NoResolvedReward(i32, Address),
-    #[error("Could not find resolved liquidity in range")]
-    NoResolvedLiquidityInRange,
     #[error("Could not convert USD tvl multiplier ratio to f64")]
     ConvertUsdTvlMultiplierRatio(#[source] FromUintError<u64>),
     #[error("Could not humanize reward amount")]
@@ -537,20 +535,22 @@ fn process_campaign(
                 .as_ref()
                 .and_then(|specification| specification.price_range.as_ref())
             {
-                let (active_tick, range_liquidity) = resolved_active_ticks_and_liquidities_in_range
-                    .get(&AmmPoolWithRange {
+                if let Some((active_tick, range_liquidity)) =
+                    resolved_active_ticks_and_liquidities_in_range.get(&AmmPoolWithRange {
                         pool_address: target.pool_address,
                         dex: target.dex.clone(),
                         from: price_range.from,
                         to: price_range.to,
                     })
-                    .ok_or(ProcessCampaignError::NoResolvedLiquidityInRange)?;
+                {
+                    let multiplier: u64 = (range_liquidity * ONE_MILLION / active_tick.liquidity)
+                        .try_into()
+                        .map_err(ProcessCampaignError::ConvertUsdTvlMultiplierRatio)?;
 
-                let multiplier: u64 = (range_liquidity * ONE_MILLION / active_tick.liquidity)
-                    .try_into()
-                    .map_err(ProcessCampaignError::ConvertUsdTvlMultiplierRatio)?;
-
-                (multiplier as f64).min(1_000_000.0) / 1_000_000.0
+                    (multiplier as f64).min(1_000_000.0) / 1_000_000.0
+                } else {
+                    1.0
+                }
             } else {
                 1.0
             };
