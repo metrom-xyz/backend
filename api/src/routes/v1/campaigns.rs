@@ -300,6 +300,9 @@ pub enum ProcessCampaignsError {
     ProcessCampaign(#[source] ProcessRewardsError),
 }
 
+// TODO: in case a campaign has ended fetching priced target makes no sense. We could fetch unpriced
+// resolved targets instead which only touch the local database and do not fire any subgraph call
+
 pub async fn process_campaigns(
     campaigns: Vec<Campaign>,
     call_context: Arc<CallContext>,
@@ -626,7 +629,7 @@ fn process_rewards(
         CampaignDistributables::Rewards(ref rewards) => {
             let mut rewards_usd_value = 0.0;
             let mut processed_rewards = vec![];
-            for reward in rewards.into_iter() {
+            for reward in rewards.iter() {
                 let resolved_reward = resolved_priced_tokens.get(&reward.address).ok_or(
                     ProcessRewardsError::NoResolvedReward(campaign.chain_id, reward.address),
                 )?;
