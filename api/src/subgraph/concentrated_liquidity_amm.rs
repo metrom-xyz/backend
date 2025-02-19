@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use alloy::{
     hex::ToHexExt,
     primitives::{Address, BigIntConversionError, I256, U256},
@@ -237,10 +239,12 @@ impl ConcentratedLiquidityAmmSubgraphClient {
                 liquidity_net: tick.liquidity_net.0,
             };
 
-            if tick.idx < active_tick.idx {
-                ticks_before_active.push(tick);
-            } else if tick.idx > active_tick.idx {
-                ticks_after_active.push(tick);
+            match tick.idx.cmp(&active_tick.idx) {
+                Ordering::Less => {
+                    ticks_before_active.push(tick);
+                }
+                Ordering::Greater => ticks_after_active.push(tick),
+                _ => {}
             }
         }
 
