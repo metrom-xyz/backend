@@ -8,12 +8,7 @@ use aws_sdk_s3::{
     operation::{get_object::GetObjectError, head_object::HeadObjectError},
     Client, Config,
 };
-use governor::{
-    clock::{QuantaClock, QuantaInstant},
-    middleware::NoOpMiddleware,
-    state::{InMemoryState, NotKeyed},
-    Quota, RateLimiter,
-};
+use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::{
     clients::{RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MIN_RETRY_BOUND_SECONDS},
     types::specification::Specification,
@@ -48,7 +43,7 @@ pub enum FetchSpecificationError {
 pub struct S3Client {
     bucket: String,
     inner: aws_sdk_s3::Client,
-    rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
+    rate_limiter: DefaultDirectRateLimiter,
 }
 
 #[cfg_attr(test, mockall::automock)]

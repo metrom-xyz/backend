@@ -4,12 +4,7 @@ use std::{
     time::Duration,
 };
 
-use governor::{
-    clock::{QuantaClock, QuantaInstant},
-    middleware::NoOpMiddleware,
-    state::{InMemoryState, NotKeyed},
-    Quota, RateLimiter,
-};
+use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::clients::get_retryable_http_client;
 use serde::Deserialize;
 use thiserror::Error;
@@ -40,7 +35,7 @@ struct TokenPricesResponse {
 pub struct DefiLlamaClient {
     base_url: String,
     client: reqwest_middleware::ClientWithMiddleware,
-    rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
+    rate_limiter: DefaultDirectRateLimiter,
 }
 
 impl DefiLlamaClient {

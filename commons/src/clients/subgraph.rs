@@ -2,12 +2,7 @@ use std::{fmt::Debug, num::NonZeroU32, time::Duration};
 
 use backoff::{ExponentialBackoff, ExponentialBackoffBuilder};
 use cynic::{GraphQlError, GraphQlResponse, Operation, QueryFragment, QueryVariables};
-use governor::{
-    clock::{QuantaClock, QuantaInstant},
-    middleware::NoOpMiddleware,
-    state::{InMemoryState, NotKeyed},
-    Quota, RateLimiter,
-};
+use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use reqwest::IntoUrl;
 use serde::{de::DeserializeOwned, Serialize};
 use thiserror::Error;
@@ -40,7 +35,7 @@ pub enum SubgraphQueryError {
 pub struct SubgraphClient {
     http: reqwest::Client,
     url: reqwest::Url,
-    rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
+    rate_limiter: DefaultDirectRateLimiter,
     backoff: ExponentialBackoff,
 }
 

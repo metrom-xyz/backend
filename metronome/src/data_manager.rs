@@ -1,12 +1,7 @@
 use std::{fmt::Debug, num::NonZeroU32};
 
 use alloy::primitives::B256;
-use governor::{
-    clock::{QuantaClock, QuantaInstant},
-    middleware::NoOpMiddleware,
-    state::{InMemoryState, NotKeyed},
-    Quota, RateLimiter,
-};
+use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::clients::get_retryable_http_client;
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
@@ -50,7 +45,7 @@ pub struct DataManagerClient {
     url: reqwest::Url,
     bearer: String,
     inner: reqwest_middleware::ClientWithMiddleware,
-    rate_limiter: RateLimiter<NotKeyed, InMemoryState, QuantaClock, NoOpMiddleware<QuantaInstant>>,
+    rate_limiter: DefaultDirectRateLimiter,
 }
 
 #[cfg_attr(test, mockall::automock)]
