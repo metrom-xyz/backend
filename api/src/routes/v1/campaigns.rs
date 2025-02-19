@@ -414,10 +414,10 @@ pub async fn process_campaigns(
 
     for (chain_id, pools) in resolved_amm_pools_by_chain.iter() {
         let by_chain_id = resolved_tokens_by_chain.entry(*chain_id).or_default();
-        for (pool_address, pool) in pools.iter() {
+        for (_, pool) in pools.iter() {
             for token in pool.tokens.iter() {
                 by_chain_id.insert(
-                    *pool_address,
+                    token.address,
                     ResolverToken {
                         decimals: token.decimals,
                         name: token.name.clone(),
