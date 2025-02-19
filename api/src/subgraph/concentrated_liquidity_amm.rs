@@ -105,10 +105,10 @@ pub enum FetchPoolTicksInRangeError {
 
 #[derive(Error, Debug)]
 pub enum FetchActiveTickAndLiquidityInRangeError {
-    #[error("Could not fetch active tick")]
-    ActiveTick(#[source] FetchPoolTickError),
-    #[error("Could not fetch pool tick")]
-    TicksInRange(#[source] FetchPoolTicksInRangeError),
+    #[error("Could not fetch active tick for pool {0}")]
+    ActiveTick(Address, #[source] FetchPoolTickError),
+    #[error("Could not fetch ticks in range {0} to {1} for pool {2}")]
+    TicksInRange(i32, i32, Address, #[source] FetchPoolTicksInRangeError),
     #[error("Could not convert liquidity to I256")]
     ConvertLiquidity(#[source] BigIntConversionError),
     #[error("Could not convert tick idx")]
@@ -204,7 +204,7 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         let active_tick = self
             .fetch_pool_active_tick(pool)
             .await
-            .map_err(FetchActiveTickAndLiquidityInRangeError::ActiveTick)?;
+            .map_err(|err| FetchActiveTickAndLiquidityInRangeError::ActiveTick(pool, err))?;
 
         let (lower_range_idx, upper_range_idx) = if active_tick.idx <= lower_idx {
             (active_tick.idx, upper_idx)
@@ -217,7 +217,14 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         let mut ticks = self
             .fetch_pool_ticks_in_range(pool, lower_range_idx, upper_range_idx)
             .await
-            .map_err(FetchActiveTickAndLiquidityInRangeError::TicksInRange)?;
+            .map_err(|err| {
+                FetchActiveTickAndLiquidityInRangeError::TicksInRange(
+                    lower_range_idx,
+                    upper_range_idx,
+                    pool,
+                    err,
+                )
+            })?;
 
         ticks.sort_by_key(|t| t.idx.0);
 
