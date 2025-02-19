@@ -646,6 +646,13 @@ fn process_rewards(
                 });
             }
 
+            let processed_distributables = ProcessedCampaignDistributables::Tokens {
+                list: processed_rewards,
+            };
+            if remaining_duration.is_zero() {
+                return Ok((None, processed_distributables, campaign.snapshotted_at));
+            }
+
             let usd_tvl = process_usd_tvl(
                 campaign,
                 resolved_amm_pools,
@@ -683,9 +690,7 @@ fn process_rewards(
             let year_multiplier = SECONDS_IN_YEAR / full_duration;
             Ok((
                 Some(rewards_tvl_ratio * year_multiplier * ONE_HUNDRED),
-                ProcessedCampaignDistributables::Tokens {
-                    list: processed_rewards,
-                },
+                processed_distributables,
                 campaign.snapshotted_at,
             ))
         }
