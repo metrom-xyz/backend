@@ -5,16 +5,16 @@ use std::{
 };
 
 use alloy::primitives::{
-    ruint::ToUintError,
+    ruint::{self, FromUintError, ToUintError},
     utils::{format_units, UnitsError},
     Address, B256, U256,
 };
 use chrono::Utc;
-use futures::{stream::FuturesUnordered, StreamExt};
+use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
 use metrom_commons::{subgraphs::SerdeU256, types::specification::KpiGoal};
 use metrom_resolver_client::{
     AmmPoolWithTvl as ResolverAmmPoolWithTvl, LiquityV2Collateral,
-    PricedToken as ResolverPricedToken, ResolveError, ResolverClient, Token as ResolverToken,
+    PricedToken as ResolverPricedToken, ResolveError, Token as ResolverToken,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -28,6 +28,7 @@ use crate::{
         SpecificationWithKpiMeasurement,
     },
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
+    subgraph::concentrated_liquidity_amm::{ActiveTick, FetchActiveTickAndLiquidityInRangeError},
     types::{
         AmmPoolWithTvl, CallContext, PricedToken, Token, UtoipaAddress, UtoipaB256, UtoipaU256,
     },
@@ -35,6 +36,7 @@ use crate::{
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;
 const ONE_HUNDRED: f64 = 100.0;
+const ONE_MILLION: U256 = ruint::uint!(1_000_000_U256);
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
@@ -203,7 +205,7 @@ pub async fn get_campaigns(
     }
 
     Ok(warp::reply::json(
-        &process_campaigns(campaigns, call_context.resolver.clone())
+        &process_campaigns(campaigns, call_context.clone())
             .await
             .map_err(|err| {
                 warp::reject::custom(ApiError::GetCampaigns(GetCampaignsError::ProcessCampaigns(
@@ -254,7 +256,7 @@ pub async fn get_campaign(
             warp::reject::custom(ApiError::GetCampaign(id, chain_id, GetCampaignError::ReadCampaign(err)))
         })?;
 
-    let mut response = process_campaigns(vec![campaign], call_context.resolver.clone())
+    let mut response = process_campaigns(vec![campaign], call_context.clone())
         .await
         .map_err(|err| {
             warp::reject::custom(ApiError::GetCampaign(
@@ -280,22 +282,33 @@ pub async fn get_campaign(
     }))
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct AmmPoolWithRange {
+    pool_address: Address,
+    dex: String,
+    from: i32,
+    to: i32,
+}
+
 #[derive(Error, Debug)]
 pub enum ProcessCampaignsError {
     #[error("Could not resolve reward tokens and targeted pools")]
     Resolve(#[source] ResolveError),
+    #[error("Could not resolve active tick and liquidity in range")]
+    ResolveLiquidityInRange(#[source] ResolveActiveTickAndLiquidityInRangeError),
     #[error("Could not process campaign")]
     ProcessCampaign(#[source] ProcessCampaignError),
 }
 
 pub async fn process_campaigns(
     campaigns: Vec<Campaign>,
-    resolver: Arc<ResolverClient>,
+    call_context: Arc<CallContext>,
 ) -> Result<CampaignsResponse, ProcessCampaignsError> {
     struct Accumulator {
         token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         priced_token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
+        pools_with_range_goal_by_chain: HashMap<i32, HashSet<AmmPoolWithRange>>,
         liquity_v2_collaterals_brands_by_chain: HashMap<i32, HashSet<String>>,
     }
 
@@ -303,12 +316,14 @@ pub async fn process_campaigns(
         token_addresses_by_chain,
         priced_token_addresses_by_chain,
         pool_addresses_by_chain,
+        pools_with_range_goal_by_chain,
         liquity_v2_collaterals_brands_by_chain,
     } = campaigns.iter().fold(
         Accumulator {
             token_addresses_by_chain: HashMap::new(),
             priced_token_addresses_by_chain: HashMap::new(),
             pool_addresses_by_chain: HashMap::new(),
+            pools_with_range_goal_by_chain: HashMap::new(),
             liquity_v2_collaterals_brands_by_chain: HashMap::new(),
         },
         |mut acc: Accumulator, campaign| {
@@ -327,12 +342,28 @@ pub async fn process_campaigns(
             }
 
             match campaign.target {
-                CampaignTarget::AmmPoolLiquidity(ref pool_address) => {
+                CampaignTarget::AmmPoolLiquidity(ref target) => {
                     acc.pool_addresses_by_chain
                         // TODO: when cross-chain campaigns are implemented, adjust this
                         .entry(campaign.chain_id)
                         .or_default()
-                        .insert(*pool_address);
+                        .insert(target.pool_address);
+
+                    if let Some(price_range) = campaign
+                        .specification
+                        .as_ref()
+                        .and_then(|specification| specification.price_range.as_ref())
+                    {
+                        acc.pools_with_range_goal_by_chain
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(AmmPoolWithRange {
+                                pool_address: target.pool_address,
+                                dex: target.dex.clone(),
+                                from: price_range.from,
+                                to: price_range.to,
+                            });
+                    }
                 }
                 CampaignTarget::LiquityV2Debt(ref target)
                 | CampaignTarget::LiquityV2StabilityPool(ref target) => {
@@ -351,14 +382,31 @@ pub async fn process_campaigns(
         mut resolved_tokens_by_chain,
         mut resolved_priced_tokens_by_chain,
         mut resolved_amm_pools_by_chain,
+        mut resolved_liquidity_in_range_by_chain,
         mut resolved_all_liquity_v2_collaterals_by_chain,
     ) = try_join!(
-        resolver.resolve_unpriced_tokens(token_addresses_by_chain),
-        resolver.resolve_priced_tokens(priced_token_addresses_by_chain),
-        resolver.resolve_amm_pools_with_tvl(pool_addresses_by_chain),
-        resolver.resolve_all_liquity_v2_collaterals(liquity_v2_collaterals_brands_by_chain)
-    )
-    .map_err(ProcessCampaignsError::Resolve)?;
+        call_context
+            .resolver
+            .resolve_unpriced_tokens(token_addresses_by_chain)
+            .map_err(ProcessCampaignsError::Resolve),
+        call_context
+            .resolver
+            .resolve_priced_tokens(priced_token_addresses_by_chain)
+            .map_err(ProcessCampaignsError::Resolve),
+        call_context
+            .resolver
+            .resolve_amm_pools_with_tvl(pool_addresses_by_chain)
+            .map_err(ProcessCampaignsError::Resolve),
+        resolve_active_tick_and_liquidity_in_range(
+            call_context.clone(),
+            pools_with_range_goal_by_chain,
+        )
+        .map_err(ProcessCampaignsError::ResolveLiquidityInRange),
+        call_context
+            .resolver
+            .resolve_all_liquity_v2_collaterals(liquity_v2_collaterals_brands_by_chain)
+            .map_err(ProcessCampaignsError::Resolve),
+    )?;
 
     let mut processed_campaigns = vec![];
     for campaign in campaigns.into_iter() {
@@ -369,6 +417,9 @@ pub async fn process_campaigns(
                 resolved_tokens_by_chain.entry(chain_id).or_default(),
                 resolved_priced_tokens_by_chain.entry(chain_id).or_default(),
                 resolved_amm_pools_by_chain.entry(chain_id).or_default(),
+                resolved_liquidity_in_range_by_chain
+                    .entry(chain_id)
+                    .or_default(),
                 resolved_all_liquity_v2_collaterals_by_chain
                     .entry(chain_id)
                     .or_default(),
@@ -453,26 +504,54 @@ pub enum ProcessCampaignError {
     ConvertRemainingDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not find resolved reward token with address {0}")]
     NoResolvedReward(i32, Address),
+    #[error("Could not find resolved liquidity in range")]
+    NoResolvedLiquidityInRange,
+    #[error("Could not convert USD tvl multiplier ratio to f64")]
+    ConvertUsdTvlMultiplierRatio(#[source] FromUintError<u64>),
     #[error("Could not humanize reward amount")]
     HumanizeRewardAmount(#[source] UnitsError),
     #[error("Could not parse humanized reward amount to f64")]
     ParseHumanizedRewardAmount(#[source] ParseFloatError),
 }
 
-pub fn process_campaign(
+fn process_campaign(
     campaign: Campaign,
     resolved_tokens: &mut HashMap<Address, ResolverToken>,
     resolved_priced_tokens: &mut HashMap<Address, ResolverPricedToken>,
     resolved_amm_pools: &HashMap<Address, ResolverAmmPoolWithTvl>,
+    resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
 ) -> Result<ProcessedCampaign, ProcessCampaignError> {
     let (target, usd_tvl) = match campaign.target {
-        CampaignTarget::AmmPoolLiquidity(pool_address) => {
-            let resolved_amm_pool = resolved_amm_pools.get(&pool_address).ok_or(
-                ProcessCampaignError::NoResolvedPool(campaign.chain_id, pool_address),
+        CampaignTarget::AmmPoolLiquidity(target) => {
+            let resolved_amm_pool = resolved_amm_pools.get(&target.pool_address).ok_or(
+                ProcessCampaignError::NoResolvedPool(campaign.chain_id, target.pool_address),
             )?;
 
-            let usd_tvl = resolved_amm_pool.usd_tvl;
+            let usd_tvl_multiplier = if let Some(price_range) = campaign
+                .specification
+                .as_ref()
+                .and_then(|specification| specification.price_range.as_ref())
+            {
+                let (active_tick, range_liquidity) = resolved_active_ticks_and_liquidities_in_range
+                    .get(&AmmPoolWithRange {
+                        pool_address: target.pool_address,
+                        dex: target.dex.clone(),
+                        from: price_range.from,
+                        to: price_range.to,
+                    })
+                    .ok_or(ProcessCampaignError::NoResolvedLiquidityInRange)?;
+
+                let multiplier: u64 = (range_liquidity * ONE_MILLION / active_tick.liquidity)
+                    .try_into()
+                    .map_err(ProcessCampaignError::ConvertUsdTvlMultiplierRatio)?;
+
+                (multiplier as f64).max(1_000_000.0) / 1_000_000.0
+            } else {
+                1.0
+            };
+
+            let usd_tvl = resolved_amm_pool.usd_tvl * usd_tvl_multiplier;
 
             for token in resolved_amm_pool.tokens.iter() {
                 resolved_tokens.insert(
@@ -492,7 +571,7 @@ pub fn process_campaign(
                     // campaign's chain id
                     chain_id: campaign.chain_id,
                     payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
-                        pool_address: pool_address.into(),
+                        pool_address: target.pool_address.into(),
                     },
                 },
                 usd_tvl,
@@ -686,4 +765,67 @@ pub fn process_campaign(
         distributables,
         apr,
     })
+}
+
+#[derive(Error, Debug)]
+pub enum ResolveActiveTickAndLiquidityInRangeError {
+    #[error("Unsupported chain {0}")]
+    UnsupportedChain(i32),
+    #[error("Unsupported dex {0}")]
+    UnsupportedDex(String),
+    #[error("Could not fetch active tick and liquidity in range")]
+    Fetch(#[source] FetchActiveTickAndLiquidityInRangeError),
+}
+
+// TODO: this should probably be moved to the resolver, with some caching
+async fn resolve_active_tick_and_liquidity_in_range(
+    call_context: Arc<CallContext>,
+    filter: HashMap<i32, HashSet<AmmPoolWithRange>>,
+) -> Result<
+    HashMap<i32, HashMap<AmmPoolWithRange, (ActiveTick, U256)>>,
+    ResolveActiveTickAndLiquidityInRangeError,
+> {
+    let mut futures = FuturesUnordered::new();
+
+    for (chain_id, chain_filter) in filter {
+        let chain_context = call_context.chain_context.get(&chain_id).ok_or(
+            ResolveActiveTickAndLiquidityInRangeError::UnsupportedChain(chain_id),
+        )?;
+
+        for amm_pool_with_range in chain_filter {
+            futures.push(
+                chain_context
+                    .concentrated_liquidity_amm_subgraph_clients
+                    .get(&amm_pool_with_range.dex)
+                    .ok_or(ResolveActiveTickAndLiquidityInRangeError::UnsupportedDex(
+                        amm_pool_with_range.dex,
+                    ))?
+                    .fetch_active_tick_and_liquidity_in_range(
+                        amm_pool_with_range.pool_address,
+                        amm_pool_with_range.from,
+                        amm_pool_with_range.to,
+                    ),
+            );
+        }
+    }
+
+    let mut out: HashMap<i32, HashMap<AmmPoolWithRange, (ActiveTick, U256)>> = HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_id, dex, pool_address, active_tick_and_liquidity_in_range) =
+            result.map_err(ResolveActiveTickAndLiquidityInRangeError::Fetch)?;
+        out.entry(chain_id).or_default().insert(
+            AmmPoolWithRange {
+                pool_address,
+                dex,
+                from: active_tick_and_liquidity_in_range.1.from,
+                to: active_tick_and_liquidity_in_range.1.to,
+            },
+            (
+                active_tick_and_liquidity_in_range.0,
+                active_tick_and_liquidity_in_range.1.liquidity,
+            ),
+        );
+    }
+
+    Ok(out)
 }

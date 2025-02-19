@@ -59,8 +59,14 @@ pub enum CampaignDistributables {
     Points(U256),
 }
 
+#[derive(PartialEq, Eq, Hash, Clone)]
+pub struct AmmPoolLiquidityTarget {
+    pub dex: String,
+    pub pool_address: Address,
+}
+
 pub enum CampaignTarget {
-    AmmPoolLiquidity(Address),
+    AmmPoolLiquidity(AmmPoolLiquidityTarget),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
 }
@@ -262,6 +268,7 @@ impl Db {
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                         c.kind,
                         p.address AS pool_address,
+                        p.dex AS pool_dex,
                         l.brand AS lv2t_brand,
                         l.collateral_address AS lv2t_collateral_address,
                         po.amount AS points,
@@ -349,10 +356,17 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                     .try_get("kind")
                     .map_err(CampaignsFromRowsError::Extract)?
                 {
-                    CampaignKind::AmmPoolLiquidity => CampaignTarget::AmmPoolLiquidity(Address(
-                        row.try_get("pool_address")
-                            .map_err(CampaignsFromRowsError::Extract)?,
-                    )),
+                    CampaignKind::AmmPoolLiquidity => {
+                        CampaignTarget::AmmPoolLiquidity(AmmPoolLiquidityTarget {
+                            dex: row
+                                .try_get("pool_dex")
+                                .map_err(CampaignsFromRowsError::Extract)?,
+                            pool_address: Address(
+                                row.try_get("pool_address")
+                                    .map_err(CampaignsFromRowsError::Extract)?,
+                            ),
+                        })
+                    }
                     CampaignKind::LiquityV2Debt => CampaignTarget::LiquityV2Debt(
                         decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
                     ),

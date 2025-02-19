@@ -1,6 +1,6 @@
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, BigIntConversionError, U256},
+    primitives::{Address, BigIntConversionError, I256, U256},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -15,7 +15,7 @@ use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Pool")]
-struct SubgraphPoolTick {
+struct SubgraphPool {
     tick: SerdeI256,
     liquidity: SerdeU256,
 }
@@ -33,16 +33,15 @@ struct PoolTickVariables {
 )]
 struct PoolTickQuery {
     #[arguments(id: $pool)]
-    pool: Option<SubgraphPoolTick>,
+    pool: Option<SubgraphPool>,
 }
 
 // ticks in range query
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Tick")]
-pub struct SubgraphTickInRange {
+pub struct SubgraphTick {
     pub idx: SerdeI256,
-    pub liquidity_gross: SerdeU256,
     pub liquidity_net: SerdeI256,
 }
 
@@ -51,6 +50,7 @@ struct PoolTicksInRangeVariables {
     pool: Option<String>,
     lower_idx: Option<SerdeI256>,
     upper_idx: Option<SerdeI256>,
+    liquidity_net_not: Option<SerdeI256>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -62,15 +62,24 @@ struct PoolTicksInRangeVariables {
 struct PoolTicksInRangeQuery {
     #[arguments(
         first: 1000,
-        orderBy: idx,
-        orderDirection: asc,
-        where: { pool: $pool, idx_gte: $lower_idx, idx_lte: $upper_idx }
+        where: {
+            pool: $pool,
+            idx_gte: $lower_idx,
+            idx_lte: $upper_idx,
+            liquidityNet_not: $liquidity_net_not
+        }
     )]
-    ticks: Vec<SubgraphTickInRange>,
+    ticks: Vec<SubgraphTick>,
 }
 
 pub struct ActiveTick {
     pub idx: i32,
+    pub liquidity: U256,
+}
+
+pub struct LiquidityInRange {
+    pub from: i32,
+    pub to: i32,
     pub liquidity: U256,
 }
 
@@ -92,13 +101,35 @@ pub enum FetchPoolTicksInRangeError {
     Query(#[source] SubgraphQueryError),
 }
 
+#[derive(Error, Debug)]
+pub enum FetchActiveTickAndLiquidityInRangeError {
+    #[error("Could not fetch active tick")]
+    ActiveTick(#[source] FetchPoolTickError),
+    #[error("Could not fetch pool tick")]
+    TicksInRange(#[source] FetchPoolTicksInRangeError),
+    #[error("Could not convert liquidity to I256")]
+    ConvertLiquidity(#[source] BigIntConversionError),
+    #[error("Could not convert tick idx")]
+    ConvertTickIdx(#[source] BigIntConversionError),
+    #[error("Negative liquidity")]
+    NegativeLiquidity(#[source] BigIntConversionError),
+}
+
 pub struct ConcentratedLiquidityAmmSubgraphClient {
+    chain_id: i32,
+    dex: String,
     client: SubgraphClient,
 }
 
 impl ConcentratedLiquidityAmmSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
+    pub fn new<U: reqwest::IntoUrl>(
+        chain_id: i32,
+        dex: String,
+        url: U,
+    ) -> Result<Self, SubgraphClientError> {
         Ok(Self {
+            chain_id,
+            dex,
             client: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
         })
     }
@@ -135,7 +166,7 @@ impl ConcentratedLiquidityAmmSubgraphClient {
         pool: Address,
         lower_idx: i32,
         upper_idx: i32,
-    ) -> Result<Vec<SubgraphTickInRange>, FetchPoolTicksInRangeError> {
+    ) -> Result<Vec<SubgraphTick>, FetchPoolTicksInRangeError> {
         let ticks = self
             .client
             .query(PoolTicksInRangeQuery::build(PoolTicksInRangeVariables {
@@ -150,11 +181,98 @@ impl ConcentratedLiquidityAmmSubgraphClient {
                         .try_into()
                         .map_err(FetchPoolTicksInRangeError::ConvertTickRangeBound)?,
                 )),
+                liquidity_net_not: Some(SerdeI256(I256::ZERO)),
             }))
             .await
             .map(|response| response.ticks)
             .map_err(FetchPoolTicksInRangeError::Query)?;
 
         Ok(ticks)
+    }
+
+    pub async fn fetch_active_tick_and_liquidity_in_range(
+        &self,
+        pool: Address,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> Result<
+        (i32, String, Address, (ActiveTick, LiquidityInRange)),
+        FetchActiveTickAndLiquidityInRangeError,
+    > {
+        let active_tick = self
+            .fetch_pool_active_tick(pool)
+            .await
+            .map_err(FetchActiveTickAndLiquidityInRangeError::ActiveTick)?;
+
+        let (lower_range_idx, upper_range_idx) = if active_tick.idx <= lower_idx {
+            (active_tick.idx, upper_idx)
+        } else if active_tick.idx >= lower_idx {
+            (lower_idx, active_tick.idx)
+        } else {
+            (lower_idx, upper_idx)
+        };
+
+        let mut ticks = self
+            .fetch_pool_ticks_in_range(pool, lower_range_idx, upper_range_idx)
+            .await
+            .map_err(FetchActiveTickAndLiquidityInRangeError::TicksInRange)?;
+
+        ticks.sort_by_key(|t| t.idx.0);
+
+        let mut ticks_before_active = vec![];
+        let mut ticks_after_active = vec![];
+
+        struct Tick {
+            idx: i32,
+            liquidity_net: I256,
+        }
+
+        for tick in ticks.into_iter() {
+            let tick = Tick {
+                idx: tick
+                    .idx
+                    .0
+                    .try_into()
+                    .map_err(FetchActiveTickAndLiquidityInRangeError::ConvertTickIdx)?,
+                liquidity_net: tick.liquidity_net.0,
+            };
+
+            if tick.idx < active_tick.idx {
+                ticks_before_active.push(tick);
+            } else if tick.idx > active_tick.idx {
+                ticks_after_active.push(tick);
+            }
+        }
+
+        let mut liquidity_in_range: I256 = active_tick
+            .liquidity
+            .try_into()
+            .map_err(FetchActiveTickAndLiquidityInRangeError::ConvertLiquidity)?;
+
+        for tick in ticks_before_active.into_iter().rev() {
+            liquidity_in_range += -tick.liquidity_net
+        }
+
+        for tick in ticks_after_active.into_iter() {
+            liquidity_in_range += tick.liquidity_net
+        }
+
+        let liquidity_in_range: U256 = liquidity_in_range
+            .try_into()
+            .map_err(FetchActiveTickAndLiquidityInRangeError::NegativeLiquidity)?;
+
+        Ok((
+            self.chain_id,
+            self.dex.clone(),
+            pool,
+            (
+                active_tick,
+                LiquidityInRange {
+                    from: lower_idx,
+                    to: upper_idx,
+                    liquidity: liquidity_in_range,
+                },
+            ),
+        ))
     }
 }

@@ -24,7 +24,6 @@ pub struct Query {
 #[serde(rename_all = "camelCase")]
 pub struct Tick {
     pub idx: i32,
-    pub liquidity_gross: UtoipaU256,
     pub liquidity_net: UtoipaI256,
 }
 
@@ -156,7 +155,6 @@ pub async fn get_initialized_ticks(
                     ),
                 ))
             })?,
-            liquidity_gross: initialized_tick_in_range.liquidity_gross.0.into(),
             liquidity_net: initialized_tick_in_range.liquidity_net.0.into(),
         });
     }

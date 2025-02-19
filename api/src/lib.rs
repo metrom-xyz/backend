@@ -49,7 +49,7 @@ pub async fn start() {
         for (dex, subgraph_url) in chain_config.concentrated_liquidity_dexes.into_iter() {
             concentrated_liquidity_amm_subgraph_clients.insert(
                 dex.clone(),
-                ConcentratedLiquidityAmmSubgraphClient::new(subgraph_url)
+                ConcentratedLiquidityAmmSubgraphClient::new(chain_id, dex.clone(), subgraph_url)
                     .unwrap_or_else(|err| panic!("Could not instantiate AMM subgraph client for concentrated liquidity dex {dex}: {err:?}")),
             );
         }
