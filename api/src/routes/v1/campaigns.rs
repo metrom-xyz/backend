@@ -297,7 +297,7 @@ pub enum ProcessCampaignsError {
     #[error("Could not resolve active tick and liquidity in range")]
     ResolveLiquidityInRange(#[source] ResolveActiveTickAndLiquidityInRangeError),
     #[error("Could not process campaign")]
-    ProcessCampaign(#[source] ProcessCampaignError),
+    ProcessCampaign(#[source] ProcessRewardsError),
 }
 
 pub async fn process_campaigns(
@@ -412,13 +412,47 @@ pub async fn process_campaigns(
             .map_err(ProcessCampaignsError::Resolve),
     )?;
 
+    for (chain_id, pools) in resolved_amm_pools_by_chain.iter() {
+        let by_chain_id = resolved_tokens_by_chain.entry(*chain_id).or_default();
+        for (pool_address, pool) in pools.iter() {
+            for token in pool.tokens.iter() {
+                by_chain_id.insert(
+                    *pool_address,
+                    ResolverToken {
+                        decimals: token.decimals,
+                        name: token.name.clone(),
+                        symbol: token.symbol.clone(),
+                    },
+                );
+            }
+        }
+    }
+
+    for (chain_id, brands) in resolved_all_liquity_v2_collaterals_by_chain.iter() {
+        let by_chain_id = resolved_priced_tokens_by_chain
+            .entry(*chain_id)
+            .or_default();
+        for (_, collaterals) in brands.iter() {
+            for (address, collateral) in collaterals.iter() {
+                by_chain_id.insert(
+                    *address,
+                    ResolverPricedToken {
+                        decimals: collateral.decimals,
+                        name: collateral.name.clone(),
+                        symbol: collateral.symbol.clone(),
+                        usd_price: collateral.usd_price,
+                    },
+                );
+            }
+        }
+    }
+
     let mut processed_campaigns = vec![];
     for campaign in campaigns.into_iter() {
         let chain_id = campaign.chain_id;
         processed_campaigns.push(
             process_campaign(
                 campaign,
-                resolved_tokens_by_chain.entry(chain_id).or_default(),
                 resolved_priced_tokens_by_chain.entry(chain_id).or_default(),
                 resolved_amm_pools_by_chain.entry(chain_id).or_default(),
                 resolved_liquidity_in_range_by_chain
@@ -492,206 +526,116 @@ pub async fn process_campaigns(
     })
 }
 
+fn process_campaign(
+    campaign: Campaign,
+    resolved_priced_tokens: &HashMap<Address, ResolverPricedToken>,
+    resolved_amm_pools: &HashMap<Address, ResolverAmmPoolWithTvl>,
+    resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
+    resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+) -> Result<ProcessedCampaign, ProcessRewardsError> {
+    let target = process_target(&campaign);
+    let (apr, distributables, snapshotted_at) = process_rewards(
+        &campaign,
+        resolved_priced_tokens,
+        resolved_amm_pools,
+        resolved_active_ticks_and_liquidities_in_range,
+        resolved_liquity_v2_collaterals,
+    )?;
+
+    Ok(ProcessedCampaign {
+        chain_id: campaign.chain_id,
+        id: campaign.id.into(),
+        from: campaign.from,
+        to: campaign.to,
+        created_at: campaign.created_at,
+        snapshotted_at,
+        target,
+        specification: campaign.specification,
+        distributables,
+        apr,
+    })
+}
+
+// TODO: when implementing cross-chain campaigns this should come
+// directly from the pool, it won't necessarily be the same as the
+// campaign's chain id
+fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
+    match campaign.target {
+        CampaignTarget::AmmPoolLiquidity(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
+                pool_address: target.pool_address.into(),
+            },
+        },
+        CampaignTarget::LiquityV2Debt(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::LiquityV2Debt {
+                brand: target.brand.clone(),
+                collateral: target.collateral_address.into(),
+            },
+        },
+        CampaignTarget::LiquityV2StabilityPool(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
+                brand: target.brand.clone(),
+                collateral: target.collateral_address.into(),
+            },
+        },
+    }
+}
+
 #[derive(Error, Debug)]
-pub enum ProcessCampaignError {
-    #[error("Could not find resolved pool with address {1} in chain with id {0}")]
-    NoResolvedPool(i32, Address),
-    #[error("Could not find collaterals by Liquity v2 brand {0} in chain with id {1}")]
-    NoResolvedCollaterals(String, i32),
-    #[error(
-        "Could not find collateral by Liquity v2 brand {0} and address {1} in chain with id {2}"
-    )]
-    NoResolvedCollateral(String, Address, i32),
+pub enum ProcessRewardsError {
     #[error("Could not convert full duration {0} to U256")]
     ConvertFullDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not convert full duration {0} to U256")]
-    ConvertRemainingDuration(i32, #[source] ToUintError<U256>),
+    ConvertRemainingDuration(#[source] ToUintError<U256>),
     #[error("Could not find resolved reward token with address {0}")]
     NoResolvedReward(i32, Address),
-    #[error("Could not convert USD tvl multiplier ratio to f64")]
-    ConvertUsdTvlMultiplierRatio(#[source] FromUintError<u64>),
+    #[error("Could not process USD TVL")]
+    ProcessUsdTvl(#[source] ProcessUsdTvlError),
     #[error("Could not humanize reward amount")]
     HumanizeRewardAmount(#[source] UnitsError),
     #[error("Could not parse humanized reward amount to f64")]
     ParseHumanizedRewardAmount(#[source] ParseFloatError),
 }
 
-fn process_campaign(
-    campaign: Campaign,
-    resolved_tokens: &mut HashMap<Address, ResolverToken>,
-    resolved_priced_tokens: &mut HashMap<Address, ResolverPricedToken>,
+fn process_rewards(
+    campaign: &Campaign,
+    resolved_priced_tokens: &HashMap<Address, ResolverPricedToken>,
     resolved_amm_pools: &HashMap<Address, ResolverAmmPoolWithTvl>,
     resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
-) -> Result<ProcessedCampaign, ProcessCampaignError> {
-    let (target, usd_tvl) = match campaign.target {
-        CampaignTarget::AmmPoolLiquidity(target) => {
-            let resolved_amm_pool = resolved_amm_pools.get(&target.pool_address).ok_or(
-                ProcessCampaignError::NoResolvedPool(campaign.chain_id, target.pool_address),
-            )?;
+) -> Result<(Option<f64>, ProcessedCampaignDistributables, Option<i32>), ProcessRewardsError> {
+    let full_duration = campaign.to - campaign.from;
+    let full_duration: U256 = full_duration
+        .try_into()
+        .map_err(|err| ProcessRewardsError::ConvertFullDuration(full_duration, err))?;
+    let now = Utc::now().timestamp() as i32;
+    let remaining_duration: U256 = if now < campaign.from {
+        campaign.to - campaign.from
+    } else if campaign.from <= now && now < campaign.to {
+        campaign.to - now
+    } else {
+        0
+    }
+    .try_into()
+    .map_err(ProcessRewardsError::ConvertRemainingDuration)?;
 
-            let usd_tvl_multiplier = if let Some(price_range) = campaign
-                .specification
-                .as_ref()
-                .and_then(|specification| specification.price_range.as_ref())
-            {
-                if let Some((active_tick, range_liquidity)) =
-                    resolved_active_ticks_and_liquidities_in_range.get(&AmmPoolWithRange {
-                        pool_address: target.pool_address,
-                        dex: target.dex.clone(),
-                        from: price_range.from,
-                        to: price_range.to,
-                    })
-                {
-                    let multiplier: u64 = (range_liquidity * ONE_MILLION / active_tick.liquidity)
-                        .try_into()
-                        .map_err(ProcessCampaignError::ConvertUsdTvlMultiplierRatio)?;
-
-                    (multiplier as f64).min(1_000_000.0) / 1_000_000.0
-                } else {
-                    1.0
-                }
-            } else {
-                1.0
-            };
-
-            let usd_tvl = resolved_amm_pool.usd_tvl * usd_tvl_multiplier;
-
-            for token in resolved_amm_pool.tokens.iter() {
-                resolved_tokens.insert(
-                    token.address,
-                    ResolverToken {
-                        decimals: token.decimals,
-                        symbol: token.symbol.clone(),
-                        name: token.name.clone(),
-                    },
-                );
-            }
-
-            (
-                ProcessedCampaignTarget {
-                    // TODO: when implementing cross-chain campaigns this should come
-                    // directly from the pool, it won't necessarily be the same as the
-                    // campaign's chain id
-                    chain_id: campaign.chain_id,
-                    payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
-                        pool_address: target.pool_address.into(),
-                    },
-                },
-                usd_tvl,
-            )
-        }
-        CampaignTarget::LiquityV2Debt(target) => {
-            let resolved_collateral = resolved_liquity_v2_collaterals
-                .get(&target.brand)
-                .ok_or(ProcessCampaignError::NoResolvedCollaterals(
-                    target.brand.clone(),
-                    campaign.chain_id,
-                ))?
-                .get(&target.collateral_address)
-                .ok_or(ProcessCampaignError::NoResolvedCollateral(
-                    target.brand.clone(),
-                    target.collateral_address,
-                    campaign.chain_id,
-                ))?;
-
-            resolved_priced_tokens.insert(
-                target.collateral_address,
-                ResolverPricedToken {
-                    decimals: resolved_collateral.decimals,
-                    symbol: resolved_collateral.symbol.clone(),
-                    name: resolved_collateral.name.clone(),
-                    usd_price: resolved_collateral.usd_price,
-                },
-            );
-
-            (
-                ProcessedCampaignTarget {
-                    // TODO: when implementing cross-chain campaigns this should come
-                    // directly from the pool, it won't necessarily be the same as the
-                    // campaign's chain id
-                    chain_id: campaign.chain_id,
-                    payload: ProcessedCampaignTargetPayload::LiquityV2Debt {
-                        brand: target.brand,
-                        collateral: target.collateral_address.into(),
-                    },
-                },
-                resolved_collateral.minted_debt,
-            )
-        }
-        CampaignTarget::LiquityV2StabilityPool(target) => {
-            let resolved_collateral = resolved_liquity_v2_collaterals
-                .get(&target.brand)
-                .ok_or(ProcessCampaignError::NoResolvedCollaterals(
-                    target.brand.clone(),
-                    campaign.chain_id,
-                ))?
-                .get(&target.collateral_address)
-                .ok_or(ProcessCampaignError::NoResolvedCollateral(
-                    target.brand.clone(),
-                    target.collateral_address,
-                    campaign.chain_id,
-                ))?;
-
-            resolved_priced_tokens.insert(
-                target.collateral_address,
-                ResolverPricedToken {
-                    decimals: resolved_collateral.decimals,
-                    symbol: resolved_collateral.symbol.clone(),
-                    name: resolved_collateral.name.clone(),
-                    usd_price: resolved_collateral.usd_price,
-                },
-            );
-
-            (
-                ProcessedCampaignTarget {
-                    // TODO: when implementing cross-chain campaigns this should come
-                    // directly from the pool, it won't necessarily be the same as the
-                    // campaign's chain id
-                    chain_id: campaign.chain_id,
-                    payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
-                        brand: target.brand,
-                        collateral: target.collateral_address.into(),
-                    },
-                },
-                resolved_collateral.stability_pool_debt,
-            )
-        }
-    };
-
-    let (apr, distributables, snapshotted_at) = match campaign.distributables {
-        CampaignDistributables::Rewards(rewards) => {
-            let now = Utc::now().timestamp() as i32;
-            let full_duration = campaign.to - campaign.from;
-            let full_duration: U256 = full_duration
-                .try_into()
-                .map_err(|err| ProcessCampaignError::ConvertFullDuration(full_duration, err))?;
-            let remaining_duration = if now < campaign.from {
-                let remaining_duration = campaign.to - campaign.from;
-                remaining_duration.try_into().map_err(|err| {
-                    ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
-                })?
-            } else if campaign.from <= now && now < campaign.to {
-                let remaining_duration = campaign.to - now;
-                remaining_duration.try_into().map_err(|err| {
-                    ProcessCampaignError::ConvertRemainingDuration(remaining_duration, err)
-                })?
-            } else {
-                U256::ZERO
-            };
-
+    match campaign.distributables {
+        CampaignDistributables::Rewards(ref rewards) => {
             let mut rewards_usd_value = 0.0;
             let mut processed_rewards = vec![];
             for reward in rewards.into_iter() {
                 let resolved_reward = resolved_priced_tokens.get(&reward.address).ok_or(
-                    ProcessCampaignError::NoResolvedReward(campaign.chain_id, reward.address),
+                    ProcessRewardsError::NoResolvedReward(campaign.chain_id, reward.address),
                 )?;
 
                 let humanized_amount: f64 =
                     format_units(reward.amount, resolved_reward.decimals as u8)
-                        .map_err(ProcessCampaignError::HumanizeRewardAmount)?
+                        .map_err(ProcessRewardsError::HumanizeRewardAmount)?
                         .parse()
-                        .map_err(ProcessCampaignError::ParseHumanizedRewardAmount)?;
+                        .map_err(ProcessRewardsError::ParseHumanizedRewardAmount)?;
 
                 rewards_usd_value += humanized_amount * resolved_reward.usd_price;
 
@@ -701,6 +645,14 @@ fn process_campaign(
                     remaining: (reward.amount * remaining_duration / full_duration).into(),
                 });
             }
+
+            let usd_tvl = process_usd_tvl(
+                campaign,
+                resolved_amm_pools,
+                resolved_active_ticks_and_liquidities_in_range,
+                resolved_liquity_v2_collaterals,
+            )
+            .map_err(ProcessRewardsError::ProcessUsdTvl)?;
 
             if let Some(specification) = &campaign.specification {
                 if let Some(kpi) = &specification.kpi {
@@ -727,48 +679,106 @@ fn process_campaign(
 
             let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
 
-            let apr = if remaining_duration.is_zero() {
-                None
-            } else {
-                let full_duration: f64 = full_duration.into();
-                let year_multiplier = SECONDS_IN_YEAR / full_duration;
-                let apr = rewards_tvl_ratio * year_multiplier * ONE_HUNDRED;
-                if apr > 0.0 {
-                    Some(apr)
-                } else {
-                    None
-                }
-            };
-
-            (
-                apr,
+            let full_duration: f64 = full_duration.into();
+            let year_multiplier = SECONDS_IN_YEAR / full_duration;
+            Ok((
+                Some(rewards_tvl_ratio * year_multiplier * ONE_HUNDRED),
                 ProcessedCampaignDistributables::Tokens {
                     list: processed_rewards,
                 },
                 campaign.snapshotted_at,
-            )
+            ))
         }
-        CampaignDistributables::Points(points) => (
+        CampaignDistributables::Points(ref points) => Ok((
             None,
             ProcessedCampaignDistributables::Points {
-                amount: UtoipaU256(SerdeU256(points)),
+                amount: UtoipaU256(SerdeU256(*points)),
             },
             campaign.updated_at,
-        ),
-    };
+        )),
+    }
+}
 
-    Ok(ProcessedCampaign {
-        chain_id: campaign.chain_id,
-        id: campaign.id.into(),
-        from: campaign.from,
-        to: campaign.to,
-        created_at: campaign.created_at,
-        snapshotted_at,
-        target,
-        specification: campaign.specification,
-        distributables,
-        apr,
-    })
+#[derive(Error, Debug)]
+pub enum ProcessUsdTvlError {
+    #[error("Could not find resolved pool with address {1} in chain with id {0}")]
+    NoResolvedPool(i32, Address),
+    #[error("Could not convert USD tvl multiplier ratio to f64")]
+    ConvertUsdTvlMultiplierRatio(#[source] FromUintError<u64>),
+    #[error("Could not find collaterals by Liquity v2 brand {0} in chain with id {1}")]
+    NoResolvedCollaterals(String, i32),
+    #[error(
+        "Could not find collateral by Liquity v2 brand {0} and address {1} in chain with id {2}"
+    )]
+    NoResolvedCollateral(String, Address, i32),
+}
+
+fn process_usd_tvl(
+    campaign: &Campaign,
+    resolved_amm_pools: &HashMap<Address, ResolverAmmPoolWithTvl>,
+    resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
+    resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+) -> Result<f64, ProcessUsdTvlError> {
+    match campaign.target {
+        CampaignTarget::AmmPoolLiquidity(ref target) => {
+            let resolved_amm_pool = resolved_amm_pools.get(&target.pool_address).ok_or(
+                ProcessUsdTvlError::NoResolvedPool(campaign.chain_id, target.pool_address),
+            )?;
+
+            let usd_tvl_multiplier = if let Some(price_range) = campaign
+                .specification
+                .as_ref()
+                .and_then(|specification| specification.price_range.as_ref())
+            {
+                if let Some((active_tick, range_liquidity)) =
+                    resolved_active_ticks_and_liquidities_in_range.get(&AmmPoolWithRange {
+                        pool_address: target.pool_address,
+                        dex: target.dex.clone(),
+                        from: price_range.from,
+                        to: price_range.to,
+                    })
+                {
+                    let multiplier: u64 = (range_liquidity * ONE_MILLION / active_tick.liquidity)
+                        .try_into()
+                        .map_err(ProcessUsdTvlError::ConvertUsdTvlMultiplierRatio)?;
+
+                    (multiplier as f64).min(1_000_000.0) / 1_000_000.0
+                } else {
+                    1.0
+                }
+            } else {
+                1.0
+            };
+
+            Ok(resolved_amm_pool.usd_tvl * usd_tvl_multiplier)
+        }
+        CampaignTarget::LiquityV2Debt(ref target) => Ok(resolved_liquity_v2_collaterals
+            .get(&target.brand)
+            .ok_or(ProcessUsdTvlError::NoResolvedCollaterals(
+                target.brand.clone(),
+                campaign.chain_id,
+            ))?
+            .get(&target.collateral_address)
+            .ok_or(ProcessUsdTvlError::NoResolvedCollateral(
+                target.brand.clone(),
+                target.collateral_address,
+                campaign.chain_id,
+            ))?
+            .minted_debt),
+        CampaignTarget::LiquityV2StabilityPool(ref target) => Ok(resolved_liquity_v2_collaterals
+            .get(&target.brand)
+            .ok_or(ProcessUsdTvlError::NoResolvedCollaterals(
+                target.brand.clone(),
+                campaign.chain_id,
+            ))?
+            .get(&target.collateral_address)
+            .ok_or(ProcessUsdTvlError::NoResolvedCollateral(
+                target.brand.clone(),
+                target.collateral_address,
+                campaign.chain_id,
+            ))?
+            .stability_pool_debt),
+    }
 }
 
 #[derive(Error, Debug)]
