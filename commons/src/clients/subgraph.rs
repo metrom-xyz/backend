@@ -72,8 +72,8 @@ impl SubgraphClient {
         &self,
         query: Operation<Q, V>,
     ) -> Result<Q, SubgraphQueryError> {
-        self.rate_limiter.until_ready().await;
         backoff::future::retry(self.backoff.clone(), || async {
+            self.rate_limiter.until_ready().await;
             let response = self
                 .http
                 .post(self.url.clone())
