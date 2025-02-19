@@ -546,7 +546,7 @@ fn process_campaign(
                     .try_into()
                     .map_err(ProcessCampaignError::ConvertUsdTvlMultiplierRatio)?;
 
-                (multiplier as f64).max(1_000_000.0) / 1_000_000.0
+                (multiplier as f64).min(1_000_000.0) / 1_000_000.0
             } else {
                 1.0
             };
