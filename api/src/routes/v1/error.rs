@@ -12,7 +12,9 @@ use crate::{
         ReadDbError,
     },
     subgraph::{
-        concentrated_liquidity_amm::{FetchPoolTickError, FetchPoolTicksInRangeError},
+        concentrated_liquidity_amm::{
+            FetchActiveTickAndLiquidityInRangeError, FetchPoolTickError, FetchPoolTicksInRangeError,
+        },
         metrom::{FetchActivitiesError, FetchCampaignIdsByOwnerError},
     },
 };
@@ -166,6 +168,20 @@ pub enum GetLiquidityDensityBreakdownsError {
 }
 
 #[derive(Error, Debug)]
+pub enum GetLiquidityInRangeError {
+    #[error("Invalid range provided")]
+    InvalidRange,
+    #[error("Unsupported chain")]
+    UnsupportedChain,
+    #[error("Could not resolve pool")]
+    ResolvePool(#[source] ResolveError),
+    #[error("Could not get subgraph client")]
+    GetSubgraphClient,
+    #[error("Could not fetch active tick and liquidity in range")]
+    Fetch(#[source] FetchActiveTickAndLiquidityInRangeError),
+}
+
+#[derive(Error, Debug)]
 pub enum GetLiquityV2CollateralsError {
     #[error("Could not resolve collaterals")]
     Resolve(#[source] ResolveError),
@@ -202,6 +218,10 @@ pub enum ApiError {
         "Could not get liquidity density breakdown in chain with id {0} for dex {1} and pool {2}"
     )]
     GetLiquidityDensityBreakdowns(i32, Address, #[source] GetLiquidityDensityBreakdownsError),
+    #[error(
+        "Could not get liquidity in range in chain with id {0} for dex {1} and pool {2} (range is {3} to {4})"
+    )]
+    GetLiquidityInRange(i32, Address, i32, i32, #[source] GetLiquidityInRangeError),
     #[error("Could not get Liquity v2 collaterals in chain with id {0} for brand {1}")]
     GetLiquityV2Collaterals(i32, String, #[source] GetLiquityV2CollateralsError),
 }

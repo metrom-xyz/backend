@@ -6,11 +6,11 @@ pub mod campaigns;
 pub mod claims;
 pub mod error;
 pub mod fee_tokens;
-pub mod initialized_ticks;
 pub mod kpi_measurements;
 pub mod leaderboards;
 pub mod liquity_v2;
 pub mod reward_tokens;
+pub mod ticks;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -25,7 +25,8 @@ pub mod reward_tokens;
         claims::get_reimbursements,
         kpi_measurements::get_kpi_measurements,
         leaderboards::get_leaderboards,
-        initialized_ticks::get_initialized_ticks,
+        ticks::get_initialized_ticks,
+        ticks::get_liquidity_in_range,
         liquity_v2::get_collaterals,
     ),
     tags((name = "v1", description = "V1 APIs"))
