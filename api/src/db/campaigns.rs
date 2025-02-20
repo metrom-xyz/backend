@@ -84,6 +84,12 @@ pub struct Campaign {
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
 
+impl Campaign {
+    pub fn ended(&self) -> bool {
+        Utc::now().timestamp() >= self.to as i64
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum GetCampaignsError {
     #[error("Could not get database connection")]

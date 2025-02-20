@@ -8,7 +8,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     routes::v1::error::ApiError,
-    types::{AmmPoolWithTvl, AmmPoolWithTvlAndAddress, CallContext, Token, UtoipaAddress},
+    types::{AmmPool, AmmPoolWithTvlAndAddress, CallContext, Token, UtoipaAddress},
 };
 
 use super::error::{GetPoolError, GetPoolsError};
@@ -105,7 +105,7 @@ pub struct GetPoolResponse {
         (
             status = 200,
             description = "The resolved pool with TVL.",
-            body = AmmPoolWithTvl
+            body = AmmPool
         ),
         (status = 404, description = "The pool could not be resolved or wasn't valid.")
     )

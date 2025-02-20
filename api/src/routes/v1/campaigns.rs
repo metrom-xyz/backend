@@ -14,7 +14,7 @@ use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
 use metrom_commons::{subgraphs::SerdeU256, types::specification::KpiGoal};
 use metrom_resolver_client::{
     AmmPoolWithTvl as ResolverAmmPoolWithTvl, LiquityV2Collateral,
-    PricedToken as ResolverPricedToken, ResolveError, Token as ResolverToken,
+    PricedToken as ResolverPricedToken, ResolveError,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -29,9 +29,7 @@ use crate::{
     },
     routes::v1::error::{ApiError, GetCampaignError, GetCampaignsError},
     subgraph::concentrated_liquidity_amm::{ActiveTick, FetchActiveTickAndLiquidityInRangeError},
-    types::{
-        AmmPoolWithTvl, CallContext, PricedToken, Token, UtoipaAddress, UtoipaB256, UtoipaU256,
-    },
+    types::{AmmPool, CallContext, PricedToken, Token, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;
@@ -120,7 +118,7 @@ pub struct ProcessedCampaign {
 pub struct CampaignsResponse {
     resolved_tokens: HashMap<i32, HashMap<UtoipaAddress, Token>>,
     resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
-    resolved_amm_pools: HashMap<i32, HashMap<UtoipaAddress, AmmPoolWithTvl>>,
+    resolved_amm_pools: HashMap<i32, HashMap<UtoipaAddress, AmmPool>>,
     campaigns: Vec<ProcessedCampaign>,
 }
 
@@ -220,7 +218,7 @@ pub async fn get_campaigns(
 pub struct CampaignResponse {
     resolved_tokens: HashMap<i32, HashMap<UtoipaAddress, Token>>,
     resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
-    resolved_amm_pools: HashMap<i32, HashMap<UtoipaAddress, AmmPoolWithTvl>>,
+    resolved_amm_pools: HashMap<i32, HashMap<UtoipaAddress, AmmPool>>,
     campaign: ProcessedCampaign,
 }
 
@@ -297,11 +295,8 @@ pub enum ProcessCampaignsError {
     #[error("Could not resolve active tick and liquidity in range")]
     ResolveLiquidityInRange(#[source] ResolveActiveTickAndLiquidityInRangeError),
     #[error("Could not process campaign")]
-    ProcessCampaign(#[source] ProcessRewardsError),
+    ProcessCampaign(#[source] ProcessCampaignError),
 }
-
-// TODO: in case a campaign has ended fetching priced target makes no sense. We could fetch unpriced
-// resolved targets instead which only touch the local database and do not fire any subgraph call
 
 pub async fn process_campaigns(
     campaigns: Vec<Campaign>,
@@ -310,7 +305,8 @@ pub async fn process_campaigns(
     struct Accumulator {
         token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
         priced_token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-        pool_addresses_by_chain: HashMap<i32, HashSet<Address>>,
+        pool_addresses_without_tvl_by_chain: HashMap<i32, HashSet<Address>>,
+        pool_addresses_with_tvl_by_chain: HashMap<i32, HashSet<Address>>,
         pools_with_range_goal_by_chain: HashMap<i32, HashSet<AmmPoolWithRange>>,
         liquity_v2_collaterals_brands_by_chain: HashMap<i32, HashSet<String>>,
     }
@@ -318,43 +314,46 @@ pub async fn process_campaigns(
     let Accumulator {
         token_addresses_by_chain,
         priced_token_addresses_by_chain,
-        pool_addresses_by_chain,
+        pool_addresses_without_tvl_by_chain,
+        pool_addresses_with_tvl_by_chain,
         pools_with_range_goal_by_chain,
         liquity_v2_collaterals_brands_by_chain,
     } = campaigns.iter().fold(
         Accumulator {
             token_addresses_by_chain: HashMap::new(),
             priced_token_addresses_by_chain: HashMap::new(),
-            pool_addresses_by_chain: HashMap::new(),
+            pool_addresses_without_tvl_by_chain: HashMap::new(),
+            pool_addresses_with_tvl_by_chain: HashMap::new(),
             pools_with_range_goal_by_chain: HashMap::new(),
             liquity_v2_collaterals_brands_by_chain: HashMap::new(),
         },
         |mut acc: Accumulator, campaign| {
-            match campaign.distributables {
-                CampaignDistributables::Rewards(ref rewards) => {
-                    for reward in rewards.iter() {
-                        acc.priced_token_addresses_by_chain
-                            .entry(campaign.chain_id)
-                            .or_default()
-                            .insert(reward.address);
-                    }
-                }
-                CampaignDistributables::Points(_) => {
-                    // do nothing, no token to resolve for point campaigns
+            if let CampaignDistributables::Rewards(ref rewards) = campaign.distributables {
+                for reward in rewards.iter() {
+                    acc.priced_token_addresses_by_chain
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(reward.address);
                 }
             }
 
             match campaign.target {
                 CampaignTarget::AmmPoolLiquidity(ref target) => {
-                    acc.pool_addresses_by_chain
-                        // TODO: when cross-chain campaigns are implemented, adjust this
-                        .entry(campaign.chain_id)
-                        .or_default()
-                        .insert(target.pool_address);
+                    let campaign_ended = campaign.ended();
 
-                    // we need to fetch price range info only in case we need to show
-                    // the APR, so let's skip this for ended campaigns
-                    if Utc::now().timestamp() < campaign.to as i64 {
+                    if campaign_ended {
+                        acc.pool_addresses_without_tvl_by_chain
+                            // TODO: when cross-chain campaigns are implemented, adjust this
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(target.pool_address);
+                    } else {
+                        acc.pool_addresses_with_tvl_by_chain
+                            // TODO: when cross-chain campaigns are implemented, adjust this
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(target.pool_address);
+
                         if let Some(price_range) = campaign
                             .specification
                             .as_ref()
@@ -386,9 +385,10 @@ pub async fn process_campaigns(
     );
 
     let (
-        mut resolved_tokens_by_chain,
+        resolved_tokens_by_chain,
         mut resolved_priced_tokens_by_chain,
-        mut resolved_amm_pools_by_chain,
+        resolved_amm_pools_without_tvl_by_chain,
+        mut resolved_amm_pools_with_tvl_by_chain,
         mut resolved_liquidity_in_range_by_chain,
         mut resolved_all_liquity_v2_collaterals_by_chain,
     ) = try_join!(
@@ -402,7 +402,11 @@ pub async fn process_campaigns(
             .map_err(ProcessCampaignsError::Resolve),
         call_context
             .resolver
-            .resolve_amm_pools_with_tvl(pool_addresses_by_chain)
+            .resolve_amm_pools_without_tvl(pool_addresses_without_tvl_by_chain)
+            .map_err(ProcessCampaignsError::Resolve),
+        call_context
+            .resolver
+            .resolve_amm_pools_with_tvl(pool_addresses_with_tvl_by_chain)
             .map_err(ProcessCampaignsError::Resolve),
         resolve_active_tick_and_liquidity_in_range(
             call_context.clone(),
@@ -414,22 +418,6 @@ pub async fn process_campaigns(
             .resolve_all_liquity_v2_collaterals(liquity_v2_collaterals_brands_by_chain)
             .map_err(ProcessCampaignsError::Resolve),
     )?;
-
-    for (chain_id, pools) in resolved_amm_pools_by_chain.iter() {
-        let by_chain_id = resolved_tokens_by_chain.entry(*chain_id).or_default();
-        for (_, pool) in pools.iter() {
-            for token in pool.tokens.iter() {
-                by_chain_id.insert(
-                    token.address,
-                    ResolverToken {
-                        decimals: token.decimals,
-                        name: token.name.clone(),
-                        symbol: token.symbol.clone(),
-                    },
-                );
-            }
-        }
-    }
 
     for (chain_id, brands) in resolved_all_liquity_v2_collaterals_by_chain.iter() {
         let by_chain_id = resolved_priced_tokens_by_chain
@@ -457,7 +445,9 @@ pub async fn process_campaigns(
             process_campaign(
                 campaign,
                 resolved_priced_tokens_by_chain.entry(chain_id).or_default(),
-                resolved_amm_pools_by_chain.entry(chain_id).or_default(),
+                resolved_amm_pools_with_tvl_by_chain
+                    .entry(chain_id)
+                    .or_default(),
                 resolved_liquidity_in_range_by_chain
                     .entry(chain_id)
                     .or_default(),
@@ -469,81 +459,112 @@ pub async fn process_campaigns(
         );
     }
 
+    let mut resolved_tokens: HashMap<i32, HashMap<UtoipaAddress, Token>> = HashMap::new();
+    for (chain_id, tokens) in resolved_tokens_by_chain.into_iter() {
+        let by_chain = resolved_tokens.entry(chain_id).or_default();
+        for (token_address, token) in tokens.into_iter() {
+            by_chain.insert(
+                UtoipaAddress(token_address),
+                Token {
+                    decimals: token.decimals,
+                    symbol: token.symbol,
+                    name: token.name,
+                },
+            );
+        }
+    }
+
+    let mut resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>> =
+        HashMap::new();
+    for (chain_id, tokens) in resolved_priced_tokens_by_chain.into_iter() {
+        let by_chain = resolved_priced_tokens.entry(chain_id).or_default();
+        for (token_address, token) in tokens.into_iter() {
+            by_chain.insert(
+                UtoipaAddress(token_address),
+                PricedToken {
+                    decimals: token.decimals,
+                    symbol: token.symbol,
+                    name: token.name,
+                    usd_price: token.usd_price,
+                },
+            );
+        }
+    }
+
+    let mut resolved_amm_pools: HashMap<i32, HashMap<UtoipaAddress, AmmPool>> = HashMap::new();
+    for (chain_id, pools) in resolved_amm_pools_without_tvl_by_chain.into_iter() {
+        let pools_by_chain = resolved_amm_pools.entry(chain_id).or_default();
+        let tokens_by_chain = resolved_tokens.entry(chain_id).or_default();
+        for (pool_address, pool) in pools.into_iter() {
+            for token in pool.tokens.iter() {
+                tokens_by_chain.insert(
+                    token.address.into(),
+                    Token {
+                        decimals: token.decimals,
+                        name: token.name.clone(),
+                        symbol: token.symbol.clone(),
+                    },
+                );
+            }
+            pools_by_chain.insert(UtoipaAddress(pool_address), pool.into());
+        }
+    }
+
+    for (chain_id, pools) in resolved_amm_pools_with_tvl_by_chain.into_iter() {
+        let pools_by_chain = resolved_amm_pools.entry(chain_id).or_default();
+        let tokens_by_chain = resolved_tokens.entry(chain_id).or_default();
+        for (pool_address, pool) in pools.into_iter() {
+            for token in pool.tokens.iter() {
+                tokens_by_chain.insert(
+                    token.address.into(),
+                    Token {
+                        decimals: token.decimals,
+                        name: token.name.clone(),
+                        symbol: token.symbol.clone(),
+                    },
+                );
+            }
+            pools_by_chain.insert(UtoipaAddress(pool_address), pool.into());
+        }
+    }
+
     Ok(CampaignsResponse {
-        resolved_tokens: resolved_tokens_by_chain
-            .into_iter()
-            .map(|(chain_id, tokens)| {
-                (
-                    chain_id,
-                    tokens
-                        .into_iter()
-                        .map(|(address, token)| {
-                            (
-                                UtoipaAddress(address),
-                                Token {
-                                    decimals: token.decimals,
-                                    symbol: token.symbol,
-                                    name: token.name,
-                                },
-                            )
-                        })
-                        .collect(),
-                )
-            })
-            .collect(),
-        resolved_priced_tokens: resolved_priced_tokens_by_chain
-            .into_iter()
-            .map(|(chain_id, tokens)| {
-                (
-                    chain_id,
-                    tokens
-                        .into_iter()
-                        .map(|(address, token)| {
-                            (
-                                UtoipaAddress(address),
-                                PricedToken {
-                                    decimals: token.decimals,
-                                    symbol: token.symbol,
-                                    name: token.name,
-                                    usd_price: token.usd_price,
-                                },
-                            )
-                        })
-                        .collect(),
-                )
-            })
-            .collect(),
-        resolved_amm_pools: resolved_amm_pools_by_chain
-            .into_iter()
-            .map(|(chain_id, amm_pools)| {
-                (
-                    chain_id,
-                    amm_pools
-                        .into_iter()
-                        .map(|(address, amm_pool)| (UtoipaAddress(address), amm_pool.into()))
-                        .collect(),
-                )
-            })
-            .collect(),
+        resolved_tokens,
+        resolved_priced_tokens,
+        resolved_amm_pools,
         campaigns: processed_campaigns,
     })
+}
+
+#[derive(Error, Debug)]
+pub enum ProcessCampaignError {
+    #[error("Could not process distributables")]
+    ProcessDistributables(#[source] ProcessDistributablesError),
+    #[error("Could not process APR")]
+    ProcessAprError(#[source] ProcessAprError),
 }
 
 fn process_campaign(
     campaign: Campaign,
     resolved_priced_tokens: &HashMap<Address, ResolverPricedToken>,
-    resolved_amm_pools: &HashMap<Address, ResolverAmmPoolWithTvl>,
+    resolved_amm_pools_with_tvl: &HashMap<Address, ResolverAmmPoolWithTvl>,
     resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
-) -> Result<ProcessedCampaign, ProcessRewardsError> {
-    let target = process_target(&campaign);
-    let (apr, distributables, snapshotted_at) = process_rewards(
-        &campaign,
-        resolved_priced_tokens,
-        resolved_amm_pools,
-        resolved_active_ticks_and_liquidities_in_range,
-        resolved_liquity_v2_collaterals,
-    )?;
+) -> Result<ProcessedCampaign, ProcessCampaignError> {
+    let (distributables, snapshotted_at) =
+        process_distributables(&campaign).map_err(ProcessCampaignError::ProcessDistributables)?;
+    let apr = if campaign.ended() {
+        None
+    } else {
+        process_apr(
+            &campaign,
+            resolved_priced_tokens,
+            resolved_amm_pools_with_tvl,
+            resolved_active_ticks_and_liquidities_in_range,
+            resolved_liquity_v2_collaterals,
+        )
+        .map_err(ProcessCampaignError::ProcessAprError)?
+    };
 
     Ok(ProcessedCampaign {
         chain_id: campaign.chain_id,
@@ -552,7 +573,7 @@ fn process_campaign(
         to: campaign.to,
         created_at: campaign.created_at,
         snapshotted_at,
-        target,
+        target: process_target(&campaign),
         specification: campaign.specification,
         distributables,
         apr,
@@ -588,11 +609,60 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
 }
 
 #[derive(Error, Debug)]
-pub enum ProcessRewardsError {
+pub enum ProcessDistributablesError {
     #[error("Could not convert full duration {0} to U256")]
     ConvertFullDuration(i32, #[source] ToUintError<U256>),
     #[error("Could not convert full duration {0} to U256")]
     ConvertRemainingDuration(#[source] ToUintError<U256>),
+}
+
+fn process_distributables(
+    campaign: &Campaign,
+) -> Result<(ProcessedCampaignDistributables, Option<i32>), ProcessDistributablesError> {
+    let full_duration = campaign.to - campaign.from;
+    let full_duration: U256 = full_duration
+        .try_into()
+        .map_err(|err| ProcessDistributablesError::ConvertFullDuration(full_duration, err))?;
+    let now = Utc::now().timestamp() as i32;
+    let remaining_duration: U256 = if now < campaign.from {
+        campaign.to - campaign.from
+    } else if campaign.from <= now && now < campaign.to {
+        campaign.to - now
+    } else {
+        0
+    }
+    .try_into()
+    .map_err(ProcessDistributablesError::ConvertRemainingDuration)?;
+
+    match campaign.distributables {
+        CampaignDistributables::Rewards(ref rewards) => {
+            let mut processed_rewards = vec![];
+            for reward in rewards.iter() {
+                processed_rewards.push(ProcessedReward {
+                    token: reward.address.into(),
+                    amount: reward.amount.into(),
+                    remaining: (reward.amount * remaining_duration / full_duration).into(),
+                });
+            }
+
+            Ok((
+                ProcessedCampaignDistributables::Tokens {
+                    list: processed_rewards,
+                },
+                campaign.snapshotted_at,
+            ))
+        }
+        CampaignDistributables::Points(ref points) => Ok((
+            ProcessedCampaignDistributables::Points {
+                amount: UtoipaU256(SerdeU256(*points)),
+            },
+            campaign.updated_at,
+        )),
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum ProcessAprError {
     #[error("Could not find resolved reward token with address {0}")]
     NoResolvedReward(i32, Address),
     #[error("Could not process USD TVL")]
@@ -603,57 +673,28 @@ pub enum ProcessRewardsError {
     ParseHumanizedRewardAmount(#[source] ParseFloatError),
 }
 
-fn process_rewards(
+fn process_apr(
     campaign: &Campaign,
     resolved_priced_tokens: &HashMap<Address, ResolverPricedToken>,
     resolved_amm_pools: &HashMap<Address, ResolverAmmPoolWithTvl>,
     resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
-) -> Result<(Option<f64>, ProcessedCampaignDistributables, Option<i32>), ProcessRewardsError> {
-    let full_duration = campaign.to - campaign.from;
-    let full_duration: U256 = full_duration
-        .try_into()
-        .map_err(|err| ProcessRewardsError::ConvertFullDuration(full_duration, err))?;
-    let now = Utc::now().timestamp() as i32;
-    let remaining_duration: U256 = if now < campaign.from {
-        campaign.to - campaign.from
-    } else if campaign.from <= now && now < campaign.to {
-        campaign.to - now
-    } else {
-        0
-    }
-    .try_into()
-    .map_err(ProcessRewardsError::ConvertRemainingDuration)?;
-
-    match campaign.distributables {
+) -> Result<Option<f64>, ProcessAprError> {
+    let apr = match campaign.distributables {
         CampaignDistributables::Rewards(ref rewards) => {
             let mut rewards_usd_value = 0.0;
-            let mut processed_rewards = vec![];
             for reward in rewards.iter() {
                 let resolved_reward = resolved_priced_tokens.get(&reward.address).ok_or(
-                    ProcessRewardsError::NoResolvedReward(campaign.chain_id, reward.address),
+                    ProcessAprError::NoResolvedReward(campaign.chain_id, reward.address),
                 )?;
 
                 let humanized_amount: f64 =
                     format_units(reward.amount, resolved_reward.decimals as u8)
-                        .map_err(ProcessRewardsError::HumanizeRewardAmount)?
+                        .map_err(ProcessAprError::HumanizeRewardAmount)?
                         .parse()
-                        .map_err(ProcessRewardsError::ParseHumanizedRewardAmount)?;
+                        .map_err(ProcessAprError::ParseHumanizedRewardAmount)?;
 
                 rewards_usd_value += humanized_amount * resolved_reward.usd_price;
-
-                processed_rewards.push(ProcessedReward {
-                    token: reward.address.into(),
-                    amount: reward.amount.into(),
-                    remaining: (reward.amount * remaining_duration / full_duration).into(),
-                });
-            }
-
-            let processed_distributables = ProcessedCampaignDistributables::Tokens {
-                list: processed_rewards,
-            };
-            if remaining_duration.is_zero() {
-                return Ok((None, processed_distributables, campaign.snapshotted_at));
             }
 
             let usd_tvl = process_usd_tvl(
@@ -662,7 +703,7 @@ fn process_rewards(
                 resolved_active_ticks_and_liquidities_in_range,
                 resolved_liquity_v2_collaterals,
             )
-            .map_err(ProcessRewardsError::ProcessUsdTvl)?;
+            .map_err(ProcessAprError::ProcessUsdTvl)?;
 
             if let Some(specification) = &campaign.specification {
                 if let Some(kpi) = &specification.kpi {
@@ -689,22 +730,15 @@ fn process_rewards(
 
             let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
 
-            let full_duration: f64 = full_duration.into();
+            let full_duration: f64 = (campaign.to - campaign.from).into();
             let year_multiplier = SECONDS_IN_YEAR / full_duration;
-            Ok((
-                Some(rewards_tvl_ratio * year_multiplier * ONE_HUNDRED),
-                processed_distributables,
-                campaign.snapshotted_at,
-            ))
+
+            Some(rewards_tvl_ratio * year_multiplier * ONE_HUNDRED)
         }
-        CampaignDistributables::Points(ref points) => Ok((
-            None,
-            ProcessedCampaignDistributables::Points {
-                amount: UtoipaU256(SerdeU256(*points)),
-            },
-            campaign.updated_at,
-        )),
-    }
+        CampaignDistributables::Points(_) => None,
+    };
+
+    Ok(apr)
 }
 
 #[derive(Error, Debug)]
