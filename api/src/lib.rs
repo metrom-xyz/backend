@@ -180,10 +180,19 @@ pub async fn start() {
     let get_initialized_ticks = v1_filter
         .clone()
         .and(warp::path!("initialized-ticks" / i32 / Address))
-        .and(warp::query::<routes::v1::initialized_ticks::Query>())
-        .and_then(routes::v1::initialized_ticks::get_initialized_ticks)
+        .and(warp::query::<routes::v1::ticks::InitializedTicksQuery>())
+        .and_then(routes::v1::ticks::get_initialized_ticks)
         .with(trace_route_success(
-            "/v1/liquidity-density-breakdowns/{chainId}/{poolAddress}",
+            "/v1/initialized-ticks/{chainId}/{poolAddress}",
+        ));
+
+    let get_liquidity_in_range = v1_filter
+        .clone()
+        .and(warp::path!("liquidities-in-range" / i32 / Address))
+        .and(warp::query::<routes::v1::ticks::LiquidityInRangeQuery>())
+        .and_then(routes::v1::ticks::get_liquidity_in_range)
+        .with(trace_route_success(
+            "/v1/liquidities-in-range/{chainId}/{poolAddress}",
         ));
 
     let get_liquity_v2_collaterals = v1_filter
@@ -215,6 +224,7 @@ pub async fn start() {
             .or(get_kpi_measurements)
             .or(get_leaderboards)
             .or(get_initialized_ticks)
+            .or(get_liquidity_in_range)
             .or(get_liquity_v2_collaterals)
             .recover(handle_rejection)
             .with(cors),
