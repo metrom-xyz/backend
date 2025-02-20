@@ -328,19 +328,26 @@ pub async fn process_campaigns(
             liquity_v2_collaterals_brands_by_chain: HashMap::new(),
         },
         |mut acc: Accumulator, campaign| {
+            let campaign_ended = campaign.ended();
+
             if let CampaignDistributables::Rewards(ref rewards) = campaign.distributables {
                 for reward in rewards.iter() {
-                    acc.priced_token_addresses_by_chain
-                        .entry(campaign.chain_id)
-                        .or_default()
-                        .insert(reward.address);
+                    if campaign_ended {
+                        acc.token_addresses_by_chain
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(reward.address);
+                    } else {
+                        acc.priced_token_addresses_by_chain
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(reward.address);
+                    }
                 }
             }
 
             match campaign.target {
                 CampaignTarget::AmmPoolLiquidity(ref target) => {
-                    let campaign_ended = campaign.ended();
-
                     if campaign_ended {
                         acc.pool_addresses_without_tvl_by_chain
                             // TODO: when cross-chain campaigns are implemented, adjust this
