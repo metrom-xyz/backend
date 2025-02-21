@@ -332,17 +332,10 @@ pub async fn process_campaigns(
 
             if let CampaignDistributables::Rewards(ref rewards) = campaign.distributables {
                 for reward in rewards.iter() {
-                    if campaign_ended {
-                        acc.token_addresses_by_chain
-                            .entry(campaign.chain_id)
-                            .or_default()
-                            .insert(reward.address);
-                    } else {
-                        acc.priced_token_addresses_by_chain
-                            .entry(campaign.chain_id)
-                            .or_default()
-                            .insert(reward.address);
-                    }
+                    acc.priced_token_addresses_by_chain
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(reward.address);
                 }
             }
 
@@ -426,25 +419,6 @@ pub async fn process_campaigns(
             .map_err(ProcessCampaignsError::Resolve),
     )?;
 
-    for (chain_id, brands) in resolved_all_liquity_v2_collaterals_by_chain.iter() {
-        let by_chain_id = resolved_priced_tokens_by_chain
-            .entry(*chain_id)
-            .or_default();
-        for (_, collaterals) in brands.iter() {
-            for (address, collateral) in collaterals.iter() {
-                by_chain_id.insert(
-                    *address,
-                    ResolverPricedToken {
-                        decimals: collateral.decimals,
-                        name: collateral.name.clone(),
-                        symbol: collateral.symbol.clone(),
-                        usd_price: collateral.usd_price,
-                    },
-                );
-            }
-        }
-    }
-
     let mut processed_campaigns = vec![];
     for campaign in campaigns.into_iter() {
         let chain_id = campaign.chain_id;
@@ -495,6 +469,23 @@ pub async fn process_campaigns(
                     usd_price: token.usd_price,
                 },
             );
+        }
+    }
+
+    for (chain_id, brands) in resolved_all_liquity_v2_collaterals_by_chain.iter() {
+        let by_chain_id = resolved_priced_tokens.entry(*chain_id).or_default();
+        for (_, collaterals) in brands.iter() {
+            for (address, collateral) in collaterals.iter() {
+                by_chain_id.insert(
+                    UtoipaAddress(*address),
+                    PricedToken {
+                        decimals: collateral.decimals,
+                        name: collateral.name.clone(),
+                        symbol: collateral.symbol.clone(),
+                        usd_price: collateral.usd_price,
+                    },
+                );
+            }
         }
     }
 
