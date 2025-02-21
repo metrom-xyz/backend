@@ -632,7 +632,7 @@ checksum = "6b964d184e89d9b6b67dd2715bc8e74cf3107fb2b529990c90cf517326150bf4"
 
 [[package]]
 name = "api"
-version = "1.24.0"
+version = "1.24.1"
 dependencies = [
  "alloy",
  "chrono",
