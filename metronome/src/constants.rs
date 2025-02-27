@@ -12,6 +12,7 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
 
 pub const MAX_WHITELIST_LENGTH: usize = 20;
 pub const MAX_BLACKLIST_LENGTH: usize = 20;
+pub const MAX_RANGE_TICKS_AMOUNT: i32 = 4000;
 
 // microservice related (timeouts, rps etc)
 

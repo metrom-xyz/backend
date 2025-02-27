@@ -4,7 +4,7 @@ use alloy::primitives::Address;
 use metrom_commons::types::specification::{KpiGoal, KpiSpecification, PriceRange, Specification};
 use thiserror::Error;
 
-use crate::constants::{MAX_BLACKLIST_LENGTH, MAX_WHITELIST_LENGTH};
+use crate::constants::{MAX_BLACKLIST_LENGTH, MAX_RANGE_TICKS_AMOUNT, MAX_WHITELIST_LENGTH};
 
 #[derive(Error, Debug)]
 pub enum ValidateRawCampaignSpecificationError {
@@ -112,15 +112,20 @@ fn validate_kpi(kpi: &Option<KpiSpecification>) -> Result<(), ValidateKpiError> 
 pub enum ValidatePriceRangeError {
     #[error("The given range is inconsistent ({0} <= {1})")]
     Inconsistent(i32, i32),
+    #[error("The given range is too wide ({0} > {MAX_RANGE_TICKS_AMOUNT})")]
+    TooWide(i32),
 }
 
 fn validate_range(price_range: &Option<PriceRange>) -> Result<(), ValidatePriceRangeError> {
     if let Some(price_range) = price_range {
-        if price_range.to <= price_range.from {
+        let range_width = price_range.to - price_range.from;
+        if range_width <= 0 {
             Err(ValidatePriceRangeError::Inconsistent(
                 price_range.to,
                 price_range.from,
             ))?
+        } else if range_width > MAX_RANGE_TICKS_AMOUNT {
+            Err(ValidatePriceRangeError::TooWide(range_width))?
         }
     }
 
@@ -278,8 +283,10 @@ mod test {
         .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
-                let ValidatePriceRangeError::Inconsistent(to, from) = err;
-                return to == 5 && from == 10;
+                return matches!(
+                    err,
+                    ValidatePriceRangeError::Inconsistent(to, from) if to == 5 && from == 10
+                );
             }
             false
         }));
@@ -294,8 +301,31 @@ mod test {
         .validate()
         .is_err_and(|err| {
             if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
-                let ValidatePriceRangeError::Inconsistent(from, to) = err;
-                return to == 10 && from == 10;
+                return matches!(
+                    err,
+                    ValidatePriceRangeError::Inconsistent(to, from) if to == 10 && from == 10
+                );
+            }
+            false
+        }));
+
+        // too wide range
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: Some(PriceRange {
+                from: 0,
+                to: MAX_RANGE_TICKS_AMOUNT + 1
+            }),
+        }
+        .validate()
+        .is_err_and(|err| {
+            if let ValidateRawCampaignSpecificationError::PriceRange(err) = err {
+                return matches!(
+                    err,
+                    ValidatePriceRangeError::TooWide(range) if range == MAX_RANGE_TICKS_AMOUNT + 1
+                );
             }
             false
         }));
