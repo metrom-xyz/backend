@@ -14,7 +14,7 @@ use crate::{
 use super::error::GetLiquidityInRangeError;
 
 const MAX_SURROUNDING_TICKS_AMOUNT: i32 = 300;
-const MAX_RANGE_TICKS_AMOUNT: i32 = 1000;
+const MAX_RANGE_TICKS_AMOUNT: i32 = 4000;
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
