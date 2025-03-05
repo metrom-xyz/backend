@@ -223,7 +223,7 @@ pub async fn get_liquidity_in_range(
             pool_address,
             query.from,
             query.to,
-            GetLiquidityInRangeError::InvalidRange,
+            GetLiquidityInRangeError::InvalidRange(range, MAX_RANGE_TICKS_AMOUNT),
         )));
     }
 

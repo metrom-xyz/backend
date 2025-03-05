@@ -169,8 +169,8 @@ pub enum GetLiquidityDensityBreakdownsError {
 
 #[derive(Error, Debug)]
 pub enum GetLiquidityInRangeError {
-    #[error("Invalid range provided")]
-    InvalidRange,
+    #[error("Invalid range provided ({0} > {1})")]
+    InvalidRange(i32, i32),
     #[error("Unsupported chain")]
     UnsupportedChain,
     #[error("Could not resolve pool")]
