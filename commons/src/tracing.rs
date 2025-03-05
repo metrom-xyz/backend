@@ -95,13 +95,13 @@ pub mod warp {
                 let mut message = vec![error.to_string()];
                 let mut source = error.source();
                 while let Some(inner) = source {
-                    message.push(inner.to_string());
+                    message.push(format!("{inner:?}"));
                     source = inner.source();
                 }
 
                 tracing::error!(
                     "Request processing failed with known error: {}",
-                    message.join(" -> ")
+                    message.join(" \n caused by ")
                 );
             } else {
                 tracing::error!("Request processing failed with unknown rejection: {rejection:?}");
