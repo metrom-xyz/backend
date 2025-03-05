@@ -8,6 +8,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use alloy::primitives::{Address, B256};
 use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
 use metrom_resolver_client::ResolverClient;
+use routes::v1::error::ApiError;
 use subgraph::{
     concentrated_liquidity_amm::ConcentratedLiquidityAmmSubgraphClient,
     metrom::MetromSubgraphClient,
@@ -226,7 +227,7 @@ pub async fn start() {
             .or(get_initialized_ticks)
             .or(get_liquidity_in_range)
             .or(get_liquity_v2_collaterals)
-            .recover(handle_rejection)
+            .recover(handle_rejection::<ApiError>)
             .with(cors),
     )
     .run((config.api.host, config.api.port))

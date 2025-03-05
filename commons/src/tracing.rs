@@ -35,7 +35,12 @@ pub mod warp {
     use std::convert::Infallible;
 
     use serde::Serialize;
-    use warp::{filters::log::Info, http::StatusCode, reject::Rejection, reply::Reply};
+    use warp::{
+        filters::log::Info,
+        http::StatusCode,
+        reject::{Reject, Rejection},
+        reply::Reply,
+    };
 
     pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_>) + Clone> {
         use tracing::field::{display, Empty};
@@ -75,7 +80,9 @@ pub mod warp {
         pub message: String,
     }
 
-    pub async fn handle_rejection(rejection: Rejection) -> Result<impl Reply, Infallible> {
+    pub async fn handle_rejection<E: Reject + std::error::Error>(
+        rejection: Rejection,
+    ) -> Result<impl Reply, Infallible> {
         let code;
 
         let response: ErrorResponse = if rejection.is_not_found() {
@@ -84,7 +91,22 @@ pub mod warp {
                 message: "Not found".into(),
             }
         } else {
-            tracing::error!("Request processing failed: {rejection:?}");
+            if let Some(error) = rejection.find::<E>() {
+                let mut message = vec![error.to_string()];
+                let mut source = error.source();
+                while let Some(inner) = source {
+                    message.push(inner.to_string());
+                    source = inner.source();
+                }
+
+                tracing::error!(
+                    "Request processing failed with known error: {}",
+                    message.join(" -> ")
+                );
+            } else {
+                tracing::error!("Request processing failed with unknown rejection: {rejection:?}");
+            }
+
             code = StatusCode::INTERNAL_SERVER_ERROR;
             ErrorResponse {
                 message: "Request processing failed".into(),

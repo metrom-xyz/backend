@@ -9,6 +9,7 @@ mod types;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
+use errors::ApiError;
 use metrom_commons::{
     tracing::warp::{handle_rejection, trace_route_success},
     types::amm::Amm,
@@ -230,7 +231,7 @@ pub async fn start() {
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
             .or(liquity_v2_collaterals_resolver)
-            .recover(handle_rejection),
+            .recover(handle_rejection::<ApiError>),
     )
     .run((config.api.host, config.api.port))
     .await;
