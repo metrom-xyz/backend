@@ -12,6 +12,8 @@ pub enum Amm {
     ConcentratedLiquidityV3,
     // Curve style StableSwap pool
     StableSwap,
+    // Croc style pool with both full range and concentrated liquidity
+    Croc,
 }
 
 #[derive(Error, Debug)]
@@ -27,6 +29,7 @@ impl FromStr for Amm {
         match value {
             "concentrated-liquidity-v3" => Ok(Self::ConcentratedLiquidityV3),
             "stable-swap" => Ok(Self::StableSwap),
+            "croc" => Ok(Self::Croc),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -37,6 +40,7 @@ impl Display for Amm {
         match self {
             Amm::ConcentratedLiquidityV3 => write!(f, "concentrated-liquidity-v3"),
             Amm::StableSwap => write!(f, "stable-swap"),
+            Amm::Croc => write!(f, "croc"),
         }
     }
 }

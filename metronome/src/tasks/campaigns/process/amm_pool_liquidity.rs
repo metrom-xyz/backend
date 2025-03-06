@@ -150,6 +150,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             .await
             .unwrap(),
         ),
+        Amm::Croc => panic!("Croc is not yet supported, add support"),
     };
 
     let updates = amm_info

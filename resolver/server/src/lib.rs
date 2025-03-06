@@ -87,7 +87,8 @@ pub async fn start() {
                                 dex, amm_config.amm, chain_id, err
                             )
                         }),
-                    )
+                    ),
+                    Amm::Croc => panic!("Croc is not yet supported, add support")
                 };
                 amm_subgraph_clients.push(client);
             }
