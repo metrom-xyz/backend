@@ -6,6 +6,10 @@ fn main() {
     cynic_codegen::register_schema("stableswap-amm-subgraph")
         .from_sdl_file("subgraphs/amms/stableswap.graphql")
         .unwrap();
+    
+    cynic_codegen::register_schema("croc-amm-subgraph")
+        .from_sdl_file("subgraphs/amms/croc.graphql")
+        .unwrap();
 
     cynic_codegen::register_schema("liquity-v2-subgraph")
         .from_sdl_file("subgraphs/liquity-v2.graphql")
