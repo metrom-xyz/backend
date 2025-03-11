@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 use alloy::{
     hex::ToHexExt,
     primitives::{Address, BigIntConversionError, I256, U256},
