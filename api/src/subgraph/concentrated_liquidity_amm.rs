@@ -13,6 +13,15 @@ use thiserror::Error;
 
 use super::{SUBGRAPH_MAX_RPS, SUBGRAPH_TIMEOUT};
 
+// common query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Tick")]
+pub struct SubgraphTick {
+    pub idx: SerdeI256,
+    pub liquidity_net: SerdeI256,
+}
+
 // current tick query structs
 
 #[derive(QueryFragment, Debug)]
@@ -38,14 +47,36 @@ struct PoolTickQuery {
     pool: Option<SubgraphPool>,
 }
 
-// ticks in range query
+// ticks just outside range query
+
+#[derive(QueryVariables, Debug)]
+struct PoolLowerTickVariables {
+    pool: Option<String>,
+    lower_idx: Option<SerdeI256>,
+    liquidity_net_not: Option<SerdeI256>,
+}
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Tick")]
-pub struct SubgraphTick {
-    pub idx: SerdeI256,
-    pub liquidity_net: SerdeI256,
+#[cynic(
+    schema = "concentrated-liquidity-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolLowerTickVariables"
+)]
+struct PoolLowerTickQuery {
+    #[arguments(
+        first: 1,
+        orderBy: idx,
+        orderDirection: desc,
+        where: {
+            pool: $pool,
+            idx_lt: $lower_idx,
+            liquidityNet_not: $liquidity_net_not
+        }
+    )]
+    ticks: Vec<SubgraphTick>,
 }
+
+// ticks in range query
 
 #[derive(QueryVariables, Debug)]
 struct PoolTicksInRangeVariables {
@@ -107,10 +138,10 @@ pub enum FetchPoolTicksInRangeError {
 pub enum FetchActiveTickAndLiquidityInRangeError {
     #[error("Could not fetch active tick for pool {0}")]
     ActiveTick(Address, #[source] FetchPoolTickError),
+    #[error("Could not fetch ticks just outside range {0} to {1} for pool {2}")]
+    TicksJustOutsideRange(i32, i32, Address, #[source] SubgraphQueryError),
     #[error("Could not fetch ticks in range {0} to {1} for pool {2}")]
     TicksInRange(i32, i32, Address, #[source] FetchPoolTicksInRangeError),
-    #[error("Could not convert liquidity to I256")]
-    ConvertLiquidity(#[source] BigIntConversionError),
     #[error("Could not convert tick idx")]
     ConvertTickIdx(#[source] BigIntConversionError),
     #[error("Negative liquidity")]
@@ -214,7 +245,47 @@ impl ConcentratedLiquidityAmmSubgraphClient {
             (lower_idx, upper_idx)
         };
 
-        let mut ticks = self
+        let mut lower_ticks_just_outside_range = self
+            .client
+            .query(PoolLowerTickQuery::build(PoolLowerTickVariables {
+                pool: pool.encode_hex_with_prefix().into(),
+                lower_idx: Some(SerdeI256(
+                    lower_range_idx
+                        .try_into()
+                        .map_err(FetchActiveTickAndLiquidityInRangeError::ConvertTickIdx)?,
+                )),
+                liquidity_net_not: Some(SerdeI256(I256::ZERO)),
+            }))
+            .await
+            .map_err(|err| {
+                FetchActiveTickAndLiquidityInRangeError::TicksJustOutsideRange(
+                    lower_range_idx,
+                    upper_range_idx,
+                    pool,
+                    err,
+                )
+            })?;
+
+        let lower_tick_just_outside_range =
+            if let Some(lower_tick) = lower_ticks_just_outside_range.ticks.pop() {
+                lower_tick
+            } else {
+                return Ok((
+                    self.chain_id,
+                    self.dex.clone(),
+                    pool,
+                    (
+                        active_tick,
+                        LiquidityInRange {
+                            from: lower_idx,
+                            to: upper_idx,
+                            liquidity: U256::ZERO,
+                        },
+                    ),
+                ));
+            };
+
+        let mut ticks_in_range = self
             .fetch_pool_ticks_in_range(pool, lower_range_idx, upper_range_idx)
             .await
             .map_err(|err| {
@@ -226,46 +297,15 @@ impl ConcentratedLiquidityAmmSubgraphClient {
                 )
             })?;
 
-        ticks.sort_by_key(|t| t.idx.0);
+        ticks_in_range.sort_by_key(|t| t.idx.0);
 
-        let mut ticks_before_active = vec![];
-        let mut ticks_after_active = vec![];
+        let mut liquidity_in_range = lower_tick_just_outside_range.liquidity_net.0;
 
-        struct Tick {
-            idx: i32,
-            liquidity_net: I256,
-        }
+        let mut ticks = vec![lower_tick_just_outside_range];
+        ticks.extend(ticks_in_range.into_iter());
 
         for tick in ticks.into_iter() {
-            let tick = Tick {
-                idx: tick
-                    .idx
-                    .0
-                    .try_into()
-                    .map_err(FetchActiveTickAndLiquidityInRangeError::ConvertTickIdx)?,
-                liquidity_net: tick.liquidity_net.0,
-            };
-
-            match tick.idx.cmp(&active_tick.idx) {
-                Ordering::Less => {
-                    ticks_before_active.push(tick);
-                }
-                Ordering::Greater => ticks_after_active.push(tick),
-                _ => {}
-            }
-        }
-
-        let mut liquidity_in_range: I256 = active_tick
-            .liquidity
-            .try_into()
-            .map_err(FetchActiveTickAndLiquidityInRangeError::ConvertLiquidity)?;
-
-        for tick in ticks_before_active.into_iter().rev() {
-            liquidity_in_range += -tick.liquidity_net
-        }
-
-        for tick in ticks_after_active.into_iter() {
-            liquidity_in_range += tick.liquidity_net
+            liquidity_in_range += tick.liquidity_net.0
         }
 
         let liquidity_in_range: U256 = liquidity_in_range
