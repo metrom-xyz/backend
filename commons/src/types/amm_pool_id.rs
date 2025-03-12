@@ -8,7 +8,7 @@ use postgres_types::{FromSql, ToSql};
 use serde::Deserialize;
 use thiserror::Error;
 
-#[derive(Debug, Deserialize, Copy, Clone)]
+#[derive(Debug, Deserialize, Copy, Clone, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type", content = "value")]
 pub enum AmmPoolId {

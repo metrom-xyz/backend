@@ -3,6 +3,7 @@ use alloy::{
     rpc::types::TransactionRequest,
 };
 use metrom_commons::types::{
+    amm_pool_id::AmmPoolId,
     merkle_tree::MerkleTree,
     specification::{KpiGoal, KpiSpecification, PriceRange, Specification},
     tx::Tx,
@@ -36,6 +37,7 @@ async fn test_types_sql_serde() {
     test_merkle_tree(&client).await;
     test_tx(&client).await;
     test_specification(&client).await;
+    test_amm_pool_id(&client).await;
 }
 
 async fn test_merkle_tree(client: &tokio_postgres::Client) {
@@ -197,6 +199,28 @@ async fn test_specification(client: &tokio_postgres::Client) {
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+}
+
+async fn test_amm_pool_id(client: &tokio_postgres::Client) {
+    // address
+    let value = AmmPoolId::Address(Address::random());
+    let from_db: AmmPoolId = client
+        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+
+    // b256
+    let value = AmmPoolId::B256(B256::random());
+    let from_db: AmmPoolId = client
+        .query_one("SELECT $1::BYTEA as value", &[&value])
         .await
         .unwrap()
         .try_get("value")
