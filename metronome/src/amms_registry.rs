@@ -45,7 +45,9 @@ impl AmmsRegistry {
                     Amm::StableSwap => {
                         Box::new(StableSwapLiquidityAmmSubgraphClient::new(dex, amm, url)?)
                     }
-                    Amm::Croc => panic!("Croc is not yet supported, add support"),
+                    Amm::Croc | Amm::Curve => {
+                        panic!("Croc and Curve are not yet supported, add support")
+                    }
                 },
                 staking_contracts,
             },

@@ -88,7 +88,7 @@ pub async fn start() {
                             )
                         }),
                     ),
-                    Amm::Croc => panic!("Croc is not yet supported, add support")
+                    Amm::Croc | Amm::Curve => panic!("Croc and Curve are not yet supported, add support")
                 };
                 amm_subgraph_clients.push(client);
             }
