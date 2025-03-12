@@ -14,6 +14,9 @@ pub mod stableswap_amm_subgraph_schema {}
 #[cynic::schema("croc-amm-subgraph")]
 pub mod croc_amm_subgraph_schema {}
 
+#[cynic::schema("croc-amm-subgraph")]
+pub mod curve_amm_subgraph_schema {}
+
 #[cynic::schema("liquity-v2-subgraph")]
 pub mod liquity_v2_subgraph_schema {}
 
@@ -149,6 +152,7 @@ macro_rules! impl_subgraph_scalars {
 impl_subgraph_scalars!(concentrated_liquidity_amm_subgraph_schema);
 impl_subgraph_scalars!(stableswap_amm_subgraph_schema);
 impl_subgraph_scalars!(croc_amm_subgraph_schema);
+impl_subgraph_scalars!(curve_amm_subgraph_schema);
 impl_subgraph_scalars!(liquity_v2_subgraph_schema);
 impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);
