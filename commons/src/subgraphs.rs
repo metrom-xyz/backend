@@ -14,7 +14,7 @@ pub mod stableswap_amm_subgraph_schema {}
 #[cynic::schema("croc-amm-subgraph")]
 pub mod croc_amm_subgraph_schema {}
 
-#[cynic::schema("croc-amm-subgraph")]
+#[cynic::schema("curve-amm-subgraph")]
 pub mod curve_amm_subgraph_schema {}
 
 #[cynic::schema("liquity-v2-subgraph")]
