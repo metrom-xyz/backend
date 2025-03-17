@@ -41,15 +41,12 @@ impl AmmsRegistry {
         Ok(())
     }
 
-    pub fn try_get(
-        &self,
-        dex: String,
-        amm: Amm,
-    ) -> Result<&Box<dyn AmmSubgraph>, AmmsRegistryError> {
+    pub fn try_get(&self, dex: String, amm: Amm) -> Result<&dyn AmmSubgraph, AmmsRegistryError> {
         self.inner
             .get(&dex)
             .ok_or(AmmsRegistryError::InvalidDex(dex.clone()))?
             .get(&amm)
+            .map(|client| &**client)
             .ok_or(AmmsRegistryError::InvalidAmm(amm))
     }
 }

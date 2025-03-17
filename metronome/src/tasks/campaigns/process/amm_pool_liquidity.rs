@@ -208,7 +208,7 @@ pub enum ActivateAmmPoolLiquidityCampaignError {
 
 async fn activate_campaign(
     campaign: &mut ProcessableTargetedCampaign<ProcessableAmmPool>,
-    amm_subgraph_client: &Box<dyn AmmSubgraph>,
+    amm_subgraph_client: &dyn AmmSubgraph,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
 ) -> Result<Vec<AmmPoolLiquidityPosition>, ActivateAmmPoolLiquidityCampaignError> {
     tracing::info!("Activating campaign");
