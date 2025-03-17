@@ -94,7 +94,6 @@ impl StableSwapLiquidityUpdatesProcessor {
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
         positions: Vec<AmmPoolLiquidityPosition>,
-        staking_contracts: Vec<Address>,
         processed_kpi: ProcessedKpi,
     ) -> Result<Self, Infallible> {
         Ok(Self {
@@ -105,7 +104,6 @@ impl StableSwapLiquidityUpdatesProcessor {
                     .into_iter()
                     .map(|position| position.into())
                     .collect(),
-                staking_contracts,
                 processed_kpi,
             )
             .in_current_span()
@@ -120,7 +118,6 @@ impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdat
     fn process_update(
         &mut self,
         update: AmmPoolUpdate,
-        staking_contracts: &[Address],
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.distributor
             .distribute(update.timestamp)
@@ -165,10 +162,6 @@ impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdat
                 to,
                 amount,
             }) => {
-                if staking_contracts.contains(&to) || staking_contracts.contains(&from) {
-                    return Ok(());
-                }
-
                 match self.distributor.position(from) {
                     Entry::Vacant(_) => Err(ProcessUpdateError::NoSourcePosition(from))?,
                     Entry::Occupied(entry) => {
@@ -271,7 +264,6 @@ mod test {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
-                staking_contracts: vec![],
                 pool: {
                     amm: Amm::StableSwap,
                     tick: Some("0".parse().unwrap())
@@ -361,7 +353,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -375,18 +366,15 @@ mod test {
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -451,7 +439,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -468,35 +455,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -571,7 +552,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -588,35 +568,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -704,7 +678,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -721,35 +694,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -860,7 +827,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -877,35 +843,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1008,7 +968,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -1025,35 +984,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1156,7 +1109,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -1173,35 +1125,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1297,7 +1243,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -1314,35 +1259,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1447,7 +1386,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -1464,35 +1402,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1581,7 +1513,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -1598,35 +1529,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1715,7 +1640,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -1732,35 +1656,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1855,7 +1773,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -1872,35 +1789,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -1998,7 +1909,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -2015,35 +1925,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -2168,7 +2072,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -2185,35 +2088,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -2360,7 +2257,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -2377,35 +2273,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -2530,7 +2420,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -2547,35 +2436,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -2722,7 +2605,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -2739,35 +2621,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -2889,7 +2765,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -2906,35 +2781,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -3055,7 +2924,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -3072,35 +2940,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();
@@ -3225,7 +3087,6 @@ mod test {
                 campaign,
                 distribution_period,
                 vec![],
-                vec![],
                 processed_kpi,
             )
             .await
@@ -3242,35 +3103,29 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(
-                AmmPoolUpdate {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                        },
-                    ),
-                },
-                &[],
-            )
+            .process_update(AmmPoolUpdate {
+                timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                payload: AmmPoolUpdatePayload::StableSwap(
+                    StableSwapAmmPoolUpdatePayload::Liquidity {
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                    },
+                ),
+            })
             .unwrap();
 
         let finalized = updater.finalize().unwrap();

@@ -1,6 +1,6 @@
 use std::{collections::hash_map::Entry, sync::Arc};
 
-use alloy::primitives::{Address, BigIntConversionError, I256, U256};
+use alloy::primitives::{BigIntConversionError, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::liquity_v2::LiquityV2Target;
 use thiserror::Error;
@@ -57,7 +57,6 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2Stability
     fn process_update(
         &mut self,
         update: LiquityV2StabilityPoolUpdate,
-        _: &[Address],
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.0
             .distribute(update.timestamp)
@@ -213,7 +212,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
 
     for update in updates.into_iter() {
         updates_processor
-            .process_update(update, &[])
+            .process_update(update)
             .map_err(ProcessLiquityV2StabilityPoolCampaignError::ProcessUpdate)?;
     }
 

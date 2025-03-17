@@ -79,7 +79,6 @@ impl LiquityV2UpdatesProcessor {
                 campaign,
                 distribution_period,
                 positions,
-                vec![],
                 ProcessedKpi {
                     distributable_percentage: ONE_MILLION,
                     measurement: None,
@@ -97,7 +96,6 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDeb
     fn process_update(
         &mut self,
         update: LiquityV2MintedDebtUpdate,
-        _: &[Address],
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.0
             .distribute(update.timestamp)
@@ -261,7 +259,7 @@ pub async fn process_liquity_v2_debt_campaign(
 
     for update in updates.into_iter() {
         updates_processor
-            .process_update(update, &[])
+            .process_update(update)
             .map_err(ProcessLiquityV2DebtCampaignError::ProcessUpdate)?;
     }
 

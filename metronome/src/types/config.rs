@@ -53,7 +53,6 @@ pub struct WhitelistedToken {
 pub struct AmmConfig {
     pub amm: Amm,
     pub subgraph_url: String,
-    pub staking_contracts: Vec<Address>,
 }
 
 #[derive(Deserialize)]

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use alloy::primitives::Address;
 use metrom_commons::{clients::subgraph::SubgraphClientError, types::amm::Amm};
 use thiserror::Error;
 
@@ -17,46 +16,36 @@ pub enum AmmsRegistryError {
     InvalidAmm(Amm),
 }
 
-pub struct AmmInfo {
-    pub subgraph_client: Box<dyn AmmSubgraph>,
-    pub staking_contracts: Vec<Address>,
-}
-
 #[derive(Default)]
 pub struct AmmsRegistry {
-    inner: HashMap<String, HashMap<Amm, AmmInfo>>,
+    inner: HashMap<String, HashMap<Amm, Box<dyn AmmSubgraph>>>,
 }
 
 impl AmmsRegistry {
-    pub fn add(
-        &mut self,
-        dex: String,
-        amm: Amm,
-        url: String,
-        staking_contracts: Vec<Address>,
-    ) -> Result<(), SubgraphClientError> {
+    pub fn add(&mut self, dex: String, amm: Amm, url: String) -> Result<(), SubgraphClientError> {
         self.inner.entry(dex.clone()).or_default().insert(
             amm,
-            AmmInfo {
-                subgraph_client: match amm {
-                    Amm::ConcentratedLiquidityV3 => {
-                        Box::new(ConcentratedLiquidityAmmSubgraphClient::new(dex, amm, url)?)
-                    }
-                    Amm::StableSwap => {
-                        Box::new(StableSwapLiquidityAmmSubgraphClient::new(dex, amm, url)?)
-                    }
-                    Amm::Croc | Amm::Curve => {
-                        panic!("Croc and Curve are not yet supported, add support")
-                    }
-                },
-                staking_contracts,
+            match amm {
+                Amm::ConcentratedLiquidityV3 => {
+                    Box::new(ConcentratedLiquidityAmmSubgraphClient::new(dex, amm, url)?)
+                }
+                Amm::StableSwap => {
+                    Box::new(StableSwapLiquidityAmmSubgraphClient::new(dex, amm, url)?)
+                }
+                Amm::Croc | Amm::Curve => {
+                    panic!("Croc and Curve are not yet supported, add support")
+                }
             },
         );
 
         Ok(())
     }
 
-    pub fn try_get(&self, dex: String, amm: Amm) -> Result<&AmmInfo, AmmsRegistryError> {
+    pub fn try_get(
+        &self,
+        dex: String,
+        amm: Amm,
+    ) -> Result<&Box<dyn AmmSubgraph>, AmmsRegistryError> {
         self.inner
             .get(&dex)
             .ok_or(AmmsRegistryError::InvalidDex(dex.clone()))?

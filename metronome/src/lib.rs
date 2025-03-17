@@ -34,7 +34,7 @@ fn get_amms_registry(dexes_config: HashMap<String, Vec<AmmConfig>>) -> AmmsRegis
         for amm_config in amm_configs.into_iter() {
             let amm = amm_config.amm;
             let url = amm_config.subgraph_url;
-            registry.add(dex.clone(), amm, url.clone(), amm_config.staking_contracts).unwrap_or_else(|_| {
+            registry.add(dex.clone(), amm, url.clone(), ).unwrap_or_else(|_| {
                 panic!(
                     "Could not build AMM subgraph client for dex {dex} using AMM {amm} with URL {url}"
                 )

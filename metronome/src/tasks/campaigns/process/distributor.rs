@@ -167,7 +167,6 @@ pub struct Distributor<G, P: DistributablePosition<G>> {
     distribution_period: DistributionPeriod,
     distributables: Distributables,
     positions_by_id: HashMap<P::Id, P>,
-    staking_contracts: Vec<Address>,
 }
 
 impl<G, P: DistributablePosition<G>> Distributor<G, P> {
@@ -175,7 +174,6 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         campaign: ProcessableTargetedCampaign<G>,
         distribution_period: DistributionPeriod,
         positions: Vec<P>,
-        staking_contracts: Vec<Address>,
         processed_kpi: ProcessedKpi,
     ) -> Self {
         // get distributables
@@ -226,7 +224,6 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
                     acc.insert(position.id(), position);
                     acc
                 }),
-            staking_contracts,
         }
     }
 
@@ -272,11 +269,6 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         let mut active_positions = vec![];
         for position in self.positions_by_id.values() {
             let owner = position.owner();
-
-            if self.staking_contracts.contains(&owner) {
-                // deling with a staking contract, definitely not an active position
-                continue;
-            }
 
             let active_weight = position.active_weight(&self.campaign).map_err(|err| {
                 DistributeError::ActiveWeight(position.id(), self.campaign.id, err)

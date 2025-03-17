@@ -20,13 +20,13 @@ use thiserror::Error;
 use tracing::Instrument;
 
 use crate::{
-    amms_registry::{AmmInfo, AmmsRegistry, AmmsRegistryError},
+    amms_registry::{AmmsRegistry, AmmsRegistryError},
     constants::ONE_MILLION,
     db::{campaigns::process::SaveProcessedCampaignsError, ReadDbError},
     subgraph::{
         amms::{
-            FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
-            FetchPoolUpdatesInRangeError,
+            AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError,
+            FetchPoolTickAtBlockError, FetchPoolUpdatesInRangeError,
         },
         BlocksSubgraphClient, FetchBlockAtError,
     },
@@ -84,7 +84,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     amms_registry: Arc<AmmsRegistry>,
 ) -> Result<(), ProcessAmmPoolLiquidityCampaignError> {
-    let amm_info = amms_registry
+    let amm_subgraph_client = amms_registry
         .try_get(campaign.target.dex.clone(), campaign.target.amm)
         .map_err(ProcessAmmPoolLiquidityCampaignError::NoAmmInfo)?;
 
@@ -94,10 +94,14 @@ pub async fn process_amm_pool_liquidity_campaign(
             .await
             .map_err(ProcessAmmPoolLiquidityCampaignError::GetPositions)?
     } else {
-        activate_campaign(&mut campaign, amm_info, blocks_subgraph_client.clone())
-            .in_current_span()
-            .await
-            .map_err(ProcessAmmPoolLiquidityCampaignError::ActivateCampaign)?
+        activate_campaign(
+            &mut campaign,
+            amm_subgraph_client,
+            blocks_subgraph_client.clone(),
+        )
+        .in_current_span()
+        .await
+        .map_err(ProcessAmmPoolLiquidityCampaignError::ActivateCampaign)?
     };
 
     let distribution_period = process_distribution_period(&campaign, to_timestamp)
@@ -129,7 +133,6 @@ pub async fn process_amm_pool_liquidity_campaign(
                 campaign,
                 distribution_period,
                 positions,
-                amm_info.staking_contracts.clone(),
                 processed_kpi,
             )
             .in_current_span()
@@ -143,7 +146,6 @@ pub async fn process_amm_pool_liquidity_campaign(
                 campaign,
                 distribution_period,
                 positions,
-                amm_info.staking_contracts.clone(),
                 processed_kpi,
             )
             .in_current_span()
@@ -153,8 +155,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         Amm::Croc | Amm::Curve => panic!("Croc and Curve are not yet supported, add support"),
     };
 
-    let updates = amm_info
-        .subgraph_client
+    let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(
             campaign_pool_address,
             distribution_period.from,
@@ -166,7 +167,7 @@ pub async fn process_amm_pool_liquidity_campaign(
 
     for update in updates.into_iter() {
         updates_processor
-            .process_update(update, &amm_info.staking_contracts)
+            .process_update(update)
             .map_err(ProcessAmmPoolLiquidityCampaignError::ProcessUpdate)?;
     }
 
@@ -207,7 +208,7 @@ pub enum ActivateAmmPoolLiquidityCampaignError {
 
 async fn activate_campaign(
     campaign: &mut ProcessableTargetedCampaign<ProcessableAmmPool>,
-    amm_info: &AmmInfo,
+    amm_subgraph_client: &Box<dyn AmmSubgraph>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
 ) -> Result<Vec<AmmPoolLiquidityPosition>, ActivateAmmPoolLiquidityCampaignError> {
     tracing::info!("Activating campaign");
@@ -218,16 +219,14 @@ async fn activate_campaign(
         .await
         .map_err(ActivateAmmPoolLiquidityCampaignError::FetchActivationBlock)?;
 
-    let pool_tick = amm_info
-        .subgraph_client
+    let pool_tick = amm_subgraph_client
         .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.address)
         .in_current_span()
         .await
         .map_err(ActivateAmmPoolLiquidityCampaignError::FetchPoolTick)?;
     campaign.target.tick = pool_tick;
 
-    let positions = amm_info
-        .subgraph_client
+    let positions = amm_subgraph_client
         .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.address)
         .in_current_span()
         .await
@@ -323,7 +322,6 @@ mod test {
                 from: $campaign_from:expr,
                 to: $campaign_to:expr,
                 specification: $campaign_specification:expr,
-                staking_contracts: $campaign_staking_contracts:expr,
                 pool: {
                     amm: $pool_amm:expr,
                     tick: $pool_tick:expr
@@ -424,14 +422,13 @@ mod test {
                     campaign,
                     distribution_period,
                     positions,
-                    $campaign_staking_contracts,
                     processed_kpi
                 )
                 .await
                 .unwrap()
             );
 
-            $(updater.process_update($update, &$campaign_staking_contracts).unwrap();)*
+            $(updater.process_update($update).unwrap();)*
 
             let finalized = updater.finalize().unwrap();
 

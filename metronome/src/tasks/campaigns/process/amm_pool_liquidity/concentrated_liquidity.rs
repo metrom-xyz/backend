@@ -197,7 +197,6 @@ impl ConcentratedLiquidityUpdatesProcessor {
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
         positions: Vec<AmmPoolLiquidityPosition>,
-        staking_contracts: Vec<Address>,
         processed_kpi: ProcessedKpi,
     ) -> Result<Self, ConcentratedPositionFromPositionError> {
         let mut converted_positions = vec![];
@@ -210,7 +209,6 @@ impl ConcentratedLiquidityUpdatesProcessor {
                 campaign,
                 distribution_period,
                 converted_positions,
-                staking_contracts,
                 processed_kpi,
             )
             .in_current_span()
@@ -225,7 +223,6 @@ impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdat
     fn process_update(
         &mut self,
         update: AmmPoolUpdate,
-        staking_contracts: &[Address],
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.distributor
             .distribute(update.timestamp)
@@ -274,14 +271,10 @@ impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdat
                 position_id,
                 to,
             }) => {
-                // if the following statement is true is a staking operation. Ignore it so that the liquidity
-                // is still owned by the staker in our system
-                if !staking_contracts.contains(&to) {
-                    // here we don't throw if we don't find the position as it might have been blacklisted
-                    // for example
-                    if let Entry::Occupied(entry) = self.distributor.position(position_id) {
-                        entry.into_mut().owner = to;
-                    }
+                // here we don't throw if we don't find the position as it might have been blacklisted
+                // for example
+                if let Entry::Occupied(entry) = self.distributor.position(position_id) {
+                    entry.into_mut().owner = to;
                 }
             }
             AmmPoolUpdatePayload::Concentrated(ConcentratedAmmPoolUpdatePayload::Tick(
@@ -350,7 +343,6 @@ mod test {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
-                staking_contracts: vec![],
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -416,7 +408,6 @@ mod test {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
-                staking_contracts: vec![],
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -473,7 +464,6 @@ mod test {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
-                staking_contracts: vec![],
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -549,7 +539,6 @@ mod test {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
-                staking_contracts: vec![],
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -625,7 +614,6 @@ mod test {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
-                staking_contracts: vec![],
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -729,7 +717,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -819,7 +807,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -914,7 +902,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1004,7 +992,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1100,7 +1088,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1186,7 +1174,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1277,7 +1265,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1368,7 +1356,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1460,7 +1448,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1566,7 +1554,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1682,7 +1670,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1788,7 +1776,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -1908,7 +1896,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2008,7 +1996,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2108,7 +2096,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2218,7 +2206,7 @@ mod test {
                     }),
                     price_range: None,
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2326,7 +2314,7 @@ mod test {
                         to: 1
                     })
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2409,7 +2397,7 @@ mod test {
                         to: 100
                     })
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2491,7 +2479,7 @@ mod test {
                         to: 100
                     })
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2588,7 +2576,7 @@ mod test {
                         to: 100
                     })
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
@@ -2665,7 +2653,7 @@ mod test {
                         to: 100
                     })
                 }),
-                staking_contracts: vec![],
+
                 pool: {
                     amm: Amm::ConcentratedLiquidityV3,
                     tick: Some("0".parse().unwrap())
