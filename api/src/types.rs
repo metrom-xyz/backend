@@ -2,8 +2,10 @@ use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use alloy::primitives::{Address, B256, I256, U256};
 use metrom_commons::{
-    subgraphs::{SerdeI256, SerdeU256},
-    types::amm::Amm,
+    subgraphs::{
+        amms::ConcentratedAmmSubgraphClient, metrom::MetromSubgraphClient, SerdeI256, SerdeU256,
+    },
+    types::{amm::Amm, amm_pool_id::AmmPoolId},
 };
 use metrom_resolver_client::{
     AmmPool as ResolverAmmPool, AmmPoolWithTvl as ResolverAmmPoolWithTvl, ResolverClient,
@@ -19,19 +21,14 @@ pub const ADDRESS_PATTERN: &str = "^0x[a-fA-F0-9]{40}$";
 pub const U256_PATTERN: &str = "^[0-9]+$";
 pub const I256_PATTERN: &str = "^-?[0-9]+$";
 
-use crate::{
-    db::Db,
-    subgraph::{
-        concentrated_liquidity_amm::ConcentratedLiquidityAmmSubgraphClient,
-        metrom::MetromSubgraphClient,
-    },
-};
+use crate::db::Db;
 
 pub struct ChainContext {
+    pub chain_id: i32,
     pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    pub concentrated_liquidity_amm_subgraph_clients:
-        Arc<HashMap<String, ConcentratedLiquidityAmmSubgraphClient>>,
+    pub concentrated_amm_subgraph_clients:
+        Arc<HashMap<String, Box<dyn ConcentratedAmmSubgraphClient>>>,
 }
 
 pub struct CallContext {
@@ -53,10 +50,16 @@ pub struct ApiConfig {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ConcentratedLiquidityDex {
+    pub amm: Amm,
+    pub subgraph_url: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct ChainConfig {
     pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_url: String,
-    pub concentrated_liquidity_dexes: HashMap<String, String>,
+    pub concentrated_liquidity_dexes: HashMap<String, ConcentratedLiquidityDex>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,8 +100,8 @@ impl From<metrom_resolver_client::PricedToken> for PricedToken {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct AmmPoolWithTvlAndAddress {
-    pub address: UtoipaAddress,
+pub struct AmmPoolWithTvlAndId {
+    pub id: UtoipaAmmPoolId,
     pub dex: String,
     pub amm: Amm,
     pub tokens: Vec<UtoipaAddress>,
@@ -107,10 +110,10 @@ pub struct AmmPoolWithTvlAndAddress {
     pub fee: Option<f64>,
 }
 
-impl From<(Address, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndAddress {
-    fn from((address, pool): (Address, ResolverAmmPoolWithTvl)) -> Self {
+impl From<(AmmPoolId, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndId {
+    fn from((id, pool): (AmmPoolId, ResolverAmmPoolWithTvl)) -> Self {
         Self {
-            address: address.into(),
+            id: id.into(),
             dex: pool.dex,
             amm: pool.amm,
             tokens: pool
@@ -294,5 +297,34 @@ impl PartialSchema for UtoipaI256 {
 impl ToSchema for UtoipaI256 {
     fn name() -> std::borrow::Cow<'static, str> {
         "Signed 256-bit integer".into()
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct UtoipaAmmPoolId(pub AmmPoolId);
+
+impl From<AmmPoolId> for UtoipaAmmPoolId {
+    fn from(value: AmmPoolId) -> Self {
+        Self(value)
+    }
+}
+
+impl PartialSchema for UtoipaAmmPoolId {
+    fn schema() -> RefOr<Schema> {
+        Object::builder()
+            .schema_type(SchemaType::Type(Type::String))
+            .pattern(Some(ADDRESS_PATTERN))
+            .description(Some("A pool id"))
+            .examples([
+                "0x0000000000000000000000000000000000000000",
+                "0x0000000000000000000000000000000000000000000000000000000000000000",
+            ])
+            .into()
+    }
+}
+
+impl ToSchema for UtoipaAmmPoolId {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "Pool id".into()
     }
 }

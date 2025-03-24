@@ -5,46 +5,23 @@ use std::{
 };
 
 use alloy::primitives::Address;
+use anyhow::Context;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_resolver_commons::AmmPool;
+use metrom_commons::{subgraphs::amms::PricingAmmSubgraphClient, types::amm_pool_id::AmmPoolId};
+use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use moka::future::Cache;
-use thiserror::Error;
 
 use crate::{
-    db::{Db, ReadDbError},
-    resolvers::{
-        prices::{PricesResolver, ResolveBaseTokenUsdPricesError},
-        utils::resolve_priceable_pools_tvl,
-    },
-    subgraph::amms::{AmmSubgraphClient, PriceableAmmPool},
+    db::Db,
+    resolvers::{prices::PricesResolver, utils::resolve_priceable_pools_tvl},
 };
-
-#[derive(Error, Debug)]
-pub enum ResolveAmmPoolsError {
-    #[error("Could not fetch pools from the database")]
-    Db(#[source] ReadDbError),
-    #[error("Could not fetch pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
-    #[error("Could not resolve prices on chain with id {0}")]
-    ResolveBaseTokenPrices(i32, #[source] ResolveBaseTokenUsdPricesError),
-}
-
-#[derive(Error, Debug)]
-pub enum ResolveAllAmmPoolsWithUsdTvlError {
-    #[error("Unsupported dex {0}")]
-    UnsupportedDex(String),
-    #[error("Could not fetch pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
-    #[error("Could not resolve base token USD prices")]
-    ResolveBaseTokenUsdPrices(#[source] ResolveBaseTokenUsdPricesError),
-}
 
 pub struct AmmResolver {
     chain_id: i32,
     db: Arc<Db>,
-    all_pools_with_tvl_cache: Cache<String, HashMap<Address, AmmPool>>,
-    tvl_cache: Cache<Address, f64>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    all_pools_with_tvl_cache: Cache<String, HashMap<AmmPoolId, AmmPool>>,
+    tvl_cache: Cache<AmmPoolId, f64>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
     minimum_base_token_usd_liquidity: f64,
 }
 
@@ -52,7 +29,7 @@ impl AmmResolver {
     pub fn new(
         chain_id: i32,
         db: Arc<Db>,
-        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
         all_pools_with_tvl_cache_ttl: Duration,
         tvl_cache_ttl: Duration,
         minimum_base_token_usd_liquidity: f64,
@@ -71,52 +48,57 @@ impl AmmResolver {
 
     pub async fn resolve_pools(
         &self,
-        addresses: HashSet<Address>,
+        ids: HashSet<AmmPoolId>,
         prices_resolver: &PricesResolver,
         with_tvl: bool,
-    ) -> Result<(i32, HashMap<Address, AmmPool>), ResolveAmmPoolsError> {
-        if addresses.is_empty() {
+    ) -> anyhow::Result<(i32, HashMap<AmmPoolId, AmmPool>)> {
+        if ids.is_empty() {
             return Ok((self.chain_id, HashMap::new()));
         }
 
         let mut resolved = self
             .db
-            .read_amm_pools(self.chain_id, &addresses)
+            .read_amm_pools(self.chain_id, &ids)
             .await
-            .map_err(ResolveAmmPoolsError::Db)?;
+            .context("Could not read AMM pools from the database")?;
 
-        let mut unresolved_addresses = vec![];
-        for address in addresses.into_iter() {
-            if let Some(amm_pool) = resolved.get_mut(&address) {
+        let mut unresolved_ids = vec![];
+        for id in ids.into_iter() {
+            if let Some(amm_pool) = resolved.get_mut(&id) {
                 if !with_tvl {
                     continue;
                 }
 
-                if let Some(cached_tvl) = self.tvl_cache.get(&address).await {
+                if let Some(cached_tvl) = self.tvl_cache.get(&id).await {
                     amm_pool.usd_tvl = Some(cached_tvl);
                 } else {
-                    unresolved_addresses.push(address);
+                    unresolved_ids.push(id);
                 }
             } else {
-                unresolved_addresses.push(address);
+                unresolved_ids.push(id);
             }
         }
 
-        if unresolved_addresses.is_empty() {
+        if unresolved_ids.is_empty() {
             return Ok((self.chain_id, resolved));
         }
 
         let mut futures: FuturesUnordered<_> = self
             .amm_subgraph_clients
             .iter()
-            .map(|client| client.fetch_priceable_pools_by_addresses(unresolved_addresses.clone()))
+            .map(|client| client.fetch_priceable_pools_by_ids(unresolved_ids.clone()))
             .collect();
 
         let mut pools = HashMap::new();
         while let Some(result) = futures.next().await {
             pools.extend(
                 result
-                    .map_err(|err| ResolveAmmPoolsError::Subgraph(self.chain_id, err))?
+                    .with_context(|| {
+                        format!(
+                            "Could not fetch pools from subgraph on chain with id {}",
+                            self.chain_id
+                        )
+                    })?
                     .into_iter(),
             );
         }
@@ -125,7 +107,12 @@ impl AmmResolver {
             let base_token_usd_prices = prices_resolver
                 .resolve_base_token_usd_prices()
                 .await
-                .map_err(|err| ResolveAmmPoolsError::ResolveBaseTokenPrices(self.chain_id, err))?;
+                .with_context(|| {
+                    format!(
+                        "Could not resolve prices on chain with id {}",
+                        self.chain_id
+                    )
+                })?;
 
             Some(resolve_priceable_pools_tvl(
                 &pools,
@@ -137,50 +124,41 @@ impl AmmResolver {
         };
 
         let mut to_cache = HashMap::new();
-        for (address, pool) in pools.into_iter() {
+        for (id, pool) in pools.into_iter() {
             let resolved_usd_tvl = if let Some(ref mut resolved_usd_tvls) = resolved_usd_tvls {
-                resolved_usd_tvls.remove(&address)
+                resolved_usd_tvls.remove(&id)
             } else {
                 None
             };
 
             if let Some(resolved_usd_tvl) = resolved_usd_tvl {
-                self.tvl_cache.insert(address, resolved_usd_tvl).await;
+                self.tvl_cache.insert(id, resolved_usd_tvl).await;
             }
 
-            let pool = match pool {
-                PriceableAmmPool::Concentrated(pool) => AmmPool {
-                    dex: pool.dex,
-                    amm: pool.amm,
-                    tokens: vec![pool.token0.into(), pool.token1.into()],
-                    fee: pool.fee,
-                    usd_tvl: resolved_usd_tvl,
-                },
-                PriceableAmmPool::StableSwap(pool) => {
-                    let mut tokens = vec![pool.token0.into(), pool.token1.into()];
-
-                    if let Some(token2) = pool.token2 {
-                        tokens.push(token2.into());
-                    }
-
-                    AmmPool {
-                        dex: pool.dex,
-                        amm: pool.amm,
-                        tokens,
-                        fee: pool.fee,
-                        usd_tvl: resolved_usd_tvl,
-                    }
-                }
+            let pool = AmmPool {
+                dex: pool.dex,
+                amm: pool.amm,
+                tokens: pool
+                    .tokens
+                    .into_iter()
+                    .map(|token| TokenWithAddress {
+                        address: token.address,
+                        decimals: token.decimals,
+                        symbol: token.symbol,
+                        name: token.name,
+                    })
+                    .collect(),
+                fee: pool.fee,
+                usd_tvl: resolved_usd_tvl,
             };
 
-            resolved.insert(address, pool.clone());
-            to_cache.insert(address, pool);
+            resolved.insert(id, pool.clone());
+            to_cache.insert(id, pool);
         }
 
         if let Err(err) = self.db.write_amm_pools(self.chain_id, to_cache).await {
             tracing::error!(
-                "An error occurred while writing the resolved AMM pools to the database: {:?}",
-                err
+                "An error occurred while writing the resolved AMM pools to the database: {err:?}"
             )
         }
 
@@ -191,7 +169,7 @@ impl AmmResolver {
         &self,
         dex: String,
         prices_resolver: &PricesResolver,
-    ) -> Result<HashMap<Address, AmmPool>, ResolveAllAmmPoolsWithUsdTvlError> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
         if let Some(cached) = self.all_pools_with_tvl_cache.get(&dex).await {
             return Ok(cached.clone());
         }
@@ -199,7 +177,7 @@ impl AmmResolver {
         let base_token_usd_prices = prices_resolver
             .resolve_base_token_usd_prices()
             .await
-            .map_err(ResolveAllAmmPoolsWithUsdTvlError::ResolveBaseTokenUsdPrices)?;
+            .context("Could not resolve base token USD prices")?;
 
         let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
@@ -214,16 +192,19 @@ impl AmmResolver {
             .collect();
 
         if futures.is_empty() {
-            return Err(ResolveAllAmmPoolsWithUsdTvlError::UnsupportedDex(
-                dex.clone(),
-            ));
+            anyhow::bail!("Unsupported dex {dex}");
         }
 
         let mut pools = HashMap::new();
         while let Some(result) = futures.next().await {
             pools.extend(
                 result
-                    .map_err(|err| ResolveAllAmmPoolsWithUsdTvlError::Subgraph(self.chain_id, err))?
+                    .with_context(|| {
+                        format!(
+                            "Could not fetch pools from subgraph on chain with id {}",
+                            self.chain_id
+                        )
+                    })?
                     .into_iter(),
             );
         }
@@ -236,41 +217,26 @@ impl AmmResolver {
 
         let mut resolved = HashMap::new();
         for (_, pool) in pools.into_iter() {
-            match pool {
-                PriceableAmmPool::Concentrated(pool) => {
-                    if let Some(usd_tvl) = usd_tvls.get(&pool.address).copied() {
-                        resolved.insert(
-                            pool.address,
-                            AmmPool {
-                                dex: pool.dex,
-                                amm: pool.amm,
-                                tokens: vec![pool.token0.into(), pool.token1.into()],
-                                fee: pool.fee,
-                                usd_tvl: Some(usd_tvl),
-                            },
-                        );
-                    }
-                }
-                PriceableAmmPool::StableSwap(pool) => {
-                    if let Some(usd_tvl) = usd_tvls.get(&pool.address).copied() {
-                        let mut tokens = vec![pool.token0.into(), pool.token1.into()];
-
-                        if let Some(token2) = pool.token2 {
-                            tokens.push(token2.into());
-                        }
-
-                        resolved.insert(
-                            pool.address,
-                            AmmPool {
-                                dex: pool.dex,
-                                amm: pool.amm,
-                                tokens,
-                                fee: pool.fee,
-                                usd_tvl: Some(usd_tvl),
-                            },
-                        );
-                    }
-                }
+            if let Some(usd_tvl) = usd_tvls.get(&pool.id).copied() {
+                resolved.insert(
+                    pool.id,
+                    AmmPool {
+                        dex: pool.dex,
+                        amm: pool.amm,
+                        tokens: pool
+                            .tokens
+                            .into_iter()
+                            .map(|token| TokenWithAddress {
+                                address: token.address,
+                                decimals: token.decimals,
+                                symbol: token.symbol,
+                                name: token.name,
+                            })
+                            .collect(),
+                        fee: pool.fee,
+                        usd_tvl: Some(usd_tvl),
+                    },
+                );
             }
         }
 

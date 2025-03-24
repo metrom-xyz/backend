@@ -1,46 +1,25 @@
-use std::{collections::hash_map::Entry, convert::Infallible};
+use std::collections::hash_map::Entry;
 
-use alloy::primitives::{Address, BigIntConversionError, Bytes, I256, U256};
-use thiserror::Error;
+use alloy::primitives::{Address, U256};
+use anyhow::Context;
+use metrom_commons::types::{
+    positions::FullRangeAmmPoolLiquidityPosition,
+    updates::{FullRangeAmmPoolUpdateEvent, Update},
+};
 use tracing::Instrument;
 
 use crate::{
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
-            DistributablePosition, DistributeError, Distributor, FinalizedDistributionsBundle,
-            ProcessedKpi,
+            DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi,
         },
         updates_processor::UpdatesProcessor,
     },
-    types::{
-        campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
-        positions::AmmPoolLiquidityPosition,
-        updates::{AmmPoolUpdate, AmmPoolUpdatePayload, StableSwapAmmPoolUpdatePayload},
-    },
+    types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
 };
 
-#[derive(Debug)]
-pub struct StableSwapAmmPoolLiquidityPosition {
-    pub id: Bytes,
-    pub owner: Address,
-    pub liquidity: U256,
-}
-
-impl From<StableSwapAmmPoolLiquidityPosition> for AmmPoolLiquidityPosition {
-    fn from(value: StableSwapAmmPoolLiquidityPosition) -> Self {
-        AmmPoolLiquidityPosition {
-            id: value.id,
-            owner: value.owner,
-            liquidity: value.liquidity,
-            direct: None,
-            lower_tick: None,
-            upper_tick: None,
-        }
-    }
-}
-
-impl DistributablePosition<ProcessableAmmPool> for StableSwapAmmPoolLiquidityPosition {
+impl DistributablePosition<ProcessableAmmPool> for FullRangeAmmPoolLiquidityPosition {
     type Id = Address;
 
     fn id(&self) -> Self::Id {
@@ -54,133 +33,89 @@ impl DistributablePosition<ProcessableAmmPool> for StableSwapAmmPoolLiquidityPos
     fn active_weight(
         &self,
         _campaign: &ProcessableTargetedCampaign<ProcessableAmmPool>,
-    ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> anyhow::Result<U256> {
         Ok(self.liquidity)
     }
 }
 
-impl From<AmmPoolLiquidityPosition> for StableSwapAmmPoolLiquidityPosition {
-    fn from(value: AmmPoolLiquidityPosition) -> Self {
-        Self {
-            id: value.id,
-            owner: value.owner,
-            liquidity: value.liquidity,
-        }
-    }
-}
+// TODO: use this once full range liquidity AMM pools will be supported
+pub struct FullRangeUpdatesProcessor(
+    Distributor<ProcessableAmmPool, FullRangeAmmPoolLiquidityPosition>,
+);
 
-#[derive(Error, Debug)]
-pub enum ProcessUpdateError {
-    #[error("Could not distribute rewards")]
-    Distribute(#[source] DistributeError<ProcessableAmmPool, StableSwapAmmPoolLiquidityPosition>),
-    #[error("Invalid delta {0}")]
-    InvalidDelta(I256, #[source] BigIntConversionError),
-    #[error("Tried to burn from non existing position")]
-    NegativeBurn(#[source] BigIntConversionError),
-    #[error("Tried to burn more than allowed on position")]
-    BurnMoreThanAllowed,
-    #[error("Concentrated pool update passed to full range liquidity updates processor")]
-    ConcentratedPoolUpdate,
-    #[error("No source position owned by {0} while processing a liquidity transfer event")]
-    NoSourcePosition(Address),
-}
-
-pub struct StableSwapLiquidityUpdatesProcessor {
-    distributor: Distributor<ProcessableAmmPool, StableSwapAmmPoolLiquidityPosition>,
-}
-
-impl StableSwapLiquidityUpdatesProcessor {
+impl FullRangeUpdatesProcessor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
-        positions: Vec<AmmPoolLiquidityPosition>,
+        positions: Vec<FullRangeAmmPoolLiquidityPosition>,
         processed_kpi: ProcessedKpi,
-    ) -> Result<Self, Infallible> {
-        Ok(Self {
-            distributor: Distributor::new(
-                campaign,
-                distribution_period,
-                positions
-                    .into_iter()
-                    .map(|position| position.into())
-                    .collect(),
-                processed_kpi,
-            )
-            .in_current_span()
-            .await,
-        })
+    ) -> Self {
+        Self(
+            Distributor::new(campaign, distribution_period, positions, processed_kpi)
+                .in_current_span()
+                .await,
+        )
     }
 }
 
-impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>
-    for StableSwapLiquidityUpdatesProcessor
+impl
+    UpdatesProcessor<
+        ProcessableAmmPool,
+        FullRangeAmmPoolLiquidityPosition,
+        FullRangeAmmPoolUpdateEvent,
+    > for FullRangeUpdatesProcessor
 {
     fn process_update(
         &mut self,
-        update: AmmPoolUpdate,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.distributor
-            .distribute(update.timestamp)
-            .map_err(ProcessUpdateError::Distribute)?;
+        update: Update<FullRangeAmmPoolUpdateEvent>,
+    ) -> anyhow::Result<()> {
+        self.0.distribute(update.timestamp)?;
 
-        match update.payload {
-            AmmPoolUpdatePayload::Concentrated(_) => {
-                Err(ProcessUpdateError::ConcentratedPoolUpdate)?
-            }
-            AmmPoolUpdatePayload::StableSwap(StableSwapAmmPoolUpdatePayload::Liquidity {
-                owner,
-                delta,
-            }) => match self.distributor.position(owner) {
-                Entry::Occupied(mut entry) => {
-                    let position = entry.get_mut();
-                    let absolute_delta: U256 = delta
-                        .abs()
-                        .try_into()
-                        .map_err(|err| ProcessUpdateError::InvalidDelta(delta, err))?;
-                    if delta.is_negative() {
-                        position.liquidity = position
-                            .liquidity
-                            .checked_sub(absolute_delta)
-                            .ok_or(ProcessUpdateError::BurnMoreThanAllowed)?;
-                    } else {
-                        position.liquidity += absolute_delta;
+        match update.event {
+            FullRangeAmmPoolUpdateEvent::LiquidityChange { owner, delta } => {
+                match self.0.position(owner) {
+                    Entry::Occupied(mut entry) => {
+                        let position = entry.get_mut();
+                        let absolute_delta: U256 =
+                            delta.abs().try_into().context("Negative delta")?;
+                        if delta.is_negative() {
+                            position.liquidity = position
+                                .liquidity
+                                .checked_sub(absolute_delta)
+                                .with_context(|| {
+                                    format!(
+                                        "Tried to burn more than allowed on position owned by {owner}",
+                                    )
+                                })?;
+                        } else {
+                            position.liquidity += absolute_delta;
+                        }
+                    }
+                    Entry::Vacant(entry) => {
+                        let resolved_delta: U256 = delta
+                            .try_into()
+                            .context("Negative delta for new position")?;
+
+                        entry.insert(FullRangeAmmPoolLiquidityPosition {
+                            owner,
+                            liquidity: resolved_delta,
+                        });
                     }
                 }
-                Entry::Vacant(entry) => {
-                    let resolved_delta: U256 =
-                        delta.try_into().map_err(ProcessUpdateError::NegativeBurn)?;
-
-                    entry.insert(StableSwapAmmPoolLiquidityPosition {
-                        id: owner.0.into(),
-                        owner,
-                        liquidity: resolved_delta,
-                    });
-                }
-            },
-            AmmPoolUpdatePayload::StableSwap(StableSwapAmmPoolUpdatePayload::Transfer {
-                from,
-                to,
-                amount,
-            }) => {
-                match self.distributor.position(from) {
-                    Entry::Vacant(_) => Err(ProcessUpdateError::NoSourcePosition(from))?,
+            }
+            FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
+                match self.0.position(from) {
+                    Entry::Vacant(_) => return Err(anyhow::anyhow!("No source position owned by {from} while processing a liquidity transfer event")),
                     Entry::Occupied(entry) => {
                         entry.into_mut().liquidity -= amount;
                     }
                 }
 
-                let pool_address = self.distributor.campaign().target.address;
-                self.distributor
+                self.0
                     .position(to)
-                    .or_insert_with(|| {
-                        let pool_address: Bytes = pool_address.0.into();
-                        let to_bytes: Bytes = to.0.into();
-                        StableSwapAmmPoolLiquidityPosition {
-                            // replicate the subgraph's id structure
-                            id: [pool_address, to_bytes].concat().into(),
-                            owner: to,
-                            liquidity: U256::ZERO,
-                        }
+                    .or_insert(FullRangeAmmPoolLiquidityPosition {
+                        owner: to,
+                        liquidity: U256::ZERO,
                     })
                     .liquidity += amount
             }
@@ -190,23 +125,11 @@ impl UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdat
     }
 
     fn finalize(
-        self: Box<Self>,
-    ) -> Result<
-        FinalizedDistributionsBundle<ProcessableAmmPool, AmmPoolLiquidityPosition>,
-        Box<dyn std::error::Error + Send + Sync>,
+        self,
+    ) -> anyhow::Result<
+        FinalizedDistributionsBundle<ProcessableAmmPool, FullRangeAmmPoolLiquidityPosition>,
     > {
-        let finalized_bundle = self.distributor.finalize()?;
-
-        Ok(FinalizedDistributionsBundle {
-            campaign: finalized_bundle.campaign,
-            distributions: finalized_bundle.distributions,
-            kpi_measurement: finalized_bundle.kpi_measurement,
-            positions: finalized_bundle
-                .positions
-                .into_iter()
-                .map(|position| position.into())
-                .collect(),
-        })
+        self.0.finalize()
     }
 }
 
@@ -218,6 +141,7 @@ mod test {
     use chrono::{DateTime, NaiveDateTime};
     use metrom_commons::types::{
         amm::Amm,
+        amm_pool_id::AmmPoolId,
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
@@ -236,16 +160,16 @@ mod test {
     async fn mock_average_tvl(
         db: &mut Db,
         chain_id: i32,
-        pool_address: Address,
+        pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
         tvl: Option<f64>,
     ) {
         db.expect_get_average_amm_pool_tvl_in_range()
             .times(1)
-            .withf(move |arg_chain_id, arg_pool_address, arg_from, arg_to| {
+            .withf(move |arg_chain_id, arg_pool_id, arg_from, arg_to| {
                 assert_eq!(*arg_chain_id, chain_id);
-                assert_eq!(*arg_pool_address, pool_address);
+                assert_eq!(*arg_pool_id, pool_id);
                 assert_eq!(*arg_from, from);
                 assert_eq!(*arg_to, to);
                 true
@@ -259,13 +183,13 @@ mod test {
         let owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: StableSwapLiquidityUpdatesProcessor,
+            processor_type: FullRangeUpdatesProcessor,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
                 pool: {
-                    amm: Amm::StableSwap,
+                    amm: Amm::Curve,
                     tick: Some("0".parse().unwrap())
                 }
             },
@@ -278,14 +202,13 @@ mod test {
             mocked_average_tvl: None,
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
-                AmmPoolUpdate {
+                Update {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    payload: AmmPoolUpdatePayload::StableSwap(
-                        StableSwapAmmPoolUpdatePayload::Liquidity {
+                    event:
+                        FullRangeAmmPoolUpdateEvent::LiquidityChange {
                             owner,
                             delta: "5000000000000000000".parse().unwrap(),
                         }
-                    ),
                 }
             ],
             assertions: {
@@ -325,8 +248,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: Address::random(),
+                amm: Amm::UniswapV3,
+                id: AmmPoolId::Address(Address::random()),
                 tick: Some("0".parse().unwrap()),
             },
             // 1 point
@@ -341,7 +264,7 @@ mod test {
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -349,14 +272,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let owner = "0x0000000000000000000000000000000000000001"
@@ -366,14 +283,12 @@ mod test {
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -399,7 +314,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -414,8 +329,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -427,7 +342,7 @@ mod test {
         let processed_kpi = process_kpi(
             Arc::new(db),
             chain_id,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -435,14 +350,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -455,28 +364,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -516,7 +421,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
@@ -524,8 +429,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             // 1 point
@@ -540,7 +445,7 @@ mod test {
         let processed_kpi = process_kpi(
             Arc::new(db),
             chain_id,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -548,14 +453,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -568,28 +467,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -627,7 +522,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -653,8 +548,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -666,7 +561,7 @@ mod test {
         let processed_kpi = process_kpi(
             Arc::new(db),
             chain_id,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -674,14 +569,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -694,28 +583,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -774,7 +659,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -789,8 +674,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -809,13 +694,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -823,14 +708,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -843,28 +722,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -915,7 +790,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -930,8 +805,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -950,13 +825,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -964,14 +839,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -984,28 +853,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -1056,7 +921,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1071,8 +936,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -1091,13 +956,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -1105,14 +970,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1125,28 +984,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -1190,7 +1045,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1205,8 +1060,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -1225,13 +1080,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -1239,14 +1094,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1259,28 +1108,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -1333,7 +1178,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1348,8 +1193,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -1368,13 +1213,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -1382,14 +1227,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1402,28 +1241,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -1460,7 +1295,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1475,8 +1310,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -1495,13 +1330,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(100.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(100.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -1509,14 +1344,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1529,28 +1358,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -1587,7 +1412,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1602,8 +1427,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -1622,13 +1447,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(200.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(200.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -1636,14 +1461,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1656,28 +1475,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -1720,7 +1535,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1735,8 +1550,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward]),
@@ -1755,13 +1570,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(250.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(250.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -1769,14 +1584,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1789,28 +1598,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -1845,7 +1650,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -1871,8 +1676,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -1891,13 +1696,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -1905,14 +1710,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1925,28 +1724,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -2008,7 +1803,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2034,8 +1829,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -2054,13 +1849,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -2068,14 +1863,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2088,28 +1877,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -2193,7 +1978,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2219,8 +2004,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -2239,13 +2024,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, None).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -2253,14 +2038,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2273,28 +2052,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -2356,7 +2131,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2382,8 +2157,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -2402,13 +2177,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -2416,14 +2191,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2436,28 +2205,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -2541,7 +2306,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2567,8 +2332,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -2587,13 +2352,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(50.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -2601,14 +2366,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2621,28 +2380,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -2701,7 +2456,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2727,8 +2482,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -2747,13 +2502,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(100.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(100.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -2761,14 +2516,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2781,28 +2530,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -2860,7 +2605,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2886,8 +2631,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -2906,13 +2651,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(200.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(200.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -2920,14 +2665,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2940,28 +2679,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
@@ -3023,7 +2758,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_address = Address::random();
+        let pool_id = AmmPoolId::Address(Address::random());
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -3049,8 +2784,8 @@ mod test {
             to,
             target: ProcessableAmmPool {
                 dex: "amm".into(),
-                amm: Amm::ConcentratedLiquidityV3,
-                address: pool_address,
+                amm: Amm::UniswapV3,
+                id: pool_id,
                 tick: Some("0".parse().unwrap()),
             },
             distributables: ProcessableDistributables::Rewards(vec![reward_1, reward_2]),
@@ -3069,13 +2804,13 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_address, from, to, Some(250.0)).await;
+        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(250.0)).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             1,
-            campaign.target.address,
+            campaign.target.id,
             distribution_period,
             campaign.specification.as_ref(),
         )
@@ -3083,14 +2818,8 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                vec![],
-                processed_kpi,
-            )
-            .await
-            .unwrap(),
+            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
+                .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -3103,28 +2832,24 @@ mod test {
         // simulate a position creation at second 0 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: first_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: first_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 
         // simulate a position creation at second 5 with 5 liquidity units
 
         updater
-            .process_update(AmmPoolUpdate {
+            .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                payload: AmmPoolUpdatePayload::StableSwap(
-                    StableSwapAmmPoolUpdatePayload::Liquidity {
-                        owner: second_owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                    },
-                ),
+                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    owner: second_owner,
+                    delta: "5000000000000000000".parse().unwrap(),
+                },
             })
             .unwrap();
 

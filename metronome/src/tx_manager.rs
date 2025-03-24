@@ -2,14 +2,13 @@ use std::sync::Arc;
 
 use alloy::{
     eips::BlockNumberOrTag,
-    network::{
-        Ethereum, EthereumWallet, NetworkWallet, TransactionBuilder, TransactionBuilderError,
-    },
+    network::{Ethereum, EthereumWallet, NetworkWallet, TransactionBuilder},
     primitives::B256,
     providers::Provider,
     rpc::types::TransactionRequest,
-    transports::{RpcError, TransportErrorKind},
+    transports::RpcError,
 };
+use anyhow::Context;
 use chrono::Utc;
 use futures::FutureExt;
 use metrom_commons::{
@@ -20,51 +19,13 @@ use metrom_commons::{
     cron_scheduler::{CronScheduler, StartTaskError, TaskError},
     types::tx::Tx,
 };
-use thiserror::Error;
 use tokio::{sync::Mutex, task::JoinHandle};
 use tracing::Instrument;
 
-use crate::{
-    db::{transactions::UpdateTransactionsError, ReadDbError, WriteDbError},
-    types::transactions::{Transaction, UpdatedTransaction},
-};
+use crate::types::transactions::{Transaction, UpdatedTransaction};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
-
-#[derive(Error, Debug)]
-pub enum RefreshTransactionsError {
-    #[error("Could not fetch current block number")]
-    GetCurrentBlockNumber(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not fetch currently active transactions from database")]
-    GetTransactions(#[source] ReadDbError),
-    #[error("Could not update the database")]
-    UpdateDb(#[source] UpdateTransactionsError),
-}
-
-#[derive(Error, Debug)]
-pub enum SendTransactionsError {
-    #[error("Could not get max nonce from the database")]
-    GetDatabaseNonce(#[source] ReadDbError),
-    #[error("Could not current nonce from the blockchain")]
-    GetOnChainNonce(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not estimate gas")]
-    EstimateGas(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not get gas price")]
-    GetGasPrice(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not estimate EIP 1559 fees")]
-    EstimateEip1559Fees(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not fill transaction")]
-    FillTransaction(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not convert filled transaction to builder")]
-    NoBuilder,
-    #[error("Could not sign transaction")]
-    SignTransaction(#[source] TransactionBuilderError<Ethereum>),
-    #[error("Could not broadcast transaction")]
-    SendTransaction(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not insert new transactions to database: ADDRESS IMMEDIATELY")]
-    UpdateDb(#[source] WriteDbError),
-}
 
 pub struct TransactionsManager {
     state_lock: Arc<Mutex<()>>,
@@ -119,21 +80,17 @@ impl TransactionsManager {
         })
     }
 
-    async fn refresh_transactions(&self) -> Result<(), RefreshTransactionsError> {
+    async fn refresh_transactions(&self) -> anyhow::Result<()> {
         let provider = self.metrom_contract.provider();
 
-        let current_block_number = provider
-            .get_block_number()
-            .in_current_span()
-            .await
-            .map_err(RefreshTransactionsError::GetCurrentBlockNumber)?;
+        let current_block_number = provider.get_block_number().in_current_span().await?;
 
         let transactions = self
             .db
             .get_transactions_sorted_by_nonce_asc(self.chain_id)
             .in_current_span()
             .await
-            .map_err(RefreshTransactionsError::GetTransactions)?;
+            .context("Could not get transactions sorted by nonce asc from the database")?;
 
         if transactions.is_empty() {
             tracing::info!("No currently active transaction, skipping refresh");
@@ -305,16 +262,13 @@ impl TransactionsManager {
                 )
                 .in_current_span()
                 .await
-                .map_err(RefreshTransactionsError::UpdateDb)?;
+                .context("Could not update the transactions in the database")?;
         }
 
         Ok(())
     }
 
-    async fn send_transactions(
-        &self,
-        transactions: Vec<TransactionRequest>,
-    ) -> Result<(), SendTransactionsError> {
+    async fn send_transactions(&self, transactions: Vec<TransactionRequest>) -> anyhow::Result<()> {
         let _lock = self.state_lock.lock().in_current_span().await;
 
         let provider = self.metrom_contract.provider();
@@ -324,7 +278,7 @@ impl TransactionsManager {
             .get_max_transactions_nonce(self.chain_id)
             .in_current_span()
             .await
-            .map_err(SendTransactionsError::GetDatabaseNonce)?
+            .context("Could not get max transactions nonce from the database")?
         {
             (nonce + 1) as u64
         } else {
@@ -333,7 +287,7 @@ impl TransactionsManager {
                     &self.updater_wallet,
                 ))
                 .await
-                .map_err(SendTransactionsError::GetOnChainNonce)?
+                .context("Could not get current nonce from the blockchain provider")?
         };
 
         for mut transaction in transactions.into_iter() {
@@ -349,48 +303,42 @@ impl TransactionsManager {
                     .estimate_gas(transaction.clone())
                     .block(BlockNumberOrTag::Latest.into())
                     .await
-                    .map_err(SendTransactionsError::EstimateGas)?,
+                    .context("Could not estimate the required transaction gas using the blockchain provider")?,
             );
 
             if self.force_legacy {
                 transaction.set_gas_price(
-                    provider
-                        .get_gas_price()
-                        .in_current_span()
-                        .await
-                        .map_err(SendTransactionsError::GetGasPrice)?,
+                    provider.get_gas_price().in_current_span().await.context(
+                        "Could not get the current gas price using the blockchain provider",
+                    )?,
                 );
             } else {
                 let estimate = provider
                     .estimate_eip1559_fees()
                     .in_current_span()
                     .await
-                    .map_err(SendTransactionsError::EstimateEip1559Fees)?;
+                    .context("Could not estimate EIP-1559 fees unsing the blockchain provider")?;
                 transaction.set_max_fee_per_gas(estimate.max_fee_per_gas);
                 transaction.set_max_priority_fee_per_gas(estimate.max_priority_fee_per_gas);
             }
 
-            let filled_transaction = &provider
-                .fill(transaction)
-                .in_current_span()
-                .await
-                .map_err(SendTransactionsError::FillTransaction)?;
+            let filled_transaction = &provider.fill(transaction).in_current_span().await?;
             let filled_transaction = filled_transaction
                 .as_builder()
-                .ok_or(SendTransactionsError::NoBuilder)?;
+                .context("Could not get transaction as builder")?;
 
             let envelope = filled_transaction
                 .clone()
                 .build(&self.updater_wallet)
                 .in_current_span()
                 .await
-                .map_err(SendTransactionsError::SignTransaction)?;
+                .context("Could not sign the transaction")?;
 
             let sent_transaction = provider
                 .send_tx_envelope(envelope)
                 .in_current_span()
                 .await
-                .map_err(SendTransactionsError::SendTransaction)?;
+                .context("Could not broadcast the transaction on-chain using the provider")?;
 
             self.db
                 .insert_transaction(
@@ -404,7 +352,7 @@ impl TransactionsManager {
                 )
                 .in_current_span()
                 .await
-                .map_err(SendTransactionsError::UpdateDb)?;
+                .context("Could not insert the transaction on the database")?;
 
             nonce += 1;
             tracing::info!(
@@ -419,7 +367,7 @@ impl TransactionsManager {
     pub async fn update_campaigns(
         &self,
         updates: Vec<DistributeRewardsBundle>,
-    ) -> Result<(), SendTransactionsError> {
+    ) -> anyhow::Result<()> {
         self.send_transactions(
             updates
                 .chunks(self.max_campaign_updates_per_transaction)
@@ -438,7 +386,7 @@ impl TransactionsManager {
         &self,
         reward_token_updates: Vec<SetMinimumTokenRateBundle>,
         fee_token_updates: Vec<SetMinimumTokenRateBundle>,
-    ) -> Result<(), SendTransactionsError> {
+    ) -> anyhow::Result<()> {
         self.send_transactions(vec![self
             .metrom_contract
             .setMinimumTokenRates(reward_token_updates, fee_token_updates)
@@ -607,9 +555,7 @@ mod test {
             0,
         );
 
-        assert!(manager.refresh_transactions().await.is_err_and(|err| {
-            matches!(err, RefreshTransactionsError::GetCurrentBlockNumber(_))
-        }));
+        assert!(manager.refresh_transactions().await.is_err());
     }
 
     #[tokio::test]

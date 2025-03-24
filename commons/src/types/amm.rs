@@ -8,14 +8,11 @@ use utoipa::ToSchema;
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Amm {
-    // Uni v3 style concentrated liquidity
-    ConcentratedLiquidityV3,
-    // Curve style StableSwap pool
-    StableSwap,
-    // Croc style pool with both full range and concentrated liquidity
+    UniswapV3,
+    AlgebraIntegral,
     Croc,
-    // Curve pools (both StableSwap and TriCrypto)
     Curve,
+    Nuri,
 }
 
 #[derive(Error, Debug)]
@@ -29,10 +26,11 @@ impl FromStr for Amm {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "concentrated-liquidity-v3" => Ok(Self::ConcentratedLiquidityV3),
-            "stable-swap" => Ok(Self::StableSwap),
+            "uniswap-v3" => Ok(Self::UniswapV3),
+            "algebra-integral" => Ok(Self::AlgebraIntegral),
             "croc" => Ok(Self::Croc),
             "curve" => Ok(Self::Curve),
+            "nuri" => Ok(Self::Nuri),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -41,10 +39,11 @@ impl FromStr for Amm {
 impl Display for Amm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Amm::ConcentratedLiquidityV3 => write!(f, "concentrated-liquidity-v3"),
-            Amm::StableSwap => write!(f, "stable-swap"),
+            Amm::UniswapV3 => write!(f, "uniswap-v3"),
+            Amm::AlgebraIntegral => write!(f, "algebra-integral"),
             Amm::Croc => write!(f, "croc"),
             Amm::Curve => write!(f, "curve"),
+            Amm::Nuri => write!(f, "nuri"),
         }
     }
 }

@@ -1,10 +1,9 @@
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
 use crate::{
-    db::{Db, ReadDbError},
+    db::Db,
     types::campaigns::{MeasurableCampaign, MeasurableTarget},
 };
 
@@ -13,18 +12,17 @@ impl Db {
         &self,
         chain_id: i32,
         measurement_time: NaiveDateTime,
-    ) -> Result<Vec<MeasurableCampaign>, ReadDbError> {
+    ) -> anyhow::Result<Vec<MeasurableCampaign>> {
         // from this query we explicitly exclude points based
         // campaigns since they can't have an attached goal
         let rows = self
             .0
             .get()
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_typed(
                 "SELECT
-                    p.address AS pool_address,
+                    p.id AS pool_id,
                     s.body -> 'kpi' AS kpi_specification
                 FROM campaigns c
                     JOIN amm_pools p ON c.chain_id = p.chain_id
@@ -46,20 +44,15 @@ impl Db {
                 ],
             )
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
         let mut campaigns = vec![];
         for row in rows.into_iter() {
             campaigns.push(MeasurableCampaign {
                 // TODO: once other measurable campaign types are actually implemented, make
                 // this dynamic
-                target: MeasurableTarget::AmmPoolTvl(Address(
-                    row.try_get("pool_address").map_err(ReadDbError::Extract)?,
-                )),
-                kpi_specification: row
-                    .try_get("kpi_specification")
-                    .map_err(ReadDbError::Extract)?,
+                target: MeasurableTarget::AmmPoolTvl(row.try_get("pool_id")?),
+                kpi_specification: row.try_get("kpi_specification")?,
             })
         }
 

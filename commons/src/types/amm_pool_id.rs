@@ -1,16 +1,16 @@
-use std::fmt::Display;
+use std::{fmt::Display, str::FromStr};
 
 use alloy::{
-    hex::ToHexExt,
+    hex::{FromHex, ToHexExt},
     primitives::{Address, B256},
 };
 use postgres_types::{FromSql, ToSql};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[derive(Debug, Deserialize, Copy, Clone, Eq, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Copy, Clone, Eq, PartialEq, Hash)]
 #[serde(rename_all = "kebab-case")]
-#[serde(tag = "type", content = "value")]
+#[serde(untagged)]
 pub enum AmmPoolId {
     Address(Address),
     B256(B256),
@@ -21,6 +21,46 @@ impl AmmPoolId {
         match self {
             Self::Address(value) => value.encode_hex_with_prefix(),
             Self::B256(value) => value.encode_hex_with_prefix(),
+        }
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum AmmPoolIdFromHexError {
+    #[error("Invalid hex provided: cannot convert to AMM pool id")]
+    Invalid,
+}
+
+impl FromHex for AmmPoolId {
+    type Error = AmmPoolIdFromHexError;
+
+    fn from_hex<T: AsRef<[u8]>>(hex: T) -> Result<Self, Self::Error> {
+        if let Ok(address) = Address::from_hex(&hex) {
+            Ok(Self::Address(address))
+        } else if let Ok(b256) = B256::from_hex(&hex) {
+            Ok(Self::B256(b256))
+        } else {
+            Err(AmmPoolIdFromHexError::Invalid)
+        }
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum AmmPoolIdFromStrError {
+    #[error("Invalid hex provided: cannot convert to AMM pool id")]
+    Invalid,
+}
+
+impl FromStr for AmmPoolId {
+    type Err = AmmPoolIdFromStrError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if let Ok(address) = Address::from_str(s) {
+            Ok(Self::Address(address))
+        } else if let Ok(b256) = B256::from_str(&s) {
+            Ok(Self::B256(b256))
+        } else {
+            Err(AmmPoolIdFromStrError::Invalid)
         }
     }
 }

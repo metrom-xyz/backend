@@ -1,44 +1,21 @@
-use std::{fmt::Debug, num::NonZeroU32};
+use std::num::NonZeroU32;
 
 use alloy::primitives::{hex::ToHexExt, B256};
+use anyhow::Context;
 use aws_config::{retry::RetryConfig, Region};
 use aws_credential_types::Credentials;
-use aws_sdk_s3::{
-    error::SdkError,
-    operation::{get_object::GetObjectError, head_object::HeadObjectError},
-    Client, Config,
-};
+use aws_sdk_s3::{Client, Config};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::{
     clients::{RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MIN_RETRY_BOUND_SECONDS},
     types::specification::Specification,
 };
-use thiserror::Error;
 use tracing::Instrument;
 
 use crate::{
     constants::{MAX_SPECIFICATION_LENGTH, S3_MAX_RPS},
     types::config::S3Config,
 };
-
-#[derive(Error, Debug)]
-pub enum FetchSpecificationError {
-    #[error("Error while checking if the specification with key {0} exists on S3")]
-    Head(String, #[source] SdkError<HeadObjectError>),
-    #[error("Could not fetch content length for existing specification with key {0}")]
-    NoContentLength(String),
-    #[error("The campaign specification is {0} bytes in size, {MAX_SPECIFICATION_LENGTH} is the maximum allowed")]
-    TooLarge(i64),
-    #[error("Could not fetch specification with key {0} from S3")]
-    Get(String, #[source] SdkError<GetObjectError>),
-    #[error("Could not read body for specification with key {0}")]
-    ReadBody(
-        String,
-        #[source] aws_smithy_types::byte_stream::error::Error,
-    ),
-    #[error("Could not deserialize specification with key {0}")]
-    Deserialize(String, #[source] serde_json::Error),
-}
 
 pub struct S3Client {
     bucket: String,
@@ -74,10 +51,7 @@ impl S3Client {
         }
     }
 
-    pub async fn fetch_specification(
-        &self,
-        specification: B256,
-    ) -> Result<Specification, FetchSpecificationError> {
+    pub async fn fetch_specification(&self, specification: B256) -> anyhow::Result<Specification> {
         let key = specification.encode_hex();
 
         self.rate_limiter.until_ready().in_current_span().await;
@@ -89,13 +63,13 @@ impl S3Client {
             .send()
             .in_current_span()
             .await
-            .map_err(|err| FetchSpecificationError::Head(key.clone(), err))?;
+            .with_context(|| format!("Could not fetch specification with key {key}"))?;
 
-        let content_length = head
-            .content_length
-            .ok_or(FetchSpecificationError::NoContentLength(key.clone()))?;
+        let content_length = head.content_length.with_context(|| {
+            format!("Could not fetch content length for existing specification with key {key}")
+        })?;
         if content_length > MAX_SPECIFICATION_LENGTH {
-            Err(FetchSpecificationError::TooLarge(content_length))?
+            anyhow::bail!("The campaign specification is {content_length} bytes in size, {MAX_SPECIFICATION_LENGTH} is the maximum allowed");
         }
 
         self.rate_limiter
@@ -111,15 +85,15 @@ impl S3Client {
             .send()
             .in_current_span()
             .await
-            .map_err(|err| FetchSpecificationError::Get(key.clone(), err))?
+            .with_context(|| format!("Could not fetch specification with key {key} from S3"))?
             .body
             .collect()
             .in_current_span()
             .await
-            .map_err(|err| FetchSpecificationError::ReadBody(key.clone(), err))?
+            .with_context(|| format!("Could not read body for specification with key {key}"))?
             .into_bytes();
 
         serde_json::from_slice::<Specification>(&bytes)
-            .map_err(|err| FetchSpecificationError::Deserialize(key, err))
+            .with_context(|| format!("Could not deserialize specification with key {key}"))
     }
 }

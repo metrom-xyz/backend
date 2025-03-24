@@ -1,0 +1,182 @@
+// The Algebra Integral and Uniswap v3 subgraph schemas we use are
+// identical so we just reuse the Uni v3 client internally
+
+use std::{collections::HashMap, time::Duration};
+
+use alloy::primitives::Address;
+use chrono::NaiveDateTime;
+
+use crate::{
+    clients::subgraph::SubgraphClientError,
+    types::{
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        amm_pool_id_algorithm::AmmPoolIdAlgorithm,
+        positions::ConcentratedAmmPoolLiquidityPosition,
+        updates::{ConcentratedAmmPoolUpdateEvent, Update},
+    },
+};
+
+use super::{
+    uniswap_v3::{UniswapV3PricingSubgraphClient, UniswapV3SubgraphClient},
+    ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedAmmSubgraphClient,
+    PriceableAmmPool, PricingAmmSubgraphClient, Tick,
+};
+
+pub struct AlgebraIntegralSubgraphClient(UniswapV3SubgraphClient);
+
+impl AlgebraIntegralSubgraphClient {
+    pub fn new(
+        dex: String,
+        url: String,
+        timeout: Duration,
+        max_rps: u32,
+        page_size: usize,
+    ) -> Result<Self, SubgraphClientError> {
+        Ok(Self(UniswapV3SubgraphClient::new(
+            dex, url, timeout, max_rps, page_size,
+        )?))
+    }
+}
+
+impl AmmSubgraphClient for AlgebraIntegralSubgraphClient {
+    fn dex(&self) -> String {
+        self.0.dex()
+    }
+}
+
+#[async_trait::async_trait]
+impl ConcentratedAmmSubgraphClient for AlgebraIntegralSubgraphClient {
+    async fn fetch_pool_tick_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<i32> {
+        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
+    }
+
+    async fn fetch_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+        self.0
+            .fetch_initial_campaign_positions(block_number, pool_id)
+            .await
+    }
+
+    async fn fetch_pool_updates_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
+        self.0.fetch_pool_updates_in_range(pool_id, from, to).await
+    }
+
+    async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
+        self.0.fetch_pool_active_tick(pool_id).await
+    }
+
+    async fn fetch_pool_ticks_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<Vec<Tick>> {
+        self.0
+            .fetch_pool_ticks_in_range(pool_id, lower_idx, upper_idx)
+            .await
+    }
+
+    async fn fetch_active_tick_and_liquidity_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
+        self.0
+            .fetch_active_tick_and_liquidity_in_range(pool_id, lower_idx, upper_idx)
+            .await
+    }
+}
+
+pub struct AlgebraIntegralPricingSubgraphClient(UniswapV3PricingSubgraphClient);
+
+impl AlgebraIntegralPricingSubgraphClient {
+    pub fn new(
+        dex: String,
+        supports_get_all_pools_with_tvl: bool,
+        pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
+        fee_unit: Option<u32>,
+        url: String,
+        timeout: Duration,
+        max_rps: u32,
+        page_size: usize,
+    ) -> Result<Self, SubgraphClientError> {
+        Ok(Self(UniswapV3PricingSubgraphClient::new(
+            dex,
+            supports_get_all_pools_with_tvl,
+            pool_id_algorithm,
+            fee_unit,
+            url,
+            timeout,
+            max_rps,
+            page_size,
+        )?))
+    }
+}
+
+impl AmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
+    fn dex(&self) -> String {
+        self.0.dex()
+    }
+}
+
+#[async_trait::async_trait]
+impl PricingAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
+    fn supports_get_all_pools_with_tvl(&self) -> bool {
+        self.0.supports_get_all_pools_with_tvl()
+    }
+
+    async fn fetch_priceable_pools_by_ids(
+        &self,
+        ids: Vec<AmmPoolId>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+        Ok(update_amm_for_priceable_pools(
+            self.0.fetch_priceable_pools_by_ids(ids).await?,
+        ))
+    }
+
+    async fn fetch_priceable_pools_by_tokens(
+        &self,
+        base_token_addresses: Vec<Address>,
+        quote_token_addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+        Ok(update_amm_for_priceable_pools(
+            self.0
+                .fetch_priceable_pools_by_tokens(base_token_addresses, quote_token_addresses)
+                .await?,
+        ))
+    }
+
+    async fn fetch_priceable_pools_containing_tokens(
+        &self,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+        Ok(update_amm_for_priceable_pools(
+            self.0
+                .fetch_priceable_pools_containing_tokens(addresses)
+                .await?,
+        ))
+    }
+}
+
+fn update_amm_for_priceable_pools(
+    mut pools: HashMap<AmmPoolId, PriceableAmmPool>,
+) -> HashMap<AmmPoolId, PriceableAmmPool> {
+    for (_, pool) in pools.iter_mut() {
+        pool.amm = Amm::AlgebraIntegral;
+    }
+    pools
+}

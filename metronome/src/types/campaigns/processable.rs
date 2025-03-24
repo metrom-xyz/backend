@@ -1,16 +1,15 @@
-use alloy::primitives::{Address, B256, I256, U256};
+use alloy::primitives::{Address, B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    amm::Amm, liquity_v2::LiquityV2Target, merkle_tree::RewardAssignment,
-    specification::Specification,
+    amm::Amm, amm_pool_id::AmmPoolId, liquity_v2::LiquityV2Target, merkle_tree::RewardAssignment, specification::Specification
 };
 
 #[derive(Debug)]
 pub struct ProcessableAmmPool {
-    pub address: Address,
+    pub id: AmmPoolId,
     pub amm: Amm,
     pub dex: String,
-    pub tick: Option<I256>,
+    pub tick: Option<i32>,
 }
 
 #[derive(Debug)]

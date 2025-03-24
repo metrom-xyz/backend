@@ -4,13 +4,13 @@ use std::{
     hash::Hash,
 };
 
-use alloy::primitives::{Address, B256, U256};
+use alloy::primitives::{Address, U256};
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     types::merkle_tree::RewardAssignment,
-    utils::{f64_to_scaled_u256, get_elapsed_seconds, GetElapsedSecondsError},
+    utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
-use thiserror::Error;
 
 use crate::{
     constants::{DEFAULT_BLACKLISTED_ADDRESSES, ONE_MILLION},
@@ -29,10 +29,7 @@ pub trait DistributablePosition<G> {
 
     fn owner(&self) -> Address;
 
-    fn active_weight(
-        &self,
-        campaign: &ProcessableTargetedCampaign<G>,
-    ) -> Result<U256, Box<dyn std::error::Error + Send + Sync>>;
+    fn active_weight(&self, campaign: &ProcessableTargetedCampaign<G>) -> anyhow::Result<U256>;
 }
 
 struct ActivePosition {
@@ -145,22 +142,6 @@ pub struct ProcessedKpi {
     pub distributable_percentage: U256,
 }
 
-#[derive(Error, Debug)]
-pub enum DistributeError<G, P: DistributablePosition<G>> {
-    #[error("The given update timestamp is outside the distribution period (period from {0} to {1}, update timestamp: {2})")]
-    InvalidTimestamp(NaiveDateTime, NaiveDateTime, NaiveDateTime),
-    #[error("No updated at field for campaign with id {0}")]
-    NoUpdatedAt(B256),
-    #[error("Could not get update period duration in seconds")]
-    GetUpdatePeriodDuration(#[source] GetElapsedSecondsError),
-    #[error("Could not get active weight for position {0} for campaign with id {1}")]
-    ActiveWeight(
-        P::Id,
-        B256,
-        #[source] Box<dyn std::error::Error + Send + Sync>,
-    ),
-}
-
 pub struct Distributor<G, P: DistributablePosition<G>> {
     campaign: ProcessableTargetedCampaign<G>,
     kpi_measurement: Option<KpiMeasurement>,
@@ -235,22 +216,24 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         self.positions_by_id.entry(id)
     }
 
-    pub fn distribute(&mut self, timestamp: NaiveDateTime) -> Result<(), DistributeError<G, P>> {
+    pub fn distribute(&mut self, timestamp: NaiveDateTime) -> anyhow::Result<()> {
         if timestamp < self.distribution_period.from || timestamp > self.distribution_period.to {
-            Err(DistributeError::InvalidTimestamp(
+            anyhow::bail!(
+                "The given update timestamp is outside the distribution period (period from {} to {}, update timestamp: {})",
                 self.distribution_period.from,
                 self.distribution_period.to,
-                timestamp,
-            ))?;
+                timestamp
+            );
         }
 
-        let last_updated_at = self
-            .campaign
-            .updated_at
-            .ok_or(DistributeError::NoUpdatedAt(self.campaign.id))?;
+        let last_updated_at = self.campaign.updated_at.with_context(|| {
+            format!(
+                "No updated at field for campaign with id {}",
+                self.campaign.id,
+            )
+        })?;
 
-        let update_period_duration = get_elapsed_seconds(last_updated_at, timestamp)
-            .map_err(DistributeError::GetUpdatePeriodDuration)?;
+        let update_period_duration = get_elapsed_seconds(last_updated_at, timestamp)?;
         let period_distributables_percentage =
             f64_to_scaled_u256(update_period_duration / self.distribution_period.duration);
 
@@ -270,8 +253,11 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         for position in self.positions_by_id.values() {
             let owner = position.owner();
 
-            let active_weight = position.active_weight(&self.campaign).map_err(|err| {
-                DistributeError::ActiveWeight(position.id(), self.campaign.id, err)
+            let active_weight = position.active_weight(&self.campaign).with_context(|| {
+                format!(
+                    "Could not get active weight for position with id {}",
+                    position.id()
+                )
             })?;
 
             // if the owner of the position is NOT in the default blacklisted addresses AND NOT
@@ -309,7 +295,7 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         Ok(())
     }
 
-    pub fn finalize(mut self) -> Result<FinalizedDistributionsBundle<G, P>, DistributeError<G, P>> {
+    pub fn finalize(mut self) -> anyhow::Result<FinalizedDistributionsBundle<G, P>> {
         self.distribute(self.distribution_period.to)?;
 
         Ok(FinalizedDistributionsBundle {

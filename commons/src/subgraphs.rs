@@ -1,3 +1,8 @@
+pub mod amms;
+pub mod blocks;
+pub mod liquity_v2;
+pub mod metrom;
+
 use std::str::FromStr;
 
 use alloy::{
@@ -5,11 +10,18 @@ use alloy::{
     primitives::{Address, Bytes, B256, I256, U256},
 };
 
-#[cynic::schema("concentrated-liquidity-amm-subgraph")]
-pub mod concentrated_liquidity_amm_subgraph_schema {}
+use crate::types::amm_pool_id::AmmPoolId;
 
-#[cynic::schema("stableswap-amm-subgraph")]
-pub mod stableswap_amm_subgraph_schema {}
+struct SortableUpdate<U> {
+    pub id: Bytes,
+    pub update: U,
+}
+
+#[cynic::schema("uniswap-v3-amm-subgraph")]
+pub mod uniswap_v3_amm_subgraph_schema {}
+
+#[cynic::schema("algebra-integral-amm-subgraph")]
+pub mod algebra_integral_amm_subgraph_schema {}
 
 #[cynic::schema("croc-amm-subgraph")]
 pub mod croc_amm_subgraph_schema {}
@@ -89,15 +101,22 @@ macro_rules! impl_serde_type {
 impl_serde_type! {
     name: SerdeAddress,
     inner_type: Address,
-    ser: <Address as ToHexExt>::encode_hex_with_prefix,
-    de: <Address as FromHex>::from_hex,
+    ser: Address::encode_hex_with_prefix,
+    de: Address::from_hex,
     derives: Debug, Clone, Copy
 }
 impl_serde_type! {
     name: SerdeB256,
     inner_type: B256,
-    ser: <B256 as ToHexExt>::encode_hex_with_prefix,
-    de: <B256 as FromHex>::from_hex,
+    ser: B256::encode_hex_with_prefix,
+    de: B256::from_hex,
+    derives: Debug, Clone, Copy
+}
+impl_serde_type! {
+    name: SerdeAmmPoolId,
+    inner_type: AmmPoolId,
+    ser: AmmPoolId::encode_hex_with_prefix,
+    de: AmmPoolId::from_hex,
     derives: Debug, Clone, Copy
 }
 
@@ -105,8 +124,8 @@ impl_serde_type! {
 impl_serde_type! {
     name: SerdeBytes,
     inner_type: Bytes,
-    ser: <Bytes as ToHexExt>::encode_hex_with_prefix,
-    de: <Bytes as FromHex>::from_hex,
+    ser: Bytes::encode_hex_with_prefix,
+    de: Bytes::from_hex,
     derives: Debug, Clone
 }
 
@@ -142,6 +161,7 @@ macro_rules! impl_subgraph_scalars {
             cynic::impl_scalar!(SerdeBytes, $mod::Bytes);
             cynic::impl_scalar!(SerdeB256, $mod::Bytes);
             cynic::impl_scalar!(SerdeAddress, $mod::Bytes);
+            cynic::impl_scalar!(SerdeAmmPoolId, $mod::Bytes);
             cynic::impl_scalar!(SerdeU256, $mod::BigInt);
             cynic::impl_scalar!(SerdeI256, $mod::BigInt);
             cynic::impl_scalar!(SerdeF64, $mod::BigDecimal);
@@ -149,8 +169,8 @@ macro_rules! impl_subgraph_scalars {
     };
 }
 
-impl_subgraph_scalars!(concentrated_liquidity_amm_subgraph_schema);
-impl_subgraph_scalars!(stableswap_amm_subgraph_schema);
+impl_subgraph_scalars!(uniswap_v3_amm_subgraph_schema);
+impl_subgraph_scalars!(algebra_integral_amm_subgraph_schema);
 impl_subgraph_scalars!(croc_amm_subgraph_schema);
 impl_subgraph_scalars!(curve_amm_subgraph_schema);
 impl_subgraph_scalars!(liquity_v2_subgraph_schema);

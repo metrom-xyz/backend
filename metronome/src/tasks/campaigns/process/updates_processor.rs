@@ -1,11 +1,10 @@
+use metrom_commons::types::updates::Update;
+
 use super::distributor::FinalizedDistributionsBundle;
 
 #[async_trait::async_trait]
-pub trait UpdatesProcessor<G, P, U>: Send + Sync {
-    fn process_update(&mut self, update: U)
-        -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+pub trait UpdatesProcessor<G, P, E>: Send + Sync {
+    fn process_update(&mut self, update: Update<E>) -> anyhow::Result<()>;
 
-    fn finalize(
-        self: Box<Self>,
-    ) -> Result<FinalizedDistributionsBundle<G, P>, Box<dyn std::error::Error + Send + Sync>>;
+    fn finalize(self) -> anyhow::Result<FinalizedDistributionsBundle<G, P>>;
 }

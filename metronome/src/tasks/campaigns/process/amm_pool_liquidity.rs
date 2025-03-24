@@ -1,179 +1,146 @@
-mod concentrated_liquidity;
-mod stableswap;
+mod concentrated;
+mod full_range;
 
 use std::sync::Arc;
 
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
-use concentrated_liquidity::{
-    ConcentratedLiquidityUpdatesProcessor, ConcentratedPositionFromPositionError,
-};
+use concentrated::ConcentratedUpdatesProcessor;
+use full_range::FullRangeUpdatesProcessor;
 use metrom_commons::{
     types::{
         amm::Amm,
+        amm_pool_id::AmmPoolId,
         specification::{KpiGoal, Specification},
     },
     utils::f64_to_scaled_u256,
 };
-use stableswap::StableSwapLiquidityUpdatesProcessor;
-use thiserror::Error;
 use tracing::Instrument;
 
 use crate::{
-    amms_registry::{AmmsRegistry, AmmsRegistryError},
     constants::ONE_MILLION,
-    db::{campaigns::process::SaveProcessedCampaignsError, ReadDbError},
-    subgraph::{
-        amms::{
-            AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError,
-            FetchPoolTickAtBlockError, FetchPoolUpdatesInRangeError,
-        },
-        BlocksSubgraphClient, FetchBlockAtError,
-    },
-    types::{
-        campaigns::{
-            KpiMeasurement, ProcessableAmmPool, ProcessableCampaign, ProcessableTarget,
-            ProcessableTargetedCampaign,
-        },
-        positions::{AmmPoolLiquidityPosition, UpdatedPositions},
-        updates::AmmPoolUpdate,
+    db::UpdatedPositions,
+    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
+    types::campaigns::{
+        KpiMeasurement, ProcessableAmmPool, ProcessableCampaign, ProcessableTarget,
+        ProcessableTargetedCampaign,
     },
 };
 
 use super::{
-    distribution_period::{
-        process_distribution_period, DistributionPeriod, ProcessDistributionPeriodError,
-    },
+    distribution_period::{process_distribution_period, DistributionPeriod},
     distributor::ProcessedKpi,
     updates_processor::UpdatesProcessor,
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
+use metrom_commons::subgraphs::blocks::BlocksSubgraphClient;
 
-#[derive(Error, Debug)]
-pub enum ProcessAmmPoolLiquidityCampaignError {
-    #[error("Could not get AMM info")]
-    NoAmmInfo(#[source] AmmsRegistryError),
-    #[error("Could not activate campaign")]
-    ActivateCampaign(#[source] ActivateAmmPoolLiquidityCampaignError),
-    #[error("Could not get positions from database")]
-    GetPositions(#[source] ReadDbError),
-    #[error("Could not process distribution period")]
-    GetDistributionPeriod(#[source] ProcessDistributionPeriodError),
-    #[error("Could not process KPI")]
-    ProcessKpi(#[source] ReadDbError),
-    #[error("Could not instantiate concentrated liquidity updates processor")]
-    NewConcentratedLiquidityUpdatesProcessor(#[source] ConcentratedPositionFromPositionError),
-    #[error("Could not fetch the on-chain events in range")]
-    FetchPoolUpdatesInRange(#[source] FetchPoolUpdatesInRangeError),
-    #[error("Could not process an on-chain event")]
-    ProcessUpdate(#[source] Box<dyn std::error::Error + Send + Sync>),
-    #[error("Could not finalize the on-chain updates processor")]
-    FinalizeUpdatesProcessor(#[source] Box<dyn std::error::Error + Send + Sync>),
-    #[error("Could not update the campaign in the database")]
-    UpdateDatabase(#[source] SaveProcessedCampaignsError),
-}
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn process_amm_pool_liquidity_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
+    campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
+    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    protocols_subgraphs_registry: Arc<ProtocolsSubgraphRegistry>,
+) -> anyhow::Result<()> {
+    match campaign.target.amm {
+        Amm::UniswapV3 | Amm::AlgebraIntegral => {
+            process_concentrated_liquidity_amm_pool_liquidity_campaign(
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                campaign,
+                blocks_subgraph_client.clone(),
+                protocols_subgraphs_registry.clone(),
+            )
+            .await
+        }
+        other => Err(anyhow::anyhow!("AMM {other} is not supported")),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn process_concentrated_liquidity_amm_pool_liquidity_campaign(
+    chain_id: i32,
+    db: Arc<Db>,
+    to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-    amms_registry: Arc<AmmsRegistry>,
-) -> Result<(), ProcessAmmPoolLiquidityCampaignError> {
-    let amm_subgraph_client = amms_registry
-        .try_get(campaign.target.dex.clone(), campaign.target.amm)
-        .map_err(ProcessAmmPoolLiquidityCampaignError::NoAmmInfo)?;
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+) -> anyhow::Result<()> {
+    let amm_subgraph_client =
+        protocols_subgraph_registry.try_get_concentrated_amm(campaign.target.dex.clone())?;
 
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_amm_pool_liquidity_positions(chain_id, campaign.id)
+        db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
             .in_current_span()
-            .await
-            .map_err(ProcessAmmPoolLiquidityCampaignError::GetPositions)?
+            .await?
     } else {
-        activate_campaign(
-            &mut campaign,
-            amm_subgraph_client,
-            blocks_subgraph_client.clone(),
-        )
-        .in_current_span()
-        .await
-        .map_err(ProcessAmmPoolLiquidityCampaignError::ActivateCampaign)?
+        tracing::info!("Activating campaign with id {}", campaign.id);
+
+        let campaign_activation_block = blocks_subgraph_client
+            .fetch_block_at(campaign.from)
+            .in_current_span()
+            .await?;
+
+        let pool_tick = amm_subgraph_client
+            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
+            .in_current_span()
+            .await?;
+        campaign.target.tick = Some(pool_tick);
+
+        let positions = amm_subgraph_client
+            .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
+            .in_current_span()
+            .await?;
+
+        campaign.updated_at = Some(campaign.from);
+
+        positions
     };
 
-    let distribution_period = process_distribution_period(&campaign, to_timestamp)
-        .map_err(ProcessAmmPoolLiquidityCampaignError::GetDistributionPeriod)?;
+    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
 
     if distribution_period.duration == 0.0 {
         tracing::info!("Empty range for campaign, skipping processing cycle");
         return Ok(());
     }
 
-    let campaign_pool_address = campaign.target.address;
+    let campaign_pool_id = campaign.target.id;
 
     let processed_kpi = process_kpi(
         db.clone(),
         chain_id,
-        campaign.target.address,
+        campaign.target.id,
         distribution_period,
         campaign.specification.as_ref(),
     )
     .in_current_span()
-    .await
-    .map_err(ProcessAmmPoolLiquidityCampaignError::ProcessKpi)?;
+    .await?;
 
-    let mut updates_processor: Box<
-        dyn UpdatesProcessor<ProcessableAmmPool, AmmPoolLiquidityPosition, AmmPoolUpdate>,
-    > = match campaign.target.amm {
-        Amm::ConcentratedLiquidityV3 => Box::new(
-            ConcentratedLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                positions,
-                processed_kpi,
-            )
+    let mut updates_processor =
+        ConcentratedUpdatesProcessor::new(campaign, distribution_period, positions, processed_kpi)
             .in_current_span()
-            .await
-            .map_err(
-                ProcessAmmPoolLiquidityCampaignError::NewConcentratedLiquidityUpdatesProcessor,
-            )?,
-        ),
-        Amm::StableSwap => Box::new(
-            StableSwapLiquidityUpdatesProcessor::new(
-                campaign,
-                distribution_period,
-                positions,
-                processed_kpi,
-            )
-            .in_current_span()
-            .await
-            .unwrap(),
-        ),
-        Amm::Croc | Amm::Curve => panic!("Croc and Curve are not yet supported, add support"),
-    };
+            .await;
 
     let updates = amm_subgraph_client
         .fetch_pool_updates_in_range(
-            campaign_pool_address,
+            campaign_pool_id,
             distribution_period.from,
             distribution_period.to,
         )
         .in_current_span()
-        .await
-        .map_err(ProcessAmmPoolLiquidityCampaignError::FetchPoolUpdatesInRange)?;
+        .await?;
 
     for update in updates.into_iter() {
-        updates_processor
-            .process_update(update)
-            .map_err(ProcessAmmPoolLiquidityCampaignError::ProcessUpdate)?;
+        updates_processor.process_update(update)?;
     }
 
-    let finalized_updates_bundle = updates_processor
-        .finalize()
-        .map_err(ProcessAmmPoolLiquidityCampaignError::FinalizeUpdatesProcessor)?;
+    let finalized_updates_bundle = updates_processor.finalize()?;
 
     db.save_processed_campaign(
         chain_id,
@@ -187,69 +154,119 @@ pub async fn process_amm_pool_liquidity_campaign(
             distributables: finalized_updates_bundle.campaign.distributables,
         },
         finalized_updates_bundle.distributions,
-        UpdatedPositions::AmmPoolLiquidity(finalized_updates_bundle.positions),
+        UpdatedPositions::ConcentratedAmmPoolLiquidity(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()
     .await
-    .map_err(ProcessAmmPoolLiquidityCampaignError::UpdateDatabase)
 }
 
-#[derive(Error, Debug)]
-#[allow(clippy::enum_variant_names)]
-pub enum ActivateAmmPoolLiquidityCampaignError {
-    #[error("Could not fetch campaign's activation block")]
-    FetchActivationBlock(#[source] FetchBlockAtError),
-    #[error("Could not fetch campaign pool's tick at activation block")]
-    FetchPoolTick(#[source] FetchPoolTickAtBlockError),
-    #[error("Could not fetch campaign positions at activation block")]
-    FetchPositions(#[source] FetchInitialCampaignAmmPoolLiquidityPositionsError),
-}
-
-async fn activate_campaign(
-    campaign: &mut ProcessableTargetedCampaign<ProcessableAmmPool>,
-    amm_subgraph_client: &dyn AmmSubgraph,
+// TODO: use this once full range liquidity AMM pools will be supported
+#[allow(clippy::too_many_arguments)]
+pub async fn process_full_range_liquidity_amm_pool_liquidity_campaign(
+    chain_id: i32,
+    db: Arc<Db>,
+    to_timestamp: NaiveDateTime,
+    mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     blocks_subgraph_client: Arc<BlocksSubgraphClient>,
-) -> Result<Vec<AmmPoolLiquidityPosition>, ActivateAmmPoolLiquidityCampaignError> {
-    tracing::info!("Activating campaign");
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+) -> anyhow::Result<()> {
+    let amm_subgraph_client =
+        protocols_subgraph_registry.try_get_full_range_amm(campaign.target.dex.clone())?;
 
-    let campaign_activation_block = blocks_subgraph_client
-        .fetch_block_at(campaign.from)
+    let positions = if campaign.updated_at.is_some() {
+        db.get_campaign_full_range_amm_pool_liquidity_positions(chain_id, campaign.id)
+            .in_current_span()
+            .await?
+    } else {
+        tracing::info!("Activating campaign with id {}", campaign.id);
+
+        let campaign_activation_block = blocks_subgraph_client
+            .fetch_block_at(campaign.from)
+            .in_current_span()
+            .await?;
+
+        let positions = amm_subgraph_client
+            .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
+            .in_current_span()
+            .await?;
+
+        campaign.updated_at = Some(campaign.from);
+
+        positions
+    };
+
+    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
+
+    if distribution_period.duration == 0.0 {
+        tracing::info!("Empty range for campaign, skipping processing cycle");
+        return Ok(());
+    }
+
+    let campaign_pool_id = campaign.target.id;
+
+    let processed_kpi = process_kpi(
+        db.clone(),
+        chain_id,
+        campaign.target.id,
+        distribution_period,
+        campaign.specification.as_ref(),
+    )
+    .in_current_span()
+    .await?;
+
+    let mut updates_processor =
+        FullRangeUpdatesProcessor::new(campaign, distribution_period, positions, processed_kpi)
+            .in_current_span()
+            .await;
+
+    let updates = amm_subgraph_client
+        .fetch_pool_updates_in_range(
+            campaign_pool_id,
+            distribution_period.from,
+            distribution_period.to,
+        )
         .in_current_span()
-        .await
-        .map_err(ActivateAmmPoolLiquidityCampaignError::FetchActivationBlock)?;
+        .await?;
 
-    let pool_tick = amm_subgraph_client
-        .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.address)
-        .in_current_span()
-        .await
-        .map_err(ActivateAmmPoolLiquidityCampaignError::FetchPoolTick)?;
-    campaign.target.tick = pool_tick;
+    for update in updates.into_iter() {
+        updates_processor.process_update(update)?;
+    }
 
-    let positions = amm_subgraph_client
-        .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.address)
-        .in_current_span()
-        .await
-        .map_err(ActivateAmmPoolLiquidityCampaignError::FetchPositions)?;
+    let finalized_updates_bundle = updates_processor.finalize()?;
 
-    campaign.updated_at = Some(campaign.from);
-
-    Ok(positions)
+    db.save_processed_campaign(
+        chain_id,
+        ProcessableCampaign {
+            id: finalized_updates_bundle.campaign.id,
+            from: finalized_updates_bundle.campaign.from,
+            to: finalized_updates_bundle.campaign.to,
+            target: ProcessableTarget::AmmPoolLiquidity(finalized_updates_bundle.campaign.target),
+            specification: finalized_updates_bundle.campaign.specification,
+            updated_at: finalized_updates_bundle.campaign.updated_at,
+            distributables: finalized_updates_bundle.campaign.distributables,
+        },
+        finalized_updates_bundle.distributions,
+        UpdatedPositions::FullRangeAmmPoolLiquidity(finalized_updates_bundle.positions),
+        finalized_updates_bundle.kpi_measurement,
+    )
+    .in_current_span()
+    .await
 }
 
 pub async fn process_kpi(
     db: Arc<Db>,
     chain_id: i32,
-    pool_address: Address,
+    pool_id: AmmPoolId,
     distribution_period: DistributionPeriod,
     specification: Option<&Specification>,
-) -> Result<ProcessedKpi, ReadDbError> {
+) -> anyhow::Result<ProcessedKpi> {
     if let Some(kpi) = specification.and_then(|specification| specification.kpi.as_ref()) {
         let goal_reached_percentage = reached_goal_percentage(
             db.clone(),
             &kpi.goal,
             chain_id,
-            pool_address,
+            pool_id,
             distribution_period,
         )
         .in_current_span()
@@ -281,9 +298,9 @@ async fn reached_goal_percentage(
     db: Arc<Db>,
     goal: &KpiGoal,
     chain_id: i32,
-    pool_address: Address,
+    pool_id: AmmPoolId,
     distribution_period: DistributionPeriod,
-) -> Result<f64, ReadDbError> {
+) -> anyhow::Result<f64> {
     Ok(match goal {
         KpiGoal::RangePoolTvl {
             lower_usd_target,
@@ -292,7 +309,7 @@ async fn reached_goal_percentage(
             let average_tvl = db
                 .get_average_amm_pool_tvl_in_range(
                     chain_id,
-                    pool_address,
+                    pool_id,
                     distribution_period.from,
                     distribution_period.to,
                 )
@@ -364,14 +381,14 @@ mod test {
         }) => {
             let mut db = Db::default();
             let chain_id = 1;
-            let pool_address = Address::random();
+            let pool_id = metrom_commons::types::amm_pool_id::AmmPoolId::Address(Address::random());
 
             if let Some(mocked_average_tvl) = $mocked_average_tvl {
                 db.expect_get_average_amm_pool_tvl_in_range()
                     .times(1)
-                    .withf(move |arg_chain_id, arg_pool_address, arg_from, arg_to| {
+                    .withf(move |arg_chain_id, arg_pool_id, arg_from, arg_to| {
                         assert_eq!(*arg_chain_id, chain_id);
-                        assert_eq!(*arg_pool_address, pool_address);
+                        assert_eq!(*arg_pool_id, pool_id);
                         assert_eq!(*arg_from, $campaign_from);
                         assert_eq!(*arg_to, $campaign_to);
                         true
@@ -384,7 +401,7 @@ mod test {
                 from: $campaign_from,
                 to: $campaign_to,
                 target: ProcessableAmmPool {
-                    address: pool_address,
+                    id: pool_id,
                     dex: "amm".into(),
                     amm: $pool_amm,
                     tick: $pool_tick
@@ -409,7 +426,7 @@ mod test {
             let processed_kpi = process_kpi(
                 Arc::new(db),
                 chain_id,
-                campaign.target.address,
+                campaign.target.id,
                 distribution_period,
                 campaign.specification.as_ref(),
             )
@@ -417,16 +434,13 @@ mod test {
             .unwrap();
 
             #[allow(unused_mut)]
-            let mut updater = Box::new(
-                <$processor_type>::new(
-                    campaign,
-                    distribution_period,
-                    positions,
-                    processed_kpi
-                )
-                .await
-                .unwrap()
-            );
+            let mut updater = <$processor_type>::new(
+                campaign,
+                distribution_period,
+                positions,
+                processed_kpi
+            )
+            .await;
 
             $(updater.process_update($update).unwrap();)*
 

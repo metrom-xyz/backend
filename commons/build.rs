@@ -1,10 +1,10 @@
 fn main() {
-    cynic_codegen::register_schema("concentrated-liquidity-amm-subgraph")
-        .from_sdl_file("subgraphs/amms/concentrated-liquidity.graphql")
+    cynic_codegen::register_schema("uniswap-v3-amm-subgraph")
+        .from_sdl_file("subgraphs/amms/uniswap-v3.graphql")
         .unwrap();
 
-    cynic_codegen::register_schema("stableswap-amm-subgraph")
-        .from_sdl_file("subgraphs/amms/stableswap.graphql")
+    cynic_codegen::register_schema("algebra-integral-amm-subgraph")
+        .from_sdl_file("subgraphs/amms/algebra-integral.graphql")
         .unwrap();
 
     cynic_codegen::register_schema("croc-amm-subgraph")

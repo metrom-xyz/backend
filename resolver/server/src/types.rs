@@ -1,31 +1,13 @@
 use std::{collections::HashMap, net::IpAddr};
 
-use alloy::primitives::{Address, B256};
-use metrom_commons::types::amm::Amm;
+use alloy::primitives::Address;
+use metrom_commons::types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm};
 use serde::Deserialize;
 
 use crate::resolvers::{
     amms::AmmResolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
     tokens::TokensResolver,
 };
-
-#[derive(Deserialize)]
-#[serde(tag = "type")]
-#[serde(rename_all = "kebab-case")]
-pub enum PoolAddressAlgorithm {
-    // Uni v3 style (salt is keccak256(abi.encode(token0, token1, fee),
-    // with fees being fixed tiers
-    DeterministicFeeTiers {
-        deployer: Address,
-        init_code_hash: B256,
-        fee_tiers: Vec<u32>,
-    },
-    // Algebra integral style (salt is keccak256(abi.encode(token0, token1)
-    DynamicFee {
-        deployer: Address,
-        init_code_hash: B256,
-    },
-}
 
 #[derive(Deserialize)]
 pub struct DbConfig {
@@ -56,7 +38,7 @@ pub struct AmmConfig {
     pub subgraph_url: String,
     pub fee_unit: Option<u32>,
     pub supports_get_all_pools_with_tvl: bool,
-    pub pool_address_algorithm: Option<PoolAddressAlgorithm>,
+    pub pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
 }
 
 #[derive(Deserialize)]

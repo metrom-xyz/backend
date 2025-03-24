@@ -1,24 +1,33 @@
+mod constants;
 mod db;
 mod routes;
-mod subgraph;
 mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use alloy::primitives::{Address, B256};
-use metrom_commons::tracing::warp::{handle_rejection, trace_route_success};
-use metrom_resolver_client::ResolverClient;
-use routes::v1::error::ApiError;
-use subgraph::{
-    concentrated_liquidity_amm::ConcentratedLiquidityAmmSubgraphClient,
-    metrom::MetromSubgraphClient,
+use metrom_commons::{
+    subgraphs::{
+        amms::{
+            algebra_integral::AlgebraIntegralSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
+            ConcentratedAmmSubgraphClient,
+        },
+        metrom::MetromSubgraphClient,
+    },
+    types::{amm::Amm, amm_pool_id::AmmPoolId},
+    warp::{handle_rejection, trace_route_success},
 };
+use metrom_resolver_client::ResolverClient;
 use types::{ChainContext, Config};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
 
-use crate::{db::Db, types::CallContext};
+use crate::{
+    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
+    db::Db,
+    types::CallContext,
+};
 
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -46,28 +55,56 @@ pub async fn start() {
 
     let mut chain_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
-        let mut concentrated_liquidity_amm_subgraph_clients = HashMap::new();
-        for (dex, subgraph_url) in chain_config.concentrated_liquidity_dexes.into_iter() {
-            concentrated_liquidity_amm_subgraph_clients.insert(
-                dex.clone(),
-                ConcentratedLiquidityAmmSubgraphClient::new(chain_id, dex.clone(), subgraph_url)
-                    .unwrap_or_else(|err| panic!("Could not instantiate AMM subgraph client for concentrated liquidity dex {dex}: {err:?}")),
+        let mut concentrated_amm_subgraph_clients: HashMap<
+            String,
+            Box<dyn ConcentratedAmmSubgraphClient>,
+        > = HashMap::new();
+        for (brand, dex) in chain_config.concentrated_liquidity_dexes.into_iter() {
+            concentrated_amm_subgraph_clients.insert(
+                brand.clone(),
+                match dex.amm {
+                    Amm::UniswapV3 => Box::new(
+                        UniswapV3SubgraphClient::new(
+                            brand,
+                            dex.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE,
+                        )
+                        .expect("Could not instantiate Uniswap v3 subgraph client"),
+                    ),
+                    Amm::AlgebraIntegral => Box::new(
+                        AlgebraIntegralSubgraphClient::new(
+                            brand,
+                            dex.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE,
+                        )
+                        .expect("Could not instantiate Algebra Integral subgraph client"),
+                    ),
+                    amm => {
+                        panic!("AMM {amm} is not supported");
+                    }
+                },
             );
         }
-        let concentrated_liquidity_amm_subgraph_clients =
-            Arc::new(concentrated_liquidity_amm_subgraph_clients);
+        let concentrated_amm_subgraph_clients = Arc::new(concentrated_amm_subgraph_clients);
 
         chain_context.insert(
             chain_id,
             ChainContext {
+                chain_id,
                 pools_minimum_usd_tvl: chain_config.pools_minimum_usd_tvl,
                 metrom_subgraph_client: MetromSubgraphClient::new(
-                    chain_id,
                     chain_config.metrom_subgraph_url,
+                    SUBGRAPH_TIMEOUT,
+                    SUBGRAPH_MAX_RPS,
+                    SUBGRAPH_PAGE_SIZE,
                 )
                 .map(Arc::new)
                 .expect("Could not instantiate Metrom subgraph client"),
-                concentrated_liquidity_amm_subgraph_clients,
+                concentrated_amm_subgraph_clients,
             },
         );
     }
@@ -111,9 +148,9 @@ pub async fn start() {
 
     let get_amm_pool = v1_filter
         .clone()
-        .and(warp::path!("amm-pools" / i32 / Address))
+        .and(warp::path!("amm-pools" / i32 / AmmPoolId))
         .and_then(routes::v1::amm_pools::get_amm_pool)
-        .with(trace_route_success("/v1/amm-pools/{chainId}/{address}"));
+        .with(trace_route_success("/v1/amm-pools/{chainId}/{id}"));
 
     let get_campaigns = v1_filter
         .clone()
@@ -180,20 +217,20 @@ pub async fn start() {
 
     let get_initialized_ticks = v1_filter
         .clone()
-        .and(warp::path!("initialized-ticks" / i32 / Address))
+        .and(warp::path!("initialized-ticks" / i32 / AmmPoolId))
         .and(warp::query::<routes::v1::ticks::InitializedTicksQuery>())
         .and_then(routes::v1::ticks::get_initialized_ticks)
         .with(trace_route_success(
-            "/v1/initialized-ticks/{chainId}/{poolAddress}",
+            "/v1/initialized-ticks/{chainId}/{poolId}",
         ));
 
     let get_liquidity_in_range = v1_filter
         .clone()
-        .and(warp::path!("liquidities-in-range" / i32 / Address))
+        .and(warp::path!("liquidities-in-range" / i32 / AmmPoolId))
         .and(warp::query::<routes::v1::ticks::LiquidityInRangeQuery>())
         .and_then(routes::v1::ticks::get_liquidity_in_range)
         .with(trace_route_success(
-            "/v1/liquidities-in-range/{chainId}/{poolAddress}",
+            "/v1/liquidities-in-range/{chainId}/{poolId}",
         ));
 
     let get_liquity_v2_collaterals = v1_filter
@@ -227,7 +264,7 @@ pub async fn start() {
             .or(get_initialized_ticks)
             .or(get_liquidity_in_range)
             .or(get_liquity_v2_collaterals)
-            .recover(handle_rejection::<ApiError>)
+            .recover(handle_rejection)
             .with(cors),
     )
     .run((config.api.host, config.api.port))

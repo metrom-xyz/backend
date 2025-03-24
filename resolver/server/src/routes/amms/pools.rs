@@ -1,14 +1,11 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
+use metrom_commons::{types::amm_pool_id::AmmPoolId, unwrap_or_api_error};
 use serde::Deserialize;
 use warp::{Rejection, Reply};
 
-use crate::{
-    errors::{ApiError, GetAllPoolsWithTvlsError, PostResolveAmmPoolsError},
-    types::CallContext,
-};
+use crate::types::CallContext;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,16 +16,15 @@ pub struct ResolveQuery {
 pub async fn resolve(
     call_context: Arc<CallContext>,
     query: ResolveQuery,
-    body: HashMap<i32, Vec<Address>>,
+    body: HashMap<i32, Vec<AmmPoolId>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_id, addresses) in body.into_iter() {
-        let chain_resolvers = &call_context
-            .get(&chain_id)
-            .ok_or(warp::reject::custom(ApiError::ResolveAmmPools(
-                PostResolveAmmPoolsError::UnsupportedChain(chain_id),
-            )))?
-            .resolvers;
+        let chain_resolvers = &unwrap_or_api_error!(
+            call_context.get(&chain_id),
+            "Unsupported chain with is {chain_id}"
+        )
+        .resolvers;
 
         futures.push(chain_resolvers.amms.resolve_pools(
             addresses.into_iter().collect(),
@@ -39,11 +35,7 @@ pub async fn resolve(
 
     let mut pools = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_id, resolved_pools) = result.map_err(|err| {
-            warp::reject::custom(ApiError::ResolveAmmPools(
-                PostResolveAmmPoolsError::Resolve(err),
-            ))
-        })?;
+        let (chain_id, resolved_pools) = unwrap_or_api_error!(result, "Could not resolve pools");
         pools.insert(chain_id, resolved_pools);
     }
 
@@ -55,23 +47,17 @@ pub async fn get_all_with_usd_tvls(
     chain_id: i32,
     dex: String,
 ) -> Result<impl Reply, Rejection> {
-    let chain_context =
-        call_context
-            .get(&chain_id)
-            .ok_or(warp::reject::custom(ApiError::GetAllPoolsWithTvls(
-                GetAllPoolsWithTvlsError::UnsupportedChain(chain_id),
-            )))?;
+    let chain_context = unwrap_or_api_error!(
+        call_context.get(&chain_id),
+        "Unsupported chain with is {chain_id}"
+    );
 
-    Ok(warp::reply::json(
-        &chain_context
+    Ok(warp::reply::json(&unwrap_or_api_error!(
+        chain_context
             .resolvers
             .amms
             .resolve_all_pools_with_usd_tvl(dex, &chain_context.resolvers.prices)
-            .await
-            .map_err(|err| {
-                warp::reject::custom(ApiError::GetAllPoolsWithTvls(
-                    GetAllPoolsWithTvlsError::Resolve(err),
-                ))
-            })?,
-    ))
+            .await,
+        "Could not resolve all pools with USD TVL"
+    )))
 }

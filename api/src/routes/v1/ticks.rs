@@ -1,17 +1,16 @@
 use std::sync::Arc;
 
-use alloy::primitives::Address;
-use metrom_commons::subgraphs::SerdeU256;
+use metrom_commons::{
+    api_error,
+    subgraphs::{amms::ActiveTickAndLiquidityInRange, SerdeU256},
+    types::amm_pool_id::AmmPoolId,
+    unwrap_or_api_error,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
-use crate::{
-    routes::v1::error::{ApiError, GetLiquidityDensityBreakdownsError},
-    types::{CallContext, UtoipaAddress, UtoipaI256, UtoipaU256},
-};
-
-use super::error::GetLiquidityInRangeError;
+use crate::types::{CallContext, UtoipaAmmPoolId, UtoipaI256, UtoipaU256};
 
 const MAX_SURROUNDING_TICKS_AMOUNT: i32 = 300;
 const MAX_RANGE_TICKS_AMOUNT: i32 = 4000;
@@ -47,17 +46,17 @@ pub struct InitializedTicksResponse {
 
 /// Gets initialized ticks in range for a pool.
 ///
-/// Given a chain id, a concentrated liquidity pool address and an amount of
+/// Given a chain id, a concentrated liquidity pool id and an amount of
 /// surrounding ticks to fetch (starting from the currently active tick), gets
 /// all the initialized ticks in the range plus data regarding the current tick.
 /// This data can be used to render a liquidity density chart.
 #[utoipa::path(
     get,
-    path = "/initialized-ticks/{chainId}/{poolAddress}",
+    path = "/initialized-ticks/{chainId}/{poolId}",
     tag = "Ticks",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
-        ("poolAddress" = UtoipaAddress, Path, description = "The address of the targeted pool. This must be a concentrated liquidity pool."),
+        ("poolId" = UtoipaAmmPoolId, Path, description = "The id of the targeted pool. This must be a concentrated liquidity pool."),
         InitializedTicksQuery
     ),
     responses(
@@ -71,95 +70,64 @@ pub struct InitializedTicksResponse {
 pub async fn get_initialized_ticks(
     call_context: Arc<CallContext>,
     chain_id: i32,
-    pool_address: Address,
+    pool_id: AmmPoolId,
     query: InitializedTicksQuery,
 ) -> Result<impl Reply, Rejection> {
     if query.surrounding_ticks_amount < 0
         || query.surrounding_ticks_amount > MAX_SURROUNDING_TICKS_AMOUNT
     {
-        return Err(warp::reject::custom(
-            ApiError::GetLiquidityDensityBreakdowns(
-                chain_id,
-                pool_address,
-                GetLiquidityDensityBreakdownsError::InvalidSurroundingTicksAmount(
-                    query.surrounding_ticks_amount,
-                ),
-            ),
+        return Err(api_error!(
+            "Invalid surrounding ticks amount given: {}, the maximum is {}",
+            query.surrounding_ticks_amount,
+            MAX_SURROUNDING_TICKS_AMOUNT
         ));
     }
 
-    let pool = call_context
-        .resolver
-        .resolve_amm_pool_without_tvl(chain_id, pool_address)
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetLiquidityDensityBreakdowns(
-                chain_id,
-                pool_address,
-                GetLiquidityDensityBreakdownsError::ResolvePool(err),
-            ))
-        })?;
+    let pool = unwrap_or_api_error!(
+        call_context
+            .resolver
+            .resolve_amm_pool_without_tvl(chain_id, pool_id)
+            .await,
+        "Could not resolve AMM pool {pool_id} without TVL in chain with id {chain_id}"
+    );
 
-    let subgraph_client = call_context
-        .chain_context
-        .get(&chain_id)
-        .ok_or(warp::reject::custom(
-            ApiError::GetLiquidityDensityBreakdowns(
-                chain_id,
-                pool_address,
-                GetLiquidityDensityBreakdownsError::UnsupportedChain,
-            ),
-        ))?
-        .concentrated_liquidity_amm_subgraph_clients
-        .get(&pool.dex)
-        .ok_or(warp::reject::custom(
-            ApiError::GetLiquidityDensityBreakdowns(
-                chain_id,
-                pool_address,
-                GetLiquidityDensityBreakdownsError::GetSubgraphClient,
-            ),
-        ))?;
+    let chain_context = unwrap_or_api_error!(
+        call_context.chain_context.get(&chain_id),
+        "Unsupported chain with id {chain_id}"
+    );
 
-    let active_tick = subgraph_client
-        .fetch_pool_active_tick(pool_address)
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetLiquidityDensityBreakdowns(
-                chain_id,
-                pool_address,
-                GetLiquidityDensityBreakdownsError::FetchCurrentTick(err),
-            ))
-        })?;
+    let subgraph_client = unwrap_or_api_error!(
+        chain_context
+            .concentrated_amm_subgraph_clients
+            .get(&pool.dex),
+        "Unsupported dex {} in chain with id {}",
+        pool.dex,
+        chain_id
+    );
 
-    let initialized_ticks_in_range = subgraph_client
-        .fetch_pool_ticks_in_range(
-            pool_address,
-            active_tick.idx - query.surrounding_ticks_amount,
-            active_tick.idx + query.surrounding_ticks_amount,
-        )
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetLiquidityDensityBreakdowns(
-                chain_id,
-                pool_address,
-                GetLiquidityDensityBreakdownsError::GetSurroundingTicks(err),
-            ))
-        })?;
+    let active_tick = unwrap_or_api_error!(
+        subgraph_client.fetch_pool_active_tick(pool_id).await,
+        "Could not fetch active tick for pool {pool_id} in chain with id {chain_id}"
+    );
+
+    let range_from = active_tick.idx - query.surrounding_ticks_amount;
+    let range_to = active_tick.idx + query.surrounding_ticks_amount;
+    let initialized_ticks_in_range = unwrap_or_api_error!(
+        subgraph_client
+            .fetch_pool_ticks_in_range(
+                pool_id,
+                range_from,
+                range_to
+            )
+            .await,
+        "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
+    );
 
     let mut ticks = Vec::with_capacity(initialized_ticks_in_range.len());
     for initialized_tick_in_range in initialized_ticks_in_range.into_iter() {
         ticks.push(Tick {
-            idx: initialized_tick_in_range.idx.0.try_into().map_err(|err| {
-                warp::reject::custom(ApiError::GetLiquidityDensityBreakdowns(
-                    chain_id,
-                    pool_address,
-                    GetLiquidityDensityBreakdownsError::ConvertTickIdx(
-                        initialized_tick_in_range.idx.0,
-                        err,
-                    ),
-                ))
-            })?,
-            liquidity_net: initialized_tick_in_range.liquidity_net.0.into(),
+            idx: initialized_tick_in_range.idx,
+            liquidity_net: initialized_tick_in_range.liquidity_net.into(),
         });
     }
 
@@ -191,15 +159,15 @@ pub struct LiquidityInRangeResponse {
 
 /// Gets current and liquidity in a range for a pool.
 ///
-/// Given a chain id, a tick range and a pool address for a concentrated liquidity pool,
+/// Given a chain id, a tick range and a pool id for a concentrated liquidity pool,
 /// fetches its currently active liquidity and the liquidity in the given range.
 #[utoipa::path(
     get,
-    path = "/liquidities-in-range/{chainId}/{poolAddress}",
+    path = "/liquidities-in-range/{chainId}/{poolId}",
     tag = "Ticks",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
-        ("poolAddress" = UtoipaAddress, Path, description = "The address of the targeted pool. This must be a concentrated liquidity pool."),
+        ("poolId" = UtoipaAmmPoolId, Path, description = "The id of the targeted pool. This must be a concentrated liquidity pool."),
         LiquidityInRangeQuery
     ),
     responses(
@@ -213,66 +181,49 @@ pub struct LiquidityInRangeResponse {
 pub async fn get_liquidity_in_range(
     call_context: Arc<CallContext>,
     chain_id: i32,
-    pool_address: Address,
+    pool_id: AmmPoolId,
     query: LiquidityInRangeQuery,
 ) -> Result<impl Reply, Rejection> {
     let range = query.to - query.from;
     if range <= 0 || range > MAX_RANGE_TICKS_AMOUNT {
-        return Err(warp::reject::custom(ApiError::GetLiquidityInRange(
-            chain_id,
-            pool_address,
-            query.from,
-            query.to,
-            GetLiquidityInRangeError::InvalidRange(range, MAX_RANGE_TICKS_AMOUNT),
-        )));
+        return Err(api_error!(
+            "Invalid range given: {range} (the maximum allowed is {MAX_RANGE_TICKS_AMOUNT})"
+        ));
     }
 
-    let pool = call_context
-        .resolver
-        .resolve_amm_pool_without_tvl(chain_id, pool_address)
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetLiquidityInRange(
-                chain_id,
-                pool_address,
-                query.from,
-                query.to,
-                GetLiquidityInRangeError::ResolvePool(err),
-            ))
-        })?;
+    let chain_context = unwrap_or_api_error!(
+        call_context.chain_context.get(&chain_id),
+        "Unsupported chain with id {chain_id}"
+    );
 
-    let subgraph_client = call_context
-        .chain_context
-        .get(&chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetLiquidityInRange(
-            chain_id,
-            pool_address,
-            query.from,
-            query.to,
-            GetLiquidityInRangeError::UnsupportedChain,
-        )))?
-        .concentrated_liquidity_amm_subgraph_clients
-        .get(&pool.dex)
-        .ok_or(warp::reject::custom(ApiError::GetLiquidityInRange(
-            chain_id,
-            pool_address,
-            query.from,
-            query.to,
-            GetLiquidityInRangeError::GetSubgraphClient,
-        )))?;
+    let pool = unwrap_or_api_error!(
+        call_context
+            .resolver
+            .resolve_amm_pool_without_tvl(chain_id, pool_id)
+            .await,
+        "Could not resolve pool {pool_id} in chain with id {chain_id}"
+    );
 
-    let (_, _, _, (active_tick, liquidity_in_range)) = subgraph_client
-        .fetch_active_tick_and_liquidity_in_range(pool_address, query.from, query.to)
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetLiquidityInRange(
-                chain_id,
-                pool_address,
-                query.from,
-                query.to,
-                GetLiquidityInRangeError::Fetch(err),
-            ))
-        })?;
+    let subgraph_client = unwrap_or_api_error!(
+        chain_context
+            .concentrated_amm_subgraph_clients
+            .get(&pool.dex),
+        "Unsupported dex {} for pool {} in chain with id {}",
+        pool.dex,
+        pool_id,
+        chain_id
+    );
+
+    let ActiveTickAndLiquidityInRange {active_tick, liquidity_in_range} = unwrap_or_api_error!(
+        subgraph_client
+        .fetch_active_tick_and_liquidity_in_range(pool_id, query.from, query.to)
+        .await,
+        "Could not fetch active tick and liquidity in range {} -> {} for pool {} in chain with id {}",
+        query.from,
+        query.to,
+        pool_id,
+        chain_id
+    );
 
     Ok(warp::reply::json(&LiquidityInRangeResponse {
         active_tick: ActiveTick {

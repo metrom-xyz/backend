@@ -3,16 +3,12 @@ use std::{
     sync::Arc,
 };
 
+use metrom_commons::unwrap_or_api_error;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::{
-    routes::v1::error::ApiError,
-    types::{CallContext, LiquityV2CollateralWithAddress, Token, UtoipaAddress},
-};
-
-use super::error::GetLiquityV2CollateralsError;
+use crate::types::{CallContext, LiquityV2CollateralWithAddress, Token, UtoipaAddress};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -48,23 +44,18 @@ pub async fn get_collaterals(
     let mut brands = HashSet::new();
     brands.insert(brand.clone());
 
-    let raw_collaterals = call_context
-        .resolver
-        .resolve_all_liquity_v2_collaterals_in_chain(chain_id, brands)
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetLiquityV2Collaterals(
-                chain_id,
-                brand.clone(),
-                GetLiquityV2CollateralsError::Resolve(err),
-            ))
-        })?
-        .remove(&brand)
-        .ok_or(warp::reject::custom(ApiError::GetLiquityV2Collaterals(
-            chain_id,
-            brand.clone(),
-            GetLiquityV2CollateralsError::MissingResolvedCollaterals,
-        )))?;
+    let mut raw_collaterals = unwrap_or_api_error!(
+        call_context
+            .resolver
+            .resolve_all_liquity_v2_collaterals_in_chain(chain_id, brands)
+            .await,
+        "Could not resolve Liquity v2 collaterals in chain {chain_id} for brand {brand}"
+    );
+
+    let raw_collaterals = unwrap_or_api_error!(
+        raw_collaterals.remove(&brand),
+        "No resolved collateral for brand {brand} in chain with id {chain_id}"
+    );
 
     let mut resolved_tokens: HashMap<UtoipaAddress, Token> = HashMap::new();
     let mut collaterals: Vec<LiquityV2CollateralWithAddress> =

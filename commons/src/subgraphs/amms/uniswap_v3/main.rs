@@ -1,36 +1,40 @@
-use alloy::{
-    hex::ToHexExt,
-    primitives::{Address, Bytes, I256, U256},
-};
+use std::time::Duration;
+
+use alloy::primitives::{Bytes, I256, U256};
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
-use metrom_commons::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{
-        concentrated_liquidity_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256,
-        SerdeU256,
-    },
-    types::amm::Amm,
-    utils::{naive_date_time_to_u256, u256_to_naive_date_time},
-};
 use tracing::Instrument;
 
 use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    subgraph::amms::{
-        AmmSubgraph, FetchInitialCampaignAmmPoolLiquidityPositionsError, FetchPoolTickAtBlockError,
-        FetchPoolUpdatesInRangeError,
+    clients::subgraph::{SubgraphClient, SubgraphClientError},
+    subgraphs::{
+        amms::{
+            ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+            ConcentratedAmmSubgraphClient, LiquidityInRange, Tick,
+        },
+        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
+        SortableUpdate,
     },
-    types::{
-        positions::AmmPoolLiquidityPosition,
-        updates::{AmmPoolUpdate, AmmPoolUpdatePayload, ConcentratedAmmPoolUpdatePayload},
-    },
+    types::{amm_pool_id::AmmPoolId, updates::Update},
+    utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
+
+use super::super::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolUpdateEvent};
+
+// common query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Tick")]
+pub struct SubgraphTick {
+    pub idx: SerdeI256,
+    pub liquidity_net: SerdeI256,
+}
 
 // pool tick at block query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "concentrated-liquidity-amm-subgraph", graphql_type = "Pool")]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
 struct PoolTickAtBlock {
     tick: SerdeI256,
 }
@@ -43,7 +47,7 @@ struct PoolTickAtBlockVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
+    schema = "uniswap-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "PoolTickAtBlockVariables"
 )]
@@ -55,10 +59,7 @@ struct PoolTickAtBlockQuery {
 // initial campaign positions query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Position"
-)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
 struct InitialCampaignPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -78,7 +79,7 @@ struct InitialCampaignPositionsVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
+    schema = "uniswap-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "InitialCampaignPositionsVariables"
 )]
@@ -101,10 +102,7 @@ struct InitialCampaignPositionsQuery {
 // pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Position"
-)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
 struct LiquidityChangeEventPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -114,10 +112,7 @@ struct LiquidityChangeEventPosition {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "LiquidityChange"
-)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "LiquidityChange")]
 struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -126,20 +121,14 @@ struct LiquidityChange {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "Position"
-)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
 struct LiquidityTransferEventPosition {
     id: SerdeBytes,
     direct: bool,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "LiquidityTransfer"
-)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "LiquidityTransfer")]
 struct LiquidityTransfer {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -148,10 +137,7 @@ struct LiquidityTransfer {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
-    graphql_type = "TickMovingSwap"
-)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "TickMovingSwap")]
 struct TickMovingSwap {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -171,7 +157,7 @@ struct PoolEventsInRangeVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "concentrated-liquidity-amm-subgraph",
+    schema = "uniswap-v3-amm-subgraph",
     graphql_type = "Query",
     variables = "PoolEventsInRangeVariables"
 )]
@@ -208,63 +194,149 @@ struct PoolEventsInRangeQuery {
     tick_moving_swaps: Vec<TickMovingSwap>,
 }
 
-pub struct SortableAmmPoolUpdate {
-    pub id: Bytes,
-    pub timestamp: NaiveDateTime,
-    pub payload: ConcentratedAmmPoolUpdatePayload,
+// current tick query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
+struct SubgraphPool {
+    tick: SerdeI256,
+    liquidity: SerdeU256,
 }
 
-pub struct ConcentratedLiquidityAmmSubgraphClient {
-    pub dex: String,
-    pub amm: Amm,
+#[derive(QueryVariables, Debug)]
+struct PoolTickVariables {
+    pool: cynic::Id,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "uniswap-v3-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolTickVariables"
+)]
+struct PoolTickQuery {
+    #[arguments(id: $pool)]
+    pool: Option<SubgraphPool>,
+}
+
+// ticks just outside range query
+
+#[derive(QueryVariables, Debug)]
+struct PoolLowerTickVariables {
+    pool: Option<String>,
+    lower_idx: Option<SerdeI256>,
+    liquidity_net_not: Option<SerdeI256>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "uniswap-v3-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolLowerTickVariables"
+)]
+struct PoolLowerTickQuery {
+    #[arguments(
+        first: 1,
+        orderBy: idx,
+        orderDirection: desc,
+        where: {
+            pool: $pool,
+            idx_lt: $lower_idx,
+            liquidityNet_not: $liquidity_net_not
+        }
+    )]
+    ticks: Vec<SubgraphTick>,
+}
+
+// ticks in range query
+
+#[derive(QueryVariables, Debug)]
+struct PoolTicksInRangeVariables {
+    pool: Option<String>,
+    lower_idx: Option<SerdeI256>,
+    upper_idx: Option<SerdeI256>,
+    liquidity_net_not: Option<SerdeI256>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "uniswap-v3-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolTicksInRangeVariables"
+)]
+struct PoolTicksInRangeQuery {
+    #[arguments(
+        first: 1000,
+        where: {
+            pool: $pool,
+            idx_gte: $lower_idx,
+            idx_lte: $upper_idx,
+            liquidityNet_not: $liquidity_net_not
+        }
+    )]
+    ticks: Vec<SubgraphTick>,
+}
+
+pub struct UniswapV3SubgraphClient {
+    dex: String,
     client: SubgraphClient,
+    page_size: usize,
 }
 
-impl ConcentratedLiquidityAmmSubgraphClient {
-    pub fn new<U: reqwest::IntoUrl + 'static>(
+impl UniswapV3SubgraphClient {
+    pub fn new(
         dex: String,
-        amm: Amm,
-        url: U,
+        url: String,
+        timeout: Duration,
+        max_rps: u32,
+        page_size: usize,
     ) -> Result<Self, SubgraphClientError> {
         Ok(Self {
             dex,
-            amm,
-            client: SubgraphClient::new(url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS)?,
+            client: SubgraphClient::new(url, timeout, max_rps)?,
+            page_size,
         })
     }
 }
 
+impl AmmSubgraphClient for UniswapV3SubgraphClient {
+    fn dex(&self) -> String {
+        self.dex.clone()
+    }
+}
+
 #[async_trait::async_trait]
-impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
+impl ConcentratedAmmSubgraphClient for UniswapV3SubgraphClient {
     async fn fetch_pool_tick_at_block(
         &self,
         block_number: i64,
-        pool_address: Address,
-    ) -> Result<Option<I256>, FetchPoolTickAtBlockError> {
-        let pool = pool_address.encode_hex_with_prefix();
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<i32> {
+        let pool = pool_id.encode_hex_with_prefix();
 
-        Ok(Some(
-            self.client
-                .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
-                    block: block_number as i32,
-                    pool: pool.clone().into(),
-                }))
-                .in_current_span()
-                .await
-                .map_err(FetchPoolTickAtBlockError::Query)?
-                .pool
-                .ok_or(FetchPoolTickAtBlockError::NoPool(pool))?
-                .tick
-                .0,
-        ))
+        let tick = self
+            .client
+            .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
+                block: block_number as i32,
+                pool: pool.clone().into(),
+            }))
+            .in_current_span()
+            .await?
+            .pool
+            .with_context(|| format!("No pool {pool}"))?
+            .tick
+            .0;
+
+        let tick: i32 = tick.try_into()?;
+
+        Ok(tick)
     }
 
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
-        pool_address: Address,
-    ) -> Result<Vec<AmmPoolLiquidityPosition>, FetchInitialCampaignAmmPoolLiquidityPositionsError>
-    {
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -274,31 +346,30 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
                 .query(InitialCampaignPositionsQuery::build(
                     InitialCampaignPositionsVariables {
                         block: block_number as i32,
-                        page_size: SUBGRAPH_PAGE_SIZE,
-                        pool: pool_address.encode_hex_with_prefix(),
+                        page_size: self.page_size as i32,
+                        pool: pool_id.encode_hex_with_prefix(),
                         last_id: Some(last_id.into()),
                         liquidity_gt: Some(U256::ZERO.into()),
                     },
                 ))
                 .in_current_span()
-                .await
-                .map_err(FetchInitialCampaignAmmPoolLiquidityPositionsError::Query)?
+                .await?
                 .positions;
 
-            last_id = if initial_positions.len() < SUBGRAPH_PAGE_SIZE as usize {
+            last_id = if initial_positions.len() < self.page_size {
                 Bytes::new()
             } else {
                 initial_positions.last().unwrap().id.0.clone()
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.push(AmmPoolLiquidityPosition {
+                positions.push(ConcentratedAmmPoolLiquidityPosition {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
-                    direct: Some(false),
-                    lower_tick: Some(initial_position.lower_tick.0),
-                    upper_tick: Some(initial_position.upper_tick.0),
+                    direct: false,
+                    lower_tick: initial_position.lower_tick.0.try_into()?,
+                    upper_tick: initial_position.upper_tick.0.try_into()?,
                 });
             }
 
@@ -312,15 +383,18 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
 
     async fn fetch_pool_updates_in_range(
         &self,
-        pool_address: Address,
+        pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<AmmPoolUpdate>, FetchPoolUpdatesInRangeError> {
+    ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         if to <= from {
-            return Err(FetchPoolUpdatesInRangeError::InvalidRange(to, from));
+            return Err(anyhow::anyhow!(
+                "Invalid range given: to ({to}) is befor or same of from ({from})"
+            )
+            .into());
         }
 
-        let page_size = SUBGRAPH_PAGE_SIZE / 3;
+        let page_size = self.page_size / 3;
 
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
@@ -336,15 +410,14 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
                 .query(PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
                     from,
                     to,
-                    page_size,
-                    pool: pool_address.encode_hex_with_prefix(),
+                    page_size: self.page_size as i32,
+                    pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                     last_tick_update_id: Some(last_tick_update_id.clone().into()),
                 }))
                 .in_current_span()
-                .await
-                .map_err(FetchPoolUpdatesInRangeError::Query)?;
+                .await?;
 
             if let Some(last) = response.liquidity_changes.last() {
                 last_liquidity_change_id = last.id.0.clone();
@@ -356,23 +429,24 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
                 last_tick_update_id = last.id.0.clone();
             }
 
-            let should_break = response.liquidity_changes.len() < page_size as usize
-                && response.liquidity_transfers.len() < page_size as usize
-                && response.tick_moving_swaps.len() < page_size as usize;
+            let should_break = response.liquidity_changes.len() < page_size
+                && response.liquidity_transfers.len() < page_size
+                && response.tick_moving_swaps.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 if !liquidity_change.position.direct {
-                    updates.push(SortableAmmPoolUpdate {
+                    updates.push(SortableUpdate {
                         id: liquidity_change.id.0,
-                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)
-                            .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                        payload: ConcentratedAmmPoolUpdatePayload::Liquidity {
-                            position_id: liquidity_change.position.id.0,
-                            owner: liquidity_change.position.owner.0,
-                            lower_tick: liquidity_change.position.lower_tick.0,
-                            upper_tick: liquidity_change.position.upper_tick.0,
-                            direct: false,
-                            delta: liquidity_change.delta.0,
+                        update: Update {
+                            timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                                position_id: liquidity_change.position.id.0,
+                                owner: liquidity_change.position.owner.0,
+                                lower_tick: liquidity_change.position.lower_tick.0.try_into()?,
+                                upper_tick: liquidity_change.position.upper_tick.0.try_into()?,
+                                direct: false,
+                                delta: liquidity_change.delta.0,
+                            },
                         },
                     });
                 }
@@ -380,24 +454,28 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
                 if !liquidity_transfer.position.direct {
-                    updates.push(SortableAmmPoolUpdate {
+                    updates.push(SortableUpdate {
                         id: liquidity_transfer.id.0,
-                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)
-                            .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                        payload: ConcentratedAmmPoolUpdatePayload::Transfer {
-                            position_id: liquidity_transfer.position.id.0,
-                            to: liquidity_transfer.to.0,
+                        update: Update {
+                            timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                            event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+                                position_id: liquidity_transfer.position.id.0,
+                                to: liquidity_transfer.to.0,
+                            },
                         },
                     });
                 }
             }
 
             for tick_moving_swap in response.tick_moving_swaps.into_iter() {
-                updates.push(SortableAmmPoolUpdate {
+                updates.push(SortableUpdate {
                     id: tick_moving_swap.id.0,
-                    timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)
-                        .map_err(FetchPoolUpdatesInRangeError::ConvertTimestamp)?,
-                    payload: ConcentratedAmmPoolUpdatePayload::Tick(tick_moving_swap.new_tick.0),
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::TickChange(
+                            tick_moving_swap.new_tick.0.try_into()?,
+                        ),
+                    },
                 });
             }
 
@@ -410,16 +488,132 @@ impl AmmSubgraph for ConcentratedLiquidityAmmSubgraphClient {
 
         Ok(updates
             .into_iter()
-            .map(|update| AmmPoolUpdate {
-                timestamp: update.timestamp,
-                payload: AmmPoolUpdatePayload::Concentrated(update.payload),
-            })
+            .map(|sortable| sortable.update)
             .collect())
+    }
+
+    async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
+        let pool = self
+            .client
+            .query(PoolTickQuery::build(PoolTickVariables {
+                pool: pool_id.encode_hex_with_prefix().into(),
+            }))
+            .await?
+            .pool;
+
+        if let Some(pool) = pool {
+            Ok(ActiveTick {
+                idx: pool.tick.0.try_into()?,
+                liquidity: pool.liquidity.0,
+            })
+        } else {
+            Err(anyhow::anyhow!("No pool with id {pool_id}"))
+        }
+    }
+
+    async fn fetch_pool_ticks_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<Vec<Tick>> {
+        let subgraph_ticks = self
+            .client
+            .query(PoolTicksInRangeQuery::build(PoolTicksInRangeVariables {
+                pool: pool_id.encode_hex_with_prefix().into(),
+                lower_idx: Some(SerdeI256(lower_idx.try_into()?)),
+                upper_idx: Some(SerdeI256(upper_idx.try_into()?)),
+                liquidity_net_not: Some(SerdeI256(I256::ZERO)),
+            }))
+            .await?
+            .ticks;
+
+        let mut ticks = Vec::with_capacity(subgraph_ticks.len());
+        for subgraph_tick in subgraph_ticks.into_iter() {
+            ticks.push(Tick {
+                idx: subgraph_tick.idx.0.try_into()?,
+                liquidity_net: subgraph_tick.liquidity_net.0,
+            });
+        }
+
+        Ok(ticks)
+    }
+
+    async fn fetch_active_tick_and_liquidity_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        lower_idx: i32,
+        upper_idx: i32,
+    ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
+        let active_tick = self.fetch_pool_active_tick(pool_id).await?;
+
+        let (lower_range_idx, upper_range_idx) = if active_tick.idx <= lower_idx {
+            (active_tick.idx, upper_idx)
+        } else if active_tick.idx >= lower_idx {
+            (lower_idx, active_tick.idx)
+        } else {
+            (lower_idx, upper_idx)
+        };
+
+        let mut lower_ticks_just_outside_range = self
+            .client
+            .query(PoolLowerTickQuery::build(PoolLowerTickVariables {
+                pool: pool_id.encode_hex_with_prefix().into(),
+                lower_idx: Some(SerdeI256(lower_range_idx.try_into()?)),
+                liquidity_net_not: Some(SerdeI256(I256::ZERO)),
+            }))
+            .await?;
+
+        let lower_tick_just_outside_range =
+            if let Some(lower_tick) = lower_ticks_just_outside_range.ticks.pop() {
+                lower_tick
+            } else {
+                return Ok(ActiveTickAndLiquidityInRange {
+                    active_tick,
+                    liquidity_in_range: LiquidityInRange {
+                        from: lower_idx,
+                        to: upper_idx,
+                        liquidity: U256::ZERO,
+                    },
+                });
+            };
+
+        let mut ticks_in_range = self
+            .fetch_pool_ticks_in_range(pool_id, lower_range_idx, upper_range_idx)
+            .await?;
+
+        ticks_in_range.sort_by_key(|t| t.idx);
+
+        let mut liquidity_in_range = lower_tick_just_outside_range.liquidity_net.0;
+
+        let mut ticks = vec![Tick {
+            idx: lower_tick_just_outside_range.idx.0.try_into()?,
+            liquidity_net: lower_tick_just_outside_range.liquidity_net.0,
+        }];
+        ticks.extend(ticks_in_range.into_iter());
+
+        for tick in ticks.into_iter() {
+            liquidity_in_range += tick.liquidity_net;
+        }
+
+        let liquidity_in_range: U256 = liquidity_in_range.try_into()?;
+
+        Ok(ActiveTickAndLiquidityInRange {
+            active_tick,
+            liquidity_in_range: LiquidityInRange {
+                from: lower_idx,
+                to: upper_idx,
+                liquidity: liquidity_in_range,
+            },
+        })
     }
 }
 
 #[cfg(test)]
 mod test {
+    use std::time::Duration;
+
+    use alloy::primitives::Address;
     use chrono::Utc;
     use serde_json::json;
     use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
@@ -492,14 +686,16 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let updates = ConcentratedLiquidityAmmSubgraphClient::new(
+        let updates = UniswapV3SubgraphClient::new(
             "foo".into(),
-            Amm::ConcentratedLiquidityV3,
             mock_server.uri(),
+            Duration::from_secs(2),
+            5,
+            100,
         )
         .unwrap()
         .fetch_pool_updates_in_range(
-            Address::ZERO,
+            AmmPoolId::Address(Address::ZERO),
             Utc::now().naive_utc(),
             Utc::now().naive_utc(),
         )
@@ -510,34 +706,27 @@ mod test {
 
         let mut updates = updates.into_iter();
         assert!(matches!(
-            updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::Concentrated(
-                ConcentratedAmmPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
-            ) if id == "0x01".parse::<Bytes>().unwrap()
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+                if id == "0x01".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
-            updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::Concentrated(
-                ConcentratedAmmPoolUpdatePayload::Tick(new_tick)
-            ) if new_tick == I256::from_dec_str("276224").unwrap()
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 276224
         ));
         assert!(matches!(
-            updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::Concentrated(
-                ConcentratedAmmPoolUpdatePayload::Transfer { position_id, to }
-            ) if position_id == "0x01".parse::<Bytes>().unwrap() && to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::LiquidityTransfer { position_id, to }
+                if position_id == "0x01".parse::<Bytes>().unwrap() && to == "0x0000000000000000000000000000000000000090".parse::<Address>().unwrap()
         ));
         assert!(matches!(
-            updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::Concentrated(
-                ConcentratedAmmPoolUpdatePayload::Liquidity { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
-            ) if id == "0x02".parse::<Bytes>().unwrap()
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+                if id == "0x02".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
-            updates.next().unwrap().payload,
-            AmmPoolUpdatePayload::Concentrated(
-                ConcentratedAmmPoolUpdatePayload::Tick(new_tick)
-            ) if new_tick == I256::from_dec_str("73263").unwrap()
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 73263
         ));
     }
 

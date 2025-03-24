@@ -1,7 +1,7 @@
 use alloy::primitives::U256;
+use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::utils::{f64_to_scaled_u256, get_elapsed_seconds, GetElapsedSecondsError};
-use thiserror::Error;
+use metrom_commons::utils::{f64_to_scaled_u256, get_elapsed_seconds};
 
 use crate::types::campaigns::ProcessableTargetedCampaign;
 
@@ -13,29 +13,17 @@ pub struct DistributionPeriod {
     pub distributable_percentage: U256,
 }
 
-#[derive(Error, Debug)]
-pub enum ProcessDistributionPeriodError {
-    #[error("Could not get campaign duration in seconds")]
-    GetCampaignDuration(#[source] GetElapsedSecondsError),
-    #[error("Could not get campaign's last updated at value")]
-    NoUpdatedAt,
-    #[error("Could not determine the campaign's update period duration")]
-    UpdatePeriodDuration(#[source] GetElapsedSecondsError),
-}
-
 pub fn process_distribution_period<G>(
     campaign: &ProcessableTargetedCampaign<G>,
     updating_to: NaiveDateTime,
-) -> Result<DistributionPeriod, ProcessDistributionPeriodError> {
-    let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)
-        .map_err(ProcessDistributionPeriodError::GetCampaignDuration)?;
+) -> anyhow::Result<DistributionPeriod> {
+    let campaign_duration = get_elapsed_seconds(campaign.from, campaign.to)?;
 
     let updating_from = campaign
         .updated_at
-        .ok_or(ProcessDistributionPeriodError::NoUpdatedAt)?;
+        .with_context(|| format!("No updated at in campaign with id {}", campaign.id))?;
     let updating_to = updating_to.min(campaign.to);
-    let update_period_duration = get_elapsed_seconds(updating_from, updating_to)
-        .map_err(ProcessDistributionPeriodError::UpdatePeriodDuration)?;
+    let update_period_duration = get_elapsed_seconds(updating_from, updating_to)?;
 
     Ok(DistributionPeriod {
         from: updating_from,

@@ -4,14 +4,12 @@ use std::{
 };
 
 use alloy::primitives::Address;
+use metrom_commons::unwrap_or_api_error;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::{
-    routes::v1::error::{ApiError, GetRewardTokensError},
-    types::{CallContext, UtoipaAddress, UtoipaU256},
-};
+use crate::types::{CallContext, UtoipaAddress, UtoipaU256};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -50,22 +48,18 @@ pub async fn get_reward_tokens(
     call_context: Arc<CallContext>,
     chain_id: i32,
 ) -> Result<impl Reply, Rejection> {
-    let reward_token_minimum_rates = call_context
-        .chain_context
-        .get(&chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetRewardTokens(
-            chain_id,
-            GetRewardTokensError::UnsupportedChain,
-        )))?
-        .metrom_subgraph_client
-        .fetch_whitelisted_reward_tokens()
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetRewardTokens(
-                chain_id,
-                GetRewardTokensError::FetchRewardTokens(err),
-            ))
-        })?;
+    let chain_context = unwrap_or_api_error!(
+        call_context.chain_context.get(&chain_id),
+        "Unsupported chain with id {chain_id}"
+    );
+
+    let reward_token_minimum_rates = unwrap_or_api_error!(
+        chain_context
+            .metrom_subgraph_client
+            .fetch_whitelisted_reward_tokens()
+            .await,
+        "Could not fetch reward token minimum rates in chain with id {chain_id}"
+    );
 
     if reward_token_minimum_rates.is_empty() {
         return Ok(warp::reply::json(&Response { tokens: vec![] }));
@@ -86,31 +80,25 @@ pub async fn get_reward_tokens(
             acc
         },
     );
-    let resolved_tokens = call_context
-        .resolver
-        .resolve_priced_tokens(addresses_by_chain)
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetRewardTokens(
-                chain_id,
-                GetRewardTokensError::ResolveTokens(err),
-            ))
-        })?
-        .remove(&chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetRewardTokens(
-            chain_id,
-            GetRewardTokensError::MissingResolvedTokens,
-        )))?;
+    let mut resolved_tokens = unwrap_or_api_error!(
+        call_context
+            .resolver
+            .resolve_priced_tokens(addresses_by_chain)
+            .await,
+        "Could not resolve priced tokens in chain with id {chain_id}"
+    );
+
+    let resolved_tokens = unwrap_or_api_error!(
+        resolved_tokens.remove(&chain_id),
+        "Missing resolved priced tokens in chain with id {chain_id}"
+    );
 
     let mut reward_tokens = vec![];
     for (address, token) in resolved_tokens.into_iter() {
-        let minimum_rate =
-            reward_token_minimum_rates
-                .remove(&address)
-                .ok_or(warp::reject::custom(ApiError::GetRewardTokens(
-                    chain_id,
-                    GetRewardTokensError::NoMinimumRate(address),
-                )))?;
+        let minimum_rate = unwrap_or_api_error!(
+            reward_token_minimum_rates.remove(&address),
+            "No reward token minimum rate found with address {address}"
+        );
 
         reward_tokens.push(RewardToken {
             address: address.into(),

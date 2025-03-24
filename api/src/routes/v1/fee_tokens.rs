@@ -4,14 +4,12 @@ use std::{
 };
 
 use alloy::primitives::Address;
+use metrom_commons::unwrap_or_api_error;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::{
-    routes::v1::error::{ApiError, GetFeeTokensError},
-    types::{CallContext, UtoipaAddress, UtoipaU256},
-};
+use crate::types::{CallContext, UtoipaAddress, UtoipaU256};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -50,22 +48,16 @@ pub async fn get_fee_tokens(
     call_context: Arc<CallContext>,
     chain_id: i32,
 ) -> Result<impl Reply, Rejection> {
-    let fee_token_minimum_rates = call_context
-        .chain_context
-        .get(&chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetFeeTokens(
-            chain_id,
-            GetFeeTokensError::UnsupportedChain,
-        )))?
+    let fee_token_minimum_rates = unwrap_or_api_error!(
+        unwrap_or_api_error!(
+            call_context.chain_context.get(&chain_id),
+            "Unsupported chain {chain_id}"
+        )
         .metrom_subgraph_client
         .fetch_whitelisted_fee_tokens()
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetFeeTokens(
-                chain_id,
-                GetFeeTokensError::FetchFeeTokens(err),
-            ))
-        })?;
+        .await,
+        "Could not fetch fee tokens in chain with id {chain_id}"
+    );
 
     if fee_token_minimum_rates.is_empty() {
         return Ok(warp::reply::json(&Response { tokens: vec![] }));
@@ -86,30 +78,25 @@ pub async fn get_fee_tokens(
             acc
         },
     );
-    let resolved_tokens = call_context
-        .resolver
-        .resolve_priced_tokens(addresses_by_chain)
-        .await
-        .map_err(|err| {
-            warp::reject::custom(ApiError::GetFeeTokens(
-                chain_id,
-                GetFeeTokensError::ResolveTokens(err),
-            ))
-        })?
-        .remove(&chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetFeeTokens(
-            chain_id,
-            GetFeeTokensError::MissingResolvedTokens,
-        )))?;
+    let mut resolved_tokens = unwrap_or_api_error!(
+        call_context
+            .resolver
+            .resolve_priced_tokens(addresses_by_chain)
+            .await,
+        "Could not resolve priced tokens in chain with id {chain_id}"
+    );
+
+    let resolved_tokens = unwrap_or_api_error!(
+        resolved_tokens.remove(&chain_id),
+        "Missing resolved priced tokens in chain with id {chain_id}"
+    );
 
     let mut fee_tokens = vec![];
     for (address, token) in resolved_tokens.into_iter() {
-        let minimum_rate = fee_token_minimum_rates
-            .remove(&address)
-            .ok_or(warp::reject::custom(ApiError::GetFeeTokens(
-                chain_id,
-                GetFeeTokensError::NoMinimumRate(address),
-            )))?;
+        let minimum_rate = unwrap_or_api_error!(
+            fee_token_minimum_rates.remove(&address),
+            "Could not find minimum rate for fee token {address}"
+        );
 
         fee_tokens.push(FeeToken {
             address: address.into(),

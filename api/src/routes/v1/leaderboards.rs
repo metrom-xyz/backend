@@ -1,6 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::{Address, B256};
+use metrom_commons::{api_error, unwrap_or_api_error};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -9,8 +10,6 @@ use crate::{
     db::assignments::LeaderboardRanks as DbLeaderboardRanks,
     types::{CallContext, PricedToken, UtoipaAddress, UtoipaB256, UtoipaU256},
 };
-
-use super::error::{ApiError, GetLeaderboardError};
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
@@ -89,17 +88,17 @@ pub async fn get_leaderboards(
     campaign_id: B256,
     query: Query,
 ) -> Result<impl Reply, Rejection> {
-    let raw_leaderboard = call_context
+    let raw_leaderboard = unwrap_or_api_error!(
+        call_context
         .db
         .get_leaderboard(
             chain_id,
             campaign_id,
             query.account.map(|account| account.0),
         )
-        .await
-        .map_err(|err| {
-            ApiError::GetLeaderboard(chain_id, campaign_id, GetLeaderboardError::ReadDb(err))
-        })?;
+        .await,
+        "Could not fetch leaderboard for campaign with id {campaign_id} in chain with id {chain_id} from the database"
+    );
 
     if raw_leaderboard.ranks.is_empty() {
         return Ok(warp::reply::json(&Response {
@@ -120,34 +119,25 @@ pub async fn get_leaderboards(
                     .collect(),
             );
 
-            let resolved_priced_tokens = call_context
-                .resolver
-                .resolve_priced_tokens(resolve_tokens_params)
-                .await
-                .map_err(|err| {
-                    ApiError::GetLeaderboard(
-                        chain_id,
-                        campaign_id,
-                        GetLeaderboardError::Resolve(err),
-                    )
-                })?
-                .remove(&chain_id)
-                .ok_or(ApiError::GetLeaderboard(
-                    chain_id,
-                    campaign_id,
-                    GetLeaderboardError::MissingResolvedTokens,
-                ))?;
+            let mut resolved_priced_tokens = unwrap_or_api_error!(
+                call_context
+                    .resolver
+                    .resolve_priced_tokens(resolve_tokens_params)
+                    .await,
+                "Could not resolve priced tokens"
+            );
+
+            let resolved_priced_tokens = unwrap_or_api_error!(
+                resolved_priced_tokens.remove(&chain_id),
+                "No resolved tokens in chain with id {chain_id}"
+            );
 
             let mut ranks = Vec::with_capacity(5);
             for raw_rank in raw_ranks.into_iter() {
                 let mut distributions = Vec::with_capacity(5);
                 for (token_address, amount) in raw_rank.distributed.into_iter() {
                     if !resolved_priced_tokens.contains_key(&token_address) {
-                        return Err(ApiError::GetLeaderboard(
-                            chain_id,
-                            campaign_id,
-                            GetLeaderboardError::MissingResolvedToken(token_address),
-                        ))?;
+                        return Err(api_error!("Missing resolved token {token_address}"));
                     }
 
                     distributions.push(ReceivedReward {

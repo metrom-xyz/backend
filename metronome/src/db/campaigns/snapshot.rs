@@ -1,15 +1,15 @@
 use std::collections::{hash_map::Entry, HashMap};
 
 use alloy::primitives::{Address, FixedBytes, B256, U256};
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
-use thiserror::Error;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
-    db::{Db, ReadDbError},
+    db::Db,
     types::campaigns::{Reward, SnapshottableCampaign},
 };
 
@@ -19,36 +19,18 @@ struct UpdateClaimsParams {
     pub amounts: Vec<U256>,
 }
 
-#[derive(Error, Debug)]
-pub enum UpdateSnapshotError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not initiate database transaction")]
-    Transaction(#[source] tokio_postgres::Error),
-    #[error("Could not update claims into the database")]
-    UpdateClaims(#[source] tokio_postgres::Error),
-    #[error("Could not update Merkle tree into the database")]
-    UpdateMerkleTree(#[source] tokio_postgres::Error),
-    #[error("Could not update the campaign into the database")]
-    UpdateCampaign(#[source] tokio_postgres::Error),
-    #[error("Could not delete the reward assignments from the database")]
-    DeleteRewardAssignments(#[source] tokio_postgres::Error),
-    #[error("Could not commit the update transaction to the database")]
-    Commit(#[source] tokio_postgres::Error),
-}
-
 impl Db {
     pub async fn get_snapshottable_campaigns(
         &self,
         chain_id: i32,
-    ) -> Result<Vec<SnapshottableCampaign>, ReadDbError> {
+    ) -> anyhow::Result<Vec<SnapshottableCampaign>> {
         // from this query we explicitly exclude points based
         // campaigns since they aren't snapshotted on-chain
         let rows = self
             .0
             .get()
-            .in_current_span().await
-            .map_err(ReadDbError::Connect)?
+            .in_current_span()
+            .await?
             .query_typed(
                 "SELECT 
                     c.id,
@@ -68,19 +50,16 @@ impl Db {
                     )",
                 &[(&chain_id, Type::INT4)],
             )
-            .in_current_span().await
-            .map_err(ReadDbError::Fetch)?;
+            .in_current_span()
+            .await?;
 
         let mut campaigns = HashMap::new();
         for row in rows.into_iter() {
-            let id = row.try_get("id").map_err(ReadDbError::Extract)?;
+            let id = row.try_get("id")?;
 
             let reward = Reward {
-                token_address: Address(
-                    row.try_get("reward_address")
-                        .map_err(ReadDbError::Extract)?,
-                ),
-                amount: row.try_get("reward_amount").map_err(ReadDbError::Extract)?,
+                token_address: Address(row.try_get("reward_address")?),
+                amount: row.try_get("reward_amount")?,
             };
 
             let entry = campaigns.entry(id);
@@ -88,10 +67,10 @@ impl Db {
                 Entry::Vacant(entry) => {
                     entry.insert(SnapshottableCampaign {
                         id,
-                        valid: row.try_get("valid").map_err(ReadDbError::Extract)?,
-                        to: row.try_get("to").map_err(ReadDbError::Extract)?,
-                        created_at: row.try_get("created_at").map_err(ReadDbError::Extract)?,
-                        updated_at: row.try_get("updated_at").map_err(ReadDbError::Extract)?,
+                        valid: row.try_get("valid")?,
+                        to: row.try_get("to")?,
+                        created_at: row.try_get("created_at")?,
+                        updated_at: row.try_get("updated_at")?,
                         rewards: vec![reward],
                     });
                 }
@@ -108,25 +87,25 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: B256,
-    ) -> Result<Vec<RewardAssignment>, ReadDbError> {
+    ) -> anyhow::Result<Vec<RewardAssignment>> {
         let rows = self
             .0
             .get()
-            .in_current_span().await
-            .map_err(ReadDbError::Connect)?
+            .in_current_span()
+            .await?
             .query_typed(
                 "SELECT token_address, account, amount FROM reward_assignments WHERE chain_id = $1 AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
             )
-            .in_current_span().await
-            .map_err(ReadDbError::Fetch)?;
+            .in_current_span()
+            .await?;
 
         let mut reward_assignments = vec![];
         for row in rows.into_iter() {
             reward_assignments.push(RewardAssignment {
-                token_address: Address(row.try_get("token_address").map_err(ReadDbError::Extract)?),
-                account: Address(row.try_get("account").map_err(ReadDbError::Extract)?),
-                amount: row.try_get("amount").map_err(ReadDbError::Extract)?,
+                token_address: Address(row.try_get("token_address")?),
+                account: Address(row.try_get("account")?),
+                amount: row.try_get("amount")?,
             })
         }
 
@@ -140,18 +119,9 @@ impl Db {
         updated_campaign: SnapshottableCampaign,
         reward_assignments: Vec<RewardAssignment>,
         merkle_tree: Option<MerkleTree>,
-    ) -> Result<(), UpdateSnapshotError> {
-        let mut client = self
-            .0
-            .get()
-            .in_current_span()
-            .await
-            .map_err(UpdateSnapshotError::Connect)?;
-        let transaction = client
-            .transaction()
-            .in_current_span()
-            .await
-            .map_err(UpdateSnapshotError::Transaction)?;
+    ) -> anyhow::Result<()> {
+        let mut client = self.0.get().in_current_span().await?;
+        let transaction = client.transaction().in_current_span().await?;
 
         for updates in reward_assignments.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
             let params = updates.iter().fold(
@@ -211,7 +181,7 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(UpdateSnapshotError::UpdateClaims)?;
+                .context("Could not update claims")?;
         }
 
         if let Some(merkle_tree) = merkle_tree {
@@ -234,7 +204,7 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(UpdateSnapshotError::UpdateMerkleTree)?;
+                .context("Could not update Merkle trees")?;
         }
 
         transaction
@@ -244,14 +214,14 @@ impl Db {
             )
             .in_current_span()
             .await
-            .map_err(UpdateSnapshotError::UpdateCampaign)?;
+            .context("Could not update campaigns")?;
 
         if updated_campaign
             .updated_at
             .is_some_and(|updated_at| updated_at == updated_campaign.to)
         {
             // the campaign was finalized, we can AT LEAST remove the reward
-            // assignments
+            // assignments, and the positions
 
             transaction
                 .execute(
@@ -260,14 +230,28 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(UpdateSnapshotError::DeleteRewardAssignments)?;
+                .context("Could not delete reward assignments due to the campaign being ended")?;
+
+            transaction
+                .execute(
+                    "DELETE FROM concentrated_amm_pool_liquidity_positions WHERE chain_id = $1 AND campaign_id = $2",
+                    &[&chain_id, &updated_campaign.id],
+                )
+                .in_current_span()
+                .await
+                .context("Could not delete concentrated AMM pool liquidity positions due to the campaign being ended")?;
+
+            transaction
+                .execute(
+                    "DELETE FROM full_range_amm_pool_liquidity_positions WHERE chain_id = $1 AND campaign_id = $2",
+                    &[&chain_id, &updated_campaign.id],
+                )
+                .in_current_span()
+                .await
+                .context("Could not delete full range AMM pool liquidity positions due to the campaign being ended")?;
         }
 
-        transaction
-            .commit()
-            .in_current_span()
-            .await
-            .map_err(UpdateSnapshotError::Commit)?;
+        transaction.commit().in_current_span().await?;
 
         Ok(())
     }

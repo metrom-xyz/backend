@@ -1,32 +1,20 @@
 use std::sync::Arc;
 
-use futures::TryFutureExt;
 use metrom_resolver_client::ResolverClient;
-use thiserror::Error;
 use tokio::try_join;
 use tracing::Instrument;
 
 use super::{
-    index::{self, IndexCampaignsError},
+    index::{self},
     process,
 };
-use crate::{
-    amms_registry::AmmsRegistry, db::campaigns::process::GetProcessableCampaignsError,
-    liquity_v2s_registry::LiquityV2sRegistry, subgraph::BlocksSubgraphClient,
-};
+use crate::protocols_subgraph_registry::ProtocolsSubgraphRegistry;
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::{
-    data_manager::DataManagerClient, db::Db, s3::S3Client, subgraph::MetromSubgraphClient,
-};
+use metrom_commons::subgraphs::{blocks::BlocksSubgraphClient, metrom::MetromSubgraphClient};
 
-#[derive(Error, Debug)]
-enum InnerTaskError {
-    #[error("Could not finish the indexing task")]
-    Index(#[source] IndexCampaignsError),
-    #[error("Could not finish the processing task")]
-    Process(#[source] GetProcessableCampaignsError),
-}
+#[cfg_attr(test, mockall_double::double)]
+use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
 #[derive(Clone)]
 pub struct UpdateCampaignsParams {
@@ -37,8 +25,7 @@ pub struct UpdateCampaignsParams {
     pub reorg_offset: i32,
     pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    pub amms_registry: Arc<AmmsRegistry>,
-    pub liquity_v2s_registry: Arc<LiquityV2sRegistry>,
+    pub protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
     pub resolver: Arc<ResolverClient>,
 }
 
@@ -70,17 +57,14 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.metrom_subgraph_client.clone(),
             params.resolver.clone(),
         )
-        .map_err(InnerTaskError::Index)
         .in_current_span(),
         process::process_campaigns(
             params.chain_id,
             params.db.clone(),
             latest_valid_block.timestamp,
             params.blocks_subgraph_client.clone(),
-            params.amms_registry.clone(),
-            params.liquity_v2s_registry.clone(),
+            params.protocols_subgraph_registry.clone(),
         )
-        .map_err(InnerTaskError::Process)
         .in_current_span()
     ) {
         tracing::error!("An error occurred in a campaigns indexing/processing task: {err:?}");

@@ -4,19 +4,18 @@ use alloy::primitives::{Address, FixedBytes};
 use metrom_resolver_commons::Token;
 use tokio_postgres::types::Type;
 
-use super::{Db, ReadDbError, WriteDbError};
+use super::Db;
 
 impl Db {
     pub async fn read_tokens(
         &self,
         chain_id: i32,
         addresses: &HashSet<Address>,
-    ) -> Result<HashMap<Address, Token>, ReadDbError> {
+    ) -> anyhow::Result<HashMap<Address, Token>> {
         let rows = self
             .0
             .get()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_typed(
                 "SELECT address, decimals, symbol, name
                 FROM tokens
@@ -33,18 +32,17 @@ impl Db {
                     ),
                 ],
             )
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
         let mut tokens = HashMap::new();
         for row in rows.into_iter() {
-            let address = Address(row.try_get("address").map_err(ReadDbError::Deserialize)?);
+            let address = Address(row.try_get("address")?);
             tokens.insert(
                 address,
                 Token {
-                    decimals: row.try_get("decimals").map_err(ReadDbError::Deserialize)?,
-                    symbol: row.try_get("symbol").map_err(ReadDbError::Deserialize)?,
-                    name: row.try_get("name").map_err(ReadDbError::Deserialize)?,
+                    decimals: row.try_get("decimals")?,
+                    symbol: row.try_get("symbol")?,
+                    name: row.try_get("name")?,
                 },
             );
         }
@@ -56,7 +54,7 @@ impl Db {
         &self,
         chain_id: i32,
         tokens: HashMap<Address, Token>,
-    ) -> Result<u64, WriteDbError> {
+    ) -> anyhow::Result<u64> {
         let (chain_ids, addresses, names, symbols, decimals) = tokens.into_iter().fold(
             (vec![], vec![], vec![], vec![], vec![]),
             |mut params, (address, token)| {
@@ -73,18 +71,16 @@ impl Db {
             },
         );
 
-        self
+        Ok(self
             .0
             .get()
-            .await
-            .map_err(WriteDbError::Connect)?
+            .await?
             .execute(
                 "INSERT INTO tokens(chain_id, address, name, symbol, decimals)
                 SELECT * FROM UNNEST($1::INTEGER[], $2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::INTEGER[])
                 ON CONFLICT DO NOTHING",
                 &[&chain_ids, &addresses, &names, &symbols, &decimals],
             )
-            .await
-            .map_err(WriteDbError::Write)
+            .await?)
     }
 }
