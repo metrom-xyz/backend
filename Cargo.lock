@@ -702,7 +702,7 @@ checksum = "10f00e1f6e58a40e807377c75c6a7f97bf9044fab57816f2414e6f5f4499d7b8"
 
 [[package]]
 name = "api"
-version = "1.22.10"
+version = "1.22.11"
 dependencies = [
  "alloy",
  "chrono",
@@ -3465,7 +3465,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.18.6"
+version = "1.18.7"
 dependencies = [
  "alloy",
  "async-trait",
@@ -4494,7 +4494,7 @@ dependencies = [
 
 [[package]]
 name = "resolver-server"
-version = "1.7.2"
+version = "1.7.3"
 dependencies = [
  "alloy",
  "async-trait",
