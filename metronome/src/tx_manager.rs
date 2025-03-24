@@ -346,7 +346,7 @@ impl TransactionsManager {
 
             transaction.set_gas_limit(
                 provider
-                    .estimate_gas(&transaction)
+                    .estimate_gas(transaction.clone())
                     .block(BlockNumberOrTag::Latest.into())
                     .await
                     .map_err(SendTransactionsError::EstimateGas)?,
@@ -362,7 +362,7 @@ impl TransactionsManager {
                 );
             } else {
                 let estimate = provider
-                    .estimate_eip1559_fees(None)
+                    .estimate_eip1559_fees()
                     .in_current_span()
                     .await
                     .map_err(SendTransactionsError::EstimateEip1559Fees)?;
