@@ -5,7 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "0.11.1", features = ["std"] }
+alloy = { version = "0.12.6", features = ["std"] }
 metrom-commons = { path = "../../commons" }
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.138"
