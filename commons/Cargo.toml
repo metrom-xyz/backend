@@ -22,7 +22,7 @@ alloy = { version = "0.12.6", features = [
 anyhow = "1.0.97"
 async-trait = "0.1.85"
 backoff = { version = "0.4.0", features = ["tokio"] }
-chrono = "0.4.39"
+chrono = { version = "0.4.39", features = ["serde"] }
 cron = "0.15.0"
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"

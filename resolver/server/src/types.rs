@@ -5,8 +5,7 @@ use metrom_commons::types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm}
 use serde::Deserialize;
 
 use crate::resolvers::{
-    amms::AmmResolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
-    tokens::TokensResolver,
+    amms::AmmResolver, blocks::BlocksResolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver, tokens::TokensResolver
 };
 
 #[derive(Deserialize)]
@@ -30,6 +29,19 @@ pub struct PricingConfig {
 pub struct CachingConfig {
     pub pricing_cache_duration_seconds: u64,
     pub liquity_v2_collaterals_cache_duration_seconds: u64,
+    pub blocks_at_timestamp_cache_duration_seconds: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[serde(tag = "type")]
+pub enum BlocksResolverConfig {
+    Rpc,
+    #[serde(rename_all = "camelCase")]
+    Subgraph {
+        subgraph_url: String,
+        latest_safe_block_offset: i32,
+    },
 }
 
 #[derive(Deserialize)]
@@ -45,6 +57,7 @@ pub struct AmmConfig {
 pub struct ChainConfig {
     pub rpc_url: String,
     pub multicall3_address: Address,
+    pub blocks_resolver: BlocksResolverConfig,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
     pub liquity_v2s: HashMap<String, String>,
     pub base_tokens: HashMap<Address, String>,
@@ -64,6 +77,7 @@ pub struct Resolvers {
     pub prices: PricesResolver,
     pub amms: AmmResolver,
     pub liquity_v2s: LiquityV2Resolver,
+    pub blocks: BlocksResolver,
 }
 
 pub struct ChainCallContext {

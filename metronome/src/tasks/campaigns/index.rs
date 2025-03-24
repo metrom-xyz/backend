@@ -20,7 +20,7 @@ pub async fn index_campaigns(
     data_manager_client: Arc<DataManagerClient>,
     to_block: i64,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    resolver: Arc<ResolverClient>,
+    resolver_client: Arc<ResolverClient>,
 ) -> anyhow::Result<()> {
     tracing::info!("Indexing new campaigns");
 
@@ -42,7 +42,7 @@ pub async fn index_campaigns(
         join_set.spawn(
             validate::validate(
                 chain_id,
-                resolver.clone(),
+                resolver_client.clone(),
                 s3.clone(),
                 data_manager_client.clone(),
                 indexed_campaign,

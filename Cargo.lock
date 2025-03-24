@@ -3598,6 +3598,7 @@ name = "metrom-resolver-client"
 version = "0.2.0"
 dependencies = [
  "alloy",
+ "chrono",
  "governor",
  "metrom-commons",
  "metrom-resolver-commons",
@@ -4728,6 +4729,7 @@ dependencies = [
  "alloy",
  "anyhow",
  "async-trait",
+ "chrono",
  "cynic",
  "deadpool-postgres",
  "futures",

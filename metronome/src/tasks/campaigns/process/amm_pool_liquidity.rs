@@ -14,6 +14,7 @@ use metrom_commons::{
     },
     utils::f64_to_scaled_u256,
 };
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
@@ -33,9 +34,6 @@ use super::{
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use metrom_commons::subgraphs::blocks::BlocksSubgraphClient;
-
-#[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
 #[allow(clippy::too_many_arguments)]
@@ -44,7 +42,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    resolver_client: Arc<ResolverClient>,
     protocols_subgraphs_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     match campaign.target.amm {
@@ -54,7 +52,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 db.clone(),
                 to_timestamp,
                 campaign,
-                blocks_subgraph_client.clone(),
+                resolver_client.clone(),
                 protocols_subgraphs_registry.clone(),
             )
             .await
@@ -69,7 +67,7 @@ pub async fn process_concentrated_liquidity_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    resolver_client: Arc<ResolverClient>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     let amm_subgraph_client =
@@ -82,9 +80,8 @@ pub async fn process_concentrated_liquidity_amm_pool_liquidity_campaign(
     } else {
         tracing::info!("Activating campaign with id {}", campaign.id);
 
-        let campaign_activation_block = blocks_subgraph_client
-            .fetch_block_at(campaign.from)
-            .in_current_span()
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_id, campaign.from)
             .await?;
 
         let pool_tick = amm_subgraph_client
@@ -168,7 +165,7 @@ pub async fn process_full_range_liquidity_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    resolver_client: Arc<ResolverClient>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     let amm_subgraph_client =
@@ -181,9 +178,8 @@ pub async fn process_full_range_liquidity_amm_pool_liquidity_campaign(
     } else {
         tracing::info!("Activating campaign with id {}", campaign.id);
 
-        let campaign_activation_block = blocks_subgraph_client
-            .fetch_block_at(campaign.from)
-            .in_current_span()
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_id, campaign.from)
             .await?;
 
         let positions = amm_subgraph_client

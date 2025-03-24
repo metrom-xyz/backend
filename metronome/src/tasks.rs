@@ -33,7 +33,7 @@ use crate::{
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
 #[cfg_attr(test, mockall_double::double)]
-use metrom_commons::subgraphs::{blocks::BlocksSubgraphClient, metrom::MetromSubgraphClient};
+use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
 
 fn get_protocols_subgraph_registry(
     dexes_config: HashMap<String, Vec<AmmConfig>>,
@@ -97,16 +97,8 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         NetworkWallet::<Ethereum>::default_signer_address(&updater_wallet)
     );
 
-    let blocks_subgraph_client = BlocksSubgraphClient::new(
-        params.config.subgraphs.blocks,
-        SUBGRAPH_TIMEOUT,
-        SUBGRAPH_MAX_RPS,
-    )
-    .map(Arc::new)
-    .expect("Could not build blocks subgraph client");
-
     let metrom_subgraph_client = MetromSubgraphClient::new(
-        params.config.subgraphs.metrom,
+        params.config.metrom_subgraph_url,
         SUBGRAPH_TIMEOUT,
         SUBGRAPH_MAX_RPS,
         SUBGRAPH_PAGE_SIZE,
@@ -176,11 +168,9 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
             db: params.db.clone(),
             s3: params.s3.clone(),
             data_manager_client: params.data_manager_client.clone(),
-            reorg_offset: params.config.reorg_offset,
-            blocks_subgraph_client: blocks_subgraph_client.clone(),
             metrom_subgraph_client: metrom_subgraph_client.clone(),
             protocols_subgraph_registry: protocols_subgraph_registry.clone(),
-            resolver: params.resolver_client.clone(),
+            resolver_client: params.resolver_client.clone(),
         }),
         move |_, params| {
             let snapshot_campaigns_task = snapshot_campaigns_task.clone();

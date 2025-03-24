@@ -10,8 +10,10 @@ pub mod tx;
 pub mod updates;
 
 use chrono::NaiveDateTime;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LightBlock {
     pub number: i64,
     pub timestamp: NaiveDateTime,

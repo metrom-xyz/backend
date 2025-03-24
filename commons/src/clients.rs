@@ -1,3 +1,6 @@
+pub mod blocks;
+pub mod subgraph;
+
 use std::time::Duration;
 
 use alloy::{
@@ -10,8 +13,6 @@ use alloy::{
 };
 use reqwest_middleware::ClientBuilder;
 use reqwest_retry::{policies::ExponentialBackoff, RetryTransientMiddleware};
-
-pub mod subgraph;
 
 pub const RETRY_POLICY_MIN_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(1);
 pub const RETRY_POLICY_MAX_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(2);

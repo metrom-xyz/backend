@@ -8,6 +8,7 @@ rust-version.workspace = true
 alloy = { version = "0.12.6", features = ["default", "postgres", "contract"] }
 anyhow = "1.0.97"
 async-trait = "0.1.85"
+chrono = "0.4.40"
 cynic = "3.9.1"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"

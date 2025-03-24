@@ -13,6 +13,7 @@ use liquity_v2::{
     debt::process_liquity_v2_debt_campaign,
     stability_pool::process_liquity_v2_stability_pool_campaign,
 };
+use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
 use tracing::Instrument;
 
@@ -22,16 +23,13 @@ use crate::{
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use metrom_commons::subgraphs::blocks::BlocksSubgraphClient;
-
-#[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
 pub async fn process_campaigns(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    resolver_client: Arc<ResolverClient>,
     protocols_sugbraph_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     let processable_campaigns = db
@@ -57,7 +55,7 @@ pub async fn process_campaigns(
                 db.clone(),
                 to_timestamp,
                 campaign,
-                blocks_subgraph_client.clone(),
+                resolver_client.clone(),
                 protocols_sugbraph_registry.clone(),
             )
             .in_current_span(),
@@ -87,7 +85,7 @@ pub async fn process_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     campaign: ProcessableCampaign,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    resolver_client: Arc<ResolverClient>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     match campaign.target {
@@ -104,7 +102,7 @@ pub async fn process_campaign(
                 updated_at: campaign.updated_at,
                 distributables: campaign.distributables,
             },
-            blocks_subgraph_client.clone(),
+            resolver_client.clone(),
             protocols_subgraph_registry.clone(),
         )
         .in_current_span()
@@ -128,7 +126,7 @@ pub async fn process_campaign(
                 updated_at: campaign.updated_at,
                 distributables: campaign.distributables,
             },
-            blocks_subgraph_client.clone(),
+            resolver_client.clone(),
             protocols_subgraph_registry.clone(),
         )
         .in_current_span()
@@ -153,7 +151,7 @@ pub async fn process_campaign(
                     updated_at: campaign.updated_at,
                     distributables: campaign.distributables,
                 },
-                blocks_subgraph_client.clone(),
+                resolver_client.clone(),
                 protocols_subgraph_registry.clone(),
             )
             .in_current_span()

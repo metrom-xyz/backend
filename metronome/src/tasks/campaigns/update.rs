@@ -11,7 +11,7 @@ use super::{
 use crate::protocols_subgraph_registry::ProtocolsSubgraphRegistry;
 
 #[cfg_attr(test, mockall_double::double)]
-use metrom_commons::subgraphs::{blocks::BlocksSubgraphClient, metrom::MetromSubgraphClient};
+use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
@@ -22,26 +22,23 @@ pub struct UpdateCampaignsParams {
     pub db: Arc<Db>,
     pub s3: Arc<S3Client>,
     pub data_manager_client: Arc<DataManagerClient>,
-    pub reorg_offset: i32,
-    pub blocks_subgraph_client: Arc<BlocksSubgraphClient>,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
     pub protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
-    pub resolver: Arc<ResolverClient>,
+    pub resolver_client: Arc<ResolverClient>,
 }
 
 pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
     tracing::info!("Updating campaigns");
 
     let latest_valid_block = match params
-        .blocks_subgraph_client
-        .fetch_latest_block(params.reorg_offset)
-        .in_current_span()
+        .resolver_client
+        .resolve_latest_safe_block(params.chain_id)
         .await
     {
         Ok(res) => res,
         Err(err) => {
             tracing::error!(
-                "Could not fetch latest block number with reorg offset, skipping update cycle: {err:?}"
+                "Could not resolve latest safe block number, skipping update cycle: {err:?}"
             );
             return;
         }
@@ -55,14 +52,14 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.data_manager_client.clone(),
             latest_valid_block.number,
             params.metrom_subgraph_client.clone(),
-            params.resolver.clone(),
+            params.resolver_client.clone(),
         )
         .in_current_span(),
         process::process_campaigns(
             params.chain_id,
             params.db.clone(),
             latest_valid_block.timestamp,
-            params.blocks_subgraph_client.clone(),
+            params.resolver_client.clone(),
             params.protocols_subgraph_registry.clone(),
         )
         .in_current_span()

@@ -8,6 +8,7 @@ use metrom_commons::types::{
     positions::LiquityV2DebtPosition,
     updates::{LiquityV2MintedDebtUpdateEvent, Update},
 };
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
@@ -22,9 +23,6 @@ use super::super::{
     distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi},
     updates_processor::UpdatesProcessor,
 };
-
-#[cfg_attr(test, mockall_double::double)]
-use metrom_commons::subgraphs::blocks::BlocksSubgraphClient;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -143,7 +141,7 @@ pub async fn process_liquity_v2_debt_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<LiquityV2Target>,
-    blocks_subgraph_client: Arc<BlocksSubgraphClient>,
+    resolver_client: Arc<ResolverClient>,
     protocols_sugbraph_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     let liquity_v2_subgraph_client =
@@ -154,9 +152,8 @@ pub async fn process_liquity_v2_debt_campaign(
             .in_current_span()
             .await?
     } else {
-        let campaign_activation_block = blocks_subgraph_client
-            .fetch_block_at(campaign.from)
-            .in_current_span()
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_id, campaign.from)
             .await?;
 
         let positions = liquity_v2_subgraph_client

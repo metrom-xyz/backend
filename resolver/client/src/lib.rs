@@ -6,9 +6,10 @@ use std::{
 };
 
 use alloy::primitives::Address;
+use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::get_retryable_http_client,
-    types::{amm::Amm, amm_pool_id::AmmPoolId},
+    types::{amm::Amm, amm_pool_id::AmmPoolId, LightBlock},
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
@@ -388,6 +389,40 @@ impl ResolverClient {
 
         self.resolve_multiple("liquity-v2/collaterals", selector, None::<()>)
             .await
+    }
+
+    pub async fn resolve_latest_safe_block(
+        &self,
+        chain_id: i32,
+    ) -> Result<LightBlock, ResolveError> {
+        self.client
+            .get(format!("{}/blocks/{}/latest-safe", self.base_url, chain_id))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<LightBlock>()
+            .await
+            .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_block_at(
+        &self,
+        chain_id: i32,
+        timestamp: NaiveDateTime,
+    ) -> Result<LightBlock, ResolveError> {
+        self.client
+            .get(format!(
+                "{}/blocks/{}/{}",
+                self.base_url,
+                chain_id,
+                timestamp.and_utc().timestamp()
+            ))
+            .send()
+            .await
+            .map_err(ResolveError::Network)?
+            .json::<LightBlock>()
+            .await
+            .map_err(ResolveError::Deserialize)
     }
 }
 

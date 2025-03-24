@@ -48,7 +48,7 @@ macro_rules! unwrap_or_mark_as_invalid {
 
 pub async fn validate(
     chain_id: i32,
-    resolver: Arc<ResolverClient>,
+    resolver_client: Arc<ResolverClient>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
     indexed_campaign: IndexedSubgraphCampaign,
@@ -74,7 +74,7 @@ pub async fn validate(
             let pool_id = AmmPoolId::Address(decoded_data.pool_address);
 
             let resolved_pool = unwrap_or_mark_as_invalid!(
-                resolver.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
+                resolver_client.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
                 indexed_campaign,
                 "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
                 indexed_campaign.id
@@ -87,13 +87,13 @@ pub async fn validate(
             })
         }
         CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).in_current_span().await,
+            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
             indexed_campaign,
             "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
         CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).in_current_span().await,
+            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
             indexed_campaign,
             "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
@@ -172,7 +172,7 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
 
 async fn validate_liquity_v2_campaign(
     chain_id: i32,
-    resolver: Arc<ResolverClient>,
+    resolver_client: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> anyhow::Result<IndexedLiquityV2Target> {
     let data = LiquityV2Data::abi_decode_params(&indexed_campaign.data, true)
@@ -190,7 +190,7 @@ async fn validate_liquity_v2_campaign(
     let mut collaterals = HashSet::new();
     collaterals.insert(data.collateral);
 
-    resolver
+    resolver_client
         .resolve_liquity_v2_collaterals_in_chain_for_brand(chain_id, brand.clone(), collaterals)
         .in_current_span()
         .await
