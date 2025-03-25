@@ -83,7 +83,7 @@ impl RpcBlocksClient {
 
         let latest_block = self
             .client
-            .get_block(BlockId::safe(), BlockTransactionsKind::Hashes)
+            .get_block(BlockId::safe())
             .await
             .map_err(FetchLatestSafeBlockError::Fetch)?;
         if let Some(block) = latest_block {
