@@ -5,7 +5,8 @@ use metrom_commons::types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm}
 use serde::Deserialize;
 
 use crate::resolvers::{
-    amms::AmmResolver, blocks::BlocksResolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver, tokens::TokensResolver
+    amms::AmmResolver, blocks::BlocksResolver, liquity_v2::LiquityV2Resolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -36,8 +37,9 @@ pub struct CachingConfig {
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum BlocksResolverConfig {
-    Rpc,
-    #[serde(rename_all = "camelCase")]
+    Rpc {
+        block_production_interval_millis: u64,
+    },
     Subgraph {
         subgraph_url: String,
         latest_safe_block_offset: i32,

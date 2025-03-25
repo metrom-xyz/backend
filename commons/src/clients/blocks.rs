@@ -59,48 +59,21 @@ pub enum FetchBlockAtError {
 }
 
 pub struct RpcBlocksClient {
-    block_production_interval_seconds: u64,
+    block_production_interval_millis: u64,
     rate_limiter: DefaultDirectRateLimiter,
     client: Arc<MetromProvider>,
 }
 
 #[mockall::automock]
 impl RpcBlocksClient {
-    pub async fn new(rpc_provider: Arc<MetromProvider>, max_rps: u32) -> Result<Self, NewError> {
-        let rate_limiter =
-            RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap()));
-
-        rate_limiter.until_ready().await;
-
-        let latest_block = rpc_provider
-            .get_block(BlockId::safe(), BlockTransactionsKind::Hashes)
-            .await
-            .map_err(NewError::FetchLatestSafe)?
-            .ok_or(NewError::NoLatestSafe)?;
-
-        rate_limiter.until_ready().await;
-        let blocks = fetch_blocks_in_range(
-            rpc_provider.client(),
-            latest_block.header.number - BLOCKS_RANGE,
-            latest_block.header.number,
-        )
-        .await?;
-
-        let mut block_intervals_sum = 0.0;
-        let mut last_timestamp = 0;
-        for block in blocks.into_iter() {
-            if last_timestamp != 0 {
-                block_intervals_sum += (block.header.timestamp - last_timestamp) as f64;
-            }
-            last_timestamp = block.header.timestamp;
-        }
-
-        block_intervals_sum += (latest_block.header.timestamp - last_timestamp) as f64;
-
+    pub async fn new(
+        rpc_provider: Arc<MetromProvider>,
+        block_production_interval_millis: u64,
+        max_rps: u32,
+    ) -> Result<Self, NewError> {
         Ok(Self {
-            block_production_interval_seconds: (block_intervals_sum / (BLOCKS_RANGE + 1) as f64)
-                .floor() as u64,
-            rate_limiter,
+            block_production_interval_millis,
+            rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap())),
             client: rpc_provider,
         })
     }
@@ -137,8 +110,8 @@ impl RpcBlocksClient {
             return Ok(latest_safe_block);
         }
 
-        let delta_seconds = (latest_safe_block.timestamp - timestamp).num_seconds();
-        if delta_seconds < 0 {
+        let delta_millis = (latest_safe_block.timestamp - timestamp).num_milliseconds();
+        if delta_millis < 0 {
             return Err(FetchBlockAtError::InTheFuture(
                 timestamp,
                 latest_safe_block.timestamp,
@@ -146,7 +119,7 @@ impl RpcBlocksClient {
         }
 
         let predicted_block_number = latest_safe_block.number as u64
-            - (delta_seconds as u64 / self.block_production_interval_seconds);
+            - (delta_millis as u64 / self.block_production_interval_millis);
 
         self.rate_limiter.until_ready().await;
         let blocks = fetch_blocks_in_range(
@@ -159,9 +132,9 @@ impl RpcBlocksClient {
         let timestamp_unix = timestamp.and_utc().timestamp() as u64;
         for block in blocks.into_iter().rev() {
             if block.header.timestamp <= timestamp_unix {
-                return if timestamp_unix - block.header.timestamp
-                    >= self.block_production_interval_seconds
-                {
+                let millis_since_timestamp = (timestamp_unix - block.header.timestamp) * 1_000;
+
+                return if millis_since_timestamp >= self.block_production_interval_millis {
                     Err(FetchBlockAtError::NoBlock(timestamp))
                 } else {
                     Ok(LightBlock {
@@ -226,4 +199,51 @@ async fn fetch_blocks_in_range(
     }
 
     Ok(blocks)
+}
+
+#[cfg(test)]
+mod test {
+    use crate::clients::get_chain_http_provider;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_fetch_block_at() {
+        let client = RpcBlocksClient::new(
+            Arc::new(get_chain_http_provider(1, "https://eth.llamarpc.com".into()).unwrap()),
+            12_000,
+            3,
+        )
+        .await
+        .unwrap();
+
+        let block_timestamp = DateTime::from_timestamp(1742893307, 0).unwrap().naive_utc();
+
+        let block = client.fetch_block_at(block_timestamp).await.unwrap();
+
+        assert_eq!(block.number, 22122894);
+        assert_eq!(block.timestamp, block_timestamp);
+
+        // in the following test we check that even if the timestamp is after the block's timestamp
+        // by a few second (as long as it doesn't cross over the next block's timestamp), the block
+        // is found too
+        let later_timestamp = DateTime::from_timestamp(1742893311, 0).unwrap().naive_utc();
+
+        let block = client.fetch_block_at(later_timestamp).await.unwrap();
+
+        assert_eq!(block.number, 22122894);
+        assert_eq!(block.timestamp, block_timestamp);
+
+        // in the following test we check that a later timestamp that crosses over to the new block
+        // makes the algorithm pick that new block
+        let even_later_timestamp = DateTime::from_timestamp(1742893320, 0).unwrap().naive_utc();
+
+        let block = client.fetch_block_at(even_later_timestamp).await.unwrap();
+
+        assert_eq!(block.number, 22122895);
+        assert_eq!(
+            block.timestamp,
+            DateTime::from_timestamp(1742893319, 0).unwrap().naive_utc()
+        );
+    }
 }
