@@ -47,7 +47,6 @@ pub enum FetchBlockAtError {
 }
 
 pub struct RpcBlocksClient {
-    average_block_time_millis: u64,
     rate_limiter: DefaultDirectRateLimiter,
     client: Arc<MetromProvider>,
 }
@@ -58,21 +57,13 @@ impl RpcBlocksClient {
         rpc_provider: Arc<MetromProvider>,
         max_rps: u32,
     ) -> Result<Self, CalculateAverageBlockTimeError> {
-        let rate_limiter =
-            RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap()));
-        let (_, average_block_time_millis) =
-            calculate_average_block_time_millis(&rate_limiter, rpc_provider.clone()).await?;
-
         Ok(Self {
-            average_block_time_millis,
-            rate_limiter,
+            rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap())),
             client: rpc_provider,
         })
     }
 
-    pub async fn fetch_latest_safe_block(
-        &mut self,
-    ) -> Result<LightBlock, FetchLatestSafeBlockError> {
+    pub async fn fetch_latest_safe_block(&self) -> Result<LightBlock, FetchLatestSafeBlockError> {
         self.rate_limiter.until_ready().await;
         let raw_block = fetch_latest_safe_raw_block(self.client.clone()).await?;
 
@@ -87,12 +78,11 @@ impl RpcBlocksClient {
     }
 
     pub async fn fetch_block_at(
-        &mut self,
+        &self,
         timestamp: NaiveDateTime,
     ) -> Result<LightBlock, FetchBlockAtError> {
         let (latest_safe_raw_block, average_block_time_millis) =
             calculate_average_block_time_millis(&self.rate_limiter, self.client.clone()).await?;
-        self.average_block_time_millis = average_block_time_millis;
 
         let timestamp_unix = timestamp.and_utc().timestamp() as u64;
 
@@ -120,7 +110,7 @@ impl RpcBlocksClient {
         }
 
         let predicted_block_number = latest_safe_raw_block.header.number as u64
-            - (delta_millis / self.average_block_time_millis as f64).round() as u64;
+            - (delta_millis / average_block_time_millis as f64).round() as u64;
 
         self.rate_limiter.until_ready().await;
         let blocks = fetch_blocks_in_range(
@@ -133,7 +123,7 @@ impl RpcBlocksClient {
         for block in blocks.into_iter().rev() {
             if block.header.timestamp <= timestamp_unix {
                 let millis_since_timestamp = (timestamp_unix - block.header.timestamp) * 1_000;
-                return if millis_since_timestamp >= self.average_block_time_millis {
+                return if millis_since_timestamp >= average_block_time_millis {
                     Err(FetchBlockAtError::NoBlock(timestamp))
                 } else {
                     Ok(LightBlock {
@@ -280,7 +270,7 @@ mod test {
             .unwrap()
             .unwrap();
 
-        let mut client = RpcBlocksClient::new(rpc_provider, 3).await.unwrap();
+        let client = RpcBlocksClient::new(rpc_provider, 3).await.unwrap();
 
         let reference_block_timestamp =
             DateTime::from_timestamp(reference_block.header.timestamp as i64, 0)

@@ -41,7 +41,6 @@ impl BlocksResolver {
         cache_ttl: Duration,
         chain_id: i32,
         rpc_url: String,
-        block_production_interval_millis: u64,
         max_rps: u32,
     ) -> anyhow::Result<Self> {
         Ok(Self {
@@ -49,7 +48,6 @@ impl BlocksResolver {
             inner: Inner::Rpc(
                 RpcBlocksClient::new(
                     get_chain_http_provider(chain_id, rpc_url).map(Arc::new)?,
-                    block_production_interval_millis,
                     max_rps,
                 )
                 .await?,

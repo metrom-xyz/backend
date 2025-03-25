@@ -37,9 +37,7 @@ pub struct CachingConfig {
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "type")]
 pub enum BlocksResolverConfig {
-    Rpc {
-        block_production_interval_millis: u64,
-    },
+    Rpc,
     Subgraph {
         subgraph_url: String,
         latest_safe_block_offset: i32,
