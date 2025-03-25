@@ -4,7 +4,7 @@ use alloy::primitives::{Address, B256, U256};
 use chrono::NaiveDateTime;
 use tokio_postgres::types::Type;
 
-use super::{Db, ReadDbError};
+use super::Db;
 
 pub struct TokensRank {
     pub account: Address,
@@ -45,12 +45,11 @@ impl Db {
         chain_id: i32,
         campaign_id: B256,
         account: Option<Address>,
-    ) -> Result<Leaderboard, ReadDbError> {
+    ) -> anyhow::Result<Leaderboard> {
         let row = self
             .0
             .get()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_one(
                 "SELECT
                     c.updated_at,
@@ -63,15 +62,10 @@ impl Db {
                 WHERE c.chain_id = $1 AND c.id = $2",
                 &[&chain_id, &campaign_id],
             )
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
-        let updated_at: Option<NaiveDateTime> = row
-            .try_get("updated_at")
-            .map_err(ReadDbError::Deserialize)?;
-        let snapshotted_at: Option<NaiveDateTime> = row
-            .try_get("snapshotted_at")
-            .map_err(ReadDbError::Deserialize)?;
+        let updated_at: Option<NaiveDateTime> = row.try_get("updated_at")?;
+        let snapshotted_at: Option<NaiveDateTime> = row.try_get("snapshotted_at")?;
 
         if updated_at.is_none() && snapshotted_at.is_none() {
             return Ok(Leaderboard {
@@ -80,7 +74,7 @@ impl Db {
             });
         }
 
-        let points: Option<U256> = row.try_get("points").map_err(ReadDbError::Deserialize)?;
+        let points: Option<U256> = row.try_get("points")?;
 
         let leaderboard = if points.is_none() {
             // dealing with a tokens campaign
@@ -88,8 +82,7 @@ impl Db {
             let rows = self
                 .0
                 .get()
-                .await
-                .map_err(ReadDbError::Connect)?
+                .await?
                 .query_typed(
                     "WITH total_rewards AS (
                         SELECT
@@ -137,19 +130,15 @@ impl Db {
                         (&account.map(|account| account.0), Type::BYTEA),
                     ],
                 )
-                .await
-                .map_err(ReadDbError::Fetch)?;
+                .await?;
 
             let mut token_ranks: HashMap<Address, TokensRank> = HashMap::new();
             for row in rows.into_iter() {
-                let account = Address(row.try_get("account").map_err(ReadDbError::Deserialize)?);
-                let token_address = Address(
-                    row.try_get("token_address")
-                        .map_err(ReadDbError::Deserialize)?,
-                );
-                let amount: U256 = row.try_get("amount").map_err(ReadDbError::Deserialize)?;
-                let weight: f64 = row.try_get("weight").map_err(ReadDbError::Deserialize)?;
-                let position: i64 = row.try_get("rank").map_err(ReadDbError::Deserialize)?;
+                let account = Address(row.try_get("account")?);
+                let token_address = Address(row.try_get("token_address")?);
+                let amount: U256 = row.try_get("amount")?;
+                let weight: f64 = row.try_get("weight")?;
+                let position: i64 = row.try_get("rank")?;
 
                 *token_ranks
                     .entry(account)
@@ -174,8 +163,7 @@ impl Db {
             let rows = self
                 .0
                 .get()
-                .await
-                .map_err(ReadDbError::Connect)?
+                .await?
                 .query_typed(
                     "WITH total_points AS (
                         SELECT SUM(amount) AS total_amount
@@ -209,17 +197,16 @@ impl Db {
                         (&account.map(|account| account.0), Type::BYTEA),
                     ],
                 )
-                .await
-                .map_err(ReadDbError::Fetch)?;
+                .await?;
 
             // dealing with a points campaign
             let mut point_ranks = vec![];
             for row in rows.into_iter() {
                 point_ranks.push(PointsRank {
-                    account: Address(row.try_get("account").map_err(ReadDbError::Deserialize)?),
-                    weight: row.try_get("weight").map_err(ReadDbError::Deserialize)?,
-                    position: row.try_get("rank").map_err(ReadDbError::Deserialize)?,
-                    distributed: row.try_get("amount").map_err(ReadDbError::Deserialize)?,
+                    account: Address(row.try_get("account")?),
+                    weight: row.try_get("weight")?,
+                    position: row.try_get("rank")?,
+                    distributed: row.try_get("amount")?,
                 });
             }
             Leaderboard {

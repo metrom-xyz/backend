@@ -4,7 +4,6 @@ pub mod activities;
 pub mod amm_pools;
 pub mod campaigns;
 pub mod claims;
-pub mod error;
 pub mod fee_tokens;
 pub mod kpi_measurements;
 pub mod leaderboards;

@@ -5,15 +5,15 @@ use std::{
 
 use alloy::primitives::Address;
 use chrono::DateTime;
+use metrom_commons::{
+    api_error, subgraphs::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
+    unwrap_or_api_error,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{Rejection, Reply};
+use warp::{reject::Rejection, Reply};
 
-use crate::{
-    routes::v1::error::{ApiError, GetActivitiesError},
-    subgraph::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
-    types::{CallContext, Token, UtoipaAddress, UtoipaB256, UtoipaU256},
-};
+use crate::types::{CallContext, Token, UtoipaAddress, UtoipaB256, UtoipaU256};
 
 const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
 
@@ -93,57 +93,43 @@ pub async fn get_activities(
     user: Address,
     query: Query,
 ) -> Result<impl Reply, Rejection> {
-    let subgraph_client = call_context
-        .chain_context
-        .iter()
-        .find(|(chain_context_chain_id, _)| **chain_context_chain_id == chain_id)
-        .ok_or(warp::reject::custom(ApiError::GetActivities(
-            user,
-            chain_id,
-            GetActivitiesError::SubgraphClient,
-        )))?
-        .1
-        .metrom_subgraph_client
-        .clone();
-
     if query.to <= query.from {
-        return Err(warp::reject::custom(ApiError::GetActivities(
-            user,
-            chain_id,
-            GetActivitiesError::InvalidTimeRange(query.to, query.from),
-        )));
+        return Err(api_error!(
+            "Invalid range: to ({}) comes before or is the same as from ({})",
+            query.to,
+            query.from
+        ));
     }
 
     let range = query.to - query.from;
     if range > MAX_TIME_RANGE_SECONDS {
-        return Err(warp::reject::custom(ApiError::GetActivities(
-            user,
-            chain_id,
-            GetActivitiesError::TimeRangeTooLarge(range, MAX_TIME_RANGE_SECONDS),
-        )));
+        return Err(api_error!(
+            "The provided time range is {range} seconds, but {MAX_TIME_RANGE_SECONDS} is the maximum allowed"
+        ));
     }
 
+    let subgraph_client = call_context
+        .chain_context
+        .iter()
+        .find(|(chain_context_chain_id, _)| **chain_context_chain_id == chain_id)
+        .ok_or(api_error!(
+            "No Metrom subgraph client for chain with id {chain_id}"
+        ))?
+        .1
+        .metrom_subgraph_client
+        .clone();
+
     let from = DateTime::from_timestamp(query.from as i64, 0)
-        .ok_or(warp::reject::custom(ApiError::GetActivities(
-            user,
-            chain_id,
-            GetActivitiesError::ConvertTimestamp(query.from),
-        )))?
+        .ok_or(api_error!("Could not convert {} to timestamp", query.from))?
         .naive_utc();
     let to = DateTime::from_timestamp(query.to as i64, 0)
-        .ok_or(warp::reject::custom(ApiError::GetActivities(
-            user,
-            chain_id,
-            GetActivitiesError::ConvertTimestamp(query.to),
-        )))?
+        .ok_or(api_error!("Could not convert {} to timestamp", query.to))?
         .naive_utc();
 
-    let mut raw_activities = subgraph_client
-        .fetch_activities(user, from, to)
-        .await
-        .map_err(|err| {
-            ApiError::GetActivities(user, chain_id, GetActivitiesError::FetchActivities(err))
-        })?;
+    let mut raw_activities = unwrap_or_api_error!(
+        subgraph_client.fetch_activities(user, from, to).await,
+        "Could not fetch activities from the subgraph in chain with id {chain_id} for user {user}"
+    );
 
     if raw_activities.is_empty() {
         return Ok(warp::reply::json(&Response {
@@ -164,13 +150,13 @@ pub async fn get_activities(
         },
     );
 
-    let mut resolved_tokens_by_chain = call_context
-        .resolver
-        .resolve_unpriced_tokens(token_addresses_by_chain)
-        .await
-        .map_err(|err| {
-            ApiError::GetActivities(user, chain_id, GetActivitiesError::ResolveTokens(err))
-        })?;
+    let mut resolved_tokens_by_chain = unwrap_or_api_error!(
+        call_context
+            .resolver
+            .resolve_unpriced_tokens(token_addresses_by_chain)
+            .await,
+        "Could not resolve unpriced tokens in chain with id {chain_id}"
+    );
 
     if resolved_tokens_by_chain.is_empty() {
         return Ok(warp::reply::json(&Response {
@@ -179,14 +165,11 @@ pub async fn get_activities(
         }));
     }
 
-    let resolved_tokens_in_chain =
-        resolved_tokens_by_chain
-            .remove(&chain_id)
-            .ok_or(ApiError::GetActivities(
-                user,
-                chain_id,
-                GetActivitiesError::NoResolvedTokens,
-            ))?;
+    let resolved_tokens_in_chain = resolved_tokens_by_chain
+        .remove(&chain_id)
+        .ok_or(api_error!(
+            "Could not find any resolved token in chain with id {chain_id}"
+        ))?;
 
     // sort activities by timestamp + log index desc
     // (this info is encoded in the activities's id)
@@ -202,11 +185,11 @@ pub async fn get_activities(
             payload: match raw_activities.payload {
                 SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
                     if !resolved_tokens_in_chain.contains_key(&claim_reward.token_address) {
-                        return Err(warp::reject::custom(ApiError::GetActivities(
-                            user,
+                        return Err(api_error!(
+                            "Could not find resolved unpriced tokens in chain with id {} with address {}",
                             chain_id,
-                            GetActivitiesError::NoUnpricedToken(claim_reward.token_address),
-                        )));
+                            claim_reward.token_address
+                        ));
                     }
 
                     ActivitiesPayload::ClaimReward(ClaimReward {

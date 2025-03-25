@@ -4,17 +4,6 @@ pub mod claims;
 pub mod kpi_measurements;
 
 use metrom_commons::db::{self, DbConnectError};
-use thiserror::Error;
-
-#[derive(Error, Debug)]
-pub enum ReadDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not fetch entities from the database")]
-    Fetch(#[source] tokio_postgres::Error),
-    #[error("Could not deserialize the entities fetched from the database")]
-    Deserialize(#[source] tokio_postgres::Error),
-}
 
 pub struct Db(deadpool_postgres::Pool);
 

@@ -1,38 +1,23 @@
 use alloy::primitives::B256;
-use thiserror::Error;
+use anyhow::Context;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
 use crate::{
-    db::{Db, ReadDbError, WriteDbError},
+    db::Db,
     types::transactions::{Transaction, UpdatedTransaction},
 };
-
-#[derive(Error, Debug)]
-pub enum UpdateTransactionsError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not initiate database transaction")]
-    Transaction(#[source] tokio_postgres::Error),
-    #[error("Could not delete stale transactions from the database")]
-    DeleteTransactions(#[source] tokio_postgres::Error),
-    #[error("Could not store new transactions into the database")]
-    InsertTransactions(#[source] tokio_postgres::Error),
-    #[error("Could not commit the update transaction to the database")]
-    Commit(#[source] tokio_postgres::Error),
-}
 
 impl Db {
     pub async fn get_transactions_sorted_by_nonce_asc(
         &self,
         chain_id: i32,
-    ) -> Result<Vec<Transaction>, ReadDbError> {
+    ) -> anyhow::Result<Vec<Transaction>> {
         let rows = self
             .0
             .get()
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_typed(
                 "SELECT
                     hash,
@@ -45,67 +30,53 @@ impl Db {
                 &[(&chain_id, Type::INT4)],
             )
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
         let mut transactions = vec![];
         for row in rows.into_iter() {
             transactions.push(Transaction {
-                hash: row.try_get("hash").map_err(ReadDbError::Extract)?,
-                nonce: row.try_get("nonce").map_err(ReadDbError::Extract)?,
-                body: row.try_get("body").map_err(ReadDbError::Extract)?,
-                broadcasted_at: row
-                    .try_get("broadcasted_at")
-                    .map_err(ReadDbError::Extract)?,
+                hash: row.try_get("hash")?,
+                nonce: row.try_get("nonce")?,
+                body: row.try_get("body")?,
+                broadcasted_at: row.try_get("broadcasted_at")?,
             })
         }
 
         Ok(transactions)
     }
 
-    pub async fn get_max_transactions_nonce(
-        &self,
-        chain_id: i32,
-    ) -> Result<Option<i32>, ReadDbError> {
+    pub async fn get_max_transactions_nonce(&self, chain_id: i32) -> anyhow::Result<Option<i32>> {
         let rows = self
             .0
             .get()
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_typed(
                 "SELECT MAX(nonce) AS nonce FROM transactions WHERE chain_id = $1",
                 &[(&chain_id, Type::INT4)],
             )
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
         Ok(if let Some(row) = rows.first() {
-            row.try_get("nonce").map_err(ReadDbError::Extract)?
+            row.try_get("nonce")?
         } else {
             None
         })
     }
 
-    pub async fn insert_transaction(
-        &self,
-        chain_id: i32,
-        tx: Transaction,
-    ) -> Result<(), WriteDbError> {
+    pub async fn insert_transaction(&self, chain_id: i32, tx: Transaction) -> anyhow::Result<()> {
         self.0
             .get()
             .in_current_span()
-            .await
-            .map_err(WriteDbError::Connect)?
+            .await?
             .execute(
                 "INSERT INTO transactions(chain_id, hash, nonce, body, broadcasted_at)
                 VALUES ($1, $2, $3, $4, $5)",
                 &[&chain_id, &tx.hash, &tx.nonce, &tx.body, &tx.broadcasted_at],
             )
             .in_current_span()
-            .await
-            .map_err(WriteDbError::Write)?;
+            .await?;
 
         Ok(())
     }
@@ -115,18 +86,9 @@ impl Db {
         chain_id: i32,
         deletable_transaction_hashes: Vec<B256>,
         updated_transaction: Option<UpdatedTransaction>,
-    ) -> Result<(), UpdateTransactionsError> {
-        let mut client = self
-            .0
-            .get()
-            .in_current_span()
-            .await
-            .map_err(UpdateTransactionsError::Connect)?;
-        let transaction = client
-            .transaction()
-            .in_current_span()
-            .await
-            .map_err(UpdateTransactionsError::Transaction)?;
+    ) -> anyhow::Result<()> {
+        let mut client = self.0.get().in_current_span().await?;
+        let transaction = client.transaction().in_current_span().await?;
 
         transaction
             .execute(
@@ -137,7 +99,7 @@ impl Db {
                 ],
             )
             .in_current_span().await
-            .map_err(UpdateTransactionsError::DeleteTransactions)?;
+            .context("Could not delete confirmed transactions")?;
 
         if let Some(updated_transaction) = updated_transaction {
             transaction
@@ -155,14 +117,10 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(UpdateTransactionsError::DeleteTransactions)?;
+                .context("Could not update transactions")?;
         }
 
-        transaction
-            .commit()
-            .in_current_span()
-            .await
-            .map_err(UpdateTransactionsError::Commit)?;
+        transaction.commit().in_current_span().await?;
 
         Ok(())
     }

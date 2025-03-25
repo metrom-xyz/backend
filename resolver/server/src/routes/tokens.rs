@@ -5,13 +5,11 @@ use std::{
 
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
+use metrom_commons::unwrap_or_api_error;
 use serde::{Deserialize, Serialize};
 use warp::{Rejection, Reply};
 
-use crate::{
-    errors::{ApiError, PostResolveTokensError},
-    types::CallContext,
-};
+use crate::types::CallContext;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -36,24 +34,19 @@ pub async fn resolve(
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_id, addresses) in body.into_iter() {
         futures.push(
-            call_context
-                .get(&chain_id)
-                .ok_or(warp::reject::custom(ApiError::ResolveTokens(
-                    PostResolveTokensError::UnsupportedChain(chain_id),
-                )))?
-                .resolvers
-                .tokens
-                .resolve(addresses.into_iter().collect()),
+            unwrap_or_api_error!(
+                call_context.get(&chain_id),
+                "Unsupported chain with id {chain_id}"
+            )
+            .resolvers
+            .tokens
+            .resolve(addresses.into_iter().collect()),
         );
     }
 
     let mut tokens = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_id, resolved_tokens) = result.map_err(|err| {
-            warp::reject::custom(ApiError::ResolveTokens(PostResolveTokensError::Resolve(
-                err,
-            )))
-        })?;
+        let (chain_id, resolved_tokens) = unwrap_or_api_error!(result, "Could not resolve tokens");
         tokens.insert(chain_id, resolved_tokens);
     }
 
@@ -73,12 +66,11 @@ pub async fn resolve(
 
         let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
         for (chain_id, addresses) in addresses.into_iter() {
-            let chain_resolvers = &call_context
-                .get(&chain_id)
-                .ok_or(warp::reject::custom(ApiError::ResolveTokens(
-                    PostResolveTokensError::UnsupportedChain(chain_id),
-                )))?
-                .resolvers;
+            let chain_resolvers = &unwrap_or_api_error!(
+                call_context.get(&chain_id),
+                "Unsupported chain with id {chain_id}"
+            )
+            .resolvers;
 
             futures.push(chain_resolvers.prices.resolve(addresses));
         }
@@ -86,15 +78,13 @@ pub async fn resolve(
         let mut tokens_with_usd_price: HashMap<i32, HashMap<Address, TokenWithUsdPrice>> =
             HashMap::new();
         while let Some(result) = futures.next().await {
-            let (chain_id, resolved_prices) = result.map_err(|err| {
-                warp::reject::custom(ApiError::ResolveTokens(
-                    PostResolveTokensError::ResolvePrices(err),
-                ))
-            })?;
+            let (chain_id, resolved_prices) =
+                unwrap_or_api_error!(result, "Could not resolve prices");
 
-            let tokens_in_chain = tokens.remove(&chain_id).ok_or(ApiError::ResolveTokens(
-                PostResolveTokensError::MissingChainId(chain_id),
-            ))?;
+            let tokens_in_chain = unwrap_or_api_error!(
+                tokens.remove(&chain_id),
+                "Could not resolve tokens in chain with id {chain_id}"
+            );
 
             for (address, token) in tokens_in_chain.into_iter() {
                 let usd_price = resolved_prices.get(&address).copied();

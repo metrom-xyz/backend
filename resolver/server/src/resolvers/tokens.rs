@@ -1,14 +1,11 @@
 use core::str;
 use std::{
     collections::{HashMap, HashSet},
-    str::Utf8Error,
     sync::Arc,
 };
 
-use alloy::{
-    primitives::{ruint::FromUintError, Address},
-    sol_types::SolCall,
-};
+use alloy::{primitives::Address, sol_types::SolCall};
+use anyhow::Context;
 use metrom_commons::{
     clients::get_chain_http_provider,
     contracts::{
@@ -18,21 +15,8 @@ use metrom_commons::{
     },
 };
 use metrom_resolver_commons::Token;
-use thiserror::Error;
 
-use crate::db::{Db, ReadDbError, WriteDbError};
-
-#[derive(Error, Debug)]
-pub enum ResolveTokensError {
-    #[error("Could not fetch tokens from the database")]
-    ReadDb(#[source] ReadDbError),
-    #[error("An error occurred while multicalling")]
-    Multicall(#[source] alloy::contract::Error),
-    #[error("Could not get the address related to the responses chunk")]
-    NoAddress,
-    #[error("Could not store resolved tokens to the database")]
-    WriteDb(#[source] WriteDbError),
-}
+use crate::db::Db;
 
 pub struct TokensResolver {
     chain_id: i32,
@@ -60,7 +44,7 @@ impl TokensResolver {
     pub async fn resolve(
         &self,
         addresses: HashSet<Address>,
-    ) -> Result<(i32, HashMap<Address, Token>), ResolveTokensError> {
+    ) -> anyhow::Result<(i32, HashMap<Address, Token>)> {
         if addresses.is_empty() {
             return Ok((self.chain_id, HashMap::new()));
         }
@@ -69,7 +53,7 @@ impl TokensResolver {
             .db
             .read_tokens(self.chain_id, &addresses)
             .await
-            .map_err(ResolveTokensError::ReadDb)?;
+            .context("Could not read tokens from the database")?;
 
         let (unresolved_addresses, calls) =
             addresses
@@ -119,15 +103,13 @@ impl TokensResolver {
             .aggregate3(calls)
             .call()
             .await
-            .map_err(ResolveTokensError::Multicall)?
+            .context("An error occurred while multicalling")?
             .returnData;
 
         let mut unresolved_addresses = unresolved_addresses.into_iter();
         let mut to_cache = HashMap::new();
         for result in results.chunks(5) {
-            let address = unresolved_addresses
-                .next()
-                .ok_or(ResolveTokensError::NoAddress)?;
+            let address = unresolved_addresses.next().context("No address")?;
 
             let decimals_result = &result[0];
             let symbol_result = &result[1];
@@ -178,98 +160,68 @@ impl TokensResolver {
         self.db
             .write_tokens(self.chain_id, to_cache)
             .await
-            .map_err(ResolveTokensError::WriteDb)?;
+            .context("Could not store resolved tokens to the database")?;
 
         Ok((self.chain_id, resolved))
     }
 }
 
-#[derive(Error, Debug)]
-pub enum ResolveDecimalsError {
-    #[error("The multicall failed")]
-    Failure,
-    #[error("Could not decode return value")]
-    DecodeReturn(#[source] alloy::sol_types::Error),
-    #[error("Could not convert decimals from U256 to i32")]
-    Convert(#[source] FromUintError<i32>),
-}
-
-fn resolve_decimals(result: &Multicall3::Result) -> Result<i32, ResolveDecimalsError> {
+fn resolve_decimals(result: &Multicall3::Result) -> anyhow::Result<i32> {
     if !result.success {
-        return Err(ResolveDecimalsError::Failure);
+        anyhow::bail!("The multicall failed");
     }
 
     Erc20::decimalsCall::abi_decode_returns(&result.returnData, false)
-        .map_err(ResolveDecimalsError::DecodeReturn)?
+        .context("Could not decode return value")?
         ._0
         .try_into()
-        .map_err(ResolveDecimalsError::Convert)
-}
-
-#[derive(Error, Debug)]
-pub enum ResolveSymbolError {
-    #[error("The multicall failed")]
-    Failure,
-    #[error("Could not decode return value")]
-    DecodeReturn(#[source] alloy::sol_types::Error),
-    #[error("Could not convert symbol from bytes 32 to string")]
-    Convert(#[source] Utf8Error),
+        .context("Could not convert decimals from U256 to i32")
 }
 
 fn resolve_symbol(
     string_result: &Multicall3::Result,
     bytes32_result: &Multicall3::Result,
-) -> Result<String, ResolveSymbolError> {
+) -> anyhow::Result<String> {
     if string_result.success {
         Ok(
             Erc20::symbolCall::abi_decode_returns(&string_result.returnData, true)
-                .map_err(ResolveSymbolError::DecodeReturn)?
+                .context("Could not decode return value")?
                 ._0,
         )
     } else if bytes32_result.success {
         Ok(str::from_utf8(
             &Erc20Bytes32::symbolCall::abi_decode_returns(&bytes32_result.returnData, true)
-                .map_err(ResolveSymbolError::DecodeReturn)?
+                .context("Could not decode return value")?
                 ._0
                 .0,
         )
-        .map_err(ResolveSymbolError::Convert)?
+        .context("Could not convert symbol from bytes 32 to string")?
         .into())
     } else {
-        Err(ResolveSymbolError::Failure)
+        anyhow::bail!("The multicall failed")
     }
-}
-
-#[derive(Error, Debug)]
-pub enum ResolveNameError {
-    #[error("The multicall failed")]
-    Failure,
-    #[error("Could not decode return value")]
-    DecodeReturn(#[source] alloy::sol_types::Error),
-    #[error("Could not convert name from bytes 32 to string")]
-    Convert(#[source] Utf8Error),
 }
 
 fn resolve_name(
     string_result: &Multicall3::Result,
     bytes32_result: &Multicall3::Result,
-) -> Result<String, ResolveNameError> {
+) -> anyhow::Result<String> {
     if string_result.success {
         Ok(
             Erc20::nameCall::abi_decode_returns(&string_result.returnData, true)
-                .map_err(ResolveNameError::DecodeReturn)?
+                .context("Could not decode return value")?
                 ._0,
         )
     } else if bytes32_result.success {
         Ok(str::from_utf8(
             &Erc20Bytes32::nameCall::abi_decode_returns(&bytes32_result.returnData, true)
-                .map_err(ResolveNameError::DecodeReturn)?
+                .context("Could not decode return value")?
                 ._0
                 .0,
         )
-        .map_err(ResolveNameError::Convert)?
+        .context("Could not convert name from bytes 32 to string")?
         .into())
     } else {
-        Err(ResolveNameError::Failure)
+        anyhow::bail!("The multicall failed")
     }
 }

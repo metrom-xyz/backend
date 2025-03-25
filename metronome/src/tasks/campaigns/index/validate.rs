@@ -1,22 +1,23 @@
 use core::str;
-use std::{collections::HashSet, str::Utf8Error, sync::Arc};
+use std::{collections::HashSet, sync::Arc};
 
 use alloy::{
-    primitives::{Address, Bytes, B256},
+    primitives::{Address, B256},
     sol_types::SolType,
 };
-use metrom_commons::types::{campaign_kind::CampaignKind, specification::Specification};
-use metrom_resolver_client::{ResolveError, ResolverClient};
-use thiserror::Error;
+use anyhow::Context;
+use metrom_commons::{
+    subgraphs::metrom::IndexedSubgraphCampaign,
+    types::{amm_pool_id::AmmPoolId, campaign_kind::CampaignKind, specification::Specification},
+};
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
     db::indexing::{
         IndexedAmmPool, IndexedCampaign, IndexedLiquityV2Target, IndexedTarget, IndexingBundle,
     },
-    s3::FetchSpecificationError,
-    specification::{SpecificationExt, ValidateRawCampaignSpecificationError},
-    subgraph::IndexedSubgraphCampaign,
+    specification::SpecificationExt,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -47,7 +48,7 @@ macro_rules! unwrap_or_mark_as_invalid {
 
 pub async fn validate(
     chain_id: i32,
-    resolver: Arc<ResolverClient>,
+    resolver_client: Arc<ResolverClient>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
     indexed_campaign: IndexedSubgraphCampaign,
@@ -68,29 +69,31 @@ pub async fn validate(
                 "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
                 indexed_campaign.id
             );
-            let pool_address = decoded_data.pool_address;
+
+            // TODO: handle generic ids, not just addresses here
+            let pool_id = AmmPoolId::Address(decoded_data.pool_address);
 
             let resolved_pool = unwrap_or_mark_as_invalid!(
-                resolver.resolve_amm_pool_without_tvl(chain_id, pool_address).in_current_span().await,
+                resolver_client.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
                 indexed_campaign,
                 "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
                 indexed_campaign.id
             );
 
             IndexedTarget::AmmPoolLiquidity(IndexedAmmPool {
-                address: pool_address,
+                id: pool_id,
                 dex: resolved_pool.dex,
                 amm: resolved_pool.amm,
             })
         }
         CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).in_current_span().await,
+            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
             indexed_campaign,
             "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
         CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver, &indexed_campaign).in_current_span().await,
+            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
             indexed_campaign,
             "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
@@ -144,24 +147,11 @@ pub async fn validate(
     }
 }
 
-#[derive(Error, Debug)]
-pub enum ResolveSpecificationError {
-    #[error("Could not fetch specification from S3")]
-    Fetch(#[source] FetchSpecificationError),
-    #[error("The campaign's specification is invalid")]
-    Validate(#[source] ValidateRawCampaignSpecificationError),
-}
-
-async fn resolve_specification(
-    s3: Arc<S3Client>,
-    hash: B256,
-) -> Result<Specification, ResolveSpecificationError> {
+async fn resolve_specification(s3: Arc<S3Client>, hash: B256) -> anyhow::Result<Specification> {
     s3.fetch_specification(hash)
         .in_current_span()
-        .await
-        .map_err(ResolveSpecificationError::Fetch)?
+        .await?
         .validate()
-        .map_err(ResolveSpecificationError::Validate)
 }
 
 fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingBundle {
@@ -180,54 +170,34 @@ fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingB
     }
 }
 
-#[derive(Error, Debug)]
-pub enum ValidateLiquityV2CampaignTargetError {
-    #[error("Could not decode data for campaign with id {0}: {1}")]
-    DecodeData(B256, Bytes, #[source] alloy::sol_types::Error),
-    #[error("Could not decode brand for campaign with id {0}")]
-    DecodeBrand(B256, #[source] Utf8Error),
-    #[error("Zero address collateral provided for campaign with id {0}")]
-    ZeroAddressCollateral(B256),
-    #[error("Could not resolve collateral {0} for Liquity v2 brand {1}")]
-    ResolveCollateral(Address, String, #[source] ResolveError),
-}
-
 async fn validate_liquity_v2_campaign(
     chain_id: i32,
-    resolver: Arc<ResolverClient>,
+    resolver_client: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
-) -> Result<IndexedLiquityV2Target, ValidateLiquityV2CampaignTargetError> {
-    let data = LiquityV2Data::abi_decode_params(&indexed_campaign.data, true).map_err(|err| {
-        ValidateLiquityV2CampaignTargetError::DecodeData(
-            indexed_campaign.id,
-            indexed_campaign.data.clone(),
-            err,
-        )
-    })?;
+) -> anyhow::Result<IndexedLiquityV2Target> {
+    let data = LiquityV2Data::abi_decode_params(&indexed_campaign.data, true)
+        .context("Could not decode data")?;
 
-    let brand: String = str::from_utf8(&data.brand.0)
-        .map_err(|err| ValidateLiquityV2CampaignTargetError::DecodeBrand(indexed_campaign.id, err))?
-        .trim_end_matches('\0')
-        .into();
+    let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
 
     if data.collateral == Address::ZERO {
-        return Err(ValidateLiquityV2CampaignTargetError::ZeroAddressCollateral(
-            indexed_campaign.id,
-        ));
+        anyhow::bail!(
+            "Zero address collateral for campaign with id {}",
+            indexed_campaign.id
+        )
     }
 
     let mut collaterals = HashSet::new();
     collaterals.insert(data.collateral);
 
-    resolver
+    resolver_client
         .resolve_liquity_v2_collaterals_in_chain_for_brand(chain_id, brand.clone(), collaterals)
         .in_current_span()
         .await
-        .map_err(|err| {
-            ValidateLiquityV2CampaignTargetError::ResolveCollateral(
-                data.collateral,
-                brand.clone(),
-                err,
+        .with_context(|| {
+            format!(
+                "Could not resolve collateral for address {}",
+                data.collateral
             )
         })?;
 

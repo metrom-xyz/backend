@@ -1,0 +1,4 @@
+ALTER TABLE concentrated_amm_pool_liquidity_positions
+ALTER COLUMN lower_tick TYPE NUMERIC;
+ALTER TABLE concentrated_amm_pool_liquidity_positions
+ALTER COLUMN upper_tick TYPE NUMERIC;

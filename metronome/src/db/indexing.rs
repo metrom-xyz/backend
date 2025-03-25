@@ -1,15 +1,18 @@
-use std::fmt::Debug;
-
 use alloy::primitives::{Address, FixedBytes, B256, U256};
+use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{amm::Amm, campaign_kind::CampaignKind, specification::Specification};
-use thiserror::Error;
+use metrom_commons::{
+    subgraphs::metrom::IndexedSubgraphCampaignDistributables,
+    types::{
+        amm::Amm, amm_pool_id::AmmPoolId, campaign_kind::CampaignKind, specification::Specification,
+    },
+};
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
-use crate::{constants::CAMPAIGNS_CHECKPOINT_ID, subgraph::IndexedSubgraphCampaignDistributables};
+use crate::constants::CAMPAIGNS_CHECKPOINT_ID;
 
-use super::{Db, ReadDbError};
+use super::Db;
 
 pub struct IndexedCampaign {
     pub id: B256,
@@ -21,7 +24,7 @@ pub struct IndexedCampaign {
 }
 
 pub struct IndexedAmmPool {
-    pub address: Address,
+    pub id: AmmPoolId,
     pub dex: String,
     pub amm: Amm,
 }
@@ -82,7 +85,7 @@ struct InsertCampaignsParams {
 
 struct InsertAmmPoolsParams {
     pub campaign_ids: Vec<B256>,
-    pub addresses: Vec<FixedBytes<20>>,
+    pub ids: Vec<AmmPoolId>,
     pub dexes: Vec<String>,
     pub amms: Vec<Amm>,
 }
@@ -120,41 +123,13 @@ struct AdvanceIndexingParams {
     pub specifications: InsertSpecificationsParams,
 }
 
-#[derive(Error, Debug)]
-pub enum AdvanceIndexingError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not initiate database transaction")]
-    Transaction(#[source] tokio_postgres::Error),
-    #[error("Could not fetch data from the database")]
-    Fetch(#[source] tokio_postgres::Error),
-    #[error("Could not store indexed campaigns into the database")]
-    InsertCampaigns(#[source] tokio_postgres::Error),
-    #[error("Could not store indexed campaigns AMM pools into the database")]
-    InsertAmmPools(#[source] tokio_postgres::Error),
-    #[error("Could not store indexed campaigns Liquity V2 targets into the database")]
-    InsertLiquityV2Targets(#[source] tokio_postgres::Error),
-    #[error("Could not store indexed campaign rewards into the database")]
-    InsertRewards(#[source] tokio_postgres::Error),
-    #[error("Could not store indexed campaign specifications into the database")]
-    InsertSpecifications(#[source] tokio_postgres::Error),
-    #[error("Could not update the database checkpoint")]
-    UpdateCheckpoint(#[source] tokio_postgres::Error),
-    #[error("Could not commit the update transaction to the database")]
-    Commit(#[source] tokio_postgres::Error),
-}
-
 impl Db {
-    pub async fn get_checkpoint_block_number(
-        &self,
-        chain_id: i32,
-    ) -> Result<Option<i64>, ReadDbError> {
+    pub async fn get_checkpoint_block_number(&self, chain_id: i32) -> anyhow::Result<Option<i64>> {
         let rows = self
             .0
             .get()
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_typed(
                 "SELECT block_number FROM checkpoints WHERE chain_id = $1 AND id = $2",
                 &[
@@ -163,12 +138,10 @@ impl Db {
                 ],
             )
             .in_current_span()
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
         Ok(if let Some(row) = rows.first() {
-            let block_number: i64 = row.try_get("block_number").map_err(ReadDbError::Extract)?;
-            Some(block_number)
+            Some(row.try_get("block_number")?)
         } else {
             None
         })
@@ -179,7 +152,7 @@ impl Db {
         chain_id: i32,
         checkpoint_block: i64,
         indexing_bundles: Vec<IndexingBundle>,
-    ) -> Result<(usize, usize), AdvanceIndexingError> {
+    ) -> anyhow::Result<(usize, usize)> {
         let params = indexing_bundles.into_iter().fold(
             AdvanceIndexingParams {
                 valid_campaigns: 0,
@@ -194,7 +167,7 @@ impl Db {
                 },
                 amm_pools: InsertAmmPoolsParams {
                     campaign_ids: vec![],
-                    addresses: vec![],
+                    ids: vec![],
                     dexes: vec![],
                     amms: vec![],
                 },
@@ -235,7 +208,7 @@ impl Db {
                     match target {
                         IndexedTarget::AmmPoolLiquidity(pool) => {
                             acc.amm_pools.campaign_ids.push(bundle.campaign.id);
-                            acc.amm_pools.addresses.push(pool.address.0);
+                            acc.amm_pools.ids.push(pool.id);
                             acc.amm_pools.dexes.push(pool.dex);
                             acc.amm_pools.amms.push(pool.amm);
                         }
@@ -273,17 +246,8 @@ impl Db {
             },
         );
 
-        let mut client = self
-            .0
-            .get()
-            .in_current_span()
-            .await
-            .map_err(AdvanceIndexingError::Connect)?;
-        let transaction = client
-            .transaction()
-            .in_current_span()
-            .await
-            .map_err(AdvanceIndexingError::Transaction)?;
+        let mut client = self.0.get().in_current_span().await?;
+        let transaction = client.transaction().in_current_span().await?;
 
         if !params.campaigns.ids.is_empty() {
             transaction
@@ -332,7 +296,7 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(AdvanceIndexingError::InsertCampaigns)?;
+                .context("Could not insert new campaigns")?;
 
             if !params.amm_pools.campaign_ids.is_empty() {
                 transaction
@@ -340,14 +304,14 @@ impl Db {
                         "INSERT INTO amm_pools(
                             chain_id,
                             campaign_id,
-                            address,
+                            id,
                             dex,
                             amm
                         )
                         SELECT 
                             $1,
                             campaign_id,
-                            address,
+                            id,
                             dex,
                             amm
                         FROM UNNEST(
@@ -357,21 +321,21 @@ impl Db {
                             $5::VARCHAR[]
                         ) AS t(
                             campaign_id,
-                            address,
+                            id,
                             dex,
                             amm
                         )",
                         &[
                             &chain_id,
                             &params.amm_pools.campaign_ids,
-                            &params.amm_pools.addresses,
+                            &params.amm_pools.ids,
                             &params.amm_pools.dexes,
                             &params.amm_pools.amms,
                         ],
                     )
                     .in_current_span()
                     .await
-                    .map_err(AdvanceIndexingError::InsertAmmPools)?;
+                    .context("Could not insert new AMM pools")?;
             }
 
             if !params.liquity_v2_targets.campaign_ids.is_empty() {
@@ -389,7 +353,7 @@ impl Db {
                         ],
                     )
                     .in_current_span().await
-                    .map_err(AdvanceIndexingError::InsertLiquityV2Targets)?;
+                    .context("Could not insert new Liquity v2 targets")?;
             }
 
             transaction
@@ -423,7 +387,7 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(AdvanceIndexingError::InsertRewards)?;
+                .context("Could not insert new rewards")?;
 
             transaction
                 .execute(
@@ -438,7 +402,7 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(AdvanceIndexingError::InsertRewards)?;
+                .context("Could not insert new points")?;
 
             transaction
                 .execute(
@@ -466,7 +430,7 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .map_err(AdvanceIndexingError::InsertSpecifications)?;
+                .context("Could not insert new specifications")?;
         }
 
         transaction
@@ -480,13 +444,9 @@ impl Db {
             )
             .in_current_span()
             .await
-            .map_err(AdvanceIndexingError::UpdateCheckpoint)?;
+            .context("Could not update checkpoint")?;
 
-        transaction
-            .commit()
-            .in_current_span()
-            .await
-            .map_err(AdvanceIndexingError::Commit)?;
+        transaction.commit().in_current_span().await?;
 
         Ok((params.valid_campaigns, params.invalid_campaigns))
     }

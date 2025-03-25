@@ -1,26 +1,26 @@
 use std::collections::{HashMap, HashSet};
 
 use alloy::primitives::{Address, FixedBytes};
-use metrom_commons::types::amm::Amm;
+use metrom_commons::types::{amm::Amm, amm_pool_id::AmmPoolId};
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use tokio_postgres::types::Type;
 
-use super::{Db, ReadDbError, WriteDbError};
+use super::Db;
 
 impl Db {
     pub async fn read_amm_pools(
         &self,
         chain_id: i32,
-        addresses: &HashSet<Address>,
-    ) -> Result<HashMap<Address, AmmPool>, ReadDbError> {
+        ids: &HashSet<AmmPoolId>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
+        let ids: Vec<&AmmPoolId> = ids.iter().collect();
         let rows = self
             .0
             .get()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_typed(
                 "SELECT
-                    p.address,
+                    p.id,
                     p.dex,
                     p.amm,
                     p.fee,
@@ -31,54 +31,35 @@ impl Db {
                 FROM amm_pools p 
                     JOIN amm_pool_tokens pt ON
                         p.chain_id = pt.chain_id
-                        AND p.address = pt.pool_address
+                        AND p.id = pt.pool_id
                     JOIN tokens t ON
                         pt.chain_id = t.chain_id
                         AND pt.token_address = t.address
                 WHERE p.chain_id = $1
-                    AND p.address IN (SELECT UNNEST($2::BYTEA[]))",
-                &[
-                    (&chain_id, Type::INT4),
-                    (
-                        &addresses
-                            .iter()
-                            .map(|address| address.0)
-                            .collect::<Vec<FixedBytes<20>>>(),
-                        Type::BYTEA_ARRAY,
-                    ),
-                ],
+                    AND p.id IN (SELECT UNNEST($2::BYTEA[]))",
+                &[(&chain_id, Type::INT4), (&ids, Type::BYTEA_ARRAY)],
             )
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
         let mut pools = HashMap::new();
         for row in rows.into_iter() {
-            let address = Address(row.try_get("address").map_err(ReadDbError::Deserialize)?);
+            let id = row.try_get("id")?;
 
             pools
-                .entry(address)
+                .entry(id)
                 .or_insert(AmmPool {
-                    dex: row.try_get("dex").map_err(ReadDbError::Deserialize)?,
-                    amm: row.try_get("amm").map_err(ReadDbError::Deserialize)?,
+                    dex: row.try_get("dex")?,
+                    amm: row.try_get("amm")?,
                     tokens: vec![],
-                    fee: row.try_get("fee").map_err(ReadDbError::Deserialize)?,
+                    fee: row.try_get("fee")?,
                     usd_tvl: None, // this will have to be filled from other venues
                 })
                 .tokens
                 .push(TokenWithAddress {
-                    address: Address(
-                        row.try_get("token_address")
-                            .map_err(ReadDbError::Deserialize)?,
-                    ),
-                    decimals: row
-                        .try_get("token_decimals")
-                        .map_err(ReadDbError::Deserialize)?,
-                    symbol: row
-                        .try_get("token_symbol")
-                        .map_err(ReadDbError::Deserialize)?,
-                    name: row
-                        .try_get("token_name")
-                        .map_err(ReadDbError::Deserialize)?,
+                    address: Address(row.try_get("token_address")?),
+                    decimals: row.try_get("token_decimals")?,
+                    symbol: row.try_get("token_symbol")?,
+                    name: row.try_get("token_name")?,
                 });
         }
 
@@ -88,11 +69,11 @@ impl Db {
     pub async fn write_amm_pools(
         &self,
         chain_id: i32,
-        pools: HashMap<Address, AmmPool>,
-    ) -> Result<(u64, u64), WriteDbError> {
+        pools: HashMap<AmmPoolId, AmmPool>,
+    ) -> anyhow::Result<(u64, u64)> {
         #[derive(Default)]
         struct InsertPoolsParams {
-            addresses: Vec<FixedBytes<20>>,
+            ids: Vec<AmmPoolId>,
             dexes: Vec<String>,
             amms: Vec<Amm>,
             fees: Vec<Option<f64>>,
@@ -100,7 +81,7 @@ impl Db {
 
         #[derive(Default)]
         struct InsertPoolTokensParams {
-            pool_addresses: Vec<FixedBytes<20>>,
+            pool_ids: Vec<AmmPoolId>,
             token_addresses: Vec<FixedBytes<20>>,
         }
 
@@ -119,50 +100,45 @@ impl Db {
             tokens: InsertTokensParams,
         }
 
-        let insert_params =
-            pools
-                .iter()
-                .fold(InsertParams::default(), |mut acc, (address, pool)| {
-                    acc.pools.addresses.push(address.0);
-                    acc.pools.dexes.push(pool.dex.clone());
-                    acc.pools.amms.push(pool.amm);
-                    acc.pools.fees.push(pool.fee);
+        let insert_params = pools
+            .iter()
+            .fold(InsertParams::default(), |mut acc, (id, pool)| {
+                acc.pools.ids.push(*id);
+                acc.pools.dexes.push(pool.dex.clone());
+                acc.pools.amms.push(pool.amm);
+                acc.pools.fees.push(pool.fee);
 
-                    for token in pool.tokens.iter() {
-                        acc.pool_tokens.pool_addresses.push(address.0);
-                        acc.pool_tokens.token_addresses.push(token.address.0);
+                for token in pool.tokens.iter() {
+                    acc.pool_tokens.pool_ids.push(*id);
+                    acc.pool_tokens.token_addresses.push(token.address.0);
 
-                        acc.tokens.addresses.push(token.address.0);
-                        acc.tokens.name.push(token.name.clone());
-                        acc.tokens.symbols.push(token.symbol.clone());
-                        acc.tokens.decimals.push(token.decimals);
-                    }
-                    acc
-                });
+                    acc.tokens.addresses.push(token.address.0);
+                    acc.tokens.name.push(token.name.clone());
+                    acc.tokens.symbols.push(token.symbol.clone());
+                    acc.tokens.decimals.push(token.decimals);
+                }
+                acc
+            });
 
-        let mut client = self.0.get().await.map_err(WriteDbError::Connect)?;
-        let transaction = client
-            .transaction()
-            .await
-            .map_err(WriteDbError::Transaction)?;
+        let mut client = self.0.get().await?;
+        let transaction = client.transaction().await?;
 
         let inserted_pools = transaction
             .execute(
-                "INSERT INTO amm_pools(chain_id, address, dex, amm, fee)
-                SELECT $1, address, dex, amm, fee
+                "INSERT INTO amm_pools(chain_id, id, dex, amm, fee)
+                SELECT $1, id, dex, amm, fee
                 FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::DOUBLE PRECISION[])
-                AS t(address, dex, amm, fee)
+                AS t(id, dex, amm, fee)
                 ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
-                    &insert_params.pools.addresses,
+                    &insert_params.pools.ids,
                     &insert_params.pools.dexes,
                     &insert_params.pools.amms,
                     &insert_params.pools.fees,
                 ],
             )
-            .await
-            .map_err(WriteDbError::Write)?;
+            .await?;
 
         let inserted_tokens = transaction
             .execute(
@@ -179,26 +155,24 @@ impl Db {
                     &insert_params.tokens.decimals,
                 ],
             )
-            .await
-            .map_err(WriteDbError::Write)?;
+            .await?;
 
         transaction
             .execute(
-                "INSERT INTO amm_pool_tokens(chain_id, pool_address, token_address)
-                SELECT $1, pool_address, token_address
+                "INSERT INTO amm_pool_tokens(chain_id, pool_id, token_address)
+                SELECT $1, pool_id, token_address
                 FROM UNNEST($2::BYTEA[], $3::BYTEA[])
-                AS t(pool_address, token_address)
+                AS t(pool_id, token_address)
                 ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
-                    &insert_params.pool_tokens.pool_addresses,
+                    &insert_params.pool_tokens.pool_ids,
                     &insert_params.pool_tokens.token_addresses,
                 ],
             )
-            .await
-            .map_err(WriteDbError::Write)?;
+            .await?;
 
-        transaction.commit().await.map_err(WriteDbError::Write)?;
+        transaction.commit().await?;
 
         Ok((inserted_pools, inserted_tokens))
     }

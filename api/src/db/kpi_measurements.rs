@@ -2,7 +2,7 @@ use alloy::primitives::B256;
 use chrono::NaiveDateTime;
 use tokio_postgres::types::Type;
 
-use super::{Db, ReadDbError};
+use super::Db;
 
 pub struct KpiMeasurement {
     pub from: NaiveDateTime,
@@ -17,12 +17,11 @@ impl Db {
         campaign_id: B256,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Vec<KpiMeasurement>, ReadDbError> {
+    ) -> anyhow::Result<Vec<KpiMeasurement>> {
         let rows = self
             .0
             .get()
-            .await
-            .map_err(ReadDbError::Connect)?
+            .await?
             .query_typed(
                 "SELECT
                     date_trunc('hour', \"from\") AS interval_start,
@@ -39,21 +38,14 @@ impl Db {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .await
-            .map_err(ReadDbError::Fetch)?;
+            .await?;
 
         let mut measurements = vec![];
         for row in rows.into_iter() {
             measurements.push(KpiMeasurement {
-                from: row
-                    .try_get("interval_start")
-                    .map_err(ReadDbError::Deserialize)?,
-                to: row
-                    .try_get("interval_end")
-                    .map_err(ReadDbError::Deserialize)?,
-                percentage: row
-                    .try_get("percentage")
-                    .map_err(ReadDbError::Deserialize)?,
+                from: row.try_get("interval_start")?,
+                to: row.try_get("interval_end")?,
+                percentage: row.try_get("percentage")?,
             });
         }
 

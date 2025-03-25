@@ -1,34 +1,19 @@
 use std::sync::Arc;
 
-use alloy::primitives::{Address, B256};
+use alloy::primitives::Address;
+use anyhow::Context;
 use metrom_commons::{
     contracts::Metrom::DistributeRewardsBundle,
-    types::merkle_tree::{
-        reward_assignments_to_leaves, Leaf, MerkleTree, NewRawMerkleTreeError, RewardAssignment,
-    },
+    types::merkle_tree::{reward_assignments_to_leaves, Leaf, MerkleTree, RewardAssignment},
 };
 use serde::Serialize;
-use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing::Instrument;
 
-use crate::{
-    data_manager::PersistLeavesError,
-    db::{campaigns::snapshot::UpdateSnapshotError, ReadDbError},
-    tx_manager::{SendTransactionsError, TransactionsManager},
-    types::campaigns::SnapshottableCampaign,
-};
+use crate::{tx_manager::TransactionsManager, types::campaigns::SnapshottableCampaign};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, db::Db};
-
-#[derive(Error, Debug)]
-pub enum SnapshotError {
-    #[error("Could not get snapshottable campaigns from the database")]
-    GetSnapshottableCampaigns(#[source] ReadDbError),
-    #[error("Could not update on-chain state")]
-    OnChain(#[source] SendTransactionsError),
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +30,7 @@ pub struct SnapshotCampaignsParams {
     pub tx_manager: Arc<TransactionsManager>,
 }
 
-pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<(), SnapshotError> {
+pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow::Result<()> {
     tracing::info!("Running snapshotter");
 
     let snapshottable_campaigns = params
@@ -53,7 +38,7 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<
         .get_snapshottable_campaigns(params.chain_id)
         .in_current_span()
         .await
-        .map_err(SnapshotError::GetSnapshottableCampaigns)?;
+        .context("Could not get snapshottable campaigns from the database")?;
 
     if !snapshottable_campaigns.is_empty() {
         tracing::info!(
@@ -107,7 +92,7 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<
             .update_campaigns(on_chain_updates)
             .in_current_span()
             .await
-            .map_err(SnapshotError::OnChain)?;
+            .context("Could not update snapshotted campaigns on-chain")?;
     } else {
         tracing::info!("No campaigns are in an on-chain updatable state, returning early");
     }
@@ -115,42 +100,36 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> Result<
     Ok(())
 }
 
-#[derive(Error, Debug)]
-pub enum SnapshotCampaignError {
-    #[error("Trying to snapshot campaign with id {0}, but it has never been updated")]
-    NoUpdateTime(B256),
-    #[error("Could not get reward assignments from the database")]
-    GetRewardAssignments(#[source] ReadDbError),
-    #[error("Could not build a Merkle tree from a reward assignments array")]
-    BuildMerkleTree(#[source] NewRawMerkleTreeError),
-    #[error("Could not persist leaves data through the data manager API")]
-    PersistLeaves(#[source] PersistLeavesError),
-    #[error("Could not update snapshot on the database")]
-    UpdateDb(#[source] UpdateSnapshotError),
-}
-
 async fn snapshot_campaign(
     chain_id: i32,
     db: Arc<Db>,
     data_manager_client: Arc<DataManagerClient>,
     campaign: SnapshottableCampaign,
-) -> Result<Option<DistributeRewardsBundle>, SnapshotCampaignError> {
+) -> anyhow::Result<Option<DistributeRewardsBundle>> {
+    let campaign_id = campaign.id;
+
     let (snapshot_time, reward_assignments) = if campaign.valid {
         let snapshot_time = campaign
             .updated_at
-            .ok_or(SnapshotCampaignError::NoUpdateTime(campaign.id))?;
+            .with_context(|| format!("No updated at for campaign with id {}", campaign.id))?;
 
         let reward_assignments = db
             .get_campaign_reward_assignments(chain_id, campaign.id)
             .in_current_span()
             .await
-            .map_err(SnapshotCampaignError::GetRewardAssignments)?;
+            .with_context(|| {
+                format!("Could not get reward assignments for campaign with id {campaign_id}")
+            })?;
 
         if reward_assignments.is_empty() {
             db.update_snapshot(chain_id, snapshot_time, campaign, vec![], None)
                 .in_current_span()
                 .await
-                .map_err(SnapshotCampaignError::UpdateDb)?;
+                .with_context(|| {
+                    format!(
+                        "Could not update snapshotted campaign with id {campaign_id} in the database"
+                    )
+                })?;
             return Ok(None);
         }
 
@@ -172,8 +151,12 @@ async fn snapshot_campaign(
         )
     };
 
-    let merkle_tree = MerkleTree::from_reward_assignments(&reward_assignments)
-        .map_err(SnapshotCampaignError::BuildMerkleTree)?;
+    let merkle_tree =
+        MerkleTree::from_reward_assignments(&reward_assignments).with_context(|| {
+            format!(
+                "Could not build Merkle tree from reward assignments for campaign with id {campaign_id}"
+            )
+        })?;
 
     let snapshot = Snapshot {
         timestamp: snapshot_time.and_utc().timestamp(),
@@ -184,7 +167,9 @@ async fn snapshot_campaign(
         .persist_snapshot(snapshot)
         .in_current_span()
         .await
-        .map_err(SnapshotCampaignError::PersistLeaves)?;
+        .with_context(|| {
+            format!("Could not persist snapshot on S3 for campaign with id {campaign_id}")
+        })?;
 
     let on_chain_update = DistributeRewardsBundle {
         campaignId: campaign.id,
@@ -201,7 +186,9 @@ async fn snapshot_campaign(
     )
     .in_current_span()
     .await
-    .map_err(SnapshotCampaignError::UpdateDb)?;
+    .with_context(|| {
+        format!("Could not update snapshotted campaign with id {campaign_id} in the database")
+    })?;
 
     Ok(Some(on_chain_update))
 }

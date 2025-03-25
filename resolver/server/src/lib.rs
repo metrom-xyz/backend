@@ -1,36 +1,37 @@
 mod db;
 mod defillama;
-mod errors;
 mod resolvers;
 mod routes;
-mod subgraph;
 mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
-use errors::ApiError;
 use metrom_commons::{
-    tracing::warp::{handle_rejection, trace_route_success},
+    subgraphs::{
+        amms::{
+            algebra_integral::AlgebraIntegralPricingSubgraphClient,
+            uniswap_v3::UniswapV3PricingSubgraphClient, PricingAmmSubgraphClient,
+        },
+        liquity_v2::LiquityV2SubgraphClient,
+    },
     types::amm::Amm,
+    warp::{handle_rejection, trace_route_success},
 };
-use resolvers::liquity_v2::LiquityV2Resolver;
+use resolvers::{blocks::BlocksResolver, liquity_v2::LiquityV2Resolver};
 use warp::Filter;
 
 use crate::{
     db::Db,
     resolvers::{amms::AmmResolver, prices::PricesResolver, tokens::TokensResolver},
-    subgraph::{
-        amms::{
-            concentrated::ConcentratedAmmSubgraphClient, stableswap::StableSwapAmmSubgraphClient,
-            AmmSubgraphClient,
-        },
-        liquity_v2::LiquityV2SubgraphClient,
-    },
-    types::{ChainCallContext, Config, Resolvers},
+    types::{BlocksResolverConfig, ChainCallContext, Config, Resolvers},
 };
 
 const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
+const RPC_MAX_RPS: u32 = 3;
+const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
+const SUBGRAPH_MAX_RPS: u32 = 3;
+const SUBGRAPH_PAGE_SIZE: usize = 1000;
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
@@ -45,6 +46,8 @@ pub async fn start() {
     let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_duration_seconds);
     let liquity_v2_collaterals_cache_ttl =
         Duration::from_secs(config.caching.liquity_v2_collaterals_cache_duration_seconds);
+    let blocks_at_timestamp_cache_ttl =
+        Duration::from_secs(config.caching.blocks_at_timestamp_cache_duration_seconds);
 
     let defillama_client = Arc::new(
         DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
@@ -56,39 +59,42 @@ pub async fn start() {
         let mut amm_subgraph_clients = vec![];
         for (dex, amm_configs) in chain_config.dexes.into_iter() {
             for amm_config in amm_configs.into_iter() {
-                let client: Box<dyn AmmSubgraphClient> = match amm_config.amm {
-                    Amm::StableSwap => Box::new(
-                        StableSwapAmmSubgraphClient::new(
+                let client: Box<dyn PricingAmmSubgraphClient> = match amm_config.amm {
+                    Amm::UniswapV3 => Box::new(
+                        UniswapV3PricingSubgraphClient::new(
                             dex.clone(),
-                            amm_config.amm,
-                            amm_config.fee_unit,
                             amm_config.supports_get_all_pools_with_tvl,
-                            amm_config.subgraph_url
+                            amm_config.pool_id_algorithm,
+                            amm_config.fee_unit,
+                            amm_config.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE
                         )
                         .unwrap_or_else(|err| {
                             panic!(
-                                "Could not get StableSwap AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
-                                dex, amm_config.amm, chain_id, err
+                                "Could not get Uniswap v3 pricing subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                             )
                         })
                     ),
-                    Amm::ConcentratedLiquidityV3 => Box::new(
-                        ConcentratedAmmSubgraphClient::new(
+                    Amm::AlgebraIntegral => Box::new(
+                        AlgebraIntegralPricingSubgraphClient::new(
                             dex.clone(),
-                            amm_config.amm,
-                            amm_config.fee_unit,
                             amm_config.supports_get_all_pools_with_tvl,
-                            amm_config.pool_address_algorithm,
-                            amm_config.subgraph_url
+                            amm_config.pool_id_algorithm,
+                            amm_config.fee_unit,
+                            amm_config.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE
                         )
                         .unwrap_or_else(|err| {
                             panic!(
-                                "Could not get concentrated AMM subgraph client for dex {} with AMM {} on chain with id {}: {:?}",
-                                dex, amm_config.amm, chain_id, err
+                                "Could not get Algebra Integral subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                             )
                         }),
                     ),
-                    Amm::Croc | Amm::Curve => panic!("Croc and Curve are not yet supported, add support")
+                    amm => panic!("AMM {amm} is not yet supported, add support")
                 };
                 amm_subgraph_clients.push(client);
             }
@@ -98,11 +104,10 @@ pub async fn start() {
         let mut liquity_v2_subgraph_clients = vec![];
         for (brand, subgraph_url) in chain_config.liquity_v2s.into_iter() {
             liquity_v2_subgraph_clients.push(
-                    LiquityV2SubgraphClient::new(brand.clone(), subgraph_url)
+                    LiquityV2SubgraphClient::new(brand.clone(), subgraph_url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE)
                     .unwrap_or_else(|err| {
                         panic!(
-                            "Could not get Liquity v2 subgraph client for brand {} on chain with id {}: {:?}",
-                            brand , chain_id, err
+                            "Could not get Liquity v2 subgraph client for brand {brand} on chain with id {chain_id}: {err:?}",
                         )
                     }),
                 );
@@ -112,7 +117,7 @@ pub async fn start() {
         let token_resolver = TokensResolver::new(
             chain_id,
             db.clone(),
-            chain_config.rpc_url,
+            chain_config.rpc_url.clone(),
             chain_config.multicall3_address,
         )
         .unwrap_or_else(|err| {
@@ -145,6 +150,28 @@ pub async fn start() {
             liquity_v2_subgraph_clients,
         );
 
+        let blocks_resolver = match chain_config.blocks_resolver {
+            BlocksResolverConfig::Rpc => BlocksResolver::new_rpc_based(
+                blocks_at_timestamp_cache_ttl,
+                chain_id,
+                chain_config.rpc_url,
+                RPC_MAX_RPS,
+            )
+            .await
+            .expect("Could not instantiate RPC-based blocks resolver"),
+            BlocksResolverConfig::Subgraph {
+                subgraph_url,
+                latest_safe_block_offset,
+            } => BlocksResolver::new_subgraph_based(
+                blocks_at_timestamp_cache_ttl,
+                subgraph_url,
+                latest_safe_block_offset,
+                SUBGRAPH_TIMEOUT,
+                SUBGRAPH_MAX_RPS,
+            )
+            .expect("Could not instantiate subgraph-based blocks resolver"),
+        };
+
         call_context.insert(
             chain_id,
             ChainCallContext {
@@ -153,6 +180,7 @@ pub async fn start() {
                     prices: prices_resolver,
                     amms: amm_resolver,
                     liquity_v2s: liquity_v2_resolver,
+                    blocks: blocks_resolver,
                 },
             },
         );
@@ -214,7 +242,7 @@ pub async fn start() {
             "/v1/resolvers/amms/pools-with-usd-tvls/{chainId}/{dex}",
         ));
 
-    let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.and(warp::path("liquity-v2"));
+    let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("liquity-v2"));
 
     let liquity_v2_collaterals_resolver = v1_liquity_v2_resolvers_filter
         .clone()
@@ -225,6 +253,24 @@ pub async fn start() {
         .and_then(routes::liquity_v2::collaterals::resolve)
         .with(trace_route_success("/v1/resolvers/liquity-v2/collaterals"));
 
+    let latest_safe_blocks_resolver = v1_resolvers_filter
+        .clone()
+        .and(warp::get())
+        .and(warp::path!("blocks" / i32 / "latest-safe"))
+        .and_then(routes::blocks::resolve_latest_safe)
+        .with(trace_route_success(
+            "/v1/resolvers/blocks/{chainId}/latest-safe",
+        ));
+
+    let blocks_at_timestamp_resolver = v1_resolvers_filter
+        .clone()
+        .and(warp::get())
+        .and(warp::path!("blocks" / i32 / i64))
+        .and_then(routes::blocks::resolve_at)
+        .with(trace_route_success(
+            "/v1/resolvers/blocks/{chainId}/{timestamp}",
+        ));
+
     warp::serve(
         tokens_resolver
             .or(prices_resolver)
@@ -232,7 +278,9 @@ pub async fn start() {
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
             .or(liquity_v2_collaterals_resolver)
-            .recover(handle_rejection::<ApiError>),
+            .or(latest_safe_blocks_resolver)
+            .or(blocks_at_timestamp_resolver)
+            .recover(handle_rejection),
     )
     .run((config.api.host, config.api.port))
     .await;

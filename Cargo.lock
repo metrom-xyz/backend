@@ -662,9 +662,9 @@ name = "api"
 version = "1.27.4"
 dependencies = [
  "alloy",
+ "anyhow",
  "chrono",
  "cynic",
- "cynic-codegen",
  "deadpool-postgres",
  "futures",
  "metrom-commons",
@@ -672,7 +672,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "thiserror 2.0.12",
  "tokio",
  "tokio-postgres",
  "tracing",
@@ -3560,6 +3559,8 @@ name = "metrom-commons"
 version = "1.6.0"
 dependencies = [
  "alloy",
+ "anyhow",
+ "async-trait",
  "backoff",
  "chrono",
  "cron",
@@ -3568,6 +3569,7 @@ dependencies = [
  "deadpool-postgres",
  "futures",
  "governor",
+ "mockall",
  "native-tls",
  "num_enum",
  "postgres-native-tls",
@@ -3588,6 +3590,7 @@ dependencies = [
  "url",
  "utoipa",
  "warp",
+ "wiremock",
 ]
 
 [[package]]
@@ -3595,6 +3598,7 @@ name = "metrom-resolver-client"
 version = "0.2.0"
 dependencies = [
  "alloy",
+ "chrono",
  "governor",
  "metrom-commons",
  "metrom-resolver-commons",
@@ -3624,6 +3628,7 @@ name = "metronome"
 version = "1.20.5"
 dependencies = [
  "alloy",
+ "anyhow",
  "async-trait",
  "aws-config",
  "aws-credential-types",
@@ -3631,7 +3636,6 @@ dependencies = [
  "aws-smithy-types",
  "chrono",
  "cynic",
- "cynic-codegen",
  "deadpool-postgres",
  "futures",
  "governor",
@@ -3644,7 +3648,6 @@ dependencies = [
  "ruint",
  "serde",
  "serde_json",
- "thiserror 2.0.12",
  "tokio",
  "tokio-postgres",
  "tracing",
@@ -4724,9 +4727,10 @@ name = "resolver-server"
 version = "1.8.5"
 dependencies = [
  "alloy",
+ "anyhow",
  "async-trait",
+ "chrono",
  "cynic",
- "cynic-codegen",
  "deadpool-postgres",
  "futures",
  "governor",
@@ -4737,7 +4741,6 @@ dependencies = [
  "reqwest-middleware",
  "serde",
  "serde_json",
- "thiserror 2.0.12",
  "tokio",
  "tokio-postgres",
  "tracing",

@@ -1,0 +1,3 @@
+DROP TABLE full_range_amm_pool_liquidity_positions;
+ALTER TABLE concentrated_amm_pool_liquidity_positions
+    RENAME TO amm_pool_liquidity_positions;

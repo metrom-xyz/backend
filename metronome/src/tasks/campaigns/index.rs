@@ -1,30 +1,16 @@
 mod validate;
 
+use anyhow::Context;
 use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
-use thiserror::Error;
 use tokio::task::JoinSet;
 use tracing::Instrument;
 
-use crate::{
-    db::{indexing::AdvanceIndexingError, ReadDbError},
-    subgraph::{FetchMetromDeploymentBlockError, FetchNewCampaignsInRangeError},
-};
+#[cfg_attr(test, mockall_double::double)]
+use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::{
-    data_manager::DataManagerClient, db::Db, s3::S3Client, subgraph::MetromSubgraphClient,
-};
-
-#[derive(Error, Debug)]
-pub enum IndexCampaignsError {
-    #[error("Could not resolve from block")]
-    ResolveFromBlock(#[source] ResolveFromBlockError),
-    #[error("Could not get new campaigns from block {0} to {1}")]
-    FetchNewCampaignsInBlocksRange(i64, i64, #[source] FetchNewCampaignsInRangeError),
-    #[error("Could not advance indexing state in the database")]
-    Advance(#[source] AdvanceIndexingError),
-}
+use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn index_campaigns(
@@ -34,21 +20,21 @@ pub async fn index_campaigns(
     data_manager_client: Arc<DataManagerClient>,
     to_block: i64,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    resolver: Arc<ResolverClient>,
-) -> Result<(), IndexCampaignsError> {
+    resolver_client: Arc<ResolverClient>,
+) -> anyhow::Result<()> {
     tracing::info!("Indexing new campaigns");
 
     let from_block = resolve_from_block(chain_id, db.clone(), metrom_subgraph_client.clone())
         .in_current_span()
         .await
-        .map_err(IndexCampaignsError::ResolveFromBlock)?;
+        .context("Could not resolve from block for indexing operation")?;
 
     let indexed_campaigns = metrom_subgraph_client
         .fetch_new_campaigns_in_blocks_range(from_block, to_block)
         .in_current_span()
         .await
-        .map_err(|err| {
-            IndexCampaignsError::FetchNewCampaignsInBlocksRange(from_block, to_block, err)
+        .with_context(|| {
+            format!("Could not fetch new campaigns in block range {from_block} to {to_block}")
         })?;
 
     let mut join_set = JoinSet::new();
@@ -56,7 +42,7 @@ pub async fn index_campaigns(
         join_set.spawn(
             validate::validate(
                 chain_id,
-                resolver.clone(),
+                resolver_client.clone(),
                 s3.clone(),
                 data_manager_client.clone(),
                 indexed_campaign,
@@ -81,7 +67,7 @@ pub async fn index_campaigns(
         .advance_indexing(chain_id, to_block, indexed_campaigns)
         .in_current_span()
         .await
-        .map_err(IndexCampaignsError::Advance)?;
+        .context("Could not advance indexing in the database")?;
 
     if valid + invalid == 0 {
         tracing::info!(
@@ -103,24 +89,16 @@ pub async fn index_campaigns(
     Ok(())
 }
 
-#[derive(Error, Debug)]
-pub enum ResolveFromBlockError {
-    #[error("Could not get chain checkpoint from the database")]
-    GetCheckpoint(#[source] ReadDbError),
-    #[error("Could not fetch factory deployment block")]
-    FetchMetromDeploymentBlock(#[source] FetchMetromDeploymentBlockError),
-}
-
 pub async fn resolve_from_block(
     chain_id: i32,
     db: Arc<Db>,
     metrom_subgraph_client: Arc<MetromSubgraphClient>,
-) -> Result<i64, ResolveFromBlockError> {
+) -> anyhow::Result<i64> {
     let checkpoint_block_number = db
         .get_checkpoint_block_number(chain_id)
         .in_current_span()
         .await
-        .map_err(ResolveFromBlockError::GetCheckpoint)?;
+        .context("Could not get checkpoint block number from the database")?;
 
     let from_block = if let Some(checkpoint_block_number) = checkpoint_block_number {
         checkpoint_block_number
@@ -129,7 +107,7 @@ pub async fn resolve_from_block(
             .fetch_metrom_deployment_block()
             .in_current_span()
             .await
-            .map_err(ResolveFromBlockError::FetchMetromDeploymentBlock)?
+            .context("Could not fetch Metrom deployment block from the subgraph")?
             .number
     };
 
@@ -141,7 +119,7 @@ mod test {
     use std::time::Duration;
 
     use chrono::DateTime;
-    use metrom_commons::{clients::subgraph::SubgraphQueryError, types::LightBlock};
+    use metrom_commons::types::LightBlock;
 
     use super::*;
 
@@ -156,7 +134,7 @@ mod test {
         mocked_db
             .expect_get_checkpoint_block_number()
             .times(1)
-            .return_once(|_| Err(ReadDbError::Connect(deadpool_postgres::PoolError::Closed)));
+            .return_once(|_| Err(anyhow::anyhow!("Foo")));
 
         assert!(index_campaigns(
             1i32,
@@ -168,12 +146,7 @@ mod test {
             Arc::new(mocked_resolver),
         )
         .await
-        .is_err_and(|err| matches!(
-            err,
-            IndexCampaignsError::ResolveFromBlock(ResolveFromBlockError::GetCheckpoint(
-                ReadDbError::Connect(_)
-            ))
-        )));
+        .is_err());
     }
 
     #[tokio::test]
@@ -196,11 +169,7 @@ mod test {
         mocked_metrom_sugbraph_client
             .expect_fetch_new_campaigns_in_blocks_range()
             .times(1)
-            .return_once(|_, _| {
-                Err(FetchNewCampaignsInRangeError::Query(
-                    SubgraphQueryError::NoData,
-                ))
-            });
+            .return_once(|_, _| Err(anyhow::anyhow!("Foo")));
 
         assert!(index_campaigns(
             chain_id,
@@ -212,13 +181,7 @@ mod test {
             Arc::new(mocked_resolver),
         )
         .await
-        .is_err_and(|err| matches!(
-            err,
-            IndexCampaignsError::FetchNewCampaignsInBlocksRange(err_from_block, err_to_block, err)
-                if err_from_block == from_block &&
-                    err_to_block == to_block &&
-                    matches!(err, FetchNewCampaignsInRangeError::Query(SubgraphQueryError::NoData))
-        )));
+        .is_err());
     }
 
     #[tokio::test]
@@ -230,7 +193,7 @@ mod test {
         mocked_db
             .expect_get_checkpoint_block_number()
             .times(1)
-            .return_once(|_| Err(ReadDbError::Connect(deadpool_postgres::PoolError::Closed)));
+            .return_once(|_| Err(anyhow::anyhow!("Foo")));
 
         assert!(resolve_from_block(
             chain_id,
@@ -238,10 +201,7 @@ mod test {
             Arc::new(mocked_metrom_sugbraph_client)
         )
         .await
-        .is_err_and(|err| matches!(
-            err,
-            ResolveFromBlockError::GetCheckpoint(ReadDbError::Connect(_))
-        )));
+        .is_err());
     }
 
     #[tokio::test]

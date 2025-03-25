@@ -4,10 +4,13 @@ pub mod positions;
 pub mod transactions;
 pub mod tvl_measurements;
 
-use std::fmt::Debug;
-
-use metrom_commons::db::DbConnectError;
-use thiserror::Error;
+use metrom_commons::{
+    db::DbConnectError,
+    types::positions::{
+        ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition,
+        LiquityV2DebtPosition,
+    },
+};
 use tracing::Instrument;
 
 #[cfg(test)]
@@ -16,41 +19,26 @@ use crate::types::{
         Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign,
         SnapshottableCampaign,
     },
-    positions::{AmmPoolLiquidityPosition, LiquityV2DebtPosition, UpdatedPositions},
     transactions::{Transaction, UpdatedTransaction},
 };
 #[cfg(test)]
-use alloy::primitives::{Address, B256};
-#[cfg(test)]
-use campaigns::{
-    process::{GetProcessableCampaignsError, SaveProcessedCampaignsError},
-    snapshot::UpdateSnapshotError,
-};
+use alloy::primitives::B256;
 #[cfg(test)]
 use chrono::NaiveDateTime;
 #[cfg(test)]
-use indexing::{AdvanceIndexingError, IndexingBundle};
+use indexing::IndexingBundle;
 #[cfg(test)]
-use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
-#[cfg(test)]
-use transactions::UpdateTransactionsError;
+use metrom_commons::types::{
+    amm_pool_id::AmmPoolId,
+    merkle_tree::{MerkleTree, RewardAssignment},
+};
 
-#[derive(Error, Debug)]
-pub enum ReadDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not fetch data from the database")]
-    Fetch(#[source] tokio_postgres::Error),
-    #[error("Could not extract data from the query result")]
-    Extract(#[source] tokio_postgres::Error),
-}
-
-#[derive(Error, Debug)]
-pub enum WriteDbError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not write to the database")]
-    Write(#[source] tokio_postgres::Error),
+#[derive(Debug)]
+pub enum UpdatedPositions {
+    ConcentratedAmmPoolLiquidity(Vec<ConcentratedAmmPoolLiquidityPosition>),
+    FullRangeAmmPoolLiquidity(Vec<FullRangeAmmPoolLiquidityPosition>),
+    LiquityV2Debt(Vec<LiquityV2DebtPosition>),
+    LiquityV2StabilityPool(Vec<LiquityV2DebtPosition>),
 }
 
 pub struct Db(deadpool_postgres::Pool);
@@ -81,53 +69,59 @@ mockall::mock! {
         pub async fn get_checkpoint_block_number(
             &self,
             chain_id: i32,
-        ) -> Result<Option<i64>, ReadDbError>;
+        ) -> anyhow::Result<Option<i64>>;
 
         pub async fn advance_indexing(
             &self,
             chain_id: i32,
             checkpoint_block: i64,
             indexing_bundles: Vec<IndexingBundle>,
-        ) -> Result<(usize, usize), AdvanceIndexingError>;
+        ) -> anyhow::Result<(usize, usize)>;
 
         // positions related
 
-        pub async fn get_campaign_amm_pool_liquidity_positions(
+        pub async fn get_campaign_concentrated_amm_pool_liquidity_positions(
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> Result<Vec<AmmPoolLiquidityPosition>, ReadDbError>;
+        ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>>;
+
+        pub async fn get_campaign_full_range_amm_pool_liquidity_positions(
+            &self,
+            chain_id: i32,
+            campaign_id: B256,
+        ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>>;
 
         pub async fn get_campaign_liquity_v2_debt_positions(
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> Result<Vec<LiquityV2DebtPosition>, ReadDbError>;
+        ) -> anyhow::Result<Vec<LiquityV2DebtPosition>>;
 
         // transactions related
 
         pub async fn get_transactions_sorted_by_nonce_asc(
             &self,
             chain_id: i32,
-        ) -> Result<Vec<Transaction>, ReadDbError>;
+        ) -> anyhow::Result<Vec<Transaction>>;
 
         pub async fn insert_transaction(
             &self,
             chain_id: i32,
             tx: Transaction,
-        ) -> Result<(), WriteDbError>;
+        ) -> anyhow::Result<()>;
 
         pub async fn get_max_transactions_nonce(
             &self,
             chain_id: i32,
-        ) -> Result<Option<i32>, ReadDbError>;
+        ) -> anyhow::Result<Option<i32>>;
 
         pub async fn update_transactions(
             &self,
             chain_id: i32,
             deletable_transaction_hashes: Vec<B256>,
             updated_transaction: Option<UpdatedTransaction>,
-        ) -> Result<(), UpdateTransactionsError>;
+        ) -> anyhow::Result<()>;
 
         // tvl measurements
 
@@ -135,16 +129,16 @@ mockall::mock! {
             &self,
             chain_id: i32,
             measured_at: NaiveDateTime,
-            measurements: Vec<(Address, f64)>,
-        ) -> Result<(), WriteDbError>;
+            measurements: Vec<(AmmPoolId, f64)>,
+        ) -> anyhow::Result<()>;
 
         pub async fn get_average_amm_pool_tvl_in_range(
             &self,
             chain_id: i32,
-            pool_address: Address,
+            pool_id: AmmPoolId,
             from: NaiveDateTime,
             to: NaiveDateTime,
-        ) -> Result<Option<f64>, ReadDbError>;
+        ) -> anyhow::Result<Option<f64>>;
 
         // processable campaigns
 
@@ -152,7 +146,7 @@ mockall::mock! {
             &self,
             chain_id: i32,
             update_time: &NaiveDateTime,
-        ) -> Result<Vec<ProcessableCampaign>, GetProcessableCampaignsError>;
+        ) -> anyhow::Result<Vec<ProcessableCampaign>>;
 
         pub async fn save_processed_campaign(
             &self,
@@ -161,7 +155,7 @@ mockall::mock! {
             updated_distributions: Distributions,
             updated_positions: UpdatedPositions,
             kpi_reward_distribution: Option<KpiMeasurement>,
-        ) -> Result<(), SaveProcessedCampaignsError>;
+        ) -> anyhow::Result<()>;
 
         // measurable campaigns
 
@@ -169,20 +163,20 @@ mockall::mock! {
             &self,
             chain_id: i32,
             measurement_time: NaiveDateTime,
-        ) -> Result<Vec<MeasurableCampaign>, ReadDbError>;
+        ) -> anyhow::Result<Vec<MeasurableCampaign>>;
 
         // snapshottable campaigns
 
         pub async fn get_snapshottable_campaigns(
             &self,
             chain_id: i32,
-        ) -> Result<Vec<SnapshottableCampaign>, ReadDbError>;
+        ) -> anyhow::Result<Vec<SnapshottableCampaign>>;
 
         pub async fn get_campaign_reward_assignments(
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> Result<Vec<RewardAssignment>, ReadDbError>;
+        ) -> anyhow::Result<Vec<RewardAssignment>>;
 
         pub async fn update_snapshot(
             &self,
@@ -191,6 +185,6 @@ mockall::mock! {
             updated_campaign: SnapshottableCampaign,
             reward_assignments: Vec<RewardAssignment>,
             merkle_tree: Option<MerkleTree>,
-        ) -> Result<(), UpdateSnapshotError>;
+        ) -> anyhow::Result<()>;
     }
 }

@@ -5,39 +5,21 @@ use std::{
 };
 
 use alloy::primitives::Address;
+use anyhow::Context;
 use futures::{stream::FuturesUnordered, StreamExt};
+use metrom_commons::subgraphs::amms::PricingAmmSubgraphClient;
 use moka::future::Cache;
-use thiserror::Error;
 
-use crate::{
-    defillama::{DefiLlamaClient, FetchPricesError},
-    subgraph::amms::AmmSubgraphClient,
-};
+use crate::defillama::DefiLlamaClient;
 
 use super::utils::resolve_priceable_pool_token_prices;
-
-#[derive(Error, Debug)]
-pub enum ResolveBaseTokenUsdPricesError {
-    #[error("Could not fetch base token USD prices from DefiLlama")]
-    Fetch(#[source] FetchPricesError),
-    #[error("Could not map DefiLlama id {0} back to address")]
-    Resolve(String),
-}
-
-#[derive(Error, Debug)]
-pub enum ResolvePricesError {
-    #[error("Could not fetch base token USD prices")]
-    FetchBasePrices(#[source] ResolveBaseTokenUsdPricesError),
-    #[error("Could not fetch priceable pools from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] Box<dyn std::error::Error + Send + Sync>),
-}
 
 pub struct PricesResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
     defillama_client: Arc<DefiLlamaClient>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
 }
 
 impl PricesResolver {
@@ -46,7 +28,7 @@ impl PricesResolver {
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
-        amm_subgraph_clients: Arc<Vec<Box<dyn AmmSubgraphClient>>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
     ) -> Self {
         Self {
             chain_id,
@@ -60,9 +42,7 @@ impl PricesResolver {
         }
     }
 
-    pub async fn resolve_base_token_usd_prices(
-        &self,
-    ) -> Result<HashMap<Address, f64>, ResolveBaseTokenUsdPricesError> {
+    pub async fn resolve_base_token_usd_prices(&self) -> anyhow::Result<HashMap<Address, f64>> {
         let mut resolved = HashMap::new();
 
         let mut to_be_fetched: HashMap<String, Vec<Address>> = HashMap::new();
@@ -85,12 +65,12 @@ impl PricesResolver {
             .defillama_client
             .fetch_prices(to_be_fetched.keys().cloned().collect())
             .await
-            .map_err(ResolveBaseTokenUsdPricesError::Fetch)?
+            .context("Could not fetch base token USD prices from DefiLlama")?
             .into_iter()
         {
             for address in to_be_fetched
                 .remove(&id)
-                .ok_or(ResolveBaseTokenUsdPricesError::Resolve(id))?
+                .with_context(|| format!("Could not map DefiLlama id {id} back to address"))?
                 .into_iter()
             {
                 self.cache.insert(address, usd_price).await;
@@ -104,7 +84,7 @@ impl PricesResolver {
     pub async fn resolve(
         &self,
         addresses: HashSet<Address>,
-    ) -> Result<(i32, HashMap<Address, f64>), ResolvePricesError> {
+    ) -> anyhow::Result<(i32, HashMap<Address, f64>)> {
         let mut resolved = HashMap::new();
 
         if addresses.is_empty() {
@@ -127,7 +107,7 @@ impl PricesResolver {
         let base_token_usd_prices = self
             .resolve_base_token_usd_prices()
             .await
-            .map_err(ResolvePricesError::FetchBasePrices)?;
+            .context("Could not fetch base token USD prices")?;
 
         // in case some of the unpriced tokens are base tokens let's directly
         // set their price without fetching info from the subgraph
@@ -163,7 +143,12 @@ impl PricesResolver {
         while let Some(result) = futures.next().await {
             priceable_pools.extend(
                 result
-                    .map_err(|err| ResolvePricesError::Subgraph(self.chain_id, err))?
+                    .with_context(|| {
+                        format!(
+                            "Could not fetch priceable pools from subgraph on chain with id {}",
+                            self.chain_id
+                        )
+                    })?
                     .into_iter(),
             );
         }

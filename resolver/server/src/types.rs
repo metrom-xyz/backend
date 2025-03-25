@@ -1,31 +1,13 @@
 use std::{collections::HashMap, net::IpAddr};
 
-use alloy::primitives::{Address, B256};
-use metrom_commons::types::amm::Amm;
+use alloy::primitives::Address;
+use metrom_commons::types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm};
 use serde::Deserialize;
 
 use crate::resolvers::{
-    amms::AmmResolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
-    tokens::TokensResolver,
+    amms::AmmResolver, blocks::BlocksResolver, liquity_v2::LiquityV2Resolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
-
-#[derive(Deserialize)]
-#[serde(tag = "type")]
-#[serde(rename_all = "kebab-case")]
-pub enum PoolAddressAlgorithm {
-    // Uni v3 style (salt is keccak256(abi.encode(token0, token1, fee),
-    // with fees being fixed tiers
-    DeterministicFeeTiers {
-        deployer: Address,
-        init_code_hash: B256,
-        fee_tiers: Vec<u32>,
-    },
-    // Algebra integral style (salt is keccak256(abi.encode(token0, token1)
-    DynamicFee {
-        deployer: Address,
-        init_code_hash: B256,
-    },
-}
 
 #[derive(Deserialize)]
 pub struct DbConfig {
@@ -48,6 +30,18 @@ pub struct PricingConfig {
 pub struct CachingConfig {
     pub pricing_cache_duration_seconds: u64,
     pub liquity_v2_collaterals_cache_duration_seconds: u64,
+    pub blocks_at_timestamp_cache_duration_seconds: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[serde(tag = "type")]
+pub enum BlocksResolverConfig {
+    Rpc,
+    Subgraph {
+        subgraph_url: String,
+        latest_safe_block_offset: i32,
+    },
 }
 
 #[derive(Deserialize)]
@@ -56,13 +50,14 @@ pub struct AmmConfig {
     pub subgraph_url: String,
     pub fee_unit: Option<u32>,
     pub supports_get_all_pools_with_tvl: bool,
-    pub pool_address_algorithm: Option<PoolAddressAlgorithm>,
+    pub pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
 }
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
     pub rpc_url: String,
     pub multicall3_address: Address,
+    pub blocks_resolver: BlocksResolverConfig,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
     pub liquity_v2s: HashMap<String, String>,
     pub base_tokens: HashMap<Address, String>,
@@ -82,6 +77,7 @@ pub struct Resolvers {
     pub prices: PricesResolver,
     pub amms: AmmResolver,
     pub liquity_v2s: LiquityV2Resolver,
+    pub blocks: BlocksResolver,
 }
 
 pub struct ChainCallContext {

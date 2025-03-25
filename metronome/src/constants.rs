@@ -23,7 +23,7 @@ pub const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const SUBGRAPH_MAX_RPS: u32 = 3;
-pub const SUBGRAPH_PAGE_SIZE: i32 = 500;
+pub const SUBGRAPH_PAGE_SIZE: usize = 500;
 
 // s3 related
 

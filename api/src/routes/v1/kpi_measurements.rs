@@ -2,14 +2,12 @@ use std::sync::Arc;
 
 use alloy::primitives::B256;
 use chrono::DateTime;
+use metrom_commons::{api_error, unwrap_or_api_error};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
-use crate::{
-    routes::v1::error::{ApiError, GetKpiMeasurementsError},
-    types::CallContext,
-};
+use crate::types::CallContext;
 
 const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
 
@@ -66,50 +64,41 @@ pub async fn get_kpi_measurements(
     query: Query,
 ) -> Result<impl Reply, Rejection> {
     if query.to <= query.from {
-        return Err(warp::reject::custom(ApiError::GetKpiMeasurements(
-            chain_id,
-            campaign_id,
-            GetKpiMeasurementsError::InvalidTimeRange(query.to, query.from),
-        )));
+        return Err(api_error!(
+            "Invalid time range: to ({}) comes before or is the same as from ({})",
+            query.to,
+            query.from
+        ));
     }
 
     let range = query.to - query.from;
     if range > MAX_TIME_RANGE_SECONDS {
-        return Err(warp::reject::custom(ApiError::GetKpiMeasurements(
-            chain_id,
-            campaign_id,
-            GetKpiMeasurementsError::TimeRangeTooLarge(range, MAX_TIME_RANGE_SECONDS),
-        )));
+        return Err(api_error!(
+            "The provided time range is too long: {range} while the maximum is {MAX_TIME_RANGE_SECONDS}"
+        ));
     }
 
-    let from = DateTime::from_timestamp(query.from as i64, 0)
-        .ok_or(warp::reject::custom(ApiError::GetKpiMeasurements(
-            chain_id,
-            campaign_id,
-            GetKpiMeasurementsError::ConvertTimestamp(query.from),
-        )))?
-        .naive_utc();
-    let to = DateTime::from_timestamp(query.to as i64, 0)
-        .ok_or(warp::reject::custom(ApiError::GetKpiMeasurements(
-            chain_id,
-            campaign_id,
-            GetKpiMeasurementsError::ConvertTimestamp(query.to),
-        )))?
-        .naive_utc();
+    let from = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.from as i64, 0),
+        "Could not convert from timestamp {}",
+        query.from
+    )
+    .naive_utc();
+    let to = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.to as i64, 0),
+        "Could not convert to timestamp {}",
+        query.to
+    )
+    .naive_utc();
 
     let mut measurements = vec![];
-    for measurement in call_context
-        .db
-        .get_kpi_measurements(chain_id, campaign_id, from, to)
-        .await
-        .map_err(|err| {
-            ApiError::GetKpiMeasurements(
-                chain_id,
-                campaign_id,
-                GetKpiMeasurementsError::ReadDb(err),
-            )
-        })?
-        .into_iter()
+    for measurement in unwrap_or_api_error!(
+        call_context
+            .db
+            .get_kpi_measurements(chain_id, campaign_id, from, to)
+            .await,
+        "Could not get KPI measurements from the database for campaign with id {campaign_id} in chain with id {chain_id} from {from} to {to}"
+    ).into_iter()
     {
         measurements.push(KpiMeasurement {
             from: measurement.from.and_utc().timestamp() as i32,

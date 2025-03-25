@@ -1,22 +1,22 @@
-use alloy::primitives::Address;
 use chrono::NaiveDateTime;
+use metrom_commons::types::amm_pool_id::AmmPoolId;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
-use super::{Db, ReadDbError, WriteDbError};
+use super::Db;
 
 impl Db {
     pub async fn insert_amm_pool_tvl_measurements(
         &self,
         chain_id: i32,
         measured_at: NaiveDateTime,
-        measurements: Vec<(Address, f64)>,
-    ) -> Result<(), WriteDbError> {
-        let (pool_addresses, values) =
+        measurements: Vec<(AmmPoolId, f64)>,
+    ) -> anyhow::Result<()> {
+        let (pool_ids, values) =
             measurements
                 .into_iter()
                 .fold((vec![], vec![]), |mut acc, measurement| {
-                    acc.0.push(measurement.0 .0);
+                    acc.0.push(measurement.0);
                     acc.1.push(measurement.1);
                     acc
                 });
@@ -24,18 +24,16 @@ impl Db {
         self.0
             .get()
             .in_current_span()
-            .await
-            .map_err(WriteDbError::Connect)?
+            .await?
             .execute(
-                "INSERT INTO tvl_measurements(chain_id, measured_at, pool_address, value)
-                SELECT $1, $2, pool_address, value
+                "INSERT INTO tvl_measurements(chain_id, measured_at, pool_id, value)
+                SELECT $1, $2, pool_id, value
                 FROM UNNEST ($3::BYTEA[], $4::DOUBLE PRECISION[])
-                AS t(pool_address, value)",
-                &[&chain_id, &measured_at, &pool_addresses, &values],
+                AS t(pool_id, value)",
+                &[&chain_id, &measured_at, &pool_ids, &values],
             )
             .in_current_span()
-            .await
-            .map_err(WriteDbError::Write)?;
+            .await?;
 
         Ok(())
     }
@@ -43,29 +41,29 @@ impl Db {
     pub async fn get_average_amm_pool_tvl_in_range(
         &self,
         chain_id: i32,
-        pool_address: Address,
+        pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> Result<Option<f64>, ReadDbError> {
+    ) -> anyhow::Result<Option<f64>> {
         let rows = self
             .0
             .get()
             .in_current_span().await
-            .map_err(ReadDbError::Connect)?
+            ?
             .query_typed(
-                "SELECT AVG(value) AS average_tvl FROM tvl_measurements WHERE chain_id = $1 AND pool_address = $2 AND measured_at BETWEEN $3 AND $4",
+                "SELECT AVG(value) AS average_tvl FROM tvl_measurements WHERE chain_id = $1 AND pool_id = $2 AND measured_at BETWEEN $3 AND $4",
                 &[
                     (&chain_id, Type::INT4),
-                    (&pool_address.0, Type::BYTEA),
+                    (&pool_id, Type::BYTEA),
                     (&from, Type::TIMESTAMP),
                     (&to, Type::TIMESTAMP),
                 ],
             )
             .in_current_span().await
-            .map_err(ReadDbError::Fetch)?;
+            ?;
 
         Ok(if let Some(row) = rows.first() {
-            row.try_get("average_tvl").map_err(ReadDbError::Extract)?
+            row.try_get("average_tvl")?
         } else {
             None
         })

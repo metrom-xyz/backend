@@ -14,24 +14,43 @@ use measurements::{measure, MeasureParams};
 use metrom_commons::{
     clients::get_chain_http_provider,
     contracts::{Metrom, Multicall3},
-    cron_scheduler::{CronScheduler, TaskError},
+    cron_scheduler::CronScheduler,
 };
 use metrom_resolver_client::ResolverClient;
-use std::sync::Arc;
-use thiserror::Error;
+use std::{collections::HashMap, sync::Arc};
 use token_rates::{update_token_rates, UpdateTokenRatesParams};
-use tokio::{sync::Mutex, task::JoinError};
+use tokio::sync::Mutex;
 use tracing::Instrument;
 
 use crate::{
-    get_amms_registry, get_liquity_v2s_registry, subgraph::BlocksSubgraphClient,
-    tx_manager::TransactionsManager, types::config::ChainConfig,
+    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
+    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
+    tx_manager::TransactionsManager,
+    types::config::{ChainConfig, DexConfig},
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::{
-    data_manager::DataManagerClient, db::Db, s3::S3Client, subgraph::MetromSubgraphClient,
-};
+use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
+
+#[cfg_attr(test, mockall_double::double)]
+use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
+
+fn get_protocols_subgraph_registry(
+    dexes_config: HashMap<String, DexConfig>,
+    liquity_v2s_config: HashMap<String, String>,
+) -> anyhow::Result<ProtocolsSubgraphRegistry> {
+    let mut registry = ProtocolsSubgraphRegistry::default();
+
+    for (dex, dex_config) in dexes_config.into_iter() {
+        registry.add_amm(dex.clone(), dex_config.amm, dex_config.subgraph_url)?;
+    }
+
+    for (brand, endpoint) in liquity_v2s_config.into_iter() {
+        registry.add_liquity_v2(brand, endpoint)?;
+    }
+
+    Ok(registry)
+}
 
 pub struct StartTasksParams {
     pub chain_id: i32,
@@ -42,19 +61,11 @@ pub struct StartTasksParams {
     pub config: ChainConfig,
 }
 
-#[derive(Error, Debug)]
-pub enum StartTasksError {
-    #[error("A task stopped")]
-    Stopped,
-    #[error("A task errored while joining")]
-    Join(#[source] JoinError),
-    #[error("A task errored")]
-    Errored(#[source] TaskError),
-}
-
-pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
-    let amms_registry = Arc::new(get_amms_registry(params.config.dexes));
-    let liquity_v2s_registry = Arc::new(get_liquity_v2s_registry(params.config.liquity_v2s));
+pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
+    let protocols_subgraph_registry = Arc::new(get_protocols_subgraph_registry(
+        params.config.dexes,
+        params.config.liquity_v2s,
+    )?);
 
     let rpc_provider = get_chain_http_provider(params.chain_id, params.config.rpc_url)
         .map(Arc::new)
@@ -82,13 +93,14 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
         NetworkWallet::<Ethereum>::default_signer_address(&updater_wallet)
     );
 
-    let blocks_subgraph_client = BlocksSubgraphClient::new(params.config.subgraphs.blocks)
-        .map(Arc::new)
-        .expect("Could not build blocks subgraph client");
-
-    let metrom_subgraph_client = MetromSubgraphClient::new(params.config.subgraphs.metrom)
-        .map(Arc::new)
-        .expect("Could not build Metrom subgraph client");
+    let metrom_subgraph_client = MetromSubgraphClient::new(
+        params.config.metrom_subgraph_url,
+        SUBGRAPH_TIMEOUT,
+        SUBGRAPH_MAX_RPS,
+        SUBGRAPH_PAGE_SIZE,
+    )
+    .map(Arc::new)
+    .expect("Could not build Metrom subgraph client");
 
     let tx_manager = Arc::new(TransactionsManager::new(
         params.chain_id,
@@ -152,12 +164,9 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
             db: params.db.clone(),
             s3: params.s3.clone(),
             data_manager_client: params.data_manager_client.clone(),
-            reorg_offset: params.config.reorg_offset,
-            blocks_subgraph_client: blocks_subgraph_client.clone(),
             metrom_subgraph_client: metrom_subgraph_client.clone(),
-            amms_registry: amms_registry.clone(),
-            liquity_v2s_registry:liquity_v2s_registry.clone(),
-            resolver: params.resolver_client.clone(),
+            protocols_subgraph_registry: protocols_subgraph_registry.clone(),
+            resolver_client: params.resolver_client.clone(),
         }),
         move |_, params| {
             let snapshot_campaigns_task = snapshot_campaigns_task.clone();
@@ -244,13 +253,13 @@ pub async fn start(params: StartTasksParams) -> Result<(), StartTasksError> {
     );
 
     if let Some(res) = tasks.next().await {
-        return Err(match res {
+        match res {
             Ok(res) => match res {
-                Ok(_) => StartTasksError::Stopped,
-                Err(err) => StartTasksError::Errored(err),
+                Ok(_) => anyhow::bail!("A task stopped"),
+                Err(err) => anyhow::bail!("A task errored: {err:?}"),
             },
-            Err(err) => StartTasksError::Join(err),
-        });
+            Err(err) => anyhow::bail!("A task errored while joining: {err:?}"),
+        };
     }
 
     Ok(())

@@ -1,14 +1,15 @@
 use std::collections::{hash_map::Entry, HashMap};
 
 use alloy::primitives::{Address, FixedBytes, B256, U256};
+use anyhow::Context;
 use chrono::Utc;
 use metrom_commons::types::{
+    amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
     liquity_v2::LiquityV2Target,
     specification::{KpiGoal, PriceRange},
 };
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 use tokio_postgres::{
     types::{ToSql, Type},
     Row,
@@ -62,7 +63,7 @@ pub enum CampaignDistributables {
 #[derive(PartialEq, Eq, Hash, Clone)]
 pub struct AmmPoolLiquidityTarget {
     pub dex: String,
-    pub pool_address: Address,
+    pub pool_id: AmmPoolId,
 }
 
 pub enum CampaignTarget {
@@ -90,35 +91,13 @@ impl Campaign {
     }
 }
 
-#[derive(Error, Debug)]
-pub enum GetCampaignsError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not fetch entities from the database")]
-    Fetch(#[source] tokio_postgres::Error),
-    #[error("Could not deserialize the entities fetched from the database")]
-    Deserialize(#[source] CampaignsFromRowsError),
-}
-
-#[derive(Error, Debug)]
-pub enum GetCampaignByIdError {
-    #[error("Could not get database connection")]
-    Connect(#[source] deadpool_postgres::PoolError),
-    #[error("Could not fetch entities from the database")]
-    Fetch(#[source] tokio_postgres::Error),
-    #[error("Could not deserialize the entities fetched from the database")]
-    Deserialize(#[source] CampaignsFromRowsError),
-    #[error("Could not find campaign with id {0} in chain with id {1}")]
-    NotFound(B256, i32),
-}
-
 impl Db {
     pub async fn get_campaigns(
         &self,
         chain_id: Option<i32>,
         dex: Option<String>,
         status: Option<CampaignStatus>,
-    ) -> Result<Vec<Campaign>, GetCampaignsError> {
+    ) -> anyhow::Result<Vec<Campaign>> {
         // in the following query we explicitly pick null as the kpi measurements as we
         // don't want to compute that when fetching multiple campaigns
         let mut query: String = "
@@ -131,7 +110,7 @@ impl Db {
                 EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                 EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                 c.kind,
-                p.address AS pool_address,
+                p.id AS pool_id,
                 p.dex AS pool_dex,
                 l.brand AS lv2t_brand,
                 l.collateral_address AS lv2t_collateral_address,
@@ -179,22 +158,15 @@ impl Db {
             });
         }
 
-        let rows = self
-            .0
-            .get()
-            .await
-            .map_err(GetCampaignsError::Connect)?
-            .query_typed(&query, &params)
-            .await
-            .map_err(GetCampaignsError::Fetch)?;
+        let rows = self.0.get().await?.query_typed(&query, &params).await?;
 
-        campaigns_from_rows(rows).map_err(GetCampaignsError::Deserialize)
+        campaigns_from_rows(rows)
     }
 
     pub async fn get_campaigns_by_chain_id_and_id(
         &self,
         chain_id_and_ids: Vec<(i32, B256)>,
-    ) -> Result<Vec<Campaign>, GetCampaignsError> {
+    ) -> anyhow::Result<Vec<Campaign>> {
         let (chain_ids, campaign_ids) = chain_id_and_ids.into_iter().fold(
             (vec![], vec![]),
             |mut acc, (chain_id, campaign_id)| {
@@ -208,8 +180,7 @@ impl Db {
         let rows = self
             .0
             .get()
-            .await
-            .map_err(GetCampaignsError::Connect)?
+            .await?
             .query_typed(
                 // in the following query we explicitly pick null as the kpi measurements as we
                 // don't want to compute that when fetching multiple campaigns
@@ -222,7 +193,7 @@ impl Db {
                     EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                     EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                     c.kind,
-                    p.address AS pool_address,
+                    p.id AS pool_id,
                     p.dex AS pool_dex,
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
@@ -244,22 +215,16 @@ impl Db {
                     (&campaign_ids, Type::BYTEA_ARRAY),
                 ],
             )
-            .await
-            .map_err(GetCampaignsError::Fetch)?;
+            .await?;
 
-        campaigns_from_rows(rows).map_err(GetCampaignsError::Deserialize)
+        campaigns_from_rows(rows)
     }
 
-    pub async fn get_campaign_by_id(
-        &self,
-        chain_id: i32,
-        id: B256,
-    ) -> Result<Campaign, GetCampaignByIdError> {
+    pub async fn get_campaign_by_id(&self, chain_id: i32, id: B256) -> anyhow::Result<Campaign> {
         let rows = self
                 .0
                 .get()
-                .await
-                .map_err(GetCampaignByIdError::Connect)?
+                .await?
                 .query_typed(
                     "WITH average_kpi_measurement AS (
                         SELECT AVG(percentage) AS percentage
@@ -275,7 +240,7 @@ impl Db {
                         EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
                         c.kind,
-                        p.address AS pool_address,
+                        p.id AS pool_id,
                         p.dex AS pool_dex,
                         l.brand AS lv2t_brand,
                         l.collateral_address AS lv2t_collateral_address,
@@ -296,109 +261,70 @@ impl Db {
                         AND c.id = $2",
                     &[(&chain_id, Type::INT4), (&id, Type::BYTEA)],
                 )
-                .await
-                .map_err(GetCampaignByIdError::Fetch)?;
+                .await?;
 
-        campaigns_from_rows(rows)
-            .map_err(GetCampaignByIdError::Deserialize)?
+        campaigns_from_rows(rows)?
             .into_iter()
             .next()
-            .ok_or(GetCampaignByIdError::NotFound(id, chain_id))
+            .with_context(|| format!("Campaign with id {id} in chain with id {chain_id} not found"))
     }
 }
 
-#[derive(Error, Debug)]
-pub enum CampaignsFromRowsError {
-    #[error("Could not extract data from the query result")]
-    Extract(#[source] tokio_postgres::Error),
-    #[error("No points nor rewards are attached to the campaign with id {0}")]
-    NoDistributables(B256),
-    #[error("Row with no reward returned for rewards campaign with id {0}")]
-    NoReward(B256),
-}
-
-pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFromRowsError> {
+pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
     let mut campaigns = HashMap::new();
     for row in rows.into_iter() {
-        let chain_id: i32 = row
-            .try_get("chain_id")
-            .map_err(CampaignsFromRowsError::Extract)?;
-        let id = row.try_get("id").map_err(CampaignsFromRowsError::Extract)?;
+        let chain_id: i32 = row.try_get("chain_id")?;
+        let id = row.try_get("id")?;
 
-        let points: Option<U256> = row
-            .try_get("points")
-            .map_err(CampaignsFromRowsError::Extract)?;
+        let points: Option<U256> = row.try_get("points")?;
 
-        let reward = if let Some(address) = row
-            .try_get::<_, Option<FixedBytes<20>>>("reward_address")
-            .map_err(CampaignsFromRowsError::Extract)?
-        {
-            Some(Reward {
-                address: Address(address),
-                amount: row
-                    .try_get("reward_amount")
-                    .map_err(CampaignsFromRowsError::Extract)?,
-            })
-        } else {
-            None
-        };
+        let reward =
+            if let Some(address) = row.try_get::<_, Option<FixedBytes<20>>>("reward_address")? {
+                Some(Reward {
+                    address: Address(address),
+                    amount: row.try_get("reward_amount")?,
+                })
+            } else {
+                None
+            };
 
         match campaigns.entry((chain_id, id)) {
             Entry::Vacant(entry) => {
                 let specification: Option<metrom_commons::types::specification::Specification> =
-                    row.try_get("specification")
-                        .map_err(CampaignsFromRowsError::Extract)?;
-                let kpi_measurement: Option<f64> = row
-                    .try_get("kpi_measurement")
-                    .map_err(CampaignsFromRowsError::Extract)?;
+                    row.try_get("specification")?;
+                let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
 
                 let distributables = if let Some(points) = points {
                     CampaignDistributables::Points(points)
                 } else if let Some(reward) = reward {
                     CampaignDistributables::Rewards(vec![reward])
                 } else {
-                    return Err(CampaignsFromRowsError::NoDistributables(id));
+                    anyhow::bail!("No distributables found for campaign with id {id}");
                 };
 
-                let target = match row
-                    .try_get("kind")
-                    .map_err(CampaignsFromRowsError::Extract)?
-                {
+                let target = match row.try_get("kind")? {
                     CampaignKind::AmmPoolLiquidity => {
                         CampaignTarget::AmmPoolLiquidity(AmmPoolLiquidityTarget {
-                            dex: row
-                                .try_get("pool_dex")
-                                .map_err(CampaignsFromRowsError::Extract)?,
-                            pool_address: Address(
-                                row.try_get("pool_address")
-                                    .map_err(CampaignsFromRowsError::Extract)?,
-                            ),
+                            dex: row.try_get("pool_dex")?,
+                            pool_id: row.try_get("pool_id")?,
                         })
                     }
-                    CampaignKind::LiquityV2Debt => CampaignTarget::LiquityV2Debt(
-                        decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
-                    ),
-                    CampaignKind::LiquityV2StabilityPool => CampaignTarget::LiquityV2StabilityPool(
-                        decode_liquity_v2_target(&row).map_err(CampaignsFromRowsError::Extract)?,
-                    ),
+                    CampaignKind::LiquityV2Debt => {
+                        CampaignTarget::LiquityV2Debt(decode_liquity_v2_target(&row)?)
+                    }
+                    CampaignKind::LiquityV2StabilityPool => {
+                        CampaignTarget::LiquityV2StabilityPool(decode_liquity_v2_target(&row)?)
+                    }
                 };
 
                 entry.insert(Campaign {
                     chain_id,
                     id,
-                    from: row
-                        .try_get("from")
-                        .map_err(CampaignsFromRowsError::Extract)?,
-                    to: row.try_get("to").map_err(CampaignsFromRowsError::Extract)?,
-                    created_at: row
-                        .try_get("created_at")
-                        .map_err(CampaignsFromRowsError::Extract)?,
-                    updated_at: row
-                        .try_get("updated_at")
-                        .map_err(CampaignsFromRowsError::Extract)?,
-                    snapshotted_at: row
-                        .try_get("snapshotted_at")
-                        .map_err(CampaignsFromRowsError::Extract)?,
+                    from: row.try_get("from")?,
+                    to: row.try_get("to")?,
+                    created_at: row.try_get("created_at")?,
+                    updated_at: row.try_get("updated_at")?,
+                    snapshotted_at: row.try_get("snapshotted_at")?,
                     target,
                     distributables,
                     specification: specification.map(|specification| {
@@ -425,12 +351,12 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> Result<Vec<Campaign>, CampaignsFro
                 // That's why we throw if:
                 // 1. No reward was constructed from the now analyzed row
                 // 2. The given campaign has a points distributable
-                let reward = reward.ok_or(CampaignsFromRowsError::NoReward(id))?;
+                let reward = reward.with_context(|| {
+                    format!("A reward was expected for campaign with id {id} but was not found")
+                })?;
                 match entry.into_mut().distributables {
                     CampaignDistributables::Rewards(ref mut rewards) => rewards.push(reward),
-                    CampaignDistributables::Points(_) => {
-                        return Err(CampaignsFromRowsError::NoReward(id))
-                    }
+                    CampaignDistributables::Points(_) => anyhow::bail!("A reward was found for points campaign with id {id}: this is an inconsistent state")
                 };
             }
         };

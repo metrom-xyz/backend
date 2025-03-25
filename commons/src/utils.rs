@@ -1,4 +1,4 @@
-use alloy::primitives::{ruint::FromUintError, U256};
+use alloy::primitives::{ruint::FromUintError, utils::format_units, I256, U256};
 use chrono::{DateTime, NaiveDateTime, TimeDelta};
 use thiserror::Error;
 
@@ -44,3 +44,14 @@ pub fn get_elapsed_seconds(
         Ok(duration.num_seconds() as f64)
     }
 }
+
+macro_rules! impl_humanize_amount {
+    ($name:ident, $type:ty) => {
+        pub fn $name(amount: $type, decimals: u8) -> anyhow::Result<f64> {
+            Ok(format_units(amount, decimals)?.parse::<f64>()?)
+        }
+    };
+}
+
+impl_humanize_amount!(humanize_u256, U256);
+impl_humanize_amount!(humanize_i256, I256);

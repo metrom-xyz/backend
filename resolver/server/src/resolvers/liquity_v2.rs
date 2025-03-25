@@ -5,31 +5,13 @@ use std::{
 };
 
 use alloy::primitives::Address;
-use futures::{stream::FuturesUnordered, StreamExt};
+use anyhow::Context;
+use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
+use metrom_commons::{subgraphs::liquity_v2::LiquityV2SubgraphClient, utils::humanize_u256};
 use metrom_resolver_commons::LiquityV2Collateral;
 use moka::future::Cache;
-use thiserror::Error;
 
-use crate::{
-    resolvers::prices::{PricesResolver, ResolvePricesError},
-    subgraph::{
-        convert_tvl,
-        liquity_v2::{LiquityV2SubgraphClient, LiquityV2SubgraphClientError},
-        ConvertTvlError,
-    },
-};
-
-#[derive(Error, Debug)]
-pub enum ResolveLiquityV2CollateralsError {
-    #[error("Could not fetch collaterals from subgraph on chain with id {0}")]
-    Subgraph(i32, #[source] LiquityV2SubgraphClientError),
-    #[error("Could not find resolved prices")]
-    ResolvePrices(#[source] ResolvePricesError),
-    #[error("Could not find resolved price for token with address {0}")]
-    MissingPrice(Address),
-    #[error("Could not humanize TVL for collateral with address {0}")]
-    ConvertTvl(Address, #[source] ConvertTvlError),
-}
+use crate::resolvers::prices::PricesResolver;
 
 // TODO: to improve caching here we could store the full list of collateral addresses
 // for a brand in a cache, and then use that to fetch the cached collaterals from the
@@ -61,10 +43,7 @@ impl LiquityV2Resolver {
         &self,
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
         prices_resolver: &PricesResolver,
-    ) -> Result<
-        (i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>),
-        ResolveLiquityV2CollateralsError,
-    > {
+    ) -> anyhow::Result<(i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>)> {
         let mut resolved = HashMap::new();
 
         if brands_and_collaterals.is_empty() {
@@ -101,14 +80,22 @@ impl LiquityV2Resolver {
         let mut futures = FuturesUnordered::new();
         for client in self.liquity_v2_subgraph_clients.iter() {
             if let Some(collaterals) = unresolved_brands_and_collaterals.remove(&client.brand) {
-                futures.push(client.fetch_collaterals(collaterals));
+                futures.push(
+                    client
+                        .fetch_collaterals(collaterals)
+                        .map_ok(|collaterals| (client.brand.clone(), collaterals)),
+                );
             }
         }
 
         let mut partially_resolved_by_brand = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, collaterals) = result
-                .map_err(|err| ResolveLiquityV2CollateralsError::Subgraph(self.chain_id, err))?;
+            let (brand, collaterals) = result.with_context(|| {
+                format!(
+                    "Could not fetch collaterals from subgraph on chain with id {}",
+                    self.chain_id
+                )
+            })?;
 
             partially_resolved_by_brand.insert(brand, collaterals);
         }
@@ -122,19 +109,20 @@ impl LiquityV2Resolver {
                 },
             ))
             .await
-            .map_err(ResolveLiquityV2CollateralsError::ResolvePrices)?;
+            .context("Could not find resolved prices")?;
 
         let mut to_cache = HashMap::new();
         for (brand, partial_collaterals) in partially_resolved_by_brand.into_iter() {
             for (address, partial_collateral) in partial_collaterals.into_iter() {
                 let resolved_price = *resolved_prices
                     .get(&address)
-                    .ok_or(ResolveLiquityV2CollateralsError::MissingPrice(address))?;
+                    .with_context(|| format!("No resolved price for address {address}"))?;
 
                 let humanized_tvl =
-                    convert_tvl(partial_collateral.decimals, partial_collateral.tvl).map_err(
-                        |err| ResolveLiquityV2CollateralsError::ConvertTvl(address, err),
-                    )?;
+                    humanize_u256(partial_collateral.tvl, partial_collateral.decimals as u8)
+                        .with_context(|| {
+                            format!("Could not humanize TVL for collateral with address {address}")
+                        })?;
 
                 let collateral = LiquityV2Collateral {
                     decimals: partial_collateral.decimals,

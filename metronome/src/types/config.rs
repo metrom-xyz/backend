@@ -36,12 +36,6 @@ pub struct TransactionsManagerConfig {
 }
 
 #[derive(Deserialize)]
-pub struct SubgraphsConfig {
-    pub blocks: String,
-    pub metrom: String,
-}
-
-#[derive(Deserialize)]
 pub struct WhitelistedToken {
     pub address: Address,
     pub decimals: u32,
@@ -50,7 +44,7 @@ pub struct WhitelistedToken {
 }
 
 #[derive(Deserialize)]
-pub struct AmmConfig {
+pub struct DexConfig {
     pub amm: Amm,
     pub subgraph_url: String,
 }
@@ -69,12 +63,11 @@ pub struct ChainConfig {
     pub measurements_schedule: String,
     pub update_schedule: String,
     pub snapshot_schedule: String,
-    pub reorg_offset: i32,
     pub rpc_url: String,
     pub metrom_contract_address: Address,
+    pub metrom_subgraph_url: String,
     pub transactions_manager: TransactionsManagerConfig,
-    pub subgraphs: SubgraphsConfig,
-    pub dexes: HashMap<String, Vec<AmmConfig>>,
+    pub dexes: HashMap<String, DexConfig>,
     pub liquity_v2s: HashMap<String, String>,
     pub rates_updater: RatesUpdaterConfig,
 }
