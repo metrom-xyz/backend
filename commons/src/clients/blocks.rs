@@ -5,7 +5,7 @@ use alloy::{
     providers::Provider,
     rpc::{
         client::{BatchRequest, RpcClientInner},
-        types::{eth::Block, BlockTransactionsKind},
+        types::eth::Block,
     },
     transports::{RpcError, TransportErrorKind},
 };
