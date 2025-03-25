@@ -152,6 +152,7 @@ pub struct UniswapV3PricingSubgraphClient {
 }
 
 impl UniswapV3PricingSubgraphClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dex: String,
         supports_get_all_pools_with_tvl: bool,

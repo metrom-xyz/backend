@@ -29,7 +29,7 @@ pub async fn resolve_at(
     timestamp: i64,
 ) -> Result<impl Reply, Rejection> {
     let timestamp = unwrap_or_api_error!(
-        DateTime::from_timestamp(timestamp as i64, 0),
+        DateTime::from_timestamp(timestamp, 0),
         "Invalid timestamp {timestamp}"
     )
     .naive_utc();

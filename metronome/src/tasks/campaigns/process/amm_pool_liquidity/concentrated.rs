@@ -38,7 +38,7 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
         let current_tick = campaign
             .target
             .tick
-            .with_context(|| format!("Missing tick state on concentrated AMM pool target"))?;
+            .context("Missing tick state on concentrated AMM pool target")?;
 
         let multiplier = if let Some(price_range) = campaign
             .specification

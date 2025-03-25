@@ -388,10 +388,7 @@ impl ConcentratedAmmSubgraphClient for UniswapV3SubgraphClient {
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         if to <= from {
-            return Err(anyhow::anyhow!(
-                "Invalid range given: to ({to}) is befor or same of from ({from})"
-            )
-            .into());
+            anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
         }
 
         let page_size = self.page_size / 3;

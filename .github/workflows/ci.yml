@@ -23,8 +23,6 @@ jobs:
         uses: actions-rs/toolchain@v1
         with:
           toolchain: stable
-      - name: Clean
-        run: cargo clean
       - name: Test
         run: cargo test
   clippy:

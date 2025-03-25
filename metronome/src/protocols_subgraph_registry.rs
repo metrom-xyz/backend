@@ -70,19 +70,23 @@ impl ProtocolsSubgraphRegistry {
     pub fn try_get_concentrated_amm(
         &self,
         dex: String,
-    ) -> anyhow::Result<&Box<dyn ConcentratedAmmSubgraphClient>> {
-        self.concentrated_amms
+    ) -> anyhow::Result<&dyn ConcentratedAmmSubgraphClient> {
+        Ok(self
+            .concentrated_amms
             .get(&dex)
-            .with_context(|| format!("No concentrated liquidity AMM dex {dex} in the registry"))
+            .with_context(|| format!("No concentrated liquidity AMM dex {dex} in the registry"))?
+            .as_ref())
     }
 
     pub fn try_get_full_range_amm(
         &self,
         dex: String,
-    ) -> anyhow::Result<&Box<dyn FullRangeAmmSubgraphClient>> {
-        self.full_range_amms
+    ) -> anyhow::Result<&dyn FullRangeAmmSubgraphClient> {
+        Ok(self
+            .full_range_amms
             .get(&dex)
-            .with_context(|| format!("No full range liquidity AMM dex {dex} in the registry"))
+            .with_context(|| format!("No full range liquidity AMM dex {dex} in the registry"))?
+            .as_ref())
     }
 
     pub fn try_get_liquity_v2(&self, brand: String) -> anyhow::Result<&LiquityV2SubgraphClient> {

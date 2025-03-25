@@ -57,7 +57,7 @@ impl FromStr for AmmPoolId {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if let Ok(address) = Address::from_str(s) {
             Ok(Self::Address(address))
-        } else if let Ok(b256) = B256::from_str(&s) {
+        } else if let Ok(b256) = B256::from_str(s) {
             Ok(Self::B256(b256))
         } else {
             Err(AmmPoolIdFromStrError::Invalid)

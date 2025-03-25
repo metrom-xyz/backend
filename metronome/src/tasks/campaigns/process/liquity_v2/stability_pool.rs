@@ -63,40 +63,38 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2Stability
     ) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
-        match update.event {
-            LiquityV2StabilityPoolUpdateEvent {
-                position_id,
-                owner,
-                delta,
-            } => {
-                match self.0.position(position_id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        let position = entry.get_mut();
-                        let absolute_delta: U256 = delta.abs().try_into()?;
-                        if delta.is_negative() {
-                            position.debt =
-                                position.debt.checked_sub(absolute_delta).with_context(|| {
-                                    format!(
-                                        "Tried to burn more than allowed on position with id {}",
-                                        position_id
-                                    )
-                                })?;
-                        } else {
-                            position.debt += absolute_delta;
-                        }
-                    }
-                    Entry::Vacant(entry) => {
-                        let resolved_delta: U256 = delta
-                            .try_into()
-                            .context("Negative delta for new position")?;
+        let LiquityV2StabilityPoolUpdateEvent {
+            position_id,
+            owner,
+            delta,
+        } = update.event;
 
-                        entry.insert(LiquityV2DebtPosition {
-                            id: position_id,
-                            owner,
-                            debt: resolved_delta,
-                        });
-                    }
-                };
+        match self.0.position(position_id.clone()) {
+            Entry::Occupied(mut entry) => {
+                let position = entry.get_mut();
+                let absolute_delta: U256 = delta.abs().try_into()?;
+                if delta.is_negative() {
+                    position.debt =
+                        position.debt.checked_sub(absolute_delta).with_context(|| {
+                            format!(
+                                "Tried to burn more than allowed on position with id {}",
+                                position_id
+                            )
+                        })?;
+                } else {
+                    position.debt += absolute_delta;
+                }
+            }
+            Entry::Vacant(entry) => {
+                let resolved_delta: U256 = delta
+                    .try_into()
+                    .context("Negative delta for new position")?;
+
+                entry.insert(LiquityV2DebtPosition {
+                    id: position_id,
+                    owner,
+                    debt: resolved_delta,
+                });
             }
         };
 

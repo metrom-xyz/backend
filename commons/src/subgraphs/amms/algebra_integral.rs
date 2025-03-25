@@ -104,6 +104,7 @@ impl ConcentratedAmmSubgraphClient for AlgebraIntegralSubgraphClient {
 pub struct AlgebraIntegralPricingSubgraphClient(UniswapV3PricingSubgraphClient);
 
 impl AlgebraIntegralPricingSubgraphClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dex: String,
         supports_get_all_pools_with_tvl: bool,

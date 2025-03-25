@@ -109,7 +109,7 @@ impl RpcBlocksClient {
             ));
         }
 
-        let predicted_block_number = latest_safe_raw_block.header.number as u64
+        let predicted_block_number = latest_safe_raw_block.header.number
             - (delta_millis / average_block_time_millis as f64).round() as u64;
 
         self.rate_limiter.until_ready().await;

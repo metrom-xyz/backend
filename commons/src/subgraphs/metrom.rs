@@ -435,8 +435,8 @@ impl MetromSubgraphClient {
                 last_points_campaigns_id = last.id.0;
             }
 
-            let should_break = new_campaigns.rewards_campaigns.len() < page_size as usize
-                && new_campaigns.points_campaigns.len() < page_size as usize;
+            let should_break = new_campaigns.rewards_campaigns.len() < page_size
+                && new_campaigns.points_campaigns.len() < page_size;
 
             for new_campaign in new_campaigns.rewards_campaigns.into_iter() {
                 if new_campaign.create_event.rewards.is_empty() {
@@ -575,10 +575,9 @@ impl MetromSubgraphClient {
                 last_claim_events_id = last.id.0.clone();
             }
 
-            let should_break = raw_activities.create_rewards_campaign_events.len()
-                < page_size as usize
-                && raw_activities.create_points_campaign_events.len() < page_size as usize
-                && raw_activities.claim_reward_events.len() < page_size as usize;
+            let should_break = raw_activities.create_rewards_campaign_events.len() < page_size
+                && raw_activities.create_points_campaign_events.len() < page_size
+                && raw_activities.claim_reward_events.len() < page_size;
 
             for event in raw_activities.claim_reward_events.into_iter() {
                 let timestamp: NaiveDateTime =

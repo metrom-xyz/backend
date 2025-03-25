@@ -13,7 +13,7 @@ impl Db {
         chain_id: i32,
         ids: &HashSet<AmmPoolId>,
     ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
-        let ids: Vec<&AmmPoolId> = ids.into_iter().collect();
+        let ids: Vec<&AmmPoolId> = ids.iter().collect();
         let rows = self
             .0
             .get()
