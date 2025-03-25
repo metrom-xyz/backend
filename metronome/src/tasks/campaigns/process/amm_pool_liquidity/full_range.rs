@@ -39,6 +39,7 @@ impl DistributablePosition<ProcessableAmmPool> for FullRangeAmmPoolLiquidityPosi
 }
 
 // TODO: use this once full range liquidity AMM pools will be supported
+#[allow(unused)]
 pub struct FullRangeUpdatesProcessor(
     Distributor<ProcessableAmmPool, FullRangeAmmPoolLiquidityPosition>,
 );

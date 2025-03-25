@@ -1,7 +1,7 @@
 use std::{num::NonZeroU32, sync::Arc};
 
 use alloy::{
-    eips::BlockId,
+    eips::{BlockId, BlockNumberOrTag},
     providers::Provider,
     rpc::{
         client::{BatchRequest, RpcClientInner},
@@ -21,35 +21,23 @@ use super::MetromProvider;
 const BLOCKS_RANGE: u64 = 15;
 
 #[derive(Error, Debug)]
-pub enum NewError {
-    #[error("Could not fetch latest safe block from RPC to compute block production rate")]
-    FetchLatestSafe(#[source] RpcError<TransportErrorKind>),
-    #[error("No latest safe block from RPC to compute block production rate")]
-    NoLatestSafe,
+pub enum FetchLatestSafeBlockError {
     #[error(transparent)]
-    FetchRange(#[from] FetchBlocksInRangeError),
+    Fetch(#[from] FetchLatestSafeRawBlockError),
+    #[error("Could not convert timestamp {0}")]
+    ConvertTimestamp(u64),
     #[error("Could not fetch block by number from RPC to compute block production rate")]
     FetchByNumber(#[source] RpcError<TransportErrorKind>),
 }
 
 #[derive(Error, Debug)]
-pub enum FetchLatestSafeBlockError {
-    #[error("Could not fetch latest safe block from RPC")]
-    Fetch(#[source] RpcError<TransportErrorKind>),
-    #[error("Could not convert block timestamp {0} to DateTime")]
-    ConvertTimestamp(u64),
-    #[error("No latest safe block was returned by the RPC")]
-    None,
-}
-
-#[derive(Error, Debug)]
 pub enum FetchBlockAtError {
     #[error(transparent)]
-    FetchLatestSafeBlock(#[from] FetchLatestSafeBlockError),
+    CalculateAverageBlockTime(#[from] CalculateAverageBlockTimeError),
     #[error(
         "The given timestamp ({0}) is in the future compared to the latest safe block's ({1})"
     )]
-    InTheFuture(NaiveDateTime, NaiveDateTime),
+    InTheFuture(u64, u64),
     #[error(transparent)]
     FetchRange(#[from] FetchBlocksInRangeError),
     #[error("Couldn't find block at timestamp {0}")]
@@ -59,7 +47,7 @@ pub enum FetchBlockAtError {
 }
 
 pub struct RpcBlocksClient {
-    block_production_interval_millis: u64,
+    average_block_time_millis: u64,
     rate_limiter: DefaultDirectRateLimiter,
     client: Arc<MetromProvider>,
 }
@@ -68,73 +56,84 @@ pub struct RpcBlocksClient {
 impl RpcBlocksClient {
     pub async fn new(
         rpc_provider: Arc<MetromProvider>,
-        block_production_interval_millis: u64,
         max_rps: u32,
-    ) -> Result<Self, NewError> {
+    ) -> Result<Self, CalculateAverageBlockTimeError> {
+        let rate_limiter =
+            RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap()));
+        let (_, average_block_time_millis) =
+            calculate_average_block_time_millis(&rate_limiter, rpc_provider.clone()).await?;
+
         Ok(Self {
-            block_production_interval_millis,
-            rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap())),
+            average_block_time_millis,
+            rate_limiter,
             client: rpc_provider,
         })
     }
 
-    pub async fn fetch_latest_safe_block(&self) -> Result<LightBlock, FetchLatestSafeBlockError> {
+    pub async fn fetch_latest_safe_block(
+        &mut self,
+    ) -> Result<LightBlock, FetchLatestSafeBlockError> {
         self.rate_limiter.until_ready().await;
+        let raw_block = fetch_latest_safe_raw_block(self.client.clone()).await?;
 
-        let latest_block = self
-            .client
-            .get_block(BlockId::safe())
-            .await
-            .map_err(FetchLatestSafeBlockError::Fetch)?;
-        if let Some(block) = latest_block {
-            Ok(LightBlock {
-                number: block.header.number as i64,
-                timestamp: DateTime::from_timestamp(block.header.timestamp as i64, 0)
-                    .ok_or(FetchLatestSafeBlockError::ConvertTimestamp(
-                        block.header.timestamp,
-                    ))?
-                    .naive_utc(),
-            })
-        } else {
-            Err(FetchLatestSafeBlockError::None)
-        }
+        let number = raw_block.header.number as i64;
+        let timestamp = DateTime::from_timestamp(raw_block.header.timestamp as i64, 0)
+            .ok_or(FetchLatestSafeBlockError::ConvertTimestamp(
+                raw_block.header.timestamp,
+            ))?
+            .naive_utc();
+
+        Ok(LightBlock { number, timestamp })
     }
 
     pub async fn fetch_block_at(
-        &self,
+        &mut self,
         timestamp: NaiveDateTime,
     ) -> Result<LightBlock, FetchBlockAtError> {
-        let latest_safe_block = self.fetch_latest_safe_block().await?;
+        let (latest_safe_raw_block, average_block_time_millis) =
+            calculate_average_block_time_millis(&self.rate_limiter, self.client.clone()).await?;
+        self.average_block_time_millis = average_block_time_millis;
 
-        if latest_safe_block.timestamp == timestamp {
-            return Ok(latest_safe_block);
+        let timestamp_unix = timestamp.and_utc().timestamp() as u64;
+
+        if latest_safe_raw_block.header.timestamp == timestamp_unix {
+            return Ok(LightBlock {
+                number: latest_safe_raw_block.header.number as i64,
+                timestamp: DateTime::from_timestamp(
+                    latest_safe_raw_block.header.timestamp as i64,
+                    0,
+                )
+                .ok_or(FetchBlockAtError::ConvertTimestamp(
+                    latest_safe_raw_block.header.timestamp,
+                ))?
+                .naive_utc(),
+            });
         }
 
-        let delta_millis = (latest_safe_block.timestamp - timestamp).num_milliseconds();
-        if delta_millis < 0 {
+        let delta_millis =
+            ((latest_safe_raw_block.header.timestamp - timestamp_unix) as f64) * 1000.0;
+        if delta_millis < 0.0 {
             return Err(FetchBlockAtError::InTheFuture(
-                timestamp,
-                latest_safe_block.timestamp,
+                timestamp_unix,
+                latest_safe_raw_block.header.timestamp,
             ));
         }
 
-        let predicted_block_number = latest_safe_block.number as u64
-            - (delta_millis as u64 / self.block_production_interval_millis);
+        let predicted_block_number = latest_safe_raw_block.header.number as u64
+            - (delta_millis / self.average_block_time_millis as f64).round() as u64;
 
         self.rate_limiter.until_ready().await;
         let blocks = fetch_blocks_in_range(
             self.client.client(),
             predicted_block_number - BLOCKS_RANGE / 2,
-            predicted_block_number + BLOCKS_RANGE / 2,
+            (predicted_block_number + BLOCKS_RANGE / 2).min(latest_safe_raw_block.header.number),
         )
         .await?;
 
-        let timestamp_unix = timestamp.and_utc().timestamp() as u64;
         for block in blocks.into_iter().rev() {
             if block.header.timestamp <= timestamp_unix {
                 let millis_since_timestamp = (timestamp_unix - block.header.timestamp) * 1_000;
-
-                return if millis_since_timestamp >= self.block_production_interval_millis {
+                return if millis_since_timestamp >= self.average_block_time_millis {
                     Err(FetchBlockAtError::NoBlock(timestamp))
                 } else {
                     Ok(LightBlock {
@@ -149,6 +148,62 @@ impl RpcBlocksClient {
 
         Err(FetchBlockAtError::NoBlock(timestamp))
     }
+}
+
+#[derive(Error, Debug)]
+pub enum CalculateAverageBlockTimeError {
+    #[error(transparent)]
+    FetchLatestSafeRawBlock(#[from] FetchLatestSafeRawBlockError),
+    #[error("Could not fetch block with number {0}")]
+    FetchBlockByNumber(u64, #[source] RpcError<TransportErrorKind>),
+    #[error("No block with number {0} in chain")]
+    NoBlockByNumber(u64),
+}
+
+async fn calculate_average_block_time_millis(
+    rate_limiter: &DefaultDirectRateLimiter,
+    rpc_provider: Arc<MetromProvider>,
+) -> Result<(Block, u64), CalculateAverageBlockTimeError> {
+    rate_limiter.until_ready().await;
+
+    let latest_fetched_raw_block = fetch_latest_safe_raw_block(rpc_provider.clone()).await?;
+
+    let previous_block_number = latest_fetched_raw_block.header.number - BLOCKS_RANGE;
+    let previous_block = rpc_provider
+        .get_block_by_number(BlockNumberOrTag::Number(previous_block_number))
+        .await
+        .map_err(|err| {
+            CalculateAverageBlockTimeError::FetchBlockByNumber(previous_block_number, err)
+        })?
+        .ok_or(CalculateAverageBlockTimeError::NoBlockByNumber(
+            previous_block_number,
+        ))?;
+
+    let blocks_amount =
+        (latest_fetched_raw_block.header.number - previous_block.header.number) as f64;
+    let seconds_amount =
+        (latest_fetched_raw_block.header.timestamp - previous_block.header.timestamp) as f64;
+    let average_block_time_millis = (seconds_amount / blocks_amount).round() as u64 * 1000;
+
+    Ok((latest_fetched_raw_block, average_block_time_millis))
+}
+
+#[derive(Error, Debug)]
+pub enum FetchLatestSafeRawBlockError {
+    #[error("Could not fetch latest safe block from RPC")]
+    Fetch(#[source] RpcError<TransportErrorKind>),
+    #[error("No latest safe block for chain")]
+    NoBlock,
+}
+
+async fn fetch_latest_safe_raw_block(
+    rpc_provider: Arc<MetromProvider>,
+) -> Result<Block, FetchLatestSafeRawBlockError> {
+    rpc_provider
+        .get_block(BlockId::safe())
+        .await
+        .map_err(FetchLatestSafeRawBlockError::Fetch)?
+        .ok_or(FetchLatestSafeRawBlockError::NoBlock)
 }
 
 #[derive(Error, Debug)]
@@ -203,47 +258,59 @@ async fn fetch_blocks_in_range(
 
 #[cfg(test)]
 mod test {
+    use std::time::Duration;
+
     use crate::clients::get_chain_http_provider;
 
     use super::*;
 
     #[tokio::test]
     async fn test_fetch_block_at() {
-        let client = RpcBlocksClient::new(
-            Arc::new(get_chain_http_provider(1, "https://eth.llamarpc.com".into()).unwrap()),
-            12_000,
-            3,
-        )
-        .await
-        .unwrap();
+        let rpc_provider =
+            Arc::new(get_chain_http_provider(1, "https://eth.llamarpc.com".into()).unwrap());
 
-        let block_timestamp = DateTime::from_timestamp(1742893307, 0).unwrap().naive_utc();
+        let latest_safe_raw_block = fetch_latest_safe_raw_block(rpc_provider.clone())
+            .await
+            .unwrap();
+        let reference_block = rpc_provider
+            .get_block_by_number(BlockNumberOrTag::Number(
+                latest_safe_raw_block.header.number - 100,
+            ))
+            .await
+            .unwrap()
+            .unwrap();
 
-        let block = client.fetch_block_at(block_timestamp).await.unwrap();
+        let mut client = RpcBlocksClient::new(rpc_provider, 3).await.unwrap();
 
-        assert_eq!(block.number, 22122894);
-        assert_eq!(block.timestamp, block_timestamp);
+        let reference_block_timestamp =
+            DateTime::from_timestamp(reference_block.header.timestamp as i64, 0)
+                .unwrap()
+                .naive_utc();
+
+        let block = client
+            .fetch_block_at(reference_block_timestamp)
+            .await
+            .unwrap();
+
+        assert_eq!(block.number, reference_block.header.number as i64);
+        assert_eq!(block.timestamp, reference_block_timestamp);
 
         // in the following test we check that even if the timestamp is after the block's timestamp
         // by a few second (as long as it doesn't cross over the next block's timestamp), the block
         // is found too
-        let later_timestamp = DateTime::from_timestamp(1742893311, 0).unwrap().naive_utc();
+        let later_timestamp = reference_block_timestamp + Duration::from_secs(6);
 
         let block = client.fetch_block_at(later_timestamp).await.unwrap();
 
-        assert_eq!(block.number, 22122894);
-        assert_eq!(block.timestamp, block_timestamp);
+        assert_eq!(block.number, reference_block.header.number as i64);
+        assert_eq!(block.timestamp, reference_block_timestamp);
 
         // in the following test we check that a later timestamp that crosses over to the new block
         // makes the algorithm pick that new block
-        let even_later_timestamp = DateTime::from_timestamp(1742893320, 0).unwrap().naive_utc();
+        let even_later_timestamp = reference_block_timestamp + Duration::from_secs(14);
 
         let block = client.fetch_block_at(even_later_timestamp).await.unwrap();
 
-        assert_eq!(block.number, 22122895);
-        assert_eq!(
-            block.timestamp,
-            DateTime::from_timestamp(1742893319, 0).unwrap().naive_utc()
-        );
+        assert_eq!(block.number, (reference_block.header.number + 1) as i64);
     }
 }

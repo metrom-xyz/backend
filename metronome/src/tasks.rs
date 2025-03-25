@@ -26,7 +26,7 @@ use crate::{
     constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tx_manager::TransactionsManager,
-    types::config::{AmmConfig, ChainConfig},
+    types::config::{ChainConfig, DexConfig},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -36,17 +36,13 @@ use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
 
 fn get_protocols_subgraph_registry(
-    dexes_config: HashMap<String, Vec<AmmConfig>>,
+    dexes_config: HashMap<String, DexConfig>,
     liquity_v2s_config: HashMap<String, String>,
 ) -> anyhow::Result<ProtocolsSubgraphRegistry> {
     let mut registry = ProtocolsSubgraphRegistry::default();
 
-    for (dex, amm_configs) in dexes_config.into_iter() {
-        for amm_config in amm_configs.into_iter() {
-            let amm = amm_config.amm;
-            let url = amm_config.subgraph_url;
-            registry.add_amm(dex.clone(), amm, url)?;
-        }
+    for (dex, dex_config) in dexes_config.into_iter() {
+        registry.add_amm(dex.clone(), dex_config.amm, dex_config.subgraph_url)?;
     }
 
     for (brand, endpoint) in liquity_v2s_config.into_iter() {

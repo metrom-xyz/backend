@@ -159,7 +159,7 @@ pub async fn process_concentrated_liquidity_amm_pool_liquidity_campaign(
 }
 
 // TODO: use this once full range liquidity AMM pools will be supported
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused)]
 pub async fn process_full_range_liquidity_amm_pool_liquidity_campaign(
     chain_id: i32,
     db: Arc<Db>,

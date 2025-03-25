@@ -44,7 +44,7 @@ pub struct WhitelistedToken {
 }
 
 #[derive(Deserialize)]
-pub struct AmmConfig {
+pub struct DexConfig {
     pub amm: Amm,
     pub subgraph_url: String,
 }
@@ -67,7 +67,7 @@ pub struct ChainConfig {
     pub metrom_contract_address: Address,
     pub metrom_subgraph_url: String,
     pub transactions_manager: TransactionsManagerConfig,
-    pub dexes: HashMap<String, Vec<AmmConfig>>,
+    pub dexes: HashMap<String, DexConfig>,
     pub liquity_v2s: HashMap<String, String>,
     pub rates_updater: RatesUpdaterConfig,
 }
