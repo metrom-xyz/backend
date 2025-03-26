@@ -283,7 +283,8 @@ impl Db {
                         valid,
                         created_at,
                         kind
-                    )",
+                    )
+                    ON CONFLICT DO NOTHING",
                     &[
                         &chain_id,
                         &params.campaigns.ids,
@@ -324,7 +325,8 @@ impl Db {
                             id,
                             dex,
                             amm
-                        )",
+                        )
+                        ON CONFLICT DO NOTHING",
                         &[
                             &chain_id,
                             &params.amm_pools.campaign_ids,
@@ -344,7 +346,8 @@ impl Db {
                         "INSERT INTO liquity_v2_targets(chain_id, campaign_id, brand, collateral_address)
                         SELECT $1, campaign_id, brand, collateral_address
                         FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[])
-                        AS t(campaign_id, brand, collateral_address)",
+                        AS t(campaign_id, brand, collateral_address)
+                        ON CONFLICT DO NOTHING",
                         &[
                             &chain_id,
                             &params.liquity_v2_targets.campaign_ids,
@@ -377,7 +380,8 @@ impl Db {
                         campaign_id,
                         token_address,
                         amount
-                    )",
+                    )
+                    ON CONFLICT DO NOTHING",
                     &[
                         &chain_id,
                         &params.rewards.campaign_ids,
@@ -393,7 +397,8 @@ impl Db {
                 .execute(
                     "INSERT INTO points(chain_id, campaign_id, amount)
                     SELECT $1, campaign_id, amount
-                    FROM UNNEST($2::BYTEA[], $3::NUMERIC[]) AS t(campaign_id, amount)",
+                    FROM UNNEST($2::BYTEA[], $3::NUMERIC[]) AS t(campaign_id, amount)
+                    ON CONFLICT DO NOTHING",
                     &[
                         &chain_id,
                         &params.points.campaign_ids,
@@ -421,7 +426,8 @@ impl Db {
                     ) AS t(
                         campaign_id,
                         body
-                    )",
+                    )
+                    ON CONFLICT DO NOTHING",
                     &[
                         &chain_id,
                         &params.specifications.campaign_ids,

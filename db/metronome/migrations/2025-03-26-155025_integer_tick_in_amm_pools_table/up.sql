@@ -1,0 +1,2 @@
+ALTER TABLE amm_pools
+ALTER COLUMN tick TYPE INTEGER;
