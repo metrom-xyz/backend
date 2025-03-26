@@ -57,6 +57,17 @@ pub async fn process_amm_pool_liquidity_campaign(
             )
             .await
         }
+        Amm::Curve => {
+            process_full_range_liquidity_amm_pool_liquidity_campaign(
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                campaign,
+                resolver_client.clone(),
+                protocols_subgraphs_registry.clone(),
+            )
+            .await
+        }
         other => Err(anyhow::anyhow!("AMM {other} is not supported")),
     }
 }
@@ -158,8 +169,6 @@ pub async fn process_concentrated_liquidity_amm_pool_liquidity_campaign(
     .await
 }
 
-// TODO: use this once full range liquidity AMM pools will be supported
-#[allow(clippy::too_many_arguments, unused)]
 pub async fn process_full_range_liquidity_amm_pool_liquidity_campaign(
     chain_id: i32,
     db: Arc<Db>,

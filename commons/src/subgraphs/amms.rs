@@ -12,6 +12,7 @@ use crate::types::{
 
 pub mod algebra_integral;
 pub mod uniswap_v3;
+pub mod curve;
 
 pub struct ActiveTick {
     pub idx: i32,
