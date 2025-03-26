@@ -4,8 +4,9 @@ use anyhow::Context;
 use metrom_commons::{
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
-            ConcentratedAmmSubgraphClient, FullRangeAmmSubgraphClient,
+            algebra_integral::AlgebraIntegralSubgraphClient, curve::CurveSubgraphClient,
+            uniswap_v3::UniswapV3SubgraphClient, ConcentratedAmmSubgraphClient,
+            FullRangeAmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
@@ -24,26 +25,41 @@ pub struct ProtocolsSubgraphRegistry {
 impl ProtocolsSubgraphRegistry {
     pub fn add_amm(&mut self, dex: String, amm: Amm, url: String) -> anyhow::Result<()> {
         match amm {
-            Amm::UniswapV3 => self.concentrated_amms.insert(
-                dex.clone(),
-                Box::new(UniswapV3SubgraphClient::new(
-                    dex,
-                    url,
-                    SUBGRAPH_TIMEOUT,
-                    SUBGRAPH_MAX_RPS,
-                    SUBGRAPH_PAGE_SIZE,
-                )?),
-            ),
-            Amm::AlgebraIntegral => self.concentrated_amms.insert(
-                dex.clone(),
-                Box::new(AlgebraIntegralSubgraphClient::new(
-                    dex,
-                    url,
-                    SUBGRAPH_TIMEOUT,
-                    SUBGRAPH_MAX_RPS,
-                    SUBGRAPH_PAGE_SIZE,
-                )?),
-            ),
+            Amm::UniswapV3 => {
+                self.concentrated_amms.insert(
+                    dex.clone(),
+                    Box::new(UniswapV3SubgraphClient::new(
+                        dex,
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?),
+                );
+            }
+            Amm::AlgebraIntegral => {
+                self.concentrated_amms.insert(
+                    dex.clone(),
+                    Box::new(AlgebraIntegralSubgraphClient::new(
+                        dex,
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?),
+                );
+            }
+            Amm::Curve => {
+                self.full_range_amms.insert(
+                    dex.clone(),
+                    Box::new(CurveSubgraphClient::new(
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?),
+                );
+            }
             amm => {
                 anyhow::bail!("AMM {amm} is not yet supported")
             }
