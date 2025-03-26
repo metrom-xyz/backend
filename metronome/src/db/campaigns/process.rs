@@ -123,7 +123,7 @@ impl Db {
                             ProcessableTarget::AmmPoolLiquidity(ProcessableAmmPool {
                                 id: row.try_get("pool_id")?,
                                 amm: row.try_get("amm")?,
-                                dex: row.try_get("brand")?,
+                                dex: row.try_get("dex")?,
                                 tick: row.try_get("tick")?,
                             })
                         }
