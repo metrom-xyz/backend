@@ -4,9 +4,9 @@ use anyhow::Context;
 use metrom_commons::{
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralSubgraphClient, curve::CurveSubgraphClient,
-            uniswap_v3::UniswapV3SubgraphClient, ConcentratedAmmSubgraphClient,
-            FullRangeAmmSubgraphClient,
+            algebra_integral::AlgebraIntegralSubgraphClient, croc::CrocSubgraphClient,
+            curve::CurveSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
+            ConcentratedAmmSubgraphClient, FullRangeAmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
@@ -53,6 +53,18 @@ impl ProtocolsSubgraphRegistry {
                 self.full_range_amms.insert(
                     dex.clone(),
                     Box::new(CurveSubgraphClient::new(
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?),
+                );
+            }
+            Amm::Croc => {
+                self.concentrated_amms.insert(
+                    dex.clone(),
+                    Box::new(CrocSubgraphClient::new(
+                        dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,

@@ -1,3 +1,8 @@
+pub mod algebra_integral;
+pub mod croc;
+pub mod curve;
+pub mod uniswap_v3;
+
 use std::collections::{HashMap, HashSet};
 
 use alloy::primitives::{ruint::FromUintError, Address, I256, U256};
@@ -9,10 +14,6 @@ use crate::types::{
     positions::{ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition},
     updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent, Update},
 };
-
-pub mod algebra_integral;
-pub mod uniswap_v3;
-pub mod curve;
 
 pub struct ActiveTick {
     pub idx: i32,
