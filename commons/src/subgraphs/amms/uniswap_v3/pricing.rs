@@ -101,7 +101,7 @@ struct PriceableAmmPoolsByTokensQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_token0_pools_id,
+            id_gt: $last_token1_pools_id,
             token0_in: $quote_token_addresses,
             token1_in: $base_token_addresses
         }
