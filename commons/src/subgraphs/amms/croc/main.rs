@@ -495,7 +495,7 @@ impl ConcentratedAmmSubgraphClient for CrocSubgraphClient {
             .await?
             .pool;
 
-        if let None = pool {
+        if pool.is_none() {
             return Err(anyhow::anyhow!("No pool with id {pool_id}"));
         }
 
