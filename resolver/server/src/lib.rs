@@ -11,7 +11,8 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             algebra_integral::AlgebraIntegralPricingSubgraphClient,
-            uniswap_v3::UniswapV3PricingSubgraphClient, PricingAmmSubgraphClient,
+            croc::CrocPricingSubgraphClient, uniswap_v3::UniswapV3PricingSubgraphClient,
+            PricingAmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
@@ -91,6 +92,23 @@ pub async fn start() {
                         .unwrap_or_else(|err| {
                             panic!(
                                 "Could not get Algebra Integral subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                            )
+                        }),
+                    ),
+                    Amm::Croc => Box::new(
+                        CrocPricingSubgraphClient::new(
+                            dex.clone(),
+                            amm_config.supports_get_all_pools_with_tvl,
+                            amm_config.pool_id_algorithm,
+                            amm_config.fee_unit,
+                            amm_config.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE
+                        )
+                        .unwrap_or_else(|err| {
+                            panic!(
+                                "Could not get Croc subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                             )
                         }),
                     ),

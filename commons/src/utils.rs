@@ -2,6 +2,9 @@ use alloy::primitives::{ruint::FromUintError, utils::format_units, I256, U256};
 use chrono::{DateTime, NaiveDateTime, TimeDelta};
 use thiserror::Error;
 
+pub const MIN_TICK: i32 = -887272;
+pub const MAX_TICK: i32 = -MIN_TICK;
+
 #[derive(Error, Debug)]
 pub enum NaiveDateTimeFromU256Error {
     #[error("Could not convert u256 to i64")]
