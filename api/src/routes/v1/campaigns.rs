@@ -15,7 +15,7 @@ use metrom_commons::{
     api_error,
     subgraphs::{amms::ActiveTick, SerdeU256},
     types::{amm_pool_id::AmmPoolId, specification::KpiGoal},
-    unwrap_or_api_error,
+    unwrap_or_api_error, utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaB256, UtoipaU256},
 };
 use metrom_resolver_client::{
     AmmPoolWithTvl as ResolverAmmPoolWithTvl, LiquityV2Collateral,
@@ -31,10 +31,7 @@ use crate::{
         Campaign, CampaignDistributables, CampaignStatus, CampaignTarget,
         SpecificationWithKpiMeasurement,
     },
-    types::{
-        AmmPool, CallContext, PricedToken, Token, UtoipaAddress, UtoipaAmmPoolId, UtoipaB256,
-        UtoipaU256,
-    },
+    types::{AmmPool, CallContext, PricedToken, Token},
 };
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;

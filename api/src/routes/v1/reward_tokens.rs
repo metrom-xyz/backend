@@ -4,12 +4,15 @@ use std::{
 };
 
 use alloy::primitives::Address;
-use metrom_commons::unwrap_or_api_error;
+use metrom_commons::{
+    unwrap_or_api_error,
+    utoipa::{UtoipaAddress, UtoipaU256},
+};
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, UtoipaAddress, UtoipaU256};
+use crate::types::CallContext;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

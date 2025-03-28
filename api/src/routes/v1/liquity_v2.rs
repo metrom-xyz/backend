@@ -3,12 +3,12 @@ use std::{
     sync::Arc,
 };
 
-use metrom_commons::unwrap_or_api_error;
+use metrom_commons::{unwrap_or_api_error, utoipa::UtoipaAddress};
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, LiquityV2CollateralWithAddress, Token, UtoipaAddress};
+use crate::types::{CallContext, LiquityV2CollateralWithAddress, Token};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

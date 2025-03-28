@@ -5,12 +5,13 @@ use metrom_commons::{
     subgraphs::{amms::ActiveTickAndLiquidityInRange, SerdeU256},
     types::amm_pool_id::AmmPoolId,
     unwrap_or_api_error,
+    utoipa::{UtoipaAmmPoolId, UtoipaI256, UtoipaU256},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, UtoipaAmmPoolId, UtoipaI256, UtoipaU256};
+use crate::types::CallContext;
 
 const MAX_SURROUNDING_TICKS_AMOUNT: i32 = 300;
 const MAX_RANGE_TICKS_AMOUNT: i32 = 4000;

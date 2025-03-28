@@ -1,16 +1,18 @@
 use std::{collections::HashMap, sync::Arc};
 
 use metrom_commons::{
-    api_error, types::amm_pool_id::AmmPoolId, unwrap_or_api_error, warp::ApiError,
+    api_error,
+    types::amm_pool_id::AmmPoolId,
+    unwrap_or_api_error,
+    utoipa::{UtoipaAddress, UtoipaAmmPoolId},
+    warp::ApiError,
 };
 use metrom_resolver_client::ResolveError;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{reject::Rejection, Reply};
 
-use crate::types::{
-    AmmPool, AmmPoolWithTvlAndId, CallContext, Token, UtoipaAddress, UtoipaAmmPoolId,
-};
+use crate::types::{AmmPool, AmmPoolWithTvlAndId, CallContext, Token};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

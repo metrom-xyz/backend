@@ -7,4 +7,5 @@ pub mod subgraphs;
 pub mod tracing;
 pub mod types;
 pub mod utils;
+pub mod utoipa;
 pub mod warp;

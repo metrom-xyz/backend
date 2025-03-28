@@ -7,13 +7,13 @@ use alloy::primitives::Address;
 use chrono::DateTime;
 use metrom_commons::{
     api_error, subgraphs::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
-    unwrap_or_api_error,
+    unwrap_or_api_error, utoipa::{UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{reject::Rejection, Reply};
 
-use crate::types::{CallContext, Token, UtoipaAddress, UtoipaB256, UtoipaU256};
+use crate::types::{CallContext, Token};
 
 const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
 

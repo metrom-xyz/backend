@@ -1,14 +1,17 @@
 use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::{Address, B256};
-use metrom_commons::{api_error, unwrap_or_api_error};
+use metrom_commons::{
+    api_error, unwrap_or_api_error,
+    utoipa::{UtoipaAddress, UtoipaB256, UtoipaU256},
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
 use crate::{
     db::assignments::LeaderboardRanks as DbLeaderboardRanks,
-    types::{CallContext, PricedToken, UtoipaAddress, UtoipaB256, UtoipaU256},
+    types::{CallContext, PricedToken},
 };
 
 #[derive(Deserialize, IntoParams)]

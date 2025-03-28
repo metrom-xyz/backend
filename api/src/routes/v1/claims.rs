@@ -9,7 +9,10 @@ use futures::{
     stream::{FuturesUnordered, StreamExt},
     TryFutureExt,
 };
-use metrom_commons::unwrap_or_api_error;
+use metrom_commons::{
+    unwrap_or_api_error,
+    utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaB256, UtoipaU256},
+};
 use metrom_resolver_client::ResolverClient;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -17,7 +20,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     db::claims::Claim,
-    types::{CallContext, PricedToken, UtoipaAddress, UtoipaAmmPoolId, UtoipaB256, UtoipaU256},
+    types::{CallContext, PricedToken},
 };
 
 #[derive(Deserialize, IntoParams)]
