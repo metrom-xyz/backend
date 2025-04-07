@@ -11,8 +11,9 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             algebra_integral::AlgebraIntegralPricingSubgraphClient,
-            croc::CrocPricingSubgraphClient, uniswap_v3::UniswapV3PricingSubgraphClient,
-            PricingAmmSubgraphClient,
+            croc::CrocPricingSubgraphClient, curve::base_tokens::CurveBaseTokenSubgraphClient,
+            uniswap_v3::UniswapV3PricingSubgraphClient, BaseTokenAmmSubgraphClient,
+            PriceableAmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
@@ -57,11 +58,13 @@ pub async fn start() {
 
     let mut call_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
-        let mut amm_subgraph_clients = vec![];
+        let mut priceable_amm_subgraph_clients: Vec<Box<dyn PriceableAmmSubgraphClient>> = vec![];
+        let mut base_token_amm_subgraph_clients: Vec<Box<dyn BaseTokenAmmSubgraphClient>> = vec![];
         for (dex, amm_configs) in chain_config.dexes.into_iter() {
             for amm_config in amm_configs.into_iter() {
-                let client: Box<dyn PricingAmmSubgraphClient> = match amm_config.amm {
-                    Amm::UniswapV3 => Box::new(
+                match amm_config.amm {
+                    Amm::UniswapV3 => {
+                        priceable_amm_subgraph_clients.push(Box::new(
                         UniswapV3PricingSubgraphClient::new(
                             dex.clone(),
                             amm_config.supports_get_all_pools_with_tvl,
@@ -77,8 +80,10 @@ pub async fn start() {
                                 "Could not get Uniswap v3 pricing subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                             )
                         })
-                    ),
-                    Amm::AlgebraIntegral => Box::new(
+                    ));
+                    }
+                    Amm::AlgebraIntegral => {
+                        priceable_amm_subgraph_clients.push(Box::new(
                         AlgebraIntegralPricingSubgraphClient::new(
                             dex.clone(),
                             amm_config.supports_get_all_pools_with_tvl,
@@ -94,8 +99,10 @@ pub async fn start() {
                                 "Could not get Algebra Integral subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                             )
                         }),
-                    ),
-                    Amm::Croc => Box::new(
+                        ));
+                    }
+                    Amm::Croc => {
+                        priceable_amm_subgraph_clients.push(Box::new(
                         CrocPricingSubgraphClient::new(
                             dex.clone(),
                             amm_config.supports_get_all_pools_with_tvl,
@@ -111,13 +118,30 @@ pub async fn start() {
                                 "Could not get Croc subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                             )
                         }),
-                    ),
-                    amm => panic!("AMM {amm} is not yet supported, add support")
+                    ));
+                    }
+                    Amm::Curve => {
+                        base_token_amm_subgraph_clients.push(Box::new(
+                            CurveBaseTokenSubgraphClient::new(
+                            dex.clone(),
+                            amm_config.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE
+                        )
+                        .unwrap_or_else(|err| {
+                            panic!(
+                                "Could not get Curve subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                            )
+                        }),
+                    ));
+                    }
+                    amm => panic!("AMM {amm} is not yet supported, add support"),
                 };
-                amm_subgraph_clients.push(client);
             }
         }
-        let amm_subgraph_clients = Arc::new(amm_subgraph_clients);
+        let priceable_amm_subgraph_clients = Arc::new(priceable_amm_subgraph_clients);
+        let base_token_amm_subgraph_clients = Arc::new(base_token_amm_subgraph_clients);
 
         let mut liquity_v2_subgraph_clients = vec![];
         for (brand, subgraph_url) in chain_config.liquity_v2s.into_iter() {
@@ -148,7 +172,9 @@ pub async fn start() {
         let amm_resolver = AmmResolver::new(
             chain_id,
             db.clone(),
-            amm_subgraph_clients.clone(),
+            priceable_amm_subgraph_clients.clone(),
+            base_token_amm_subgraph_clients.clone(),
+            chain_config.base_tokens.keys().copied().collect(),
             prices_cache_ttl,
             prices_cache_ttl,
             config.pricing.minimum_base_token_usd_liquidity,
@@ -159,7 +185,7 @@ pub async fn start() {
             prices_cache_ttl,
             chain_config.base_tokens,
             defillama_client.clone(),
-            amm_subgraph_clients.clone(),
+            priceable_amm_subgraph_clients.clone(),
         );
 
         let liquity_v2_resolver = LiquityV2Resolver::new(

@@ -94,6 +94,15 @@ pub trait FullRangeAmmSubgraphClient: AmmSubgraphClient {
     ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>>;
 }
 
+#[derive(Debug)]
+pub struct PriceableAmmPool<T> {
+    pub id: AmmPoolId,
+    pub dex: String,
+    pub amm: Amm,
+    pub tokens: Vec<T>,
+    pub fee: Option<f64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PriceableToken {
     pub address: Address,
@@ -108,34 +117,43 @@ pub struct PriceableToken {
     pub token0_price: f64,
 }
 
-#[derive(Debug)]
-pub struct PriceableAmmPool {
-    pub id: AmmPoolId,
-    pub dex: String,
-    pub amm: Amm,
-    pub tokens: Vec<PriceableToken>,
-    pub fee: Option<f64>,
-}
-
 #[async_trait::async_trait]
-pub trait PricingAmmSubgraphClient: AmmSubgraphClient {
+pub trait PriceableAmmSubgraphClient: AmmSubgraphClient {
     fn supports_get_all_pools_with_tvl(&self) -> bool;
 
     async fn fetch_priceable_pools_by_ids(
         &self,
         ids: Vec<AmmPoolId>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>>;
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
 
     async fn fetch_priceable_pools_by_tokens(
         &self,
         base_token_addresses: Vec<Address>,
         quote_token_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>>;
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
 
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>>;
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
+}
+
+#[derive(Debug, Clone)]
+pub struct TokenWithTvl {
+    pub address: Address,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub tvl: f64,
+}
+
+#[async_trait::async_trait]
+pub trait BaseTokenAmmSubgraphClient: AmmSubgraphClient {
+    async fn fetch_priceable_pools_by_ids(
+        &self,
+        base_token_addresses: &[Address],
+        ids: Vec<AmmPoolId>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<TokenWithTvl>>>;
 }
 
 fn convert_subgraph_fee(

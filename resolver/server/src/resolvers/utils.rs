@@ -2,12 +2,12 @@ use std::collections::HashMap;
 
 use alloy::primitives::Address;
 use metrom_commons::{
-    subgraphs::amms::{PriceableAmmPool, PriceableToken},
+    subgraphs::amms::{PriceableAmmPool, PriceableToken, TokenWithTvl},
     types::amm_pool_id::AmmPoolId,
 };
 
 pub fn resolve_priceable_pool_token_prices(
-    priceable_pools: &HashMap<AmmPoolId, PriceableAmmPool>,
+    priceable_pools: &HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>,
     minimum_base_token_usd_liquidity: Option<f64>,
     base_token_usd_prices: &HashMap<Address, f64>,
 ) -> HashMap<Address, f64> {
@@ -86,11 +86,24 @@ pub fn resolve_priceable_pool_token_prices(
 }
 
 pub fn resolve_priceable_pools_tvl(
-    priceable_pools: &HashMap<AmmPoolId, PriceableAmmPool>,
+    priceable_pools: &HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>,
+    base_token_pools: &HashMap<AmmPoolId, PriceableAmmPool<TokenWithTvl>>,
     minimum_base_token_usd_liquidity: Option<f64>,
     base_token_usd_prices: &HashMap<Address, f64>,
 ) -> HashMap<AmmPoolId, f64> {
     let mut resolved = HashMap::new();
+
+    'outer: for (pool_id, pool) in base_token_pools.iter() {
+        let mut usd_tvl = 0.0;
+        for token in pool.tokens.iter() {
+            if let Some(usd_price) = base_token_usd_prices.get(&token.address) {
+                usd_tvl += token.tvl * usd_price;
+            } else {
+                continue 'outer;
+            }
+        }
+        resolved.insert(*pool_id, usd_tvl);
+    }
 
     let resolved_prices = resolve_priceable_pool_token_prices(
         priceable_pools,

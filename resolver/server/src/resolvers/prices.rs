@@ -7,7 +7,7 @@ use std::{
 use alloy::primitives::Address;
 use anyhow::Context;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::subgraphs::amms::PricingAmmSubgraphClient;
+use metrom_commons::subgraphs::amms::PriceableAmmSubgraphClient;
 use moka::future::Cache;
 
 use crate::defillama::DefiLlamaClient;
@@ -19,7 +19,7 @@ pub struct PricesResolver {
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
     defillama_client: Arc<DefiLlamaClient>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
+    amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
 }
 
 impl PricesResolver {
@@ -28,7 +28,7 @@ impl PricesResolver {
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
-        amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
+        amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
     ) -> Self {
         Self {
             chain_id,

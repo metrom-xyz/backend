@@ -7,7 +7,10 @@ use std::{
 use alloy::primitives::Address;
 use anyhow::Context;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::{subgraphs::amms::PricingAmmSubgraphClient, types::amm_pool_id::AmmPoolId};
+use metrom_commons::{
+    subgraphs::amms::{BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient},
+    types::amm_pool_id::AmmPoolId,
+};
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use moka::future::Cache;
 
@@ -21,7 +24,9 @@ pub struct AmmResolver {
     db: Arc<Db>,
     all_pools_with_tvl_cache: Cache<String, HashMap<AmmPoolId, AmmPool>>,
     tvl_cache: Cache<AmmPoolId, f64>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
+    priceable_amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
+    base_token_amm_subgraph_clients: Arc<Vec<Box<dyn BaseTokenAmmSubgraphClient>>>,
+    base_token_addresses: Vec<Address>,
     minimum_base_token_usd_liquidity: f64,
 }
 
@@ -29,7 +34,9 @@ impl AmmResolver {
     pub fn new(
         chain_id: i32,
         db: Arc<Db>,
-        amm_subgraph_clients: Arc<Vec<Box<dyn PricingAmmSubgraphClient>>>,
+        priceable_amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
+        base_token_amm_subgraph_clients: Arc<Vec<Box<dyn BaseTokenAmmSubgraphClient>>>,
+        base_token_addresses: Vec<Address>,
         all_pools_with_tvl_cache_ttl: Duration,
         tvl_cache_ttl: Duration,
         minimum_base_token_usd_liquidity: f64,
@@ -41,7 +48,9 @@ impl AmmResolver {
                 .time_to_live(all_pools_with_tvl_cache_ttl)
                 .build(),
             tvl_cache: Cache::builder().time_to_live(tvl_cache_ttl).build(),
-            amm_subgraph_clients,
+            priceable_amm_subgraph_clients,
+            base_token_amm_subgraph_clients,
+            base_token_addresses,
             minimum_base_token_usd_liquidity,
         }
     }
@@ -83,19 +92,43 @@ impl AmmResolver {
             return Ok((self.chain_id, resolved));
         }
 
-        let mut futures: FuturesUnordered<_> = self
-            .amm_subgraph_clients
+        let mut priceable_futures: FuturesUnordered<_> = self
+            .priceable_amm_subgraph_clients
             .iter()
             .map(|client| client.fetch_priceable_pools_by_ids(unresolved_ids.clone()))
             .collect();
+        let mut base_token_futures: FuturesUnordered<_> = self
+            .base_token_amm_subgraph_clients
+            .iter()
+            .map(|client| {
+                client.fetch_priceable_pools_by_ids(
+                    &self.base_token_addresses,
+                    unresolved_ids.clone(),
+                )
+            })
+            .collect();
 
-        let mut pools = HashMap::new();
-        while let Some(result) = futures.next().await {
-            pools.extend(
+        let mut priceable_pools = HashMap::new();
+        while let Some(result) = priceable_futures.next().await {
+            priceable_pools.extend(
                 result
                     .with_context(|| {
                         format!(
-                            "Could not fetch pools from subgraph on chain with id {}",
+                            "Could not fetch priceable pools from subgraph on chain with id {}",
+                            self.chain_id
+                        )
+                    })?
+                    .into_iter(),
+            );
+        }
+
+        let mut base_token_pools = HashMap::new();
+        while let Some(result) = base_token_futures.next().await {
+            base_token_pools.extend(
+                result
+                    .with_context(|| {
+                        format!(
+                            "Could not fetch base token pools from subgraph on chain with id {}",
                             self.chain_id
                         )
                     })?
@@ -115,7 +148,8 @@ impl AmmResolver {
                 })?;
 
             Some(resolve_priceable_pools_tvl(
-                &pools,
+                &priceable_pools,
+                &base_token_pools,
                 None,
                 &base_token_usd_prices,
             ))
@@ -124,7 +158,40 @@ impl AmmResolver {
         };
 
         let mut to_cache = HashMap::new();
-        for (id, pool) in pools.into_iter() {
+        for (id, pool) in priceable_pools.into_iter() {
+            let resolved_usd_tvl = if let Some(ref mut resolved_usd_tvls) = resolved_usd_tvls {
+                resolved_usd_tvls.remove(&id)
+            } else {
+                None
+            };
+
+            if let Some(resolved_usd_tvl) = resolved_usd_tvl {
+                self.tvl_cache.insert(id, resolved_usd_tvl).await;
+            }
+
+            let pool = AmmPool {
+                dex: pool.dex,
+                amm: pool.amm,
+                tokens: pool
+                    .tokens
+                    .into_iter()
+                    .map(|token| TokenWithAddress {
+                        address: token.address,
+                        decimals: token.decimals,
+                        symbol: token.symbol,
+                        name: token.name,
+                    })
+                    .collect(),
+                fee: pool.fee,
+                usd_tvl: resolved_usd_tvl,
+            };
+
+            resolved.insert(id, pool.clone());
+            to_cache.insert(id, pool);
+        }
+
+        // TODO: this loop is basically the same as the one above, extract the logic into a function
+        for (id, pool) in base_token_pools.into_iter() {
             let resolved_usd_tvl = if let Some(ref mut resolved_usd_tvls) = resolved_usd_tvls {
                 resolved_usd_tvls.remove(&id)
             } else {
@@ -181,7 +248,7 @@ impl AmmResolver {
 
         let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
-            .amm_subgraph_clients
+            .priceable_amm_subgraph_clients
             .iter()
             .filter(|client| {
                 client.supports_get_all_pools_with_tvl() && client.dex() == dex.clone()
@@ -211,6 +278,7 @@ impl AmmResolver {
 
         let usd_tvls = resolve_priceable_pools_tvl(
             &pools,
+            &HashMap::new(),
             Some(self.minimum_base_token_usd_liquidity),
             &base_token_usd_prices,
         );

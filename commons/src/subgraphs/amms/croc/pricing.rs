@@ -15,7 +15,7 @@ use crate::{
     subgraphs::{
         amms::{
             sorted_unique_addresses_combinations, AmmSubgraphClient, PriceableAmmPool,
-            PriceableToken, PricingAmmSubgraphClient,
+            PriceableAmmSubgraphClient, PriceableToken,
         },
         croc_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
     },
@@ -180,7 +180,7 @@ impl AmmSubgraphClient for CrocPricingSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl PricingAmmSubgraphClient for CrocPricingSubgraphClient {
+impl PriceableAmmSubgraphClient for CrocPricingSubgraphClient {
     fn supports_get_all_pools_with_tvl(&self) -> bool {
         self.supports_get_all_pools_with_tvl
     }
@@ -188,7 +188,7 @@ impl PricingAmmSubgraphClient for CrocPricingSubgraphClient {
     async fn fetch_priceable_pools_by_ids(
         &self,
         ids: Vec<AmmPoolId>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -235,7 +235,7 @@ impl PricingAmmSubgraphClient for CrocPricingSubgraphClient {
         &self,
         base_token_addresses: Vec<Address>,
         quote_token_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
         if base_token_addresses.is_empty() || quote_token_addresses.is_empty() {
             return Ok(HashMap::new());
         }
@@ -348,7 +348,7 @@ impl PricingAmmSubgraphClient for CrocPricingSubgraphClient {
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
         if addresses.is_empty() {
             return Ok(HashMap::new());
         }
@@ -431,7 +431,7 @@ fn convert_priceable_amm_pool(
     pool: SubgraphPriceableAmmPool,
     dex: String,
     fee_unit: Option<u32>,
-) -> Result<PriceableAmmPool, anyhow::Error> {
+) -> Result<PriceableAmmPool<PriceableToken>, anyhow::Error> {
     Ok(PriceableAmmPool {
         dex,
         amm: Amm::Croc,

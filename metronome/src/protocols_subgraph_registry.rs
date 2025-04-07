@@ -5,7 +5,7 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             algebra_integral::AlgebraIntegralSubgraphClient, croc::CrocSubgraphClient,
-            curve::CurveSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
+            curve::main::CurveSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
             ConcentratedAmmSubgraphClient, FullRangeAmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,

@@ -12,7 +12,7 @@ pub enum Amm {
     AlgebraIntegral,
     Croc,
     Curve,
-    Nuri,
+    Carbon,
 }
 
 #[derive(Error, Debug)]
@@ -30,7 +30,7 @@ impl FromStr for Amm {
             "algebra-integral" => Ok(Self::AlgebraIntegral),
             "croc" => Ok(Self::Croc),
             "curve" => Ok(Self::Curve),
-            "nuri" => Ok(Self::Nuri),
+            "carbon" => Ok(Self::Carbon),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -43,7 +43,7 @@ impl Display for Amm {
             Amm::AlgebraIntegral => write!(f, "algebra-integral"),
             Amm::Croc => write!(f, "croc"),
             Amm::Curve => write!(f, "curve"),
-            Amm::Nuri => write!(f, "nuri"),
+            Amm::Carbon => write!(f, "carbon"),
         }
     }
 }

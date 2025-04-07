@@ -20,7 +20,7 @@ use crate::{
 use super::{
     uniswap_v3::{UniswapV3PricingSubgraphClient, UniswapV3SubgraphClient},
     ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedAmmSubgraphClient,
-    PriceableAmmPool, PricingAmmSubgraphClient, Tick,
+    PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken, Tick,
 };
 
 pub struct AlgebraIntegralSubgraphClient(UniswapV3SubgraphClient);
@@ -135,7 +135,7 @@ impl AmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl PricingAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
+impl PriceableAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
     fn supports_get_all_pools_with_tvl(&self) -> bool {
         self.0.supports_get_all_pools_with_tvl()
     }
@@ -143,7 +143,7 @@ impl PricingAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
     async fn fetch_priceable_pools_by_ids(
         &self,
         ids: Vec<AmmPoolId>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
         Ok(update_amm_for_priceable_pools(
             self.0.fetch_priceable_pools_by_ids(ids).await?,
         ))
@@ -153,7 +153,7 @@ impl PricingAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
         &self,
         base_token_addresses: Vec<Address>,
         quote_token_addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
         Ok(update_amm_for_priceable_pools(
             self.0
                 .fetch_priceable_pools_by_tokens(base_token_addresses, quote_token_addresses)
@@ -164,7 +164,7 @@ impl PricingAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
     async fn fetch_priceable_pools_containing_tokens(
         &self,
         addresses: Vec<Address>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool>> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
         Ok(update_amm_for_priceable_pools(
             self.0
                 .fetch_priceable_pools_containing_tokens(addresses)
@@ -174,8 +174,8 @@ impl PricingAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
 }
 
 fn update_amm_for_priceable_pools(
-    mut pools: HashMap<AmmPoolId, PriceableAmmPool>,
-) -> HashMap<AmmPoolId, PriceableAmmPool> {
+    mut pools: HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>,
+) -> HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>> {
     for (_, pool) in pools.iter_mut() {
         pool.amm = Amm::AlgebraIntegral;
     }
