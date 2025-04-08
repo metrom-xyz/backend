@@ -120,7 +120,7 @@ impl MerkleTree {
     }
 
     pub fn leaves_amount(&self) -> usize {
-        (self.nodes_amount() + 1) / 2
+        self.nodes_amount().div_ceil(2)
     }
 
     pub fn proof(
