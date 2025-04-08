@@ -1,0 +1,316 @@
+use alloy::primitives::Bytes;
+use chrono::NaiveDateTime;
+use cynic::{QueryBuilder, QueryFragment, QueryVariables};
+use tracing::Instrument;
+
+use crate::{
+    subgraphs::{
+        amms::CampaignsProcessingAmmSubgraphClient, carbon_amm_subgraph_schema as schema,
+        SerdeAddress, SerdeBytes, SerdeU256, SortableUpdate,
+    },
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::ConcentratedAmmPoolLiquidityPosition,
+        updates::{CarbonAmmPoolLiquidityPositionOrder, CarbonAmmPoolUpdateEvent, Update},
+    },
+    utils::{encode_carbon_order_id, naive_date_time_to_u256, u256_to_naive_date_time},
+};
+
+use super::CarbonSubgraphClient;
+
+// initial campaign positions query struct
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "Strategy")]
+struct SubgraphStrategy {
+    id: SerdeBytes,
+    owner: SerdeAddress,
+    lower_tick0: i32,
+    upper_tick0: i32,
+    liquidity0: SerdeU256,
+    lower_tick1: i32,
+    upper_tick1: i32,
+    liquidity1: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct InitialStrategiesVariables {
+    block: i32,
+    page_size: i32,
+    pool: String,
+    last_id: Option<SerdeBytes>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "carbon-amm-subgraph",
+    graphql_type = "Query",
+    variables = "InitialStrategiesVariables"
+)]
+struct InitialStrategiesQuery {
+    #[arguments(
+        block: { number: $block },
+        first: $page_size,
+        where: { pool: $pool, id_gt: $last_id }
+    )]
+    strategies: Vec<SubgraphStrategy>,
+}
+
+// pool updates in range query struct
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "StrategyChange")]
+struct StrategyChange {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    strategy_id: SerdeBytes,
+    owner: SerdeAddress,
+    lower_tick0: i32,
+    upper_tick0: i32,
+    liquidity0: SerdeU256,
+    lower_tick1: i32,
+    upper_tick1: i32,
+    liquidity1: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "StrategyTransfer")]
+struct StrategyTransfer {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    strategy_id: SerdeBytes,
+    to: SerdeAddress,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "TickChange")]
+struct TickChange {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    new_tick: i32,
+}
+
+#[derive(QueryVariables, Debug)]
+struct PoolEventsInRangeVariables {
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
+    page_size: i32,
+    pool: String,
+    last_strategy_change_id: Option<SerdeBytes>,
+    last_strategy_transfer_id: Option<SerdeBytes>,
+    last_tick_change_id: Option<SerdeBytes>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "carbon-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolEventsInRangeVariables"
+)]
+struct PoolEventsInRangeQuery {
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_strategy_change_id,
+            pool: $pool,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    strategy_changes: Vec<StrategyChange>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_strategy_transfer_id,
+            pool: $pool,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    strategy_transfers: Vec<StrategyTransfer>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_tick_change_id,
+            pool: $pool,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    tick_changes: Vec<TickChange>,
+}
+
+#[async_trait::async_trait]
+impl
+    CampaignsProcessingAmmSubgraphClient<
+        ConcentratedAmmPoolLiquidityPosition,
+        CarbonAmmPoolUpdateEvent,
+    > for CarbonSubgraphClient
+{
+    async fn fetch_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+        let mut last_id = Bytes::new();
+
+        let mut positions = vec![];
+        loop {
+            let strategies = self
+                .client
+                .query(InitialStrategiesQuery::build(InitialStrategiesVariables {
+                    block: block_number as i32,
+                    page_size: self.page_size as i32,
+                    pool: pool_id.encode_hex_with_prefix(),
+                    last_id: Some(last_id.into()),
+                }))
+                .in_current_span()
+                .await?
+                .strategies;
+
+            last_id = if strategies.len() < self.page_size {
+                Bytes::new()
+            } else {
+                strategies.last().unwrap().id.0.clone()
+            };
+
+            for strategy in strategies.into_iter() {
+                if !strategy.liquidity0.0.is_zero() {
+                    positions.push(ConcentratedAmmPoolLiquidityPosition {
+                        id: encode_carbon_order_id(strategy.id.0.clone(), 0),
+                        direct: true,
+                        owner: strategy.owner.0,
+                        lower_tick: strategy.lower_tick0,
+                        upper_tick: strategy.upper_tick0,
+                        liquidity: strategy.liquidity0.0,
+                    });
+                }
+
+                if !strategy.liquidity1.0.is_zero() {
+                    positions.push(ConcentratedAmmPoolLiquidityPosition {
+                        id: encode_carbon_order_id(strategy.id.0, 1),
+                        direct: true,
+                        owner: strategy.owner.0,
+                        lower_tick: strategy.lower_tick1,
+                        upper_tick: strategy.upper_tick1,
+                        liquidity: strategy.liquidity1.0,
+                    });
+                }
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        Ok(positions)
+    }
+
+    async fn fetch_pool_updates_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<Vec<Update<CarbonAmmPoolUpdateEvent>>> {
+        if to <= from {
+            anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
+        }
+
+        let page_size = self.page_size / 3;
+
+        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
+        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
+
+        let mut last_strategy_transfer_id = Bytes::new();
+        let mut last_strategy_change_id = Bytes::new();
+        let mut last_tick_change_id = Bytes::new();
+
+        let mut updates = vec![];
+        loop {
+            let response = self
+                .client
+                .query(PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
+                    from,
+                    to,
+                    page_size: self.page_size as i32,
+                    pool: pool_id.encode_hex_with_prefix(),
+                    last_strategy_change_id: Some(last_strategy_change_id.clone().into()),
+                    last_strategy_transfer_id: Some(last_strategy_transfer_id.clone().into()),
+                    last_tick_change_id: Some(last_tick_change_id.clone().into()),
+                }))
+                .in_current_span()
+                .await?;
+
+            if let Some(last) = response.strategy_changes.last() {
+                last_strategy_change_id = last.id.0.clone();
+            }
+            if let Some(last) = response.strategy_transfers.last() {
+                last_strategy_transfer_id = last.id.0.clone();
+            }
+            if let Some(last) = response.tick_changes.last() {
+                last_tick_change_id = last.id.0.clone();
+            }
+
+            let should_break = response.strategy_changes.len() < page_size
+                && response.strategy_transfers.len() < page_size
+                && response.tick_changes.len() < page_size;
+
+            for strategy_change in response.strategy_changes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: strategy_change.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(strategy_change.timestamp.0)?,
+                        event: CarbonAmmPoolUpdateEvent::StrategyChange {
+                            id: strategy_change.strategy_id.0,
+                            owner: strategy_change.owner.0,
+                            order0: CarbonAmmPoolLiquidityPositionOrder {
+                                lower_tick: strategy_change.lower_tick0,
+                                upper_tick: strategy_change.upper_tick0,
+                                liquidity: strategy_change.liquidity0.0,
+                            },
+                            order1: CarbonAmmPoolLiquidityPositionOrder {
+                                lower_tick: strategy_change.lower_tick1,
+                                upper_tick: strategy_change.upper_tick1,
+                                liquidity: strategy_change.liquidity1.0,
+                            },
+                        },
+                    },
+                });
+            }
+
+            for strategy_transfer in response.strategy_transfers.into_iter() {
+                updates.push(SortableUpdate {
+                    id: strategy_transfer.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(strategy_transfer.timestamp.0)?,
+                        event: CarbonAmmPoolUpdateEvent::StrategyTransfer {
+                            id: strategy_transfer.strategy_id.0,
+                            to: strategy_transfer.to.0,
+                        },
+                    },
+                });
+            }
+
+            for tick_change in response.tick_changes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: tick_change.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
+                        event: CarbonAmmPoolUpdateEvent::TickChange(tick_change.new_tick),
+                    },
+                });
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        updates.sort_by_key(|update| update.id.clone());
+
+        Ok(updates
+            .into_iter()
+            .map(|sortable| sortable.update)
+            .collect())
+    }
+}

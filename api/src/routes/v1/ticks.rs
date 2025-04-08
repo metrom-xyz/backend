@@ -98,9 +98,7 @@ pub async fn get_initialized_ticks(
     );
 
     let subgraph_client = unwrap_or_api_error!(
-        chain_context
-            .concentrated_amm_subgraph_clients
-            .get(&pool.dex),
+        chain_context.ticks_amm_subgraph_clients.get(&pool.dex),
         "Unsupported dex {} in chain with id {}",
         pool.dex,
         chain_id
@@ -206,9 +204,7 @@ pub async fn get_liquidity_in_range(
     );
 
     let subgraph_client = unwrap_or_api_error!(
-        chain_context
-            .concentrated_amm_subgraph_clients
-            .get(&pool.dex),
+        chain_context.ticks_amm_subgraph_clients.get(&pool.dex),
         "Unsupported dex {} for pool {} in chain with id {}",
         pool.dex,
         pool_id,

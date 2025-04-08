@@ -1,16 +1,12 @@
-use std::time::Duration;
-
 use alloy::primitives::{Bytes, U256};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
 
 use crate::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
-        amms::{AmmSubgraphClient, FullRangeAmmSubgraphClient},
-        curve_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
-        SortableUpdate,
+        amms::CampaignsProcessingAmmSubgraphClient, curve_amm_subgraph_schema as schema,
+        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, SortableUpdate,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -19,6 +15,8 @@ use crate::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
+
+use super::CurveSubgraphClient;
 
 // initial campaign positions query struct
 
@@ -120,33 +118,13 @@ struct PoolEventsInRangeQuery {
     liquidity_transfers: Vec<LiquidityTransfer>,
 }
 
-pub struct CurveSubgraphClient {
-    client: SubgraphClient,
-    page_size: usize,
-}
-
-impl CurveSubgraphClient {
-    pub fn new(
-        url: String,
-        timeout: Duration,
-        max_rps: u32,
-        page_size: usize,
-    ) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            client: SubgraphClient::new(url, timeout, max_rps)?,
-            page_size,
-        })
-    }
-}
-
-impl AmmSubgraphClient for CurveSubgraphClient {
-    fn dex(&self) -> String {
-        "Curve".into()
-    }
-}
-
 #[async_trait::async_trait]
-impl FullRangeAmmSubgraphClient for CurveSubgraphClient {
+impl
+    CampaignsProcessingAmmSubgraphClient<
+        FullRangeAmmPoolLiquidityPosition,
+        FullRangeAmmPoolUpdateEvent,
+    > for CurveSubgraphClient
+{
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,

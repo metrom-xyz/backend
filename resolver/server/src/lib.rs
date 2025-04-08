@@ -11,7 +11,8 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             algebra_integral::AlgebraIntegralPricingSubgraphClient,
-            croc::CrocPricingSubgraphClient, curve::base_tokens::CurveBaseTokenSubgraphClient,
+            carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient,
+            curve::base_tokens::CurveBaseTokenSubgraphClient,
             uniswap_v3::UniswapV3PricingSubgraphClient, BaseTokenAmmSubgraphClient,
             PriceableAmmSubgraphClient,
         },
@@ -65,78 +66,94 @@ pub async fn start() {
                 match amm_config.amm {
                     Amm::UniswapV3 => {
                         priceable_amm_subgraph_clients.push(Box::new(
-                        UniswapV3PricingSubgraphClient::new(
-                            dex.clone(),
-                            amm_config.supports_get_all_pools_with_tvl,
-                            amm_config.pool_id_algorithm,
-                            amm_config.fee_unit,
-                            amm_config.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE
-                        )
-                        .unwrap_or_else(|err| {
-                            panic!(
-                                "Could not get Uniswap v3 pricing subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                            UniswapV3PricingSubgraphClient::new(
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                amm_config.supports_get_all_pools_with_tvl,
+                                amm_config.pool_id_algorithm,
+                                amm_config.fee_unit,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
                             )
-                        })
-                    ));
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Uniswap v3 pricing subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            })
+                        ));
                     }
                     Amm::AlgebraIntegral => {
                         priceable_amm_subgraph_clients.push(Box::new(
-                        AlgebraIntegralPricingSubgraphClient::new(
-                            dex.clone(),
-                            amm_config.supports_get_all_pools_with_tvl,
-                            amm_config.pool_id_algorithm,
-                            amm_config.fee_unit,
-                            amm_config.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE
-                        )
-                        .unwrap_or_else(|err| {
-                            panic!(
-                                "Could not get Algebra Integral subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                            AlgebraIntegralPricingSubgraphClient::new(
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                amm_config.supports_get_all_pools_with_tvl,
+                                amm_config.pool_id_algorithm,
+                                amm_config.fee_unit,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
                             )
-                        }),
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Algebra Integral subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            }),
                         ));
                     }
                     Amm::Croc => {
                         priceable_amm_subgraph_clients.push(Box::new(
-                        CrocPricingSubgraphClient::new(
-                            dex.clone(),
-                            amm_config.supports_get_all_pools_with_tvl,
-                            amm_config.pool_id_algorithm,
-                            amm_config.fee_unit,
-                            amm_config.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE
-                        )
-                        .unwrap_or_else(|err| {
-                            panic!(
-                                "Could not get Croc subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                            CrocPricingSubgraphClient::new(
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                amm_config.supports_get_all_pools_with_tvl,
+                                amm_config.pool_id_algorithm,
+                                amm_config.fee_unit,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
                             )
-                        }),
-                    ));
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Croc subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            }),
+                        ));
                     }
                     Amm::Curve => {
                         base_token_amm_subgraph_clients.push(Box::new(
                             CurveBaseTokenSubgraphClient::new(
-                            dex.clone(),
-                            amm_config.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE
-                        )
-                        .unwrap_or_else(|err| {
-                            panic!(
-                                "Could not get Curve subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
                             )
-                        }),
-                    ));
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Curve subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            }),
+                        ));
                     }
-                    amm => panic!("AMM {amm} is not yet supported, add support"),
+                    Amm::Carbon => {
+                        priceable_amm_subgraph_clients.push(Box::new(
+                            CarbonPricingSubgraphClient::new(
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                amm_config.supports_get_all_pools_with_tvl,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
+                            )
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Carbon subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            }),
+                        ));
+                    }
                 };
             }
         }

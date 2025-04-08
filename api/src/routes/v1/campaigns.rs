@@ -15,7 +15,8 @@ use metrom_commons::{
     api_error,
     subgraphs::{amms::ActiveTick, SerdeU256},
     types::{amm_pool_id::AmmPoolId, specification::KpiGoal},
-    unwrap_or_api_error, utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaB256, UtoipaU256},
+    unwrap_or_api_error,
+    utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaB256, UtoipaU256},
 };
 use metrom_resolver_client::{
     AmmPoolWithTvl as ResolverAmmPoolWithTvl, LiquityV2Collateral,
@@ -773,7 +774,7 @@ async fn resolve_active_tick_and_liquidity_in_range(
         for amm_pool_with_range in chain_filter {
             futures.push(
                 chain_context
-                    .concentrated_amm_subgraph_clients
+                    .ticks_amm_subgraph_clients
                     .get(&amm_pool_with_range.dex)
                     .with_context(|| format!("Unsupported dex {}", amm_pool_with_range.dex))?
                     .fetch_active_tick_and_liquidity_in_range(

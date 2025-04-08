@@ -1,7 +1,8 @@
 use alloy::primitives::{Address, B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    amm::Amm, amm_pool_id::AmmPoolId, liquity_v2::LiquityV2Target, merkle_tree::RewardAssignment, specification::Specification
+    amm::Amm, amm_pool_id::AmmPoolId, liquity_v2::LiquityV2Target, merkle_tree::RewardAssignment,
+    specification::Specification,
 };
 
 #[derive(Debug)]

@@ -145,7 +145,9 @@ impl Db {
                     } else if let Some(reward) = reward {
                         ProcessableDistributables::Rewards(vec![reward])
                     } else {
-                        anyhow::bail!("No points nor rewards are attached to the campaign with id {id}");
+                        anyhow::bail!(
+                            "No points nor rewards are attached to the campaign with id {id}"
+                        );
                     };
 
                     entry.insert(ProcessableCampaign {

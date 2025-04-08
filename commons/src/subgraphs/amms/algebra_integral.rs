@@ -19,8 +19,9 @@ use crate::{
 
 use super::{
     uniswap_v3::{UniswapV3PricingSubgraphClient, UniswapV3SubgraphClient},
-    ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedAmmSubgraphClient,
-    PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken, Tick,
+    ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+    CampaignsProcessingAmmSubgraphClient, PriceableAmmPool, PriceableAmmSubgraphClient,
+    PriceableToken, Tick, TicksAmmSubgraphClient,
 };
 
 pub struct AlgebraIntegralSubgraphClient(UniswapV3SubgraphClient);
@@ -46,15 +47,12 @@ impl AmmSubgraphClient for AlgebraIntegralSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl ConcentratedAmmSubgraphClient for AlgebraIntegralSubgraphClient {
-    async fn fetch_pool_tick_at_block(
-        &self,
-        block_number: i64,
-        pool_id: AmmPoolId,
-    ) -> anyhow::Result<i32> {
-        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
-    }
-
+impl
+    CampaignsProcessingAmmSubgraphClient<
+        ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolUpdateEvent,
+    > for AlgebraIntegralSubgraphClient
+{
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
@@ -72,6 +70,17 @@ impl ConcentratedAmmSubgraphClient for AlgebraIntegralSubgraphClient {
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         self.0.fetch_pool_updates_in_range(pool_id, from, to).await
+    }
+}
+
+#[async_trait::async_trait]
+impl TicksAmmSubgraphClient for AlgebraIntegralSubgraphClient {
+    async fn fetch_pool_tick_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<i32> {
+        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
     }
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
@@ -104,23 +113,22 @@ impl ConcentratedAmmSubgraphClient for AlgebraIntegralSubgraphClient {
 pub struct AlgebraIntegralPricingSubgraphClient(UniswapV3PricingSubgraphClient);
 
 impl AlgebraIntegralPricingSubgraphClient {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dex: String,
+        url: String,
         supports_get_all_pools_with_tvl: bool,
         pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
-        url: String,
         timeout: Duration,
         max_rps: u32,
         page_size: usize,
     ) -> Result<Self, SubgraphClientError> {
         Ok(Self(UniswapV3PricingSubgraphClient::new(
             dex,
+            url,
             supports_get_all_pools_with_tvl,
             pool_id_algorithm,
             fee_unit,
-            url,
             timeout,
             max_rps,
             page_size,

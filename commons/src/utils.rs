@@ -1,4 +1,9 @@
-use alloy::primitives::{ruint::FromUintError, utils::format_units, I256, U256};
+use alloy::primitives::{
+    bytes::{BufMut, BytesMut},
+    ruint::FromUintError,
+    utils::format_units,
+    Bytes, I256, U256,
+};
 use chrono::{DateTime, NaiveDateTime, TimeDelta};
 use thiserror::Error;
 
@@ -58,3 +63,9 @@ macro_rules! impl_humanize_amount {
 
 impl_humanize_amount!(humanize_u256, U256);
 impl_humanize_amount!(humanize_i256, I256);
+
+pub fn encode_carbon_order_id(strategy_id: Bytes, order_index: u8) -> Bytes {
+    let mut id = BytesMut::from(&strategy_id[..]);
+    id.put_u8(order_index);
+    Bytes(id.freeze())
+}

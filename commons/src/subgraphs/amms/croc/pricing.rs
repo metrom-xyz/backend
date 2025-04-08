@@ -1,4 +1,4 @@
-use std::{collections::HashMap, time::Duration};
+use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
@@ -11,17 +11,18 @@ use alloy::{
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
         amms::{
-            sorted_unique_addresses_combinations, AmmSubgraphClient, PriceableAmmPool,
-            PriceableAmmSubgraphClient, PriceableToken,
+            sorted_unique_addresses_combinations, PriceableAmmPool, PriceableAmmSubgraphClient,
+            PriceableToken,
         },
         croc_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_id_algorithm::AmmPoolIdAlgorithm},
     utils::humanize_u256,
 };
+
+use super::CrocPricingSubgraphClient;
 
 // shared query structs
 
@@ -139,44 +140,6 @@ struct PriceableAmmPoolsContainingTokensQuery {
     )]
     #[cynic(rename = "pools")]
     token1_pools: Vec<SubgraphPriceableAmmPool>,
-}
-
-pub struct CrocPricingSubgraphClient {
-    dex: String,
-    supports_get_all_pools_with_tvl: bool,
-    pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
-    fee_unit: Option<u32>,
-    client: SubgraphClient,
-    page_size: usize,
-}
-
-impl CrocPricingSubgraphClient {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        dex: String,
-        supports_get_all_pools_with_tvl: bool,
-        pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
-        fee_unit: Option<u32>,
-        url: String,
-        timeout: Duration,
-        max_rps: u32,
-        page_size: usize,
-    ) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            dex,
-            supports_get_all_pools_with_tvl,
-            pool_id_algorithm,
-            fee_unit,
-            client: SubgraphClient::new(url, timeout, max_rps)?,
-            page_size,
-        })
-    }
-}
-
-impl AmmSubgraphClient for CrocPricingSubgraphClient {
-    fn dex(&self) -> String {
-        self.dex.clone()
-    }
 }
 
 #[async_trait::async_trait]

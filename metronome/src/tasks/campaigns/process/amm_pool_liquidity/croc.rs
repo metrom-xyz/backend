@@ -1,0 +1,134 @@
+use std::sync::Arc;
+
+use chrono::NaiveDateTime;
+use metrom_commons::{
+    subgraphs::amms::{CampaignsProcessingAmmSubgraphClient, TicksAmmSubgraphClient},
+    types::{
+        positions::ConcentratedAmmPoolLiquidityPosition, updates::ConcentratedAmmPoolUpdateEvent,
+    },
+};
+use metrom_resolver_client::ResolverClient;
+use tracing::Instrument;
+
+use crate::{
+    db::UpdatedPositions,
+    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
+    tasks::campaigns::process::{
+        distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
+    },
+    types::campaigns::{
+        ProcessableAmmPool, ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign,
+    },
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+
+use super::{
+    process_kpi, processors::concentrated_liquidity::ConcentratedLiquidityUpdatesProcessor,
+};
+
+#[allow(clippy::too_many_arguments)]
+pub async fn process_croc_amm_pool_liquidity_campaign(
+    chain_id: i32,
+    db: Arc<Db>,
+    to_timestamp: NaiveDateTime,
+    mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
+    resolver_client: Arc<ResolverClient>,
+    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+) -> anyhow::Result<()> {
+    let amm_subgraph_client =
+        protocols_subgraph_registry.try_get_croc(campaign.target.dex.clone())?;
+
+    let positions = if campaign.updated_at.is_some() {
+        db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
+            .in_current_span()
+            .await?
+    } else {
+        tracing::info!("Activating campaign with id {}", campaign.id);
+
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_id, campaign.from)
+            .await?;
+
+        let pool_tick = amm_subgraph_client
+            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
+            .in_current_span()
+            .await?;
+        campaign.target.tick = Some(pool_tick);
+
+        let positions = amm_subgraph_client
+            .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
+            .in_current_span()
+            .await?;
+
+        campaign.updated_at = Some(campaign.from);
+
+        positions
+    };
+
+    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
+
+    if distribution_period.duration == 0.0 {
+        tracing::info!("Empty range for campaign, skipping processing cycle");
+        return Ok(());
+    }
+
+    let campaign_pool_id = campaign.target.id;
+
+    let processed_kpi = process_kpi(
+        db.clone(),
+        chain_id,
+        campaign.target.id,
+        distribution_period,
+        campaign.specification.as_ref(),
+    )
+    .in_current_span()
+    .await?;
+
+    let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
+        campaign,
+        distribution_period,
+        positions,
+        processed_kpi,
+    )
+    .in_current_span()
+    .await;
+
+    let updates = amm_subgraph_client
+        .fetch_pool_updates_in_range(
+            campaign_pool_id,
+            distribution_period.from,
+            distribution_period.to,
+        )
+        .in_current_span()
+        .await?;
+
+    for update in updates.into_iter() {
+        updates_processor.process_update(update)?;
+    }
+
+    let finalized_updates_bundle = <ConcentratedLiquidityUpdatesProcessor as UpdatesProcessor<
+        ProcessableAmmPool,
+        ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolUpdateEvent,
+    >>::finalize(updates_processor)?;
+
+    db.save_processed_campaign(
+        chain_id,
+        ProcessableCampaign {
+            id: finalized_updates_bundle.campaign.id,
+            from: finalized_updates_bundle.campaign.from,
+            to: finalized_updates_bundle.campaign.to,
+            target: ProcessableTarget::AmmPoolLiquidity(finalized_updates_bundle.campaign.target),
+            specification: finalized_updates_bundle.campaign.specification,
+            updated_at: finalized_updates_bundle.campaign.updated_at,
+            distributables: finalized_updates_bundle.campaign.distributables,
+        },
+        finalized_updates_bundle.distributions,
+        UpdatedPositions::ConcentratedAmmPoolLiquidity(finalized_updates_bundle.positions),
+        finalized_updates_bundle.kpi_measurement,
+    )
+    .in_current_span()
+    .await
+}
