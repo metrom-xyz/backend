@@ -45,6 +45,7 @@ pub struct CrocPricingSubgraphClient {
 }
 
 impl CrocPricingSubgraphClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dex: String,
         url: String,

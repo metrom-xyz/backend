@@ -45,6 +45,7 @@ pub struct UniswapV3PricingSubgraphClient {
 }
 
 impl UniswapV3PricingSubgraphClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dex: String,
         url: String,

@@ -123,7 +123,7 @@ impl BaseTokenAmmSubgraphClient for CurveBaseTokenSubgraphClient {
                 if let Some(pool) = convert_priceable_amm_pool_containing_base_tokens(
                     pool,
                     self.dex.clone(),
-                    &base_token_addresses,
+                    base_token_addresses,
                 )? {
                     pools.insert(pool.id, pool);
                 }

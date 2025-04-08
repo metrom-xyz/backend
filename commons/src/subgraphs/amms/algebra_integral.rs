@@ -113,6 +113,7 @@ impl TicksAmmSubgraphClient for AlgebraIntegralSubgraphClient {
 pub struct AlgebraIntegralPricingSubgraphClient(UniswapV3PricingSubgraphClient);
 
 impl AlgebraIntegralPricingSubgraphClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dex: String,
         url: String,

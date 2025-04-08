@@ -108,41 +108,36 @@ impl ProtocolsSubgraphRegistry {
     }
 
     pub fn try_get_uniswap_v3(&self, dex: String) -> anyhow::Result<&UniswapV3SubgraphClient> {
-        Ok(self
-            .uniswap_v3s
+        self.uniswap_v3s
             .get(&dex)
-            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))?)
+            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))
     }
 
     pub fn try_get_algebra_integral(
         &self,
         dex: String,
     ) -> anyhow::Result<&AlgebraIntegralSubgraphClient> {
-        Ok(self
-            .algebra_integrals
+        self.algebra_integrals
             .get(&dex)
-            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))?)
+            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))
     }
 
     pub fn try_get_croc(&self, dex: String) -> anyhow::Result<&CrocSubgraphClient> {
-        Ok(self
-            .crocs
+        self.crocs
             .get(&dex)
-            .with_context(|| format!("No Croc dex {dex} in the registry"))?)
+            .with_context(|| format!("No Croc dex {dex} in the registry"))
     }
 
     pub fn try_get_curve(&self, dex: String) -> anyhow::Result<&CurveSubgraphClient> {
-        Ok(self
-            .curves
+        self.curves
             .get(&dex)
-            .with_context(|| format!("No Curve dex {dex} in the registry"))?)
+            .with_context(|| format!("No Curve dex {dex} in the registry"))
     }
 
     pub fn try_get_carbon(&self, dex: String) -> anyhow::Result<&CarbonSubgraphClient> {
-        Ok(self
-            .carbons
+        self.carbons
             .get(&dex)
-            .with_context(|| format!("No Carbon dex {dex} in the registry"))?)
+            .with_context(|| format!("No Carbon dex {dex} in the registry"))
     }
 
     pub fn try_get_liquity_v2(&self, brand: String) -> anyhow::Result<&LiquityV2SubgraphClient> {
