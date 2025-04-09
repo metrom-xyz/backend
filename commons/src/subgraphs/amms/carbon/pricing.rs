@@ -2,14 +2,13 @@ use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, U256},
+    primitives::{Address, B256, U256},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
-        amms::{PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken},
-        carbon_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
+        amms::{PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken}, carbon_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeF64, SerdeU256
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId},
     utils::humanize_u256,
@@ -31,7 +30,7 @@ pub struct SubgraphToken {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "carbon-amm-subgraph", graphql_type = "Pool")]
 struct SubgraphPriceableAmmPool {
-    id: SerdeAddress,
+    id: SerdeB256,
     token0: SubgraphToken,
     token1: SubgraphToken,
     token0_tvl: SerdeU256,
@@ -44,7 +43,7 @@ struct SubgraphPriceableAmmPool {
 #[derive(QueryVariables, Debug)]
 struct PriceableAmmPoolsByAddressesQueryVariables {
     page_size: Option<i32>,
-    last_id: Option<SerdeAddress>,
+    last_id: Option<SerdeB256>,
     addresses: Option<Vec<SerdeAmmPoolId>>,
 }
 
@@ -67,8 +66,8 @@ struct PriceableAmmPoolsByAddressesQuery {
 #[derive(QueryVariables, Debug)]
 struct PriceableAmmPoolsByTokensQueryVariables {
     page_size: Option<i32>,
-    last_token0_pools_id: Option<SerdeAddress>,
-    last_token1_pools_id: Option<SerdeAddress>,
+    last_token0_pools_id: Option<SerdeB256>,
+    last_token1_pools_id: Option<SerdeB256>,
     base_token_addresses: Option<Vec<String>>,
     quote_token_addresses: Option<Vec<String>>,
 }
@@ -107,8 +106,8 @@ struct PriceableAmmPoolsByTokensQuery {
 #[derive(QueryVariables, Debug)]
 struct PriceableAmmPoolsContainingTokensQueryVariables {
     page_size: Option<i32>,
-    last_token0_pool_id: Option<SerdeAddress>,
-    last_token1_pool_id: Option<SerdeAddress>,
+    last_token0_pool_id: Option<SerdeB256>,
+    last_token1_pool_id: Option<SerdeB256>,
     liquidity_gt: Option<SerdeU256>,
     addresses: Option<Vec<String>>,
 }
@@ -149,7 +148,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
         }
 
         let mut pools = HashMap::new();
-        let mut last_id = Address::ZERO;
+        let mut last_id = B256::ZERO;
 
         let ids: Vec<SerdeAmmPoolId> = ids.into_iter().map(|id| id.into()).collect();
         loop {
@@ -158,7 +157,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
                 .query(PriceableAmmPoolsByAddressesQuery::build(
                     PriceableAmmPoolsByAddressesQueryVariables {
                         page_size: Some(self.page_size as i32),
-                        last_id: Some(SerdeAddress(last_id)),
+                        last_id: Some(SerdeB256(last_id)),
                         addresses: Some(ids.clone()),
                     },
                 ))
@@ -166,19 +165,19 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
                 .pools;
 
             last_id = if subgraph_pools.len() < self.page_size {
-                Address::ZERO
+                B256::ZERO
             } else {
                 subgraph_pools.last().unwrap().id.0
             };
 
             for pool in subgraph_pools.into_iter() {
                 pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    AmmPoolId::B256(pool.id.0),
                     convert_priceable_amm_pool(pool, self.dex.clone())?,
                 );
             }
 
-            if last_id == Address::ZERO {
+            if last_id == B256::ZERO {
                 break;
             }
         }
@@ -196,8 +195,8 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
         }
 
         let mut priceable_pools = HashMap::new();
-        let mut last_token0_pools_id = Address::ZERO;
-        let mut last_token1_pools_id = Address::ZERO;
+        let mut last_token0_pools_id = B256::ZERO;
+        let mut last_token1_pools_id = B256::ZERO;
 
         let base_token_addresses: Vec<String> = base_token_addresses
             .into_iter()
@@ -213,8 +212,8 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
                 .query(PriceableAmmPoolsByTokensQuery::build(
                     PriceableAmmPoolsByTokensQueryVariables {
                         page_size: Some(self.page_size as i32),
-                        last_token0_pools_id: Some(SerdeAddress(last_token0_pools_id)),
-                        last_token1_pools_id: Some(SerdeAddress(last_token1_pools_id)),
+                        last_token0_pools_id: Some(SerdeB256(last_token0_pools_id)),
+                        last_token1_pools_id: Some(SerdeB256(last_token1_pools_id)),
                         base_token_addresses: Some(base_token_addresses.clone()),
                         quote_token_addresses: Some(quote_token_addresses.clone()),
                     },
@@ -236,7 +235,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
 
             for pool in pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    AmmPoolId::B256(pool.id.0),
                     convert_priceable_amm_pool(pool, self.dex.clone())?,
                 );
             }
@@ -264,21 +263,35 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
         }
 
         let mut priceable_pools = HashMap::new();
-        let mut last_token0_pool_id = Address::ZERO;
-        let mut last_token1_pool_id = Address::ZERO;
+        let mut last_token0_pool_id = B256::ZERO;
+        let mut last_token1_pool_id = B256::ZERO;
 
         let addresses: Vec<String> = addresses
             .into_iter()
             .map(|address| address.encode_hex_with_prefix())
             .collect();
+        println!("{addresses:?}");
         loop {
+            println!(
+                "{:?}",
+                PriceableAmmPoolsContainingTokensQuery::build(
+                    PriceableAmmPoolsContainingTokensQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        last_token0_pool_id: Some(SerdeB256(last_token0_pool_id)),
+                        last_token1_pool_id: Some(SerdeB256(last_token1_pool_id)),
+                        liquidity_gt: Some(SerdeU256(U256::ZERO)),
+                        addresses: Some(addresses.clone()),
+                    },
+                )
+            );
+
             let response = self
                 .client
                 .query(PriceableAmmPoolsContainingTokensQuery::build(
                     PriceableAmmPoolsContainingTokensQueryVariables {
                         page_size: Some(self.page_size as i32),
-                        last_token0_pool_id: Some(SerdeAddress(last_token0_pool_id)),
-                        last_token1_pool_id: Some(SerdeAddress(last_token1_pool_id)),
+                        last_token0_pool_id: Some(SerdeB256(last_token0_pool_id)),
+                        last_token1_pool_id: Some(SerdeB256(last_token1_pool_id)),
                         liquidity_gt: Some(SerdeU256(U256::ZERO)),
                         addresses: Some(addresses.clone()),
                     },
@@ -300,7 +313,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
 
             for pool in pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    AmmPoolId::B256(pool.id.0),
                     convert_priceable_amm_pool(pool, self.dex.clone())?,
                 );
             }
@@ -336,7 +349,7 @@ fn convert_priceable_amm_pool(
     Ok(PriceableAmmPool {
         dex,
         amm: Amm::Carbon,
-        id: AmmPoolId::Address(pool.id.0),
+        id: AmmPoolId::B256(pool.id.0),
         tokens: vec![
             convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,
             // notice the price is inverted here because it represents the amount of token
