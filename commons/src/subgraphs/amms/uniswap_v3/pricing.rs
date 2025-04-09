@@ -2,24 +2,19 @@ use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{aliases::U24, keccak256, Address, U256},
-    sol_types::{
-        sol_data::{Address as SolAddress, Uint as SolUint},
-        SolType,
-    },
+    primitives::{Address, U256},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
         amms::{
-            convert_subgraph_fee, sorted_unique_addresses_combinations, PriceableAmmPool,
-            PriceableAmmSubgraphClient, PriceableToken,
+            convert_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
         },
         uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64,
         SerdeU256,
     },
-    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_id_algorithm::AmmPoolIdAlgorithm},
+    types::{amm::Amm, amm_pool_id::AmmPoolId},
     utils::humanize_u256,
 };
 
@@ -205,54 +200,12 @@ impl PriceableAmmSubgraphClient for UniswapV3PricingSubgraphClient {
         }
 
         if let Some(ref pool_id_algorithm) = self.pool_id_algorithm {
-            let address_combinations =
-                sorted_unique_addresses_combinations(base_token_addresses, quote_token_addresses);
-
-            let pool_ids = match pool_id_algorithm {
-                AmmPoolIdAlgorithm::DeterministicFeeTiersAddress {
-                    deployer,
-                    init_code_hash,
-                    fee_tiers,
-                } => {
-                    let mut pool_ids = vec![];
-
-                    type Salt = (SolAddress, SolAddress, SolUint<24>);
-                    for (address0, address1) in address_combinations {
-                        for fee_tier in fee_tiers {
-                            let converted_fee_tier: U24 = (*fee_tier).try_into()?;
-                            let computed_address = deployer.create2(
-                                keccak256(Salt::abi_encode(&(
-                                    address0,
-                                    address1,
-                                    converted_fee_tier,
-                                ))),
-                                init_code_hash,
-                            );
-                            pool_ids.push(AmmPoolId::Address(computed_address));
-                        }
-                    }
-
-                    pool_ids
-                }
-                AmmPoolIdAlgorithm::DynamicFeeAddress {
-                    deployer,
-                    init_code_hash,
-                } => {
-                    type Salt = (SolAddress, SolAddress);
-
-                    address_combinations
-                        .into_iter()
-                        .map(|(address0, address1)| {
-                            AmmPoolId::Address(deployer.create2(
-                                keccak256(Salt::abi_encode(&(address0, address1))),
-                                init_code_hash,
-                            ))
-                        })
-                        .collect()
-                }
-            };
-
-            return self.fetch_priceable_pools_by_ids(pool_ids).await;
+            return self
+                .fetch_priceable_pools_by_ids(
+                    pool_id_algorithm
+                        .amm_pool_ids_by_tokens(base_token_addresses, quote_token_addresses)?,
+                )
+                .await;
         }
 
         let mut priceable_pools = HashMap::new();

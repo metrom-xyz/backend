@@ -4,7 +4,7 @@ pub mod croc;
 pub mod curve;
 pub mod uniswap_v3;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use alloy::primitives::{ruint::FromUintError, Address, I256, U256};
 use chrono::NaiveDateTime;
@@ -149,24 +149,4 @@ fn convert_subgraph_fee(
     } else {
         None
     })
-}
-
-pub fn sorted_unique_addresses_combinations(
-    addresses0: Vec<Address>,
-    addresses1: Vec<Address>,
-) -> HashSet<(Address, Address)> {
-    let mut set = HashSet::new();
-    for address0 in addresses0 {
-        for address1 in &addresses1 {
-            let address1 = *address1;
-            if address0 != address1 {
-                set.insert(if address0 < address1 {
-                    (address0, address1)
-                } else {
-                    (address1, address0)
-                });
-            }
-        }
-    }
-    set
 }
