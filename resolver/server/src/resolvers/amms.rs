@@ -31,6 +31,7 @@ pub struct AmmResolver {
 }
 
 impl AmmResolver {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         chain_id: i32,
         db: Arc<Db>,

@@ -38,13 +38,12 @@ impl DistributablePosition<ProcessableAmmPool> for FullRangeAmmPoolLiquidityPosi
     }
 }
 
-// TODO: use this once full range liquidity AMM pools will be supported
 #[allow(unused)]
-pub struct FullRangeUpdatesProcessor(
+pub struct FullRangeLiquidityUpdatesProcessor(
     Distributor<ProcessableAmmPool, FullRangeAmmPoolLiquidityPosition>,
 );
 
-impl FullRangeUpdatesProcessor {
+impl FullRangeLiquidityUpdatesProcessor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
@@ -64,7 +63,7 @@ impl
         ProcessableAmmPool,
         FullRangeAmmPoolLiquidityPosition,
         FullRangeAmmPoolUpdateEvent,
-    > for FullRangeUpdatesProcessor
+    > for FullRangeLiquidityUpdatesProcessor
 {
     fn process_update(
         &mut self,
@@ -184,7 +183,9 @@ mod test {
         let owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: FullRangeUpdatesProcessor,
+            processor_type: FullRangeLiquidityUpdatesProcessor,
+            position_type: FullRangeAmmPoolLiquidityPosition,
+            update_type: FullRangeAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -273,8 +274,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let owner = "0x0000000000000000000000000000000000000001"
@@ -351,8 +357,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -454,8 +465,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -570,8 +586,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -709,8 +730,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -840,8 +866,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -971,8 +1002,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1095,8 +1131,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1228,8 +1269,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1345,8 +1391,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1462,8 +1513,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1585,8 +1641,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1711,8 +1772,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -1864,8 +1930,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2039,8 +2110,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2192,8 +2268,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2367,8 +2448,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2517,8 +2603,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2666,8 +2757,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"
@@ -2819,8 +2915,13 @@ mod test {
         .unwrap();
 
         let mut updater = Box::new(
-            FullRangeUpdatesProcessor::new(campaign, distribution_period, vec![], processed_kpi)
-                .await,
+            FullRangeLiquidityUpdatesProcessor::new(
+                campaign,
+                distribution_period,
+                vec![],
+                processed_kpi,
+            )
+            .await,
         );
 
         let first_owner = "0x0000000000000000000000000000000000000001"

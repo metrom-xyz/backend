@@ -1,60 +1,22 @@
-use std::time::Duration;
-
-use alloy::primitives::{Bytes, I256, U256};
-use anyhow::Context;
+use alloy::primitives::{Bytes, U256};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
 
 use crate::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
-        amms::{
-            ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
-            ConcentratedAmmSubgraphClient, LiquidityInRange, Tick,
-        },
-        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
-        SortableUpdate,
+        amms::CampaignsProcessingAmmSubgraphClient, uniswap_v3_amm_subgraph_schema as schema,
+        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, SortableUpdate,
     },
-    types::{amm_pool_id::AmmPoolId, updates::Update},
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::ConcentratedAmmPoolLiquidityPosition,
+        updates::{ConcentratedAmmPoolUpdateEvent, Update},
+    },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
 
-use super::super::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolUpdateEvent};
-
-// common query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Tick")]
-pub struct SubgraphTick {
-    pub idx: SerdeI256,
-    pub liquidity_net: SerdeI256,
-}
-
-// pool tick at block query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
-struct PoolTickAtBlock {
-    tick: SerdeI256,
-}
-
-#[derive(QueryVariables, Debug)]
-struct PoolTickAtBlockVariables {
-    block: i32,
-    pool: cynic::Id,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "uniswap-v3-amm-subgraph",
-    graphql_type = "Query",
-    variables = "PoolTickAtBlockVariables"
-)]
-struct PoolTickAtBlockQuery {
-    #[arguments(id: $pool, block: { number: $block })]
-    pool: Option<PoolTickAtBlock>,
-}
+use super::UniswapV3SubgraphClient;
 
 // initial campaign positions query struct
 
@@ -194,144 +156,13 @@ struct PoolEventsInRangeQuery {
     tick_moving_swaps: Vec<TickMovingSwap>,
 }
 
-// current tick query structs
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
-struct SubgraphPool {
-    tick: SerdeI256,
-    liquidity: SerdeU256,
-}
-
-#[derive(QueryVariables, Debug)]
-struct PoolTickVariables {
-    pool: cynic::Id,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "uniswap-v3-amm-subgraph",
-    graphql_type = "Query",
-    variables = "PoolTickVariables"
-)]
-struct PoolTickQuery {
-    #[arguments(id: $pool)]
-    pool: Option<SubgraphPool>,
-}
-
-// ticks just outside range query
-
-#[derive(QueryVariables, Debug)]
-struct PoolLowerTickVariables {
-    pool: Option<String>,
-    lower_idx: Option<SerdeI256>,
-    liquidity_net_not: Option<SerdeI256>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "uniswap-v3-amm-subgraph",
-    graphql_type = "Query",
-    variables = "PoolLowerTickVariables"
-)]
-struct PoolLowerTickQuery {
-    #[arguments(
-        first: 1,
-        orderBy: idx,
-        orderDirection: desc,
-        where: {
-            pool: $pool,
-            idx_lt: $lower_idx,
-            liquidityNet_not: $liquidity_net_not
-        }
-    )]
-    ticks: Vec<SubgraphTick>,
-}
-
-// ticks in range query
-
-#[derive(QueryVariables, Debug)]
-struct PoolTicksInRangeVariables {
-    pool: Option<String>,
-    lower_idx: Option<SerdeI256>,
-    upper_idx: Option<SerdeI256>,
-    liquidity_net_not: Option<SerdeI256>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "uniswap-v3-amm-subgraph",
-    graphql_type = "Query",
-    variables = "PoolTicksInRangeVariables"
-)]
-struct PoolTicksInRangeQuery {
-    #[arguments(
-        first: 1000,
-        where: {
-            pool: $pool,
-            idx_gte: $lower_idx,
-            idx_lte: $upper_idx,
-            liquidityNet_not: $liquidity_net_not
-        }
-    )]
-    ticks: Vec<SubgraphTick>,
-}
-
-pub struct UniswapV3SubgraphClient {
-    dex: String,
-    client: SubgraphClient,
-    page_size: usize,
-}
-
-impl UniswapV3SubgraphClient {
-    pub fn new(
-        dex: String,
-        url: String,
-        timeout: Duration,
-        max_rps: u32,
-        page_size: usize,
-    ) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            dex,
-            client: SubgraphClient::new(url, timeout, max_rps)?,
-            page_size,
-        })
-    }
-}
-
-impl AmmSubgraphClient for UniswapV3SubgraphClient {
-    fn dex(&self) -> String {
-        self.dex.clone()
-    }
-}
-
 #[async_trait::async_trait]
-impl ConcentratedAmmSubgraphClient for UniswapV3SubgraphClient {
-    async fn fetch_pool_tick_at_block(
-        &self,
-        block_number: i64,
-        pool_id: AmmPoolId,
-    ) -> anyhow::Result<i32> {
-        let pool = pool_id.encode_hex_with_prefix();
-
-        let tick = self
-            .client
-            .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
-                block: block_number as i32,
-                pool: pool.clone().into(),
-            }))
-            .in_current_span()
-            .await?
-            .pool
-            .with_context(|| format!("No pool {pool}"))?
-            .tick
-            .0;
-
-        let tick: i32 = tick.try_into()?;
-
-        Ok(tick)
-    }
-
+impl
+    CampaignsProcessingAmmSubgraphClient<
+        ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolUpdateEvent,
+    > for UniswapV3SubgraphClient
+{
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
@@ -488,122 +319,6 @@ impl ConcentratedAmmSubgraphClient for UniswapV3SubgraphClient {
             .map(|sortable| sortable.update)
             .collect())
     }
-
-    async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {
-        let pool = self
-            .client
-            .query(PoolTickQuery::build(PoolTickVariables {
-                pool: pool_id.encode_hex_with_prefix().into(),
-            }))
-            .await?
-            .pool;
-
-        if let Some(pool) = pool {
-            Ok(ActiveTick {
-                idx: pool.tick.0.try_into()?,
-                liquidity: pool.liquidity.0,
-            })
-        } else {
-            Err(anyhow::anyhow!("No pool with id {pool_id}"))
-        }
-    }
-
-    async fn fetch_pool_ticks_in_range(
-        &self,
-        pool_id: AmmPoolId,
-        lower_idx: i32,
-        upper_idx: i32,
-    ) -> anyhow::Result<Vec<Tick>> {
-        let subgraph_ticks = self
-            .client
-            .query(PoolTicksInRangeQuery::build(PoolTicksInRangeVariables {
-                pool: pool_id.encode_hex_with_prefix().into(),
-                lower_idx: Some(SerdeI256(lower_idx.try_into()?)),
-                upper_idx: Some(SerdeI256(upper_idx.try_into()?)),
-                liquidity_net_not: Some(SerdeI256(I256::ZERO)),
-            }))
-            .await?
-            .ticks;
-
-        let mut ticks = Vec::with_capacity(subgraph_ticks.len());
-        for subgraph_tick in subgraph_ticks.into_iter() {
-            ticks.push(Tick {
-                idx: subgraph_tick.idx.0.try_into()?,
-                liquidity_net: subgraph_tick.liquidity_net.0,
-            });
-        }
-
-        Ok(ticks)
-    }
-
-    async fn fetch_active_tick_and_liquidity_in_range(
-        &self,
-        pool_id: AmmPoolId,
-        lower_idx: i32,
-        upper_idx: i32,
-    ) -> anyhow::Result<ActiveTickAndLiquidityInRange> {
-        let active_tick = self.fetch_pool_active_tick(pool_id).await?;
-
-        let (lower_range_idx, upper_range_idx) = if active_tick.idx <= lower_idx {
-            (active_tick.idx, upper_idx)
-        } else if active_tick.idx >= lower_idx {
-            (lower_idx, active_tick.idx)
-        } else {
-            (lower_idx, upper_idx)
-        };
-
-        let mut lower_ticks_just_outside_range = self
-            .client
-            .query(PoolLowerTickQuery::build(PoolLowerTickVariables {
-                pool: pool_id.encode_hex_with_prefix().into(),
-                lower_idx: Some(SerdeI256(lower_range_idx.try_into()?)),
-                liquidity_net_not: Some(SerdeI256(I256::ZERO)),
-            }))
-            .await?;
-
-        let lower_tick_just_outside_range =
-            if let Some(lower_tick) = lower_ticks_just_outside_range.ticks.pop() {
-                lower_tick
-            } else {
-                return Ok(ActiveTickAndLiquidityInRange {
-                    active_tick,
-                    liquidity_in_range: LiquidityInRange {
-                        from: lower_idx,
-                        to: upper_idx,
-                        liquidity: U256::ZERO,
-                    },
-                });
-            };
-
-        let mut ticks_in_range = self
-            .fetch_pool_ticks_in_range(pool_id, lower_range_idx, upper_range_idx)
-            .await?;
-
-        ticks_in_range.sort_by_key(|t| t.idx);
-
-        let mut liquidity_in_range = lower_tick_just_outside_range.liquidity_net.0;
-
-        let mut ticks = vec![Tick {
-            idx: lower_tick_just_outside_range.idx.0.try_into()?,
-            liquidity_net: lower_tick_just_outside_range.liquidity_net.0,
-        }];
-        ticks.extend(ticks_in_range.into_iter());
-
-        for tick in ticks.into_iter() {
-            liquidity_in_range += tick.liquidity_net;
-        }
-
-        let liquidity_in_range: U256 = liquidity_in_range.try_into()?;
-
-        Ok(ActiveTickAndLiquidityInRange {
-            active_tick,
-            liquidity_in_range: LiquidityInRange {
-                from: lower_idx,
-                to: upper_idx,
-                liquidity: liquidity_in_range,
-            },
-        })
-    }
 }
 
 #[cfg(test)]
@@ -725,22 +440,6 @@ mod test {
             updates.next().unwrap().event,
             ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 73263
         ));
-    }
-
-    #[test]
-    fn test_pool_tick_at_block_query() {
-        let operation = PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
-            pool: "0x0000000000000000000000000000000000000001".into(),
-            block: 123,
-        });
-        assert_eq!(
-            operation.query,
-            "query PoolTickAtBlockQuery($block: Int!, $pool: ID!) {\n  pool(id: $pool, block: {number: $block}) {\n    tick\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"block\":123,\"pool\":\"0x0000000000000000000000000000000000000001\"}"
-        );
     }
 
     #[test]

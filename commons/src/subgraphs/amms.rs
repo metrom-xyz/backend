@@ -1,4 +1,5 @@
 pub mod algebra_integral;
+pub mod carbon;
 pub mod croc;
 pub mod curve;
 pub mod uniswap_v3;
@@ -8,12 +9,27 @@ use std::collections::{HashMap, HashSet};
 use alloy::primitives::{ruint::FromUintError, Address, I256, U256};
 use chrono::NaiveDateTime;
 
-use crate::types::{
-    amm::Amm,
-    amm_pool_id::AmmPoolId,
-    positions::{ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition},
-    updates::{ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent, Update},
-};
+use crate::types::{amm::Amm, amm_pool_id::AmmPoolId, updates::Update};
+
+pub trait AmmSubgraphClient: Send + Sync + 'static {
+    fn dex(&self) -> String;
+}
+
+#[async_trait::async_trait]
+pub trait CampaignsProcessingAmmSubgraphClient<P, U>: AmmSubgraphClient {
+    async fn fetch_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<Vec<P>>;
+
+    async fn fetch_pool_updates_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<Vec<Update<U>>>;
+}
 
 pub struct ActiveTick {
     pub idx: i32,
@@ -36,30 +52,13 @@ pub struct ActiveTickAndLiquidityInRange {
     pub liquidity_in_range: LiquidityInRange,
 }
 
-pub trait AmmSubgraphClient: Send + Sync + 'static {
-    fn dex(&self) -> String;
-}
-
 #[async_trait::async_trait]
-pub trait ConcentratedAmmSubgraphClient: AmmSubgraphClient {
+pub trait TicksAmmSubgraphClient: AmmSubgraphClient {
     async fn fetch_pool_tick_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<i32>;
-
-    async fn fetch_initial_campaign_positions(
-        &self,
-        block_number: i64,
-        pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>>;
-
-    async fn fetch_pool_updates_in_range(
-        &self,
-        pool_id: AmmPoolId,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-    ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>>;
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick>;
 
@@ -76,22 +75,6 @@ pub trait ConcentratedAmmSubgraphClient: AmmSubgraphClient {
         lower_idx: i32,
         upper_idx: i32,
     ) -> anyhow::Result<ActiveTickAndLiquidityInRange>;
-}
-
-#[async_trait::async_trait]
-pub trait FullRangeAmmSubgraphClient: AmmSubgraphClient {
-    async fn fetch_initial_campaign_positions(
-        &self,
-        block_number: i64,
-        pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>>;
-
-    async fn fetch_pool_updates_in_range(
-        &self,
-        pool_id: AmmPoolId,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-    ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>>;
 }
 
 #[derive(Debug)]

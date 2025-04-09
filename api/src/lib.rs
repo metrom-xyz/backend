@@ -9,8 +9,8 @@ use alloy::primitives::{Address, B256};
 use metrom_commons::{
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
-            ConcentratedAmmSubgraphClient,
+            algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient,
+            croc::CrocSubgraphClient, uniswap_v3::UniswapV3SubgraphClient, TicksAmmSubgraphClient,
         },
         metrom::MetromSubgraphClient,
     },
@@ -55,12 +55,10 @@ pub async fn start() {
 
     let mut chain_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
-        let mut concentrated_amm_subgraph_clients: HashMap<
-            String,
-            Box<dyn ConcentratedAmmSubgraphClient>,
-        > = HashMap::new();
+        let mut ticks_amm_subgraph_clients: HashMap<String, Box<dyn TicksAmmSubgraphClient>> =
+            HashMap::new();
         for (brand, dex) in chain_config.concentrated_liquidity_dexes.into_iter() {
-            concentrated_amm_subgraph_clients.insert(
+            ticks_amm_subgraph_clients.insert(
                 brand.clone(),
                 match dex.amm {
                     Amm::UniswapV3 => Box::new(
@@ -83,13 +81,33 @@ pub async fn start() {
                         )
                         .expect("Could not instantiate Algebra Integral subgraph client"),
                     ),
+                    Amm::Croc => Box::new(
+                        CrocSubgraphClient::new(
+                            brand,
+                            dex.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE,
+                        )
+                        .expect("Could not instantiate Croc subgraph client"),
+                    ),
+                    Amm::Carbon => Box::new(
+                        CarbonSubgraphClient::new(
+                            brand,
+                            dex.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE,
+                        )
+                        .expect("Could not instantiate Carbon subgraph client"),
+                    ),
                     amm => {
                         panic!("AMM {amm} is not supported");
                     }
                 },
             );
         }
-        let concentrated_amm_subgraph_clients = Arc::new(concentrated_amm_subgraph_clients);
+        let ticks_amm_subgraph_clients = Arc::new(ticks_amm_subgraph_clients);
 
         chain_context.insert(
             chain_id,
@@ -104,7 +122,7 @@ pub async fn start() {
                 )
                 .map(Arc::new)
                 .expect("Could not instantiate Metrom subgraph client"),
-                concentrated_amm_subgraph_clients,
+                ticks_amm_subgraph_clients,
             },
         );
     }

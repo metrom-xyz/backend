@@ -6,8 +6,10 @@ use std::{
 use alloy::primitives::Address;
 use chrono::DateTime;
 use metrom_commons::{
-    api_error, subgraphs::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
-    unwrap_or_api_error, utoipa::{UtoipaAddress, UtoipaB256, UtoipaU256},
+    api_error,
+    subgraphs::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
+    unwrap_or_api_error,
+    utoipa::{UtoipaAddress, UtoipaB256, UtoipaU256},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};

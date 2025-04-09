@@ -13,6 +13,7 @@ pub enum Amm {
     Croc,
     Curve,
     Carbon,
+    // Nuri
 }
 
 #[derive(Error, Debug)]
@@ -31,6 +32,7 @@ impl FromStr for Amm {
             "croc" => Ok(Self::Croc),
             "curve" => Ok(Self::Curve),
             "carbon" => Ok(Self::Carbon),
+            // "nuri" => Ok(Self::Nuri),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -44,6 +46,7 @@ impl Display for Amm {
             Amm::Croc => write!(f, "croc"),
             Amm::Curve => write!(f, "curve"),
             Amm::Carbon => write!(f, "carbon"),
+            // Amm::Nuri => write!(f, "nuri"),
         }
     }
 }

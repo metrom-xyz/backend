@@ -2,9 +2,12 @@ use std::collections::hash_map::Entry;
 
 use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
-use metrom_commons::types::{
-    positions::ConcentratedAmmPoolLiquidityPosition,
-    updates::{ConcentratedAmmPoolUpdateEvent, Update},
+use metrom_commons::{
+    types::{
+        positions::ConcentratedAmmPoolLiquidityPosition,
+        updates::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent, Update},
+    },
+    utils::encode_carbon_order_id,
 };
 use tracing::Instrument;
 
@@ -84,11 +87,11 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
     }
 }
 
-pub struct ConcentratedUpdatesProcessor(
+pub struct ConcentratedLiquidityUpdatesProcessor(
     Distributor<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPosition>,
 );
 
-impl ConcentratedUpdatesProcessor {
+impl ConcentratedLiquidityUpdatesProcessor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
@@ -108,7 +111,7 @@ impl
         ProcessableAmmPool,
         ConcentratedAmmPoolLiquidityPosition,
         ConcentratedAmmPoolUpdateEvent,
-    > for ConcentratedUpdatesProcessor
+    > for ConcentratedLiquidityUpdatesProcessor
 {
     fn process_update(
         &mut self,
@@ -181,6 +184,99 @@ impl
     }
 }
 
+// handle carbon updates
+impl
+    UpdatesProcessor<
+        ProcessableAmmPool,
+        ConcentratedAmmPoolLiquidityPosition,
+        CarbonAmmPoolUpdateEvent,
+    > for ConcentratedLiquidityUpdatesProcessor
+{
+    fn process_update(&mut self, update: Update<CarbonAmmPoolUpdateEvent>) -> anyhow::Result<()> {
+        self.0.distribute(update.timestamp)?;
+
+        match update.event {
+            CarbonAmmPoolUpdateEvent::StrategyChange {
+                id,
+                owner,
+                order0,
+                order1,
+            } => {
+                let order0_id = encode_carbon_order_id(id.clone(), 0);
+                match self.0.position(order0_id.clone()) {
+                    Entry::Occupied(mut entry) => {
+                        let position = entry.get_mut();
+                        // position.owner = owner;
+                        position.lower_tick = order0.lower_tick;
+                        position.upper_tick = order0.upper_tick;
+                        position.liquidity = order0.liquidity;
+                    }
+                    Entry::Vacant(entry) => {
+                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                            id: order0_id,
+                            owner,
+                            direct: true,
+                            lower_tick: order0.lower_tick,
+                            upper_tick: order0.upper_tick,
+                            liquidity: order0.liquidity,
+                        });
+                    }
+                };
+
+                let order1_id = encode_carbon_order_id(id.clone(), 1);
+                match self.0.position(order1_id.clone()) {
+                    Entry::Occupied(mut entry) => {
+                        let position = entry.get_mut();
+                        position.owner = owner;
+                        position.lower_tick = order1.lower_tick;
+                        position.upper_tick = order1.upper_tick;
+                        position.liquidity = order1.liquidity;
+                    }
+                    Entry::Vacant(entry) => {
+                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                            id: order1_id,
+                            owner,
+                            direct: true,
+                            lower_tick: order1.lower_tick,
+                            upper_tick: order1.upper_tick,
+                            liquidity: order1.liquidity,
+                        });
+                    }
+                };
+            }
+            CarbonAmmPoolUpdateEvent::StrategyTransfer { id, to } => {
+                // here we don't throw if we don't find the orders as they might have been blacklisted
+                // for example
+
+                if let Entry::Occupied(entry) =
+                    self.0.position(encode_carbon_order_id(id.clone(), 0))
+                {
+                    entry.into_mut().owner = to;
+                }
+
+                if let Entry::Occupied(entry) =
+                    self.0.position(encode_carbon_order_id(id.clone(), 1))
+                {
+                    entry.into_mut().owner = to;
+                }
+            }
+            CarbonAmmPoolUpdateEvent::TickChange(new_tick) => {
+                self.0.campaign().target.tick = Some(new_tick);
+            }
+        };
+
+        Ok(())
+    }
+
+    fn finalize(
+        self,
+    ) -> anyhow::Result<
+        FinalizedDistributionsBundle<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPosition>,
+    > {
+        self.0.finalize()
+    }
+}
+
 #[cfg(test)]
 mod test {
     use std::sync::Arc;
@@ -211,62 +307,64 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
-            campaign: {
-                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-                specification: None,
-                pool: {
-                    amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
-                }
-            },
-            positions: [],
-            points: None::<U256>,
-            rewards: [
-                {
-                    token_address: reward_token_address,
-                    amount: "10000000000000000000".parse().unwrap()
-                }
-            ],
-            mocked_average_tvl: None,
-            updates: [
-                // simulate a position creation at second 5 with 5 liquidity units
-                Update {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                        position_id: Bytes::new(),
-                        owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                        lower_tick: -1,
-                        upper_tick: 1,
-                        direct: false
-                    }
-                }
-            ],
-            assertions: {
-                kpi_measurement_percentage: None::<f64>,
-                rewards_distributions: {
-                    length: 2,
-                    matches: [
-                        {
-                            account: Address::ZERO,
-                            token_address: reward_token_address,
-                            amount: "5000000000000000000".parse().unwrap()
-                        },
-                        {
-                            account: owner,
-                            token_address: reward_token_address,
-                            amount: "5000000000000000000".parse().unwrap()
+                    processor_type: ConcentratedLiquidityUpdatesProcessor,
+        position_type: ConcentratedAmmPoolLiquidityPosition,
+        update_type: ConcentratedAmmPoolUpdateEvent,
+                    campaign: {
+                        from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                        to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                        specification: None,
+                        pool: {
+                            amm: Amm::UniswapV3,
+                            tick: Some("0".parse().unwrap())
                         }
-                    ]
-                },
-                points_distributions: {
-                    length: 0,
-                    matches: []
-                }
-            }
-        });
+                    },
+                    positions: [],
+                    points: None::<U256>,
+                    rewards: [
+                        {
+                            token_address: reward_token_address,
+                            amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ],
+                    mocked_average_tvl: None,
+                    updates: [
+                        // simulate a position creation at second 5 with 5 liquidity units
+                        Update {
+                            timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                                position_id: Bytes::new(),
+                                owner,
+                                delta: "5000000000000000000".parse().unwrap(),
+                                lower_tick: -1,
+                                upper_tick: 1,
+                                direct: false
+                            }
+                        }
+                    ],
+                    assertions: {
+                        kpi_measurement_percentage: None::<f64>,
+                        rewards_distributions: {
+                            length: 2,
+                            matches: [
+                                {
+                                    account: Address::ZERO,
+                                    token_address: reward_token_address,
+                                    amount: "5000000000000000000".parse().unwrap()
+                                },
+                                {
+                                    account: owner,
+                                    token_address: reward_token_address,
+                                    amount: "5000000000000000000".parse().unwrap()
+                                }
+                            ]
+                        },
+                        points_distributions: {
+                            length: 0,
+                            matches: []
+                        }
+                    }
+                });
     }
 
     #[tokio::test]
@@ -276,49 +374,51 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
-            campaign: {
-                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-                specification: None,
-                pool: {
-                    amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
-                }
-            },
-            positions: [],
-            points: Some("10000000000000000000".parse::<U256>().unwrap()),
-            rewards: [],
-            mocked_average_tvl: None,
-            updates: [
-                // simulate a position creation at second 5 with 5 liquidity units
-                Update {
-                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                        position_id: Bytes::new(),
-                        owner,
-                        delta: "5000000000000000000".parse().unwrap(),
-                        lower_tick: -1,
-                        upper_tick: 1,
-                        direct: false,
+                    processor_type: ConcentratedLiquidityUpdatesProcessor,
+        position_type: ConcentratedAmmPoolLiquidityPosition,
+        update_type: ConcentratedAmmPoolUpdateEvent,
+                    campaign: {
+                        from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                        to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                        specification: None,
+                        pool: {
+                            amm: Amm::UniswapV3,
+                            tick: Some("0".parse().unwrap())
+                        }
                     },
-                }
-            ],
-            assertions: {
-                kpi_measurement_percentage: None::<f64>,
-                rewards_distributions: {
-                    length: 0,
-                    matches: []
-                },
-                points_distributions: {
-                    length: 1,
-                    matches: [{
-                        account: owner,
-                        amount: "5000000000000000000".parse().unwrap()
-                    }]
-                }
-            }
-        });
+                    positions: [],
+                    points: Some("10000000000000000000".parse::<U256>().unwrap()),
+                    rewards: [],
+                    mocked_average_tvl: None,
+                    updates: [
+                        // simulate a position creation at second 5 with 5 liquidity units
+                        Update {
+                            timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                                position_id: Bytes::new(),
+                                owner,
+                                delta: "5000000000000000000".parse().unwrap(),
+                                lower_tick: -1,
+                                upper_tick: 1,
+                                direct: false,
+                            },
+                        }
+                    ],
+                    assertions: {
+                        kpi_measurement_percentage: None::<f64>,
+                        rewards_distributions: {
+                            length: 0,
+                            matches: []
+                        },
+                        points_distributions: {
+                            length: 1,
+                            matches: [{
+                                account: owner,
+                                amount: "5000000000000000000".parse().unwrap()
+                            }]
+                        }
+                    }
+                });
     }
 
     #[tokio::test]
@@ -332,7 +432,9 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -407,7 +509,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -482,7 +586,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -574,7 +680,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -664,7 +772,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -759,7 +869,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -849,7 +961,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -945,7 +1059,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1031,7 +1147,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1122,7 +1240,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1213,7 +1333,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1305,7 +1427,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1411,7 +1535,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1527,7 +1653,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1633,7 +1761,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1749,7 +1879,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1847,7 +1979,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -1945,7 +2079,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -2053,7 +2189,9 @@ mod test {
         let second_owner = Address::random();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -2162,7 +2300,9 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -2245,7 +2385,9 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -2327,7 +2469,9 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -2423,7 +2567,9 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -2500,7 +2646,9 @@ mod test {
             .unwrap();
 
         test_updates_processor_scenario!({
-            processor_type: ConcentratedUpdatesProcessor,
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),

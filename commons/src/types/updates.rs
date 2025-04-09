@@ -37,6 +37,28 @@ pub enum FullRangeAmmPoolUpdateEvent {
     },
 }
 
+#[derive(Debug, Default)]
+pub struct CarbonAmmPoolLiquidityPositionOrder {
+    pub lower_tick: i32,
+    pub upper_tick: i32,
+    pub liquidity: U256,
+}
+
+#[derive(Debug)]
+pub enum CarbonAmmPoolUpdateEvent {
+    StrategyChange {
+        id: Bytes,
+        owner: Address,
+        order0: CarbonAmmPoolLiquidityPositionOrder,
+        order1: CarbonAmmPoolLiquidityPositionOrder,
+    },
+    StrategyTransfer {
+        id: Bytes,
+        to: Address,
+    },
+    TickChange(i32),
+}
+
 #[derive(Debug)]
 pub enum LiquityV2MintedDebtUpdateEvent {
     DebtChange {

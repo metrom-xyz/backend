@@ -1,7 +1,7 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use metrom_commons::{
-    subgraphs::{amms::ConcentratedAmmSubgraphClient, metrom::MetromSubgraphClient},
+    subgraphs::{amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient},
     types::{amm::Amm, amm_pool_id::AmmPoolId},
     utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaU256},
 };
@@ -17,8 +17,7 @@ pub struct ChainContext {
     pub chain_id: i32,
     pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    pub concentrated_amm_subgraph_clients:
-        Arc<HashMap<String, Box<dyn ConcentratedAmmSubgraphClient>>>,
+    pub ticks_amm_subgraph_clients: Arc<HashMap<String, Box<dyn TicksAmmSubgraphClient>>>,
 }
 
 pub struct CallContext {

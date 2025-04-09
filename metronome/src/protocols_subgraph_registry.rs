@@ -4,9 +4,9 @@ use anyhow::Context;
 use metrom_commons::{
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralSubgraphClient, croc::CrocSubgraphClient,
-            curve::main::CurveSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
-            ConcentratedAmmSubgraphClient, FullRangeAmmSubgraphClient,
+            algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient,
+            croc::CrocSubgraphClient, curve::CurveSubgraphClient,
+            uniswap_v3::UniswapV3SubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
@@ -17,8 +17,11 @@ use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 #[derive(Default)]
 pub struct ProtocolsSubgraphRegistry {
-    concentrated_amms: HashMap<String, Box<dyn ConcentratedAmmSubgraphClient>>,
-    full_range_amms: HashMap<String, Box<dyn FullRangeAmmSubgraphClient>>,
+    uniswap_v3s: HashMap<String, UniswapV3SubgraphClient>,
+    algebra_integrals: HashMap<String, AlgebraIntegralSubgraphClient>,
+    crocs: HashMap<String, CrocSubgraphClient>,
+    curves: HashMap<String, CurveSubgraphClient>,
+    carbons: HashMap<String, CarbonSubgraphClient>,
     liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
 }
 
@@ -26,54 +29,63 @@ impl ProtocolsSubgraphRegistry {
     pub fn add_amm(&mut self, dex: String, amm: Amm, url: String) -> anyhow::Result<()> {
         match amm {
             Amm::UniswapV3 => {
-                self.concentrated_amms.insert(
+                self.uniswap_v3s.insert(
                     dex.clone(),
-                    Box::new(UniswapV3SubgraphClient::new(
+                    UniswapV3SubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?),
+                    )?,
                 );
             }
             Amm::AlgebraIntegral => {
-                self.concentrated_amms.insert(
+                self.algebra_integrals.insert(
                     dex.clone(),
-                    Box::new(AlgebraIntegralSubgraphClient::new(
+                    AlgebraIntegralSubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?),
-                );
-            }
-            Amm::Curve => {
-                self.full_range_amms.insert(
-                    dex.clone(),
-                    Box::new(CurveSubgraphClient::new(
-                        url,
-                        SUBGRAPH_TIMEOUT,
-                        SUBGRAPH_MAX_RPS,
-                        SUBGRAPH_PAGE_SIZE,
-                    )?),
+                    )?,
                 );
             }
             Amm::Croc => {
-                self.concentrated_amms.insert(
+                self.crocs.insert(
                     dex.clone(),
-                    Box::new(CrocSubgraphClient::new(
+                    CrocSubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?),
+                    )?,
                 );
             }
-            amm => {
-                anyhow::bail!("AMM {amm} is not yet supported")
+            Amm::Curve => {
+                self.curves.insert(
+                    dex.clone(),
+                    CurveSubgraphClient::new(
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?,
+                );
+            }
+            Amm::Carbon => {
+                self.carbons.insert(
+                    dex.clone(),
+                    CarbonSubgraphClient::new(
+                        dex,
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?,
+                );
             }
         };
 
@@ -95,26 +107,37 @@ impl ProtocolsSubgraphRegistry {
         Ok(())
     }
 
-    pub fn try_get_concentrated_amm(
-        &self,
-        dex: String,
-    ) -> anyhow::Result<&dyn ConcentratedAmmSubgraphClient> {
-        Ok(self
-            .concentrated_amms
+    pub fn try_get_uniswap_v3(&self, dex: String) -> anyhow::Result<&UniswapV3SubgraphClient> {
+        self.uniswap_v3s
             .get(&dex)
-            .with_context(|| format!("No concentrated liquidity AMM dex {dex} in the registry"))?
-            .as_ref())
+            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))
     }
 
-    pub fn try_get_full_range_amm(
+    pub fn try_get_algebra_integral(
         &self,
         dex: String,
-    ) -> anyhow::Result<&dyn FullRangeAmmSubgraphClient> {
-        Ok(self
-            .full_range_amms
+    ) -> anyhow::Result<&AlgebraIntegralSubgraphClient> {
+        self.algebra_integrals
             .get(&dex)
-            .with_context(|| format!("No full range liquidity AMM dex {dex} in the registry"))?
-            .as_ref())
+            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))
+    }
+
+    pub fn try_get_croc(&self, dex: String) -> anyhow::Result<&CrocSubgraphClient> {
+        self.crocs
+            .get(&dex)
+            .with_context(|| format!("No Croc dex {dex} in the registry"))
+    }
+
+    pub fn try_get_curve(&self, dex: String) -> anyhow::Result<&CurveSubgraphClient> {
+        self.curves
+            .get(&dex)
+            .with_context(|| format!("No Curve dex {dex} in the registry"))
+    }
+
+    pub fn try_get_carbon(&self, dex: String) -> anyhow::Result<&CarbonSubgraphClient> {
+        self.carbons
+            .get(&dex)
+            .with_context(|| format!("No Carbon dex {dex} in the registry"))
     }
 
     pub fn try_get_liquity_v2(&self, brand: String) -> anyhow::Result<&LiquityV2SubgraphClient> {
