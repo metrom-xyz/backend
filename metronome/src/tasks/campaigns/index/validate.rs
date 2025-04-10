@@ -24,8 +24,12 @@ use crate::{
 use crate::{data_manager::DataManagerClient, s3::S3Client};
 
 alloy::sol! {
-    struct AmmPoolLiquidityData {
-        address pool_address;
+    struct AddressAmmPoolLiquidityData {
+        address pool_id;
+    }
+
+    struct Bytes32AmmPoolLiquidityData {
+        bytes32 pool_id;
     }
 
     struct LiquityV2Data {
@@ -63,15 +67,14 @@ pub async fn validate(
 
     let target = match kind {
         CampaignKind::AmmPoolLiquidity => {
-            let decoded_data = unwrap_or_mark_as_invalid!(
-                AmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data, true),
-                indexed_campaign,
-                "Could not decode data for campaign with id {}, marking the campaign as invalid: {:?}",
-                indexed_campaign.id
-            );
-
-            // TODO: handle generic ids, not just addresses here
-            let pool_id = AmmPoolId::Address(decoded_data.pool_address);
+            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data, true) {
+                AmmPoolId::Address(res.pool_id)
+            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode(&indexed_campaign.data, true) {
+                AmmPoolId::B256(res.pool_id)
+            } else {
+                tracing::error!("Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid", indexed_campaign.data);
+                return mark_indexed_campaign_invalid(indexed_campaign);
+            };
 
             let resolved_pool = unwrap_or_mark_as_invalid!(
                 resolver_client.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
