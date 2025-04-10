@@ -49,8 +49,8 @@ pub enum CarbonAmmPoolUpdateEvent {
     StrategyChange {
         id: Bytes,
         owner: Address,
-        order0: CarbonAmmPoolLiquidityPositionOrder,
-        order1: CarbonAmmPoolLiquidityPositionOrder,
+        order0: Option<CarbonAmmPoolLiquidityPositionOrder>,
+        order1: Option<CarbonAmmPoolLiquidityPositionOrder>,
     },
     StrategyTransfer {
         id: Bytes,

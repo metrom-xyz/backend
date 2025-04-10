@@ -202,47 +202,51 @@ impl
                 order0,
                 order1,
             } => {
-                let order0_id = encode_carbon_order_id(id.clone(), 0);
-                match self.0.position(order0_id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        let position = entry.get_mut();
-                        // position.owner = owner;
-                        position.lower_tick = order0.lower_tick;
-                        position.upper_tick = order0.upper_tick;
-                        position.liquidity = order0.liquidity;
-                    }
-                    Entry::Vacant(entry) => {
-                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
-                            id: order0_id,
-                            owner,
-                            direct: true,
-                            lower_tick: order0.lower_tick,
-                            upper_tick: order0.upper_tick,
-                            liquidity: order0.liquidity,
-                        });
-                    }
-                };
+                if let Some(order) = order0 {
+                    let order_id = encode_carbon_order_id(id.clone(), 0);
+                    match self.0.position(order_id.clone()) {
+                        Entry::Occupied(mut entry) => {
+                            let position = entry.get_mut();
+                            position.owner = owner;
+                            position.lower_tick = order.lower_tick;
+                            position.upper_tick = order.upper_tick;
+                            position.liquidity = order.liquidity;
+                        }
+                        Entry::Vacant(entry) => {
+                            entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                                id: order_id,
+                                owner,
+                                direct: true,
+                                lower_tick: order.lower_tick,
+                                upper_tick: order.upper_tick,
+                                liquidity: order.liquidity,
+                            });
+                        }
+                    };
+                }
 
-                let order1_id = encode_carbon_order_id(id.clone(), 1);
-                match self.0.position(order1_id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        let position = entry.get_mut();
-                        position.owner = owner;
-                        position.lower_tick = order1.lower_tick;
-                        position.upper_tick = order1.upper_tick;
-                        position.liquidity = order1.liquidity;
-                    }
-                    Entry::Vacant(entry) => {
-                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
-                            id: order1_id,
-                            owner,
-                            direct: true,
-                            lower_tick: order1.lower_tick,
-                            upper_tick: order1.upper_tick,
-                            liquidity: order1.liquidity,
-                        });
-                    }
-                };
+                if let Some(order) = order1 {
+                    let order_id = encode_carbon_order_id(id.clone(), 0);
+                    match self.0.position(order_id.clone()) {
+                        Entry::Occupied(mut entry) => {
+                            let position = entry.get_mut();
+                            position.owner = owner;
+                            position.lower_tick = order.lower_tick;
+                            position.upper_tick = order.upper_tick;
+                            position.liquidity = order.liquidity;
+                        }
+                        Entry::Vacant(entry) => {
+                            entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                                id: order_id,
+                                owner,
+                                direct: true,
+                                lower_tick: order.lower_tick,
+                                upper_tick: order.upper_tick,
+                                liquidity: order.liquidity,
+                            });
+                        }
+                    };
+                }
             }
             CarbonAmmPoolUpdateEvent::StrategyTransfer { id, to } => {
                 // here we don't throw if we don't find the orders as they might have been blacklisted
@@ -2707,6 +2711,71 @@ mod test {
                             account: second_owner,
                             token_address: reward_token,
                             amount: "5000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_position_on_one_tick() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    })
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: 0,
+                    upper_tick: 0,
+                    direct: false,
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: reward_token,
+                            amount: "10000000000000000000".parse().unwrap()
                         }
                     ]
                 },
