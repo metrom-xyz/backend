@@ -270,21 +270,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
             .into_iter()
             .map(|address| address.encode_hex_with_prefix())
             .collect();
-        println!("{addresses:?}");
         loop {
-            println!(
-                "{:?}",
-                PriceableAmmPoolsContainingTokensQuery::build(
-                    PriceableAmmPoolsContainingTokensQueryVariables {
-                        page_size: Some(self.page_size as i32),
-                        last_token0_pool_id: Some(SerdeB256(last_token0_pool_id)),
-                        last_token1_pool_id: Some(SerdeB256(last_token1_pool_id)),
-                        liquidity_gt: Some(SerdeU256(U256::ZERO)),
-                        addresses: Some(addresses.clone()),
-                    },
-                )
-            );
-
             let response = self
                 .client
                 .query(PriceableAmmPoolsContainingTokensQuery::build(
