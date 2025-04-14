@@ -33,6 +33,10 @@ impl AmmSubgraphClient for UniswapV3SubgraphClient {
     fn dex(&self) -> String {
         self.dex.clone()
     }
+
+    fn client(&self) -> &SubgraphClient {
+        &self.client
+    }
 }
 
 pub struct UniswapV3PricingSubgraphClient {
@@ -70,6 +74,10 @@ impl UniswapV3PricingSubgraphClient {
 impl AmmSubgraphClient for UniswapV3PricingSubgraphClient {
     fn dex(&self) -> String {
         self.dex.clone()
+    }
+
+    fn client(&self) -> &SubgraphClient {
+        &self.client
     }
 }
 

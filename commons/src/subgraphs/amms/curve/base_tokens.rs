@@ -1,18 +1,19 @@
-use std::{collections::HashMap, time::Duration};
+use std::collections::HashMap;
 
 use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
-    clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
-        amms::{AmmSubgraphClient, BaseTokenAmmSubgraphClient, PriceableAmmPool, TokenWithTvl},
+        amms::{BaseTokenAmmSubgraphClient, PriceableAmmPool, TokenWithTvl},
         curve_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeU256,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId},
     utils::humanize_u256,
 };
+
+use super::CurveBaseTokenSubgraphClient;
 
 // shared query structs
 
@@ -54,35 +55,6 @@ struct PriceableAmmPoolsByAddressesQuery {
         where: { id_gt: $last_id, id_in: $addresses }
     )]
     pools: Vec<SubgraphPriceableAmmPool>,
-}
-
-pub struct CurveBaseTokenSubgraphClient {
-    dex: String,
-    client: SubgraphClient,
-    page_size: usize,
-}
-
-impl CurveBaseTokenSubgraphClient {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        dex: String,
-        url: String,
-        timeout: Duration,
-        max_rps: u32,
-        page_size: usize,
-    ) -> Result<Self, SubgraphClientError> {
-        Ok(Self {
-            dex,
-            client: SubgraphClient::new(url, timeout, max_rps)?,
-            page_size,
-        })
-    }
-}
-
-impl AmmSubgraphClient for CurveBaseTokenSubgraphClient {
-    fn dex(&self) -> String {
-        self.dex.clone()
-    }
 }
 
 #[async_trait::async_trait]

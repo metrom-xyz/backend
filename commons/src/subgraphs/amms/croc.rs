@@ -33,6 +33,10 @@ impl AmmSubgraphClient for CrocSubgraphClient {
     fn dex(&self) -> String {
         self.dex.clone()
     }
+
+    fn client(&self) -> &SubgraphClient {
+        &self.client
+    }
 }
 
 pub struct CrocPricingSubgraphClient {
@@ -70,6 +74,10 @@ impl CrocPricingSubgraphClient {
 impl AmmSubgraphClient for CrocPricingSubgraphClient {
     fn dex(&self) -> String {
         self.dex.clone()
+    }
+
+    fn client(&self) -> &SubgraphClient {
+        &self.client
     }
 }
 

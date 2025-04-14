@@ -44,6 +44,10 @@ impl AmmSubgraphClient for AlgebraIntegralSubgraphClient {
     fn dex(&self) -> String {
         self.0.dex()
     }
+
+    fn client(&self) -> &crate::clients::subgraph::SubgraphClient {
+        self.0.client()
+    }
 }
 
 #[async_trait::async_trait]
@@ -140,6 +144,10 @@ impl AlgebraIntegralPricingSubgraphClient {
 impl AmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
     fn dex(&self) -> String {
         self.0.dex()
+    }
+
+    fn client(&self) -> &crate::clients::subgraph::SubgraphClient {
+        self.0.client()
     }
 }
 

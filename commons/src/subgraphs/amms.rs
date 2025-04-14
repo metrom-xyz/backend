@@ -9,10 +9,15 @@ use std::collections::HashMap;
 use alloy::primitives::{ruint::FromUintError, Address, I256, U256};
 use chrono::NaiveDateTime;
 
-use crate::types::{amm::Amm, amm_pool_id::AmmPoolId, updates::Update};
+use crate::{
+    clients::subgraph::SubgraphClient,
+    types::{amm::Amm, amm_pool_id::AmmPoolId, updates::Update},
+};
 
 pub trait AmmSubgraphClient: Send + Sync + 'static {
     fn dex(&self) -> String;
+
+    fn client(&self) -> &SubgraphClient;
 }
 
 #[async_trait::async_trait]
