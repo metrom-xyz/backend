@@ -3,6 +3,8 @@ name = "metrom-resolver-client"
 version = "0.2.0"
 edition = "2021"
 rust-version.workspace = true
+description = "A client for the Metrom resolver service."
+license = "GPL-3.0-or-later"
 
 [dependencies]
 alloy = { version = "0.12.6", features = ["std"] }
