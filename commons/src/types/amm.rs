@@ -5,6 +5,12 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use utoipa::ToSchema;
 
+pub enum AmmLiquidityType {
+    FullRange,
+    Concentrated,
+    Carbon,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Amm {
@@ -14,6 +20,16 @@ pub enum Amm {
     Curve,
     Carbon,
     // Nuri
+}
+
+impl Amm {
+    pub fn liquidity_type(&self) -> AmmLiquidityType {
+        match self {
+            Self::UniswapV3 | Self::AlgebraIntegral | Self::Croc => AmmLiquidityType::Concentrated,
+            Self::Curve => AmmLiquidityType::FullRange,
+            Self::Carbon => AmmLiquidityType::Carbon,
+        }
+    }
 }
 
 #[derive(Error, Debug)]
