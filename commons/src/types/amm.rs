@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use utoipa::ToSchema;
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
+#[serde(rename_all = "kebab-case")]
 pub enum AmmLiquidityType {
     FullRange,
     Concentrated,
