@@ -67,4 +67,4 @@ impl AmmSubgraphClient for CurveBaseTokenSubgraphClient {
 }
 
 pub mod base_tokens;
-pub mod campaigns;
+pub mod processing;

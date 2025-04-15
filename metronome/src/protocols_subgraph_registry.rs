@@ -5,8 +5,11 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient,
-            croc::CrocSubgraphClient, curve::CurveSubgraphClient,
-            uniswap_v3::UniswapV3SubgraphClient,
+            croc::CrocSubgraphClient, curve::CurveSubgraphClient, nuri::NuriSubgraphClient,
+            uniswap_v3::UniswapV3SubgraphClient, CarbonLiquidityProcessingAmmSubgraphClient,
+            ConcentratedLiquidityProcessingAmmSubgraphClient,
+            FullRangeLiquidityProcessingAmmSubgraphClient,
+            MixedLiquidityProcessingAmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
@@ -17,11 +20,11 @@ use crate::constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT};
 
 #[derive(Default)]
 pub struct ProtocolsSubgraphRegistry {
-    uniswap_v3s: HashMap<String, UniswapV3SubgraphClient>,
-    algebra_integrals: HashMap<String, AlgebraIntegralSubgraphClient>,
-    crocs: HashMap<String, CrocSubgraphClient>,
-    curves: HashMap<String, CurveSubgraphClient>,
-    carbons: HashMap<String, CarbonSubgraphClient>,
+    concentrated_liquidities:
+        HashMap<String, Box<dyn ConcentratedLiquidityProcessingAmmSubgraphClient>>,
+    full_range_liquidities: HashMap<String, Box<dyn FullRangeLiquidityProcessingAmmSubgraphClient>>,
+    carbon_liquidities: HashMap<String, Box<dyn CarbonLiquidityProcessingAmmSubgraphClient>>,
+    mixed_liquidities: HashMap<String, Box<dyn MixedLiquidityProcessingAmmSubgraphClient>>,
     liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
 }
 
@@ -29,62 +32,74 @@ impl ProtocolsSubgraphRegistry {
     pub fn add_amm(&mut self, dex: String, amm: Amm, url: String) -> anyhow::Result<()> {
         match amm {
             Amm::UniswapV3 => {
-                self.uniswap_v3s.insert(
+                self.concentrated_liquidities.insert(
                     dex.clone(),
-                    UniswapV3SubgraphClient::new(
+                    Box::new(UniswapV3SubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?,
+                    )?),
                 );
             }
             Amm::AlgebraIntegral => {
-                self.algebra_integrals.insert(
+                self.concentrated_liquidities.insert(
                     dex.clone(),
-                    AlgebraIntegralSubgraphClient::new(
+                    Box::new(AlgebraIntegralSubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?,
+                    )?),
                 );
             }
             Amm::Croc => {
-                self.crocs.insert(
+                self.concentrated_liquidities.insert(
                     dex.clone(),
-                    CrocSubgraphClient::new(
+                    Box::new(CrocSubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?,
+                    )?),
                 );
             }
             Amm::Curve => {
-                self.curves.insert(
+                self.full_range_liquidities.insert(
                     dex.clone(),
-                    CurveSubgraphClient::new(
+                    Box::new(CurveSubgraphClient::new(
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?,
+                    )?),
                 );
             }
             Amm::Carbon => {
-                self.carbons.insert(
+                self.carbon_liquidities.insert(
                     dex.clone(),
-                    CarbonSubgraphClient::new(
+                    Box::new(CarbonSubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
                         SUBGRAPH_MAX_RPS,
                         SUBGRAPH_PAGE_SIZE,
-                    )?,
+                    )?),
+                );
+            }
+            Amm::Nuri => {
+                self.mixed_liquidities.insert(
+                    dex.clone(),
+                    Box::new(NuriSubgraphClient::new(
+                        dex,
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?),
                 );
             }
         };
@@ -107,37 +122,48 @@ impl ProtocolsSubgraphRegistry {
         Ok(())
     }
 
-    pub fn try_get_uniswap_v3(&self, dex: String) -> anyhow::Result<&UniswapV3SubgraphClient> {
-        self.uniswap_v3s
-            .get(&dex)
-            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))
-    }
-
-    pub fn try_get_algebra_integral(
+    pub fn try_get_concentrated_liquidity(
         &self,
-        dex: String,
-    ) -> anyhow::Result<&AlgebraIntegralSubgraphClient> {
-        self.algebra_integrals
-            .get(&dex)
-            .with_context(|| format!("No Uniswap v3 dex {dex} in the registry"))
+        dex: &String,
+    ) -> anyhow::Result<&dyn ConcentratedLiquidityProcessingAmmSubgraphClient> {
+        Ok(self
+            .concentrated_liquidities
+            .get(dex)
+            .with_context(|| format!("No concentrated liquidity dex {dex} in the registry"))?
+            .as_ref())
     }
 
-    pub fn try_get_croc(&self, dex: String) -> anyhow::Result<&CrocSubgraphClient> {
-        self.crocs
-            .get(&dex)
-            .with_context(|| format!("No Croc dex {dex} in the registry"))
+    pub fn try_get_full_range_liquidity(
+        &self,
+        dex: &String,
+    ) -> anyhow::Result<&dyn FullRangeLiquidityProcessingAmmSubgraphClient> {
+        Ok(self
+            .full_range_liquidities
+            .get(dex)
+            .with_context(|| format!("No full range dex {dex} in the registry"))?
+            .as_ref())
     }
 
-    pub fn try_get_curve(&self, dex: String) -> anyhow::Result<&CurveSubgraphClient> {
-        self.curves
-            .get(&dex)
-            .with_context(|| format!("No Curve dex {dex} in the registry"))
+    pub fn try_get_carbon_liquidity(
+        &self,
+        dex: &String,
+    ) -> anyhow::Result<&dyn CarbonLiquidityProcessingAmmSubgraphClient> {
+        Ok(self
+            .carbon_liquidities
+            .get(dex)
+            .with_context(|| format!("No Carbon dex {dex} in the registry"))?
+            .as_ref())
     }
 
-    pub fn try_get_carbon(&self, dex: String) -> anyhow::Result<&CarbonSubgraphClient> {
-        self.carbons
-            .get(&dex)
-            .with_context(|| format!("No Carbon dex {dex} in the registry"))
+    pub fn try_get_mixed_liquidity(
+        &self,
+        dex: &String,
+    ) -> anyhow::Result<&dyn MixedLiquidityProcessingAmmSubgraphClient> {
+        Ok(self
+            .mixed_liquidities
+            .get(dex)
+            .with_context(|| format!("No mixed dex {dex} in the registry"))?
+            .as_ref())
     }
 
     pub fn try_get_liquity_v2(&self, brand: String) -> anyhow::Result<&LiquityV2SubgraphClient> {

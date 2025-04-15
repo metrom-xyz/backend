@@ -8,7 +8,9 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
-        amms::{PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken},
+        amms::{
+            convert_i32_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
+        },
         croc_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId},
@@ -328,7 +330,7 @@ fn convert_subgraph_token(
     token: SubgraphToken,
     tvl: U256,
     token0_price: f64,
-) -> Result<PriceableToken, anyhow::Error> {
+) -> anyhow::Result<PriceableToken> {
     let decimals: i32 = token.decimals.0.try_into()?;
 
     Ok(PriceableToken {
@@ -345,7 +347,7 @@ fn convert_priceable_amm_pool(
     pool: SubgraphPriceableAmmPool,
     dex: String,
     fee_unit: Option<u32>,
-) -> Result<PriceableAmmPool<PriceableToken>, anyhow::Error> {
+) -> anyhow::Result<PriceableAmmPool<PriceableToken>> {
     Ok(PriceableAmmPool {
         dex,
         amm: Amm::Croc,
@@ -356,10 +358,6 @@ fn convert_priceable_amm_pool(
             // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
             convert_subgraph_token(pool.token1, pool.token1_tvl.0, 1.0 / pool.price.0)?,
         ],
-        fee: if let Some(fee_unit) = fee_unit {
-            Some(pool.fee as f64 / fee_unit as f64 * 100.0)
-        } else {
-            None
-        },
+        fee: convert_i32_subgraph_fee(pool.fee, fee_unit),
     })
 }

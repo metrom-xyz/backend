@@ -110,7 +110,7 @@ impl BaseTokenAmmSubgraphClient for CurveBaseTokenSubgraphClient {
     }
 }
 
-fn convert_subgraph_token(token: SubgraphToken, tvl: U256) -> Result<TokenWithTvl, anyhow::Error> {
+fn convert_subgraph_token(token: SubgraphToken, tvl: U256) -> anyhow::Result<TokenWithTvl> {
     let decimals: i32 = token.decimals.0.try_into()?;
 
     Ok(TokenWithTvl {
@@ -126,7 +126,7 @@ fn convert_priceable_amm_pool_containing_base_tokens(
     pool: SubgraphPriceableAmmPool,
     dex: String,
     base_tokens: &[Address],
-) -> Result<Option<PriceableAmmPool<TokenWithTvl>>, anyhow::Error> {
+) -> anyhow::Result<Option<PriceableAmmPool<TokenWithTvl>>> {
     let mut tokens = vec![];
     for (i, token) in pool.tokens.into_iter().enumerate() {
         if !base_tokens.contains(&token.id.0) {

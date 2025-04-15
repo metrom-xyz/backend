@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    subgraphs::amms::{CampaignsProcessingAmmSubgraphClient, TicksAmmSubgraphClient},
+    subgraphs::amms::CarbonLiquidityProcessingAmmSubgraphClient,
     types::{positions::ConcentratedAmmPoolLiquidityPosition, updates::CarbonAmmPoolUpdateEvent},
 };
 use metrom_resolver_client::ResolverClient;
@@ -10,7 +10,6 @@ use tracing::Instrument;
 
 use crate::{
     db::UpdatedPositions,
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tasks::campaigns::process::{
         distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
     },
@@ -33,11 +32,8 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
-    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    amm_subgraph_client: &dyn CarbonLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
-    let amm_subgraph_client =
-        protocols_subgraph_registry.try_get_carbon(campaign.target.dex.clone())?;
-
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
             .in_current_span()

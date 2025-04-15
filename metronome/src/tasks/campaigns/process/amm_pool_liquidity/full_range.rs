@@ -2,17 +2,16 @@ use std::sync::Arc;
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    subgraphs::amms::{CampaignsProcessingAmmSubgraphClient, TicksAmmSubgraphClient},
-    types::{
-        positions::ConcentratedAmmPoolLiquidityPosition, updates::ConcentratedAmmPoolUpdateEvent,
-    },
+    subgraphs::amms::FullRangeLiquidityProcessingAmmSubgraphClient,
+    types::positions::FullRangeAmmPoolLiquidityPosition,
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 use crate::{
     db::UpdatedPositions,
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tasks::campaigns::process::{
         distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
     },
@@ -21,27 +20,18 @@ use crate::{
     },
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
+use super::{process_kpi, processors::full_range_liquidity::FullRangeLiquidityUpdatesProcessor};
 
-use super::{
-    process_kpi, processors::concentrated_liquidity::ConcentratedLiquidityUpdatesProcessor,
-};
-
-#[allow(clippy::too_many_arguments)]
-pub async fn process_algebra_integral_amm_pool_liquidity_campaign(
+pub async fn process_full_range_amm_pool_liquidity_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
-    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    amm_subgraph_client: &dyn FullRangeLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
-    let amm_subgraph_client =
-        protocols_subgraph_registry.try_get_algebra_integral(campaign.target.dex.clone())?;
-
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
+        db.get_campaign_full_range_amm_pool_liquidity_positions(chain_id, campaign.id)
             .in_current_span()
             .await?
     } else {
@@ -50,12 +40,6 @@ pub async fn process_algebra_integral_amm_pool_liquidity_campaign(
         let campaign_activation_block = resolver_client
             .resolve_block_at(chain_id, campaign.from)
             .await?;
-
-        let pool_tick = amm_subgraph_client
-            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
-            .in_current_span()
-            .await?;
-        campaign.target.tick = Some(pool_tick);
 
         let positions = amm_subgraph_client
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
@@ -67,6 +51,25 @@ pub async fn process_algebra_integral_amm_pool_liquidity_campaign(
         positions
     };
 
+    process_initialized_full_range_amm_pool_liquidity_campaign(
+        chain_id,
+        db,
+        to_timestamp,
+        campaign,
+        amm_subgraph_client,
+        positions,
+    )
+    .await
+}
+
+pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
+    chain_id: i32,
+    db: Arc<Db>,
+    to_timestamp: NaiveDateTime,
+    campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
+    amm_subgraph_client: &dyn FullRangeLiquidityProcessingAmmSubgraphClient,
+    positions: Vec<FullRangeAmmPoolLiquidityPosition>,
+) -> anyhow::Result<()> {
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
 
     if distribution_period.duration == 0.0 {
@@ -86,7 +89,7 @@ pub async fn process_algebra_integral_amm_pool_liquidity_campaign(
     .in_current_span()
     .await?;
 
-    let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
+    let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
         campaign,
         distribution_period,
         positions,
@@ -108,11 +111,7 @@ pub async fn process_algebra_integral_amm_pool_liquidity_campaign(
         updates_processor.process_update(update)?;
     }
 
-    let finalized_updates_bundle = <ConcentratedLiquidityUpdatesProcessor as UpdatesProcessor<
-        ProcessableAmmPool,
-        ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolUpdateEvent,
-    >>::finalize(updates_processor)?;
+    let finalized_updates_bundle = updates_processor.finalize()?;
 
     db.save_processed_campaign(
         chain_id,
@@ -126,7 +125,7 @@ pub async fn process_algebra_integral_amm_pool_liquidity_campaign(
             distributables: finalized_updates_bundle.campaign.distributables,
         },
         finalized_updates_bundle.distributions,
-        UpdatedPositions::ConcentratedAmmPoolLiquidity(finalized_updates_bundle.positions),
+        UpdatedPositions::FullRangeAmmPoolLiquidity(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

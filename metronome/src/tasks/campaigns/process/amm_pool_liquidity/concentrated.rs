@@ -2,17 +2,14 @@ use std::sync::Arc;
 
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    subgraphs::amms::{CampaignsProcessingAmmSubgraphClient, TicksAmmSubgraphClient},
-    types::{
-        positions::ConcentratedAmmPoolLiquidityPosition, updates::ConcentratedAmmPoolUpdateEvent,
-    },
+    subgraphs::amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
+    types::{positions::ConcentratedAmmPoolLiquidityPosition, updates::CarbonAmmPoolUpdateEvent},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
     db::UpdatedPositions,
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tasks::campaigns::process::{
         distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
     },
@@ -29,17 +26,14 @@ use super::{
 };
 
 #[allow(clippy::too_many_arguments)]
-pub async fn process_uniswap_v3_amm_pool_liquidity_campaign(
+pub async fn process_concentrated_amm_pool_liquidity_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
-    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    amm_subgraph_client: &dyn ConcentratedLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
-    let amm_subgraph_client =
-        protocols_subgraph_registry.try_get_uniswap_v3(campaign.target.dex.clone())?;
-
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
             .in_current_span()
@@ -67,6 +61,26 @@ pub async fn process_uniswap_v3_amm_pool_liquidity_campaign(
         positions
     };
 
+    process_initialized_concentrated_amm_pool_liquidity_campaign(
+        chain_id,
+        db,
+        to_timestamp,
+        campaign,
+        amm_subgraph_client,
+        positions,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
+    chain_id: i32,
+    db: Arc<Db>,
+    to_timestamp: NaiveDateTime,
+    campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
+    amm_subgraph_client: &dyn ConcentratedLiquidityProcessingAmmSubgraphClient,
+    positions: Vec<ConcentratedAmmPoolLiquidityPosition>,
+) -> anyhow::Result<()> {
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
 
     if distribution_period.duration == 0.0 {
@@ -111,7 +125,7 @@ pub async fn process_uniswap_v3_amm_pool_liquidity_campaign(
     let finalized_updates_bundle = <ConcentratedLiquidityUpdatesProcessor as UpdatesProcessor<
         ProcessableAmmPool,
         ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolUpdateEvent,
+        CarbonAmmPoolUpdateEvent,
     >>::finalize(updates_processor)?;
 
     db.save_processed_campaign(

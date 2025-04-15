@@ -1,34 +1,31 @@
-use alloy::primitives::Bytes;
+use alloy::primitives::{Bytes, U256};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
 
 use crate::{
     subgraphs::{
-        amms::CampaignsProcessingAmmSubgraphClient, croc_amm_subgraph_schema as schema,
+        amms::FullRangeLiquidityProcessingAmmSubgraphClient, curve_amm_subgraph_schema as schema,
         SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, SortableUpdate,
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::ConcentratedAmmPoolLiquidityPosition,
-        updates::{ConcentratedAmmPoolUpdateEvent, Update},
+        positions::FullRangeAmmPoolLiquidityPosition,
+        updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
-    utils::{naive_date_time_to_u256, u256_to_naive_date_time, MAX_TICK, MIN_TICK},
+    utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
 
-use super::CrocSubgraphClient;
+use super::CurveSubgraphClient;
 
 // initial campaign positions query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "croc-amm-subgraph", graphql_type = "Position")]
+#[cynic(schema = "curve-amm-subgraph", graphql_type = "Position")]
 struct InitialCampaignPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
-    lower_tick: Option<i32>,
-    upper_tick: Option<i32>,
-    concentrated_liquidity: SerdeU256,
-    ambient_liquidity: SerdeU256,
+    liquidity: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -36,12 +33,13 @@ struct InitialCampaignPositionsVariables {
     block: i32,
     page_size: i32,
     pool: String,
+    liquidity_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "croc-amm-subgraph",
+    schema = "curve-amm-subgraph",
     graphql_type = "Query",
     variables = "InitialCampaignPositionsVariables"
 )]
@@ -49,7 +47,7 @@ struct InitialCampaignPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { pool: $pool, id_gt: $last_id }
+        where: { pool: $pool, id_gt: $last_id, liquidity_gt: $liquidity_gt }
     )]
     positions: Vec<InitialCampaignPosition>,
 }
@@ -57,30 +55,28 @@ struct InitialCampaignPositionsQuery {
 // pool updates in range query struct
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "croc-amm-subgraph", graphql_type = "Position")]
+#[cynic(schema = "curve-amm-subgraph", graphql_type = "Position")]
 struct LiquidityChangeEventPosition {
-    id: SerdeBytes,
     owner: SerdeAddress,
-    lower_tick: Option<i32>,
-    upper_tick: Option<i32>,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "croc-amm-subgraph", graphql_type = "LiquidityChange")]
+#[cynic(schema = "curve-amm-subgraph", graphql_type = "LiquidityChange")]
 struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    concentrated_delta: SerdeI256,
-    ambient_delta: SerdeI256,
+    delta: SerdeI256,
     position: LiquidityChangeEventPosition,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "croc-amm-subgraph", graphql_type = "TickChange")]
-struct TickChange {
+#[cynic(schema = "curve-amm-subgraph", graphql_type = "LiquidityTransfer")]
+struct LiquidityTransfer {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    new_tick: i32,
+    from: SerdeAddress,
+    to: SerdeAddress,
+    amount: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -90,12 +86,12 @@ struct PoolEventsInRangeVariables {
     page_size: i32,
     pool: String,
     last_liquidity_change_id: Option<SerdeBytes>,
-    last_tick_change_id: Option<SerdeBytes>,
+    last_liquidity_transfer_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "croc-amm-subgraph",
+    schema = "curve-amm-subgraph",
     graphql_type = "Query",
     variables = "PoolEventsInRangeVariables"
 )]
@@ -113,27 +109,22 @@ struct PoolEventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_tick_change_id,
+            id_gt: $last_liquidity_transfer_id,
             pool: $pool,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    tick_changes: Vec<TickChange>,
+    liquidity_transfers: Vec<LiquidityTransfer>,
 }
 
 #[async_trait::async_trait]
-impl
-    CampaignsProcessingAmmSubgraphClient<
-        ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolUpdateEvent,
-    > for CrocSubgraphClient
-{
+impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -146,6 +137,7 @@ impl
                         page_size: self.page_size as i32,
                         pool: pool_id.encode_hex_with_prefix(),
                         last_id: Some(last_id.into()),
+                        liquidity_gt: Some(U256::ZERO.into()),
                     },
                 ))
                 .in_current_span()
@@ -159,19 +151,9 @@ impl
             };
 
             for initial_position in initial_positions.into_iter() {
-                let liquidity = initial_position.concentrated_liquidity.0
-                    + initial_position.ambient_liquidity.0;
-                if liquidity.is_zero() {
-                    continue;
-                }
-
-                positions.push(ConcentratedAmmPoolLiquidityPosition {
-                    id: initial_position.id.0,
+                positions.push(FullRangeAmmPoolLiquidityPosition {
                     owner: initial_position.owner.0,
-                    liquidity,
-                    direct: true,
-                    lower_tick: initial_position.lower_tick.unwrap_or(MIN_TICK),
-                    upper_tick: initial_position.upper_tick.unwrap_or(MAX_TICK),
+                    liquidity: initial_position.liquidity.0,
                 });
             }
 
@@ -188,18 +170,18 @@ impl
         pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
+    ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
         if to <= from {
             anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
         }
 
-        let page_size = self.page_size / 2;
+        let page_size = self.page_size / 3;
 
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
 
+        let mut last_liquidity_transfer_id = Bytes::new();
         let mut last_liquidity_change_id = Bytes::new();
-        let mut last_tick_change_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
@@ -211,7 +193,7 @@ impl
                     page_size: self.page_size as i32,
                     pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
-                    last_tick_change_id: Some(last_tick_change_id.clone().into()),
+                    last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                 }))
                 .in_current_span()
                 .await?;
@@ -219,39 +201,36 @@ impl
             if let Some(last) = response.liquidity_changes.last() {
                 last_liquidity_change_id = last.id.0.clone();
             }
-            if let Some(last) = response.tick_changes.last() {
-                last_tick_change_id = last.id.0.clone();
+            if let Some(last) = response.liquidity_transfers.last() {
+                last_liquidity_transfer_id = last.id.0.clone();
             }
 
             let should_break = response.liquidity_changes.len() < page_size
-                && response.tick_changes.len() < page_size;
+                && response.liquidity_transfers.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(SortableUpdate {
                     id: liquidity_change.id.0,
                     update: Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.id.0,
+                        event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
                             owner: liquidity_change.position.owner.0,
-                            lower_tick: liquidity_change.position.lower_tick.unwrap_or(MIN_TICK),
-                            upper_tick: liquidity_change.position.upper_tick.unwrap_or(MAX_TICK),
-                            direct: true,
-                            delta: liquidity_change.concentrated_delta.0
-                                + liquidity_change.ambient_delta.0,
+                            delta: liquidity_change.delta.0,
                         },
                     },
                 });
             }
 
-            for tick_moving_swap in response.tick_changes.into_iter() {
+            for liquidity_transfer in response.liquidity_transfers.into_iter() {
                 updates.push(SortableUpdate {
-                    id: tick_moving_swap.id.0,
+                    id: liquidity_transfer.id.0,
                     update: Update {
-                        timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::TickChange(
-                            tick_moving_swap.new_tick,
-                        ),
+                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                        event: FullRangeAmmPoolUpdateEvent::LiquidityTransfer {
+                            from: liquidity_transfer.from.0,
+                            to: liquidity_transfer.to.0,
+                            amount: liquidity_transfer.amount.0,
+                        },
                     },
                 });
             }

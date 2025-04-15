@@ -1,17 +1,15 @@
-mod algebra_integral;
 mod carbon;
-mod croc;
-mod curve;
+mod concentrated;
+mod full_range;
+mod mixed;
 mod processors;
-mod uniswap_v3;
 
 use std::sync::Arc;
 
-use algebra_integral::process_algebra_integral_amm_pool_liquidity_campaign;
 use carbon::process_carbon_amm_pool_liquidity_campaign;
 use chrono::NaiveDateTime;
-use croc::process_croc_amm_pool_liquidity_campaign;
-use curve::process_curve_amm_pool_liquidity_campaign;
+use concentrated::process_concentrated_amm_pool_liquidity_campaign;
+use full_range::process_full_range_amm_pool_liquidity_campaign;
 use metrom_commons::{
     types::{
         amm::Amm,
@@ -21,8 +19,8 @@ use metrom_commons::{
     utils::f64_to_scaled_u256,
 };
 use metrom_resolver_client::ResolverClient;
+use mixed::process_mixed_amm_pool_liquidity_campaign;
 use tracing::Instrument;
-use uniswap_v3::process_uniswap_v3_amm_pool_liquidity_campaign;
 
 use crate::{
     constants::ONE_MILLION,
@@ -45,58 +43,55 @@ pub async fn process_amm_pool_liquidity_campaign(
     protocols_subgraphs_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     match campaign.target.amm {
-        Amm::UniswapV3 => {
-            process_uniswap_v3_amm_pool_liquidity_campaign(
+        Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc => {
+            let amm_subgraph_client = protocols_subgraphs_registry
+                .try_get_concentrated_liquidity(&campaign.target.dex)?;
+            process_concentrated_amm_pool_liquidity_campaign(
                 chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
                 resolver_client.clone(),
-                protocols_subgraphs_registry.clone(),
-            )
-            .await
-        }
-        Amm::AlgebraIntegral => {
-            process_algebra_integral_amm_pool_liquidity_campaign(
-                chain_id,
-                db.clone(),
-                to_timestamp,
-                campaign,
-                resolver_client.clone(),
-                protocols_subgraphs_registry.clone(),
-            )
-            .await
-        }
-        Amm::Croc => {
-            process_croc_amm_pool_liquidity_campaign(
-                chain_id,
-                db.clone(),
-                to_timestamp,
-                campaign,
-                resolver_client.clone(),
-                protocols_subgraphs_registry.clone(),
+                amm_subgraph_client,
             )
             .await
         }
         Amm::Curve => {
-            process_curve_amm_pool_liquidity_campaign(
+            let amm_subgraph_client =
+                protocols_subgraphs_registry.try_get_full_range_liquidity(&campaign.target.dex)?;
+            process_full_range_amm_pool_liquidity_campaign(
                 chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
                 resolver_client.clone(),
-                protocols_subgraphs_registry.clone(),
+                amm_subgraph_client,
             )
             .await
         }
         Amm::Carbon => {
+            let amm_subgraph_client =
+                protocols_subgraphs_registry.try_get_carbon_liquidity(&campaign.target.dex)?;
             process_carbon_amm_pool_liquidity_campaign(
                 chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
                 resolver_client.clone(),
-                protocols_subgraphs_registry.clone(),
+                amm_subgraph_client,
+            )
+            .await
+        }
+        Amm::Nuri => {
+            let amm_subgraph_client =
+                protocols_subgraphs_registry.try_get_mixed_liquidity(&campaign.target.dex)?;
+            process_mixed_amm_pool_liquidity_campaign(
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                campaign,
+                resolver_client.clone(),
+                amm_subgraph_client,
             )
             .await
         }

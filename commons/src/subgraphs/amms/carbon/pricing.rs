@@ -8,7 +8,9 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
-        amms::{PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken}, carbon_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeF64, SerdeU256
+        amms::{PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken},
+        carbon_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeF64,
+        SerdeU256,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId},
     utils::humanize_u256,
@@ -317,7 +319,7 @@ fn convert_subgraph_token(
     token: SubgraphToken,
     tvl: U256,
     token0_price: f64,
-) -> Result<PriceableToken, anyhow::Error> {
+) -> anyhow::Result<PriceableToken> {
     Ok(PriceableToken {
         address: token.id.0,
         decimals: token.decimals,
@@ -331,7 +333,7 @@ fn convert_subgraph_token(
 fn convert_priceable_amm_pool(
     pool: SubgraphPriceableAmmPool,
     dex: String,
-) -> Result<PriceableAmmPool<PriceableToken>, anyhow::Error> {
+) -> anyhow::Result<PriceableAmmPool<PriceableToken>> {
     Ok(PriceableAmmPool {
         dex,
         amm: Amm::Carbon,
@@ -342,6 +344,7 @@ fn convert_priceable_amm_pool(
             // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
             convert_subgraph_token(pool.token1, pool.token1_tvl.0, 1.0 / pool.price.0)?,
         ],
+        // TODO: add fee here
         fee: None,
     })
 }

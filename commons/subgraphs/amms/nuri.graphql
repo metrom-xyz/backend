@@ -1,0 +1,1783 @@
+enum Aggregation_interval {
+  hour
+  day
+}
+
+scalar BigDecimal
+
+scalar BigInt
+
+input BlockChangedFilter {
+  number_gte: Int!
+}
+
+input Block_height {
+  hash: Bytes
+  number: Int
+  number_gte: Int
+}
+
+scalar Bytes
+
+type ConcentratedLiquidityChange {
+  id: Bytes!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  delta: BigInt!
+  pool: ConcentratedPool!
+  position: ConcentratedPosition!
+}
+
+input ConcentratedLiquidityChange_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  timestamp: BigInt
+  timestamp_not: BigInt
+  timestamp_gt: BigInt
+  timestamp_lt: BigInt
+  timestamp_gte: BigInt
+  timestamp_lte: BigInt
+  timestamp_in: [BigInt!]
+  timestamp_not_in: [BigInt!]
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  delta: BigInt
+  delta_not: BigInt
+  delta_gt: BigInt
+  delta_lt: BigInt
+  delta_gte: BigInt
+  delta_lte: BigInt
+  delta_in: [BigInt!]
+  delta_not_in: [BigInt!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: ConcentratedPool_filter
+  position: String
+  position_not: String
+  position_gt: String
+  position_lt: String
+  position_gte: String
+  position_lte: String
+  position_in: [String!]
+  position_not_in: [String!]
+  position_contains: String
+  position_contains_nocase: String
+  position_not_contains: String
+  position_not_contains_nocase: String
+  position_starts_with: String
+  position_starts_with_nocase: String
+  position_not_starts_with: String
+  position_not_starts_with_nocase: String
+  position_ends_with: String
+  position_ends_with_nocase: String
+  position_not_ends_with: String
+  position_not_ends_with_nocase: String
+  position_: ConcentratedPosition_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ConcentratedLiquidityChange_filter]
+  or: [ConcentratedLiquidityChange_filter]
+}
+
+enum ConcentratedLiquidityChange_orderBy {
+  id
+  timestamp
+  blockNumber
+  delta
+  pool
+  pool__id
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__tick
+  pool__price
+  pool__fee
+  pool__liquidity
+  position
+  position__id
+  position__owner
+  position__lowerTick
+  position__upperTick
+  position__liquidity
+  position__direct
+}
+
+type ConcentratedLiquidityTransfer {
+  id: Bytes!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  from: Bytes!
+  to: Bytes!
+  pool: ConcentratedPool!
+  position: ConcentratedPosition!
+}
+
+input ConcentratedLiquidityTransfer_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  timestamp: BigInt
+  timestamp_not: BigInt
+  timestamp_gt: BigInt
+  timestamp_lt: BigInt
+  timestamp_gte: BigInt
+  timestamp_lte: BigInt
+  timestamp_in: [BigInt!]
+  timestamp_not_in: [BigInt!]
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  from: Bytes
+  from_not: Bytes
+  from_gt: Bytes
+  from_lt: Bytes
+  from_gte: Bytes
+  from_lte: Bytes
+  from_in: [Bytes!]
+  from_not_in: [Bytes!]
+  from_contains: Bytes
+  from_not_contains: Bytes
+  to: Bytes
+  to_not: Bytes
+  to_gt: Bytes
+  to_lt: Bytes
+  to_gte: Bytes
+  to_lte: Bytes
+  to_in: [Bytes!]
+  to_not_in: [Bytes!]
+  to_contains: Bytes
+  to_not_contains: Bytes
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: ConcentratedPool_filter
+  position: String
+  position_not: String
+  position_gt: String
+  position_lt: String
+  position_gte: String
+  position_lte: String
+  position_in: [String!]
+  position_not_in: [String!]
+  position_contains: String
+  position_contains_nocase: String
+  position_not_contains: String
+  position_not_contains_nocase: String
+  position_starts_with: String
+  position_starts_with_nocase: String
+  position_not_starts_with: String
+  position_not_starts_with_nocase: String
+  position_ends_with: String
+  position_ends_with_nocase: String
+  position_not_ends_with: String
+  position_not_ends_with_nocase: String
+  position_: ConcentratedPosition_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ConcentratedLiquidityTransfer_filter]
+  or: [ConcentratedLiquidityTransfer_filter]
+}
+
+enum ConcentratedLiquidityTransfer_orderBy {
+  id
+  timestamp
+  blockNumber
+  from
+  to
+  pool
+  pool__id
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__tick
+  pool__price
+  pool__fee
+  pool__liquidity
+  position
+  position__id
+  position__owner
+  position__lowerTick
+  position__upperTick
+  position__liquidity
+  position__direct
+}
+
+type ConcentratedPool {
+  id: Bytes!
+  token0: Token!
+  token1: Token!
+  token0Tvl: BigInt!
+  token1Tvl: BigInt!
+  tick: Int!
+  price: BigDecimal!
+  fee: Int!
+  liquidity: BigInt!
+  positions(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedPosition_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedPosition_filter
+  ): [ConcentratedPosition!]!
+  liquidityChanges(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedLiquidityChange_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedLiquidityChange_filter
+  ): [ConcentratedLiquidityChange!]!
+  liquidityTransfers(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedLiquidityTransfer_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedLiquidityTransfer_filter
+  ): [ConcentratedLiquidityTransfer!]!
+}
+
+input ConcentratedPool_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  token0: String
+  token0_not: String
+  token0_gt: String
+  token0_lt: String
+  token0_gte: String
+  token0_lte: String
+  token0_in: [String!]
+  token0_not_in: [String!]
+  token0_contains: String
+  token0_contains_nocase: String
+  token0_not_contains: String
+  token0_not_contains_nocase: String
+  token0_starts_with: String
+  token0_starts_with_nocase: String
+  token0_not_starts_with: String
+  token0_not_starts_with_nocase: String
+  token0_ends_with: String
+  token0_ends_with_nocase: String
+  token0_not_ends_with: String
+  token0_not_ends_with_nocase: String
+  token0_: Token_filter
+  token1: String
+  token1_not: String
+  token1_gt: String
+  token1_lt: String
+  token1_gte: String
+  token1_lte: String
+  token1_in: [String!]
+  token1_not_in: [String!]
+  token1_contains: String
+  token1_contains_nocase: String
+  token1_not_contains: String
+  token1_not_contains_nocase: String
+  token1_starts_with: String
+  token1_starts_with_nocase: String
+  token1_not_starts_with: String
+  token1_not_starts_with_nocase: String
+  token1_ends_with: String
+  token1_ends_with_nocase: String
+  token1_not_ends_with: String
+  token1_not_ends_with_nocase: String
+  token1_: Token_filter
+  token0Tvl: BigInt
+  token0Tvl_not: BigInt
+  token0Tvl_gt: BigInt
+  token0Tvl_lt: BigInt
+  token0Tvl_gte: BigInt
+  token0Tvl_lte: BigInt
+  token0Tvl_in: [BigInt!]
+  token0Tvl_not_in: [BigInt!]
+  token1Tvl: BigInt
+  token1Tvl_not: BigInt
+  token1Tvl_gt: BigInt
+  token1Tvl_lt: BigInt
+  token1Tvl_gte: BigInt
+  token1Tvl_lte: BigInt
+  token1Tvl_in: [BigInt!]
+  token1Tvl_not_in: [BigInt!]
+  tick: Int
+  tick_not: Int
+  tick_gt: Int
+  tick_lt: Int
+  tick_gte: Int
+  tick_lte: Int
+  tick_in: [Int!]
+  tick_not_in: [Int!]
+  price: BigDecimal
+  price_not: BigDecimal
+  price_gt: BigDecimal
+  price_lt: BigDecimal
+  price_gte: BigDecimal
+  price_lte: BigDecimal
+  price_in: [BigDecimal!]
+  price_not_in: [BigDecimal!]
+  fee: Int
+  fee_not: Int
+  fee_gt: Int
+  fee_lt: Int
+  fee_gte: Int
+  fee_lte: Int
+  fee_in: [Int!]
+  fee_not_in: [Int!]
+  liquidity: BigInt
+  liquidity_not: BigInt
+  liquidity_gt: BigInt
+  liquidity_lt: BigInt
+  liquidity_gte: BigInt
+  liquidity_lte: BigInt
+  liquidity_in: [BigInt!]
+  liquidity_not_in: [BigInt!]
+  positions_: ConcentratedPosition_filter
+  liquidityChanges_: ConcentratedLiquidityChange_filter
+  liquidityTransfers_: ConcentratedLiquidityTransfer_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ConcentratedPool_filter]
+  or: [ConcentratedPool_filter]
+}
+
+enum ConcentratedPool_orderBy {
+  id
+  token0
+  token0__id
+  token0__name
+  token0__symbol
+  token0__decimals
+  token1
+  token1__id
+  token1__name
+  token1__symbol
+  token1__decimals
+  token0Tvl
+  token1Tvl
+  tick
+  price
+  fee
+  liquidity
+  positions
+  liquidityChanges
+  liquidityTransfers
+}
+
+type ConcentratedPosition {
+  id: Bytes!
+  owner: Bytes!
+  lowerTick: Int!
+  upperTick: Int!
+  liquidity: BigInt!
+  direct: Boolean!
+  pool: ConcentratedPool!
+  liquidityChanges(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedLiquidityChange_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedLiquidityChange_filter
+  ): [ConcentratedLiquidityChange!]!
+}
+
+input ConcentratedPosition_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  lowerTick: Int
+  lowerTick_not: Int
+  lowerTick_gt: Int
+  lowerTick_lt: Int
+  lowerTick_gte: Int
+  lowerTick_lte: Int
+  lowerTick_in: [Int!]
+  lowerTick_not_in: [Int!]
+  upperTick: Int
+  upperTick_not: Int
+  upperTick_gt: Int
+  upperTick_lt: Int
+  upperTick_gte: Int
+  upperTick_lte: Int
+  upperTick_in: [Int!]
+  upperTick_not_in: [Int!]
+  liquidity: BigInt
+  liquidity_not: BigInt
+  liquidity_gt: BigInt
+  liquidity_lt: BigInt
+  liquidity_gte: BigInt
+  liquidity_lte: BigInt
+  liquidity_in: [BigInt!]
+  liquidity_not_in: [BigInt!]
+  direct: Boolean
+  direct_not: Boolean
+  direct_in: [Boolean!]
+  direct_not_in: [Boolean!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: ConcentratedPool_filter
+  liquidityChanges_: ConcentratedLiquidityChange_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [ConcentratedPosition_filter]
+  or: [ConcentratedPosition_filter]
+}
+
+enum ConcentratedPosition_orderBy {
+  id
+  owner
+  lowerTick
+  upperTick
+  liquidity
+  direct
+  pool
+  pool__id
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__tick
+  pool__price
+  pool__fee
+  pool__liquidity
+  liquidityChanges
+}
+
+type FullRangeFactory {
+  id: Bytes!
+  stableFee: Int!
+  volatileFee: Int!
+}
+
+input FullRangeFactory_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  stableFee: Int
+  stableFee_not: Int
+  stableFee_gt: Int
+  stableFee_lt: Int
+  stableFee_gte: Int
+  stableFee_lte: Int
+  stableFee_in: [Int!]
+  stableFee_not_in: [Int!]
+  volatileFee: Int
+  volatileFee_not: Int
+  volatileFee_gt: Int
+  volatileFee_lt: Int
+  volatileFee_gte: Int
+  volatileFee_lte: Int
+  volatileFee_in: [Int!]
+  volatileFee_not_in: [Int!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [FullRangeFactory_filter]
+  or: [FullRangeFactory_filter]
+}
+
+enum FullRangeFactory_orderBy {
+  id
+  stableFee
+  volatileFee
+}
+
+type FullRangeLiquidityChange {
+  id: Bytes!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  delta: BigInt!
+  pool: FullRangePool!
+  position: FullRangePosition!
+}
+
+input FullRangeLiquidityChange_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  timestamp: BigInt
+  timestamp_not: BigInt
+  timestamp_gt: BigInt
+  timestamp_lt: BigInt
+  timestamp_gte: BigInt
+  timestamp_lte: BigInt
+  timestamp_in: [BigInt!]
+  timestamp_not_in: [BigInt!]
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  delta: BigInt
+  delta_not: BigInt
+  delta_gt: BigInt
+  delta_lt: BigInt
+  delta_gte: BigInt
+  delta_lte: BigInt
+  delta_in: [BigInt!]
+  delta_not_in: [BigInt!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: FullRangePool_filter
+  position: String
+  position_not: String
+  position_gt: String
+  position_lt: String
+  position_gte: String
+  position_lte: String
+  position_in: [String!]
+  position_not_in: [String!]
+  position_contains: String
+  position_contains_nocase: String
+  position_not_contains: String
+  position_not_contains_nocase: String
+  position_starts_with: String
+  position_starts_with_nocase: String
+  position_not_starts_with: String
+  position_not_starts_with_nocase: String
+  position_ends_with: String
+  position_ends_with_nocase: String
+  position_not_ends_with: String
+  position_not_ends_with_nocase: String
+  position_: FullRangePosition_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [FullRangeLiquidityChange_filter]
+  or: [FullRangeLiquidityChange_filter]
+}
+
+enum FullRangeLiquidityChange_orderBy {
+  id
+  timestamp
+  blockNumber
+  delta
+  pool
+  pool__id
+  pool__stable
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__price
+  pool__fee
+  pool__liquidity
+  position
+  position__id
+  position__owner
+  position__liquidity
+}
+
+type FullRangeLiquidityTransfer {
+  id: Bytes!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  from: Bytes!
+  to: Bytes!
+  amount: BigInt!
+  pool: FullRangePool!
+}
+
+input FullRangeLiquidityTransfer_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  timestamp: BigInt
+  timestamp_not: BigInt
+  timestamp_gt: BigInt
+  timestamp_lt: BigInt
+  timestamp_gte: BigInt
+  timestamp_lte: BigInt
+  timestamp_in: [BigInt!]
+  timestamp_not_in: [BigInt!]
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  from: Bytes
+  from_not: Bytes
+  from_gt: Bytes
+  from_lt: Bytes
+  from_gte: Bytes
+  from_lte: Bytes
+  from_in: [Bytes!]
+  from_not_in: [Bytes!]
+  from_contains: Bytes
+  from_not_contains: Bytes
+  to: Bytes
+  to_not: Bytes
+  to_gt: Bytes
+  to_lt: Bytes
+  to_gte: Bytes
+  to_lte: Bytes
+  to_in: [Bytes!]
+  to_not_in: [Bytes!]
+  to_contains: Bytes
+  to_not_contains: Bytes
+  amount: BigInt
+  amount_not: BigInt
+  amount_gt: BigInt
+  amount_lt: BigInt
+  amount_gte: BigInt
+  amount_lte: BigInt
+  amount_in: [BigInt!]
+  amount_not_in: [BigInt!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: FullRangePool_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [FullRangeLiquidityTransfer_filter]
+  or: [FullRangeLiquidityTransfer_filter]
+}
+
+enum FullRangeLiquidityTransfer_orderBy {
+  id
+  timestamp
+  blockNumber
+  from
+  to
+  amount
+  pool
+  pool__id
+  pool__stable
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__price
+  pool__fee
+  pool__liquidity
+}
+
+type FullRangePool {
+  id: Bytes!
+  stable: Boolean!
+  token0: Token!
+  token1: Token!
+  token0Tvl: BigInt!
+  token1Tvl: BigInt!
+  price: BigDecimal!
+  fee: Int!
+  liquidity: BigInt!
+  positions(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangePosition_orderBy
+    orderDirection: OrderDirection
+    where: FullRangePosition_filter
+  ): [FullRangePosition!]!
+  liquidityChanges(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangeLiquidityChange_orderBy
+    orderDirection: OrderDirection
+    where: FullRangeLiquidityChange_filter
+  ): [FullRangeLiquidityChange!]!
+  liquidityTransfers(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangeLiquidityTransfer_orderBy
+    orderDirection: OrderDirection
+    where: FullRangeLiquidityTransfer_filter
+  ): [FullRangeLiquidityTransfer!]!
+}
+
+input FullRangePool_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  stable: Boolean
+  stable_not: Boolean
+  stable_in: [Boolean!]
+  stable_not_in: [Boolean!]
+  token0: String
+  token0_not: String
+  token0_gt: String
+  token0_lt: String
+  token0_gte: String
+  token0_lte: String
+  token0_in: [String!]
+  token0_not_in: [String!]
+  token0_contains: String
+  token0_contains_nocase: String
+  token0_not_contains: String
+  token0_not_contains_nocase: String
+  token0_starts_with: String
+  token0_starts_with_nocase: String
+  token0_not_starts_with: String
+  token0_not_starts_with_nocase: String
+  token0_ends_with: String
+  token0_ends_with_nocase: String
+  token0_not_ends_with: String
+  token0_not_ends_with_nocase: String
+  token0_: Token_filter
+  token1: String
+  token1_not: String
+  token1_gt: String
+  token1_lt: String
+  token1_gte: String
+  token1_lte: String
+  token1_in: [String!]
+  token1_not_in: [String!]
+  token1_contains: String
+  token1_contains_nocase: String
+  token1_not_contains: String
+  token1_not_contains_nocase: String
+  token1_starts_with: String
+  token1_starts_with_nocase: String
+  token1_not_starts_with: String
+  token1_not_starts_with_nocase: String
+  token1_ends_with: String
+  token1_ends_with_nocase: String
+  token1_not_ends_with: String
+  token1_not_ends_with_nocase: String
+  token1_: Token_filter
+  token0Tvl: BigInt
+  token0Tvl_not: BigInt
+  token0Tvl_gt: BigInt
+  token0Tvl_lt: BigInt
+  token0Tvl_gte: BigInt
+  token0Tvl_lte: BigInt
+  token0Tvl_in: [BigInt!]
+  token0Tvl_not_in: [BigInt!]
+  token1Tvl: BigInt
+  token1Tvl_not: BigInt
+  token1Tvl_gt: BigInt
+  token1Tvl_lt: BigInt
+  token1Tvl_gte: BigInt
+  token1Tvl_lte: BigInt
+  token1Tvl_in: [BigInt!]
+  token1Tvl_not_in: [BigInt!]
+  price: BigDecimal
+  price_not: BigDecimal
+  price_gt: BigDecimal
+  price_lt: BigDecimal
+  price_gte: BigDecimal
+  price_lte: BigDecimal
+  price_in: [BigDecimal!]
+  price_not_in: [BigDecimal!]
+  fee: Int
+  fee_not: Int
+  fee_gt: Int
+  fee_lt: Int
+  fee_gte: Int
+  fee_lte: Int
+  fee_in: [Int!]
+  fee_not_in: [Int!]
+  liquidity: BigInt
+  liquidity_not: BigInt
+  liquidity_gt: BigInt
+  liquidity_lt: BigInt
+  liquidity_gte: BigInt
+  liquidity_lte: BigInt
+  liquidity_in: [BigInt!]
+  liquidity_not_in: [BigInt!]
+  positions_: FullRangePosition_filter
+  liquidityChanges_: FullRangeLiquidityChange_filter
+  liquidityTransfers_: FullRangeLiquidityTransfer_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [FullRangePool_filter]
+  or: [FullRangePool_filter]
+}
+
+enum FullRangePool_orderBy {
+  id
+  stable
+  token0
+  token0__id
+  token0__name
+  token0__symbol
+  token0__decimals
+  token1
+  token1__id
+  token1__name
+  token1__symbol
+  token1__decimals
+  token0Tvl
+  token1Tvl
+  price
+  fee
+  liquidity
+  positions
+  liquidityChanges
+  liquidityTransfers
+}
+
+type FullRangePosition {
+  id: Bytes!
+  owner: Bytes!
+  liquidity: BigInt!
+  pool: FullRangePool!
+  liquidityChanges(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangeLiquidityChange_orderBy
+    orderDirection: OrderDirection
+    where: FullRangeLiquidityChange_filter
+  ): [FullRangeLiquidityChange!]!
+}
+
+input FullRangePosition_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  liquidity: BigInt
+  liquidity_not: BigInt
+  liquidity_gt: BigInt
+  liquidity_lt: BigInt
+  liquidity_gte: BigInt
+  liquidity_lte: BigInt
+  liquidity_in: [BigInt!]
+  liquidity_not_in: [BigInt!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: FullRangePool_filter
+  liquidityChanges_: FullRangeLiquidityChange_filter
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [FullRangePosition_filter]
+  or: [FullRangePosition_filter]
+}
+
+enum FullRangePosition_orderBy {
+  id
+  owner
+  liquidity
+  pool
+  pool__id
+  pool__stable
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__price
+  pool__fee
+  pool__liquidity
+  liquidityChanges
+}
+
+type Gauge {
+  id: Bytes!
+  pool: Bytes!
+}
+
+input Gauge_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  pool: Bytes
+  pool_not: Bytes
+  pool_gt: Bytes
+  pool_lt: Bytes
+  pool_gte: Bytes
+  pool_lte: Bytes
+  pool_in: [Bytes!]
+  pool_not_in: [Bytes!]
+  pool_contains: Bytes
+  pool_not_contains: Bytes
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Gauge_filter]
+  or: [Gauge_filter]
+}
+
+enum Gauge_orderBy {
+  id
+  pool
+}
+
+"""
+8 bytes signed integer
+
+"""
+scalar Int8
+
+"""
+Defines the order direction, either ascending or descending
+"""
+enum OrderDirection {
+  asc
+  desc
+}
+
+type Query {
+  token(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Token
+  tokens(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Token_orderBy
+    orderDirection: OrderDirection
+    where: Token_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Token!]!
+  gauge(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Gauge
+  gauges(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Gauge_orderBy
+    orderDirection: OrderDirection
+    where: Gauge_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Gauge!]!
+  fullRangeFactory(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): FullRangeFactory
+  fullRangeFactories(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangeFactory_orderBy
+    orderDirection: OrderDirection
+    where: FullRangeFactory_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [FullRangeFactory!]!
+  fullRangePool(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): FullRangePool
+  fullRangePools(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangePool_orderBy
+    orderDirection: OrderDirection
+    where: FullRangePool_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [FullRangePool!]!
+  fullRangePosition(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): FullRangePosition
+  fullRangePositions(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangePosition_orderBy
+    orderDirection: OrderDirection
+    where: FullRangePosition_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [FullRangePosition!]!
+  fullRangeLiquidityChange(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): FullRangeLiquidityChange
+  fullRangeLiquidityChanges(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangeLiquidityChange_orderBy
+    orderDirection: OrderDirection
+    where: FullRangeLiquidityChange_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [FullRangeLiquidityChange!]!
+  fullRangeLiquidityTransfer(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): FullRangeLiquidityTransfer
+  fullRangeLiquidityTransfers(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: FullRangeLiquidityTransfer_orderBy
+    orderDirection: OrderDirection
+    where: FullRangeLiquidityTransfer_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [FullRangeLiquidityTransfer!]!
+  concentratedPool(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ConcentratedPool
+  concentratedPools(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedPool_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedPool_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ConcentratedPool!]!
+  concentratedPosition(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ConcentratedPosition
+  concentratedPositions(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedPosition_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedPosition_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ConcentratedPosition!]!
+  concentratedLiquidityChange(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ConcentratedLiquidityChange
+  concentratedLiquidityChanges(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedLiquidityChange_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedLiquidityChange_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ConcentratedLiquidityChange!]!
+  concentratedLiquidityTransfer(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): ConcentratedLiquidityTransfer
+  concentratedLiquidityTransfers(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: ConcentratedLiquidityTransfer_orderBy
+    orderDirection: OrderDirection
+    where: ConcentratedLiquidityTransfer_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [ConcentratedLiquidityTransfer!]!
+  tickMovingSwap(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): TickMovingSwap
+  tickMovingSwaps(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: TickMovingSwap_orderBy
+    orderDirection: OrderDirection
+    where: TickMovingSwap_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [TickMovingSwap!]!
+  tick(
+    id: ID!
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): Tick
+  ticks(
+    skip: Int = 0
+    first: Int = 100
+    orderBy: Tick_orderBy
+    orderDirection: OrderDirection
+    where: Tick_filter
+    """
+    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
+    """
+    block: Block_height
+    """
+    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
+    """
+    subgraphError: _SubgraphErrorPolicy_! = deny
+  ): [Tick!]!
+  """
+  Access to subgraph metadata
+  """
+  _meta(block: Block_height): _Meta_
+}
+
+type Tick {
+  id: Bytes!
+  idx: Int!
+  pool: ConcentratedPool!
+  liquidityGross: BigInt!
+  liquidityNet: BigInt!
+}
+
+type TickMovingSwap {
+  id: Bytes!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  pool: ConcentratedPool!
+  newTick: Int!
+}
+
+input TickMovingSwap_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  timestamp: BigInt
+  timestamp_not: BigInt
+  timestamp_gt: BigInt
+  timestamp_lt: BigInt
+  timestamp_gte: BigInt
+  timestamp_lte: BigInt
+  timestamp_in: [BigInt!]
+  timestamp_not_in: [BigInt!]
+  blockNumber: BigInt
+  blockNumber_not: BigInt
+  blockNumber_gt: BigInt
+  blockNumber_lt: BigInt
+  blockNumber_gte: BigInt
+  blockNumber_lte: BigInt
+  blockNumber_in: [BigInt!]
+  blockNumber_not_in: [BigInt!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: ConcentratedPool_filter
+  newTick: Int
+  newTick_not: Int
+  newTick_gt: Int
+  newTick_lt: Int
+  newTick_gte: Int
+  newTick_lte: Int
+  newTick_in: [Int!]
+  newTick_not_in: [Int!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [TickMovingSwap_filter]
+  or: [TickMovingSwap_filter]
+}
+
+enum TickMovingSwap_orderBy {
+  id
+  timestamp
+  blockNumber
+  pool
+  pool__id
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__tick
+  pool__price
+  pool__fee
+  pool__liquidity
+  newTick
+}
+
+input Tick_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  idx: Int
+  idx_not: Int
+  idx_gt: Int
+  idx_lt: Int
+  idx_gte: Int
+  idx_lte: Int
+  idx_in: [Int!]
+  idx_not_in: [Int!]
+  pool: String
+  pool_not: String
+  pool_gt: String
+  pool_lt: String
+  pool_gte: String
+  pool_lte: String
+  pool_in: [String!]
+  pool_not_in: [String!]
+  pool_contains: String
+  pool_contains_nocase: String
+  pool_not_contains: String
+  pool_not_contains_nocase: String
+  pool_starts_with: String
+  pool_starts_with_nocase: String
+  pool_not_starts_with: String
+  pool_not_starts_with_nocase: String
+  pool_ends_with: String
+  pool_ends_with_nocase: String
+  pool_not_ends_with: String
+  pool_not_ends_with_nocase: String
+  pool_: ConcentratedPool_filter
+  liquidityGross: BigInt
+  liquidityGross_not: BigInt
+  liquidityGross_gt: BigInt
+  liquidityGross_lt: BigInt
+  liquidityGross_gte: BigInt
+  liquidityGross_lte: BigInt
+  liquidityGross_in: [BigInt!]
+  liquidityGross_not_in: [BigInt!]
+  liquidityNet: BigInt
+  liquidityNet_not: BigInt
+  liquidityNet_gt: BigInt
+  liquidityNet_lt: BigInt
+  liquidityNet_gte: BigInt
+  liquidityNet_lte: BigInt
+  liquidityNet_in: [BigInt!]
+  liquidityNet_not_in: [BigInt!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Tick_filter]
+  or: [Tick_filter]
+}
+
+enum Tick_orderBy {
+  id
+  idx
+  pool
+  pool__id
+  pool__token0Tvl
+  pool__token1Tvl
+  pool__tick
+  pool__price
+  pool__fee
+  pool__liquidity
+  liquidityGross
+  liquidityNet
+}
+
+"""
+A string representation of microseconds UNIX timestamp (16 digits)
+
+"""
+scalar Timestamp
+
+type Token {
+  id: Bytes!
+  name: String!
+  symbol: String!
+  decimals: Int!
+}
+
+input Token_filter {
+  id: Bytes
+  id_not: Bytes
+  id_gt: Bytes
+  id_lt: Bytes
+  id_gte: Bytes
+  id_lte: Bytes
+  id_in: [Bytes!]
+  id_not_in: [Bytes!]
+  id_contains: Bytes
+  id_not_contains: Bytes
+  name: String
+  name_not: String
+  name_gt: String
+  name_lt: String
+  name_gte: String
+  name_lte: String
+  name_in: [String!]
+  name_not_in: [String!]
+  name_contains: String
+  name_contains_nocase: String
+  name_not_contains: String
+  name_not_contains_nocase: String
+  name_starts_with: String
+  name_starts_with_nocase: String
+  name_not_starts_with: String
+  name_not_starts_with_nocase: String
+  name_ends_with: String
+  name_ends_with_nocase: String
+  name_not_ends_with: String
+  name_not_ends_with_nocase: String
+  symbol: String
+  symbol_not: String
+  symbol_gt: String
+  symbol_lt: String
+  symbol_gte: String
+  symbol_lte: String
+  symbol_in: [String!]
+  symbol_not_in: [String!]
+  symbol_contains: String
+  symbol_contains_nocase: String
+  symbol_not_contains: String
+  symbol_not_contains_nocase: String
+  symbol_starts_with: String
+  symbol_starts_with_nocase: String
+  symbol_not_starts_with: String
+  symbol_not_starts_with_nocase: String
+  symbol_ends_with: String
+  symbol_ends_with_nocase: String
+  symbol_not_ends_with: String
+  symbol_not_ends_with_nocase: String
+  decimals: Int
+  decimals_not: Int
+  decimals_gt: Int
+  decimals_lt: Int
+  decimals_gte: Int
+  decimals_lte: Int
+  decimals_in: [Int!]
+  decimals_not_in: [Int!]
+  """
+  Filter for the block changed event.
+  """
+  _change_block: BlockChangedFilter
+  and: [Token_filter]
+  or: [Token_filter]
+}
+
+enum Token_orderBy {
+  id
+  name
+  symbol
+  decimals
+}
+
+type _Block_ {
+  """
+  The hash of the block
+  """
+  hash: Bytes
+  """
+  The block number
+  """
+  number: Int!
+  """
+  Integer representation of the timestamp stored in blocks for the chain
+  """
+  timestamp: Int
+  """
+  The hash of the parent block
+  """
+  parentHash: Bytes
+}
+
+"""
+The type for the top-level _meta field
+"""
+type _Meta_ {
+  """
+  Information about a specific subgraph block. The hash of the block
+  will be null if the _meta field has a block constraint that asks for
+  a block number. It will be filled if the _meta field has no block constraint
+  and therefore asks for the latest  block
+
+  """
+  block: _Block_!
+  """
+  The deployment ID
+  """
+  deployment: String!
+  """
+  If `true`, the subgraph encountered indexing errors at some past block
+  """
+  hasIndexingErrors: Boolean!
+}
+
+enum _SubgraphErrorPolicy_ {
+  """
+  Data will be returned even if the subgraph has indexing errors
+  """
+  allow
+  """
+  If the subgraph has indexing errors, data will be omitted. The default.
+  """
+  deny
+}
+

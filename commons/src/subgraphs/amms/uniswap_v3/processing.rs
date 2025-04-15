@@ -5,8 +5,9 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::{
-        amms::CampaignsProcessingAmmSubgraphClient, uniswap_v3_amm_subgraph_schema as schema,
-        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, SortableUpdate,
+        amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
+        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
+        SortableUpdate,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -157,12 +158,7 @@ struct PoolEventsInRangeQuery {
 }
 
 #[async_trait::async_trait]
-impl
-    CampaignsProcessingAmmSubgraphClient<
-        ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolUpdateEvent,
-    > for UniswapV3SubgraphClient
-{
+impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClient {
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,

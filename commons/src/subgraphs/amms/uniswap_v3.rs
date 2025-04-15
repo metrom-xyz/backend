@@ -81,6 +81,6 @@ impl AmmSubgraphClient for UniswapV3PricingSubgraphClient {
     }
 }
 
-mod campaigns;
+mod processing;
 mod pricing;
 mod ticks;
