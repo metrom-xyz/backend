@@ -60,6 +60,12 @@ pub enum CarbonAmmPoolUpdateEvent {
 }
 
 #[derive(Debug)]
+pub enum MixedLiquidityAmmPoolUpdateEvents {
+    Concentrated(Vec<Update<ConcentratedAmmPoolUpdateEvent>>),
+    FullRange(Vec<Update<FullRangeAmmPoolUpdateEvent>>),
+}
+
+#[derive(Debug)]
 pub enum LiquityV2MintedDebtUpdateEvent {
     DebtChange {
         position_id: Bytes,

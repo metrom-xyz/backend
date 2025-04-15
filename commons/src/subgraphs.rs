@@ -32,6 +32,9 @@ pub mod curve_amm_subgraph_schema {}
 #[cynic::schema("carbon-amm-subgraph")]
 pub mod carbon_amm_subgraph_schema {}
 
+#[cynic::schema("nuri-amm-subgraph")]
+pub mod nuri_amm_subgraph_schema {}
+
 #[cynic::schema("liquity-v2-subgraph")]
 pub mod liquity_v2_subgraph_schema {}
 
@@ -177,6 +180,7 @@ impl_subgraph_scalars!(algebra_integral_amm_subgraph_schema);
 impl_subgraph_scalars!(croc_amm_subgraph_schema);
 impl_subgraph_scalars!(curve_amm_subgraph_schema);
 impl_subgraph_scalars!(carbon_amm_subgraph_schema);
+impl_subgraph_scalars!(nuri_amm_subgraph_schema);
 impl_subgraph_scalars!(liquity_v2_subgraph_schema);
 impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);

@@ -2,6 +2,7 @@ pub mod algebra_integral;
 pub mod carbon;
 pub mod croc;
 pub mod curve;
+pub mod nuri;
 pub mod uniswap_v3;
 
 use std::collections::HashMap;
@@ -11,7 +12,18 @@ use chrono::NaiveDateTime;
 
 use crate::{
     clients::subgraph::SubgraphClient,
-    types::{amm::Amm, amm_pool_id::AmmPoolId, updates::Update},
+    types::{
+        amm::Amm,
+        amm_pool_id::AmmPoolId,
+        positions::{
+            ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition,
+            MixedAmmPoolLiquidityPositions,
+        },
+        updates::{
+            CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent,
+            MixedLiquidityAmmPoolUpdateEvents, Update,
+        },
+    },
 };
 
 pub trait AmmSubgraphClient: Send + Sync + 'static {
@@ -20,20 +32,67 @@ pub trait AmmSubgraphClient: Send + Sync + 'static {
     fn client(&self) -> &SubgraphClient;
 }
 
+macro_rules! define_campaigns_processing_amm_subgraph_client_trait {
+    ($name:ident, $positions:ty, $updates:ty, [$($additional_traits:ident),*]) => {
+        #[async_trait::async_trait]
+        pub trait $name: $($additional_traits +)* AmmSubgraphClient {
+            async fn fetch_initial_campaign_positions(
+                &self,
+                block_number: i64,
+                pool_id: AmmPoolId,
+            ) -> anyhow::Result<$positions>;
+
+            async fn fetch_pool_updates_in_range(
+                &self,
+                pool_id: AmmPoolId,
+                from: NaiveDateTime,
+                to: NaiveDateTime,
+            ) -> anyhow::Result<$updates>;
+        }
+    };
+}
+
+define_campaigns_processing_amm_subgraph_client_trait!(
+    ConcentratedLiquidityProcessingAmmSubgraphClient,
+    Vec<ConcentratedAmmPoolLiquidityPosition>,
+    Vec<Update<ConcentratedAmmPoolUpdateEvent>>,
+    [TicksAmmSubgraphClient]
+);
+
+define_campaigns_processing_amm_subgraph_client_trait!(
+    FullRangeLiquidityProcessingAmmSubgraphClient,
+    Vec<FullRangeAmmPoolLiquidityPosition>,
+    Vec<Update<FullRangeAmmPoolUpdateEvent>>,
+    []
+);
+
+define_campaigns_processing_amm_subgraph_client_trait!(
+    CarbonLiquidityProcessingAmmSubgraphClient,
+    Vec<ConcentratedAmmPoolLiquidityPosition>,
+    Vec<Update<CarbonAmmPoolUpdateEvent>>,
+    [TicksAmmSubgraphClient]
+);
+
 #[async_trait::async_trait]
-pub trait CampaignsProcessingAmmSubgraphClient<P, U>: AmmSubgraphClient {
+pub trait MixedLiquidityProcessingAmmSubgraphClient:
+    ConcentratedLiquidityProcessingAmmSubgraphClient + FullRangeLiquidityProcessingAmmSubgraphClient
+{
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<P>>;
+    ) -> anyhow::Result<MixedAmmPoolLiquidityPositions>;
 
     async fn fetch_pool_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> anyhow::Result<Vec<Update<U>>>;
+    ) -> anyhow::Result<MixedLiquidityAmmPoolUpdateEvents>;
+
+    fn as_concentrated_liquidity(&self) -> &dyn ConcentratedLiquidityProcessingAmmSubgraphClient;
+
+    fn as_full_range_liquidity(&self) -> &dyn FullRangeLiquidityProcessingAmmSubgraphClient;
 }
 
 pub struct ActiveTick {
@@ -144,14 +203,14 @@ pub trait BaseTokenAmmSubgraphClient: AmmSubgraphClient {
     ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<TokenWithTvl>>>;
 }
 
-fn convert_subgraph_fee(
+fn convert_u256_subgraph_fee(
     fee: U256,
     fee_unit: Option<u32>,
-) -> Result<Option<f64>, FromUintError<u32>> {
-    Ok(if let Some(fee_unit) = fee_unit {
-        let fee: u32 = fee.try_into()?;
-        Some((fee as f64 / fee_unit as f64) * 100.0)
-    } else {
-        None
-    })
+) -> Result<Option<f64>, FromUintError<i32>> {
+    let fee: i32 = fee.try_into()?;
+    Ok(convert_i32_subgraph_fee(fee, fee_unit))
+}
+
+fn convert_i32_subgraph_fee(fee: i32, fee_unit: Option<u32>) -> Option<f64> {
+    fee_unit.map(|fee_unit| (fee as f64 / fee_unit as f64) * 100.0)
 }

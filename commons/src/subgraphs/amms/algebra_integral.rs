@@ -20,7 +20,7 @@ use crate::{
 use super::{
     uniswap_v3::{UniswapV3PricingSubgraphClient, UniswapV3SubgraphClient},
     ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
-    CampaignsProcessingAmmSubgraphClient, PriceableAmmPool, PriceableAmmSubgraphClient,
+    ConcentratedLiquidityProcessingAmmSubgraphClient, PriceableAmmPool, PriceableAmmSubgraphClient,
     PriceableToken, Tick, TicksAmmSubgraphClient,
 };
 
@@ -51,12 +51,7 @@ impl AmmSubgraphClient for AlgebraIntegralSubgraphClient {
 }
 
 #[async_trait::async_trait]
-impl
-    CampaignsProcessingAmmSubgraphClient<
-        ConcentratedAmmPoolLiquidityPosition,
-        ConcentratedAmmPoolUpdateEvent,
-    > for AlgebraIntegralSubgraphClient
-{
+impl ConcentratedLiquidityProcessingAmmSubgraphClient for AlgebraIntegralSubgraphClient {
     async fn fetch_initial_campaign_positions(
         &self,
         block_number: i64,

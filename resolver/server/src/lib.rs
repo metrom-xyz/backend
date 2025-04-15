@@ -12,7 +12,7 @@ use metrom_commons::{
         amms::{
             algebra_integral::AlgebraIntegralPricingSubgraphClient,
             carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient,
-            curve::base_tokens::CurveBaseTokenSubgraphClient,
+            curve::CurveBaseTokenSubgraphClient, nuri::NuriPricingSubgraphClient,
             uniswap_v3::UniswapV3PricingSubgraphClient, BaseTokenAmmSubgraphClient,
             PriceableAmmSubgraphClient,
         },
@@ -150,6 +150,26 @@ pub async fn start() {
                             .unwrap_or_else(|err| {
                                 panic!(
                                     "Could not get Carbon subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            }),
+                        ));
+                    }
+                    Amm::Nuri => {
+                        priceable_amm_subgraph_clients.push(Box::new(
+                            NuriPricingSubgraphClient::new(
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                amm_config.supports_get_all_pools_with_tvl,
+                                // TODO: consider setting an AMM pool id algorithm for Nuri
+                                None,
+                                amm_config.fee_unit,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
+                            )
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Nuri subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                                 )
                             }),
                         ));

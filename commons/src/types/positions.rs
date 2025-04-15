@@ -17,6 +17,12 @@ pub struct FullRangeAmmPoolLiquidityPosition {
 }
 
 #[derive(Debug)]
+pub enum MixedAmmPoolLiquidityPositions {
+    Concentrated(Vec<ConcentratedAmmPoolLiquidityPosition>),
+    FullRange(Vec<FullRangeAmmPoolLiquidityPosition>),
+}
+
+#[derive(Debug)]
 pub struct LiquityV2DebtPosition {
     pub id: Bytes,
     pub owner: Address,

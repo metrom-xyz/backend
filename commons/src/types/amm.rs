@@ -7,31 +7,13 @@ use utoipa::ToSchema;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum AmmLiquidityType {
-    FullRange,
-    Concentrated,
-    Carbon,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema)]
-#[serde(rename_all = "kebab-case")]
 pub enum Amm {
     UniswapV3,
     AlgebraIntegral,
     Croc,
     Curve,
     Carbon,
-    // Nuri
-}
-
-impl Amm {
-    pub fn liquidity_type(&self) -> AmmLiquidityType {
-        match self {
-            Self::UniswapV3 | Self::AlgebraIntegral | Self::Croc => AmmLiquidityType::Concentrated,
-            Self::Curve => AmmLiquidityType::FullRange,
-            Self::Carbon => AmmLiquidityType::Carbon,
-        }
-    }
+    Nuri,
 }
 
 #[derive(Error, Debug)]
@@ -50,7 +32,7 @@ impl FromStr for Amm {
             "croc" => Ok(Self::Croc),
             "curve" => Ok(Self::Curve),
             "carbon" => Ok(Self::Carbon),
-            // "nuri" => Ok(Self::Nuri),
+            "nuri" => Ok(Self::Nuri),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -64,7 +46,7 @@ impl Display for Amm {
             Amm::Croc => write!(f, "croc"),
             Amm::Curve => write!(f, "curve"),
             Amm::Carbon => write!(f, "carbon"),
-            // Amm::Nuri => write!(f, "nuri"),
+            Amm::Nuri => write!(f, "nuri"),
         }
     }
 }
