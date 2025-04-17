@@ -56,6 +56,7 @@ pub enum CarbonAmmPoolUpdateEvent {
         id: Bytes,
         to: Address,
     },
+    StrategyDelete(Bytes),
     TickChange(i32),
 }
 

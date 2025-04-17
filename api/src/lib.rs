@@ -162,13 +162,13 @@ pub async fn start() {
                 Err(warp::reject())
             }
         })
-        .with(trace_route_success("/v1/amm-pools/{chainId}/{dex}"));
+        .with(trace_route_success("/v1/amm-pools/$chainId/$dex"));
 
     let get_amm_pool = v1_filter
         .clone()
         .and(warp::path!("amm-pools" / i32 / AmmPoolId))
         .and_then(routes::v1::amm_pools::get_amm_pool)
-        .with(trace_route_success("/v1/amm-pools/{chainId}/{id}"));
+        .with(trace_route_success("/v1/amm-pools/$chainId/$id$"));
 
     let get_campaigns = v1_filter
         .clone()
@@ -181,39 +181,39 @@ pub async fn start() {
         .clone()
         .and(warp::path!("campaigns" / i32 / B256))
         .and_then(routes::v1::campaigns::get_campaign)
-        .with(trace_route_success("/v1/campaigns/{chainId}/{id}"));
+        .with(trace_route_success("/v1/campaigns/$chainId/$id"));
 
     let get_reward_tokens = v1_filter
         .clone()
         .and(warp::path!("reward-tokens" / i32))
         .and_then(routes::v1::reward_tokens::get_reward_tokens)
-        .with(trace_route_success("/v1/reward-tokens/{chainId}"));
+        .with(trace_route_success("/v1/reward-tokens/$chainId"));
 
     let get_fee_tokens = v1_filter
         .clone()
         .and(warp::path!("fee-tokens" / i32))
         .and_then(routes::v1::fee_tokens::get_fee_tokens)
-        .with(trace_route_success("/v1/fee-tokens/{chainId}"));
+        .with(trace_route_success("/v1/fee-tokens/$chainId"));
 
     let get_activities = v1_filter
         .clone()
         .and(warp::path!("activities" / i32 / Address))
         .and(warp::query::<routes::v1::activities::Query>())
         .and_then(routes::v1::activities::get_activities)
-        .with(trace_route_success("/v1/activities/{chainId}/{user}"));
+        .with(trace_route_success("/v1/activities/$chainId/$user"));
 
     let get_claims = v1_filter
         .clone()
         .and(warp::path!("claims" / Address))
         .and(warp::query::<routes::v1::claims::GetClaimsQuery>())
         .and_then(routes::v1::claims::get_claims)
-        .with(trace_route_success("/v1/claims/{user}"));
+        .with(trace_route_success("/v1/claims/$user"));
 
     let get_reimbursements = v1_filter
         .clone()
         .and(warp::path!("reimbursements" / Address))
         .and_then(routes::v1::claims::get_reimbursements)
-        .with(trace_route_success("/v1/reimbursements/{user}"));
+        .with(trace_route_success("/v1/reimbursements/$user"));
 
     let get_kpi_measurements = v1_filter
         .clone()
@@ -221,7 +221,7 @@ pub async fn start() {
         .and(warp::query::<routes::v1::kpi_measurements::Query>())
         .and_then(routes::v1::kpi_measurements::get_kpi_measurements)
         .with(trace_route_success(
-            "/v1/kpi-measurements/{chainId}/{campaignId}",
+            "/v1/kpi-measurements/$chainId/$campaignId",
         ));
 
     let get_leaderboards = v1_filter
@@ -230,7 +230,7 @@ pub async fn start() {
         .and(warp::query::<routes::v1::leaderboards::Query>())
         .and_then(routes::v1::leaderboards::get_leaderboards)
         .with(trace_route_success(
-            "/v1/leaderboards/{chainId}/{campaignId}",
+            "/v1/leaderboards/$chainId/$campaignId",
         ));
 
     let get_initialized_ticks = v1_filter
@@ -239,7 +239,7 @@ pub async fn start() {
         .and(warp::query::<routes::v1::ticks::InitializedTicksQuery>())
         .and_then(routes::v1::ticks::get_initialized_ticks)
         .with(trace_route_success(
-            "/v1/initialized-ticks/{chainId}/{poolId}",
+            "/v1/initialized-ticks/$chainId/$poolId",
         ));
 
     let get_liquidity_in_range = v1_filter
@@ -248,7 +248,7 @@ pub async fn start() {
         .and(warp::query::<routes::v1::ticks::LiquidityInRangeQuery>())
         .and_then(routes::v1::ticks::get_liquidity_in_range)
         .with(trace_route_success(
-            "/v1/liquidities-in-range/{chainId}/{poolId}",
+            "/v1/liquidities-in-range/$chainId/$poolId",
         ));
 
     let get_liquity_v2_collaterals = v1_filter
@@ -256,7 +256,7 @@ pub async fn start() {
         .and(warp::path!("liquity-v2" / i32 / String / "collaterals"))
         .and_then(routes::v1::liquity_v2::get_collaterals)
         .with(trace_route_success(
-            "/v1/liquity-v2/{chainId}/{brand}/collaterals",
+            "/v1/liquity-v2/$chainId/$brand/collaterals",
         ));
 
     let cors = warp::cors()

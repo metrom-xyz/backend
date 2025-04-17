@@ -264,6 +264,21 @@ impl
                     entry.into_mut().owner = to;
                 }
             }
+            CarbonAmmPoolUpdateEvent::StrategyDelete(id) => {
+                // here we just set liquidity to zero for both the deleted strategy's orders
+
+                if let Entry::Occupied(entry) =
+                    self.0.position(encode_carbon_order_id(id.clone(), 0))
+                {
+                    entry.into_mut().liquidity = U256::ZERO;
+                }
+
+                if let Entry::Occupied(entry) =
+                    self.0.position(encode_carbon_order_id(id.clone(), 1))
+                {
+                    entry.into_mut().liquidity = U256::ZERO;
+                }
+            }
             CarbonAmmPoolUpdateEvent::TickChange(new_tick) => {
                 self.0.campaign().target.tick = Some(new_tick);
             }

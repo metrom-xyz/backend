@@ -320,7 +320,7 @@ pub async fn start() {
         .and(warp::path!("pools-with-usd-tvls" / i32 / String))
         .and_then(routes::amms::pools::get_all_with_usd_tvls)
         .with(trace_route_success(
-            "/v1/resolvers/amms/pools-with-usd-tvls/{chainId}/{dex}",
+            "/v1/resolvers/amms/pools-with-usd-tvls/$chainId/$dex",
         ));
 
     let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("liquity-v2"));
@@ -340,7 +340,7 @@ pub async fn start() {
         .and(warp::path!("blocks" / i32 / "latest-safe"))
         .and_then(routes::blocks::resolve_latest_safe)
         .with(trace_route_success(
-            "/v1/resolvers/blocks/{chainId}/latest-safe",
+            "/v1/resolvers/blocks/$chainId/latest-safe",
         ));
 
     let blocks_at_timestamp_resolver = v1_resolvers_filter

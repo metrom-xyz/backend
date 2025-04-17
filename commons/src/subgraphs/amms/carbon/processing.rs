@@ -83,6 +83,14 @@ struct StrategyTransfer {
 }
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "StrategyDelete")]
+struct StrategyDelete {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    strategy_id: SerdeBytes,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "carbon-amm-subgraph", graphql_type = "TickChange")]
 struct TickChange {
     id: SerdeBytes,
@@ -98,6 +106,7 @@ struct PoolEventsInRangeVariables {
     pool: String,
     last_strategy_change_id: Option<SerdeBytes>,
     last_strategy_transfer_id: Option<SerdeBytes>,
+    last_strategy_delete_id: Option<SerdeBytes>,
     last_tick_change_id: Option<SerdeBytes>,
 }
 
@@ -128,6 +137,16 @@ struct PoolEventsInRangeQuery {
         }
     )]
     strategy_transfers: Vec<StrategyTransfer>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_strategy_delete_id,
+            pool: $pool,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    strategy_deletes: Vec<StrategyDelete>,
     #[arguments(
         first: $page_size,
         where: {
@@ -218,6 +237,7 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
 
         let mut last_strategy_transfer_id = Bytes::new();
         let mut last_strategy_change_id = Bytes::new();
+        let mut last_strategy_delete_id = Bytes::new();
         let mut last_tick_change_id = Bytes::new();
 
         let mut updates = vec![];
@@ -231,6 +251,7 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
                     pool: pool_id.encode_hex_with_prefix(),
                     last_strategy_change_id: Some(last_strategy_change_id.clone().into()),
                     last_strategy_transfer_id: Some(last_strategy_transfer_id.clone().into()),
+                    last_strategy_delete_id: Some(last_strategy_delete_id.clone().into()),
                     last_tick_change_id: Some(last_tick_change_id.clone().into()),
                 }))
                 .in_current_span()
@@ -242,12 +263,16 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
             if let Some(last) = response.strategy_transfers.last() {
                 last_strategy_transfer_id = last.id.0.clone();
             }
+            if let Some(last) = response.strategy_deletes.last() {
+                last_strategy_delete_id = last.id.0.clone();
+            }
             if let Some(last) = response.tick_changes.last() {
                 last_tick_change_id = last.id.0.clone();
             }
 
             let should_break = response.strategy_changes.len() < page_size
                 && response.strategy_transfers.len() < page_size
+                && response.strategy_deletes.len() < page_size
                 && response.tick_changes.len() < page_size;
 
             for strategy_change in response.strategy_changes.into_iter() {
@@ -286,6 +311,18 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
                             id: strategy_transfer.strategy_id.0,
                             to: strategy_transfer.to.0,
                         },
+                    },
+                });
+            }
+
+            for strategy_delete in response.strategy_deletes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: strategy_delete.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(strategy_delete.timestamp.0)?,
+                        event: CarbonAmmPoolUpdateEvent::StrategyDelete(
+                            strategy_delete.strategy_id.0,
+                        ),
                     },
                 });
             }
