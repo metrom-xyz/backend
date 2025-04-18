@@ -721,6 +721,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -857,6 +858,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -993,6 +995,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -1122,6 +1125,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -1260,6 +1264,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -1382,6 +1387,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -1504,6 +1510,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -1632,6 +1639,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -1763,6 +1771,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -1921,6 +1930,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -2101,6 +2111,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -2259,6 +2270,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -2439,6 +2451,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -2594,6 +2607,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -2748,6 +2762,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 
@@ -2906,6 +2921,7 @@ mod test {
                     },
                 }),
                 price_range: None,
+                weighting: None,
             }),
         };
 

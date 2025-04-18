@@ -1,6 +1,7 @@
 mod concentrated_liquidity;
 
 use alloy::primitives::{Address, Bytes, U256};
+
 pub use concentrated_liquidity::{
     AlmStrategy, AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
     ConcentratedAmmPoolLiquidityPositions,

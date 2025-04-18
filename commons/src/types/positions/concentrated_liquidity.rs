@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 
 use alloy::primitives::{Address, Bytes, U256};
+use anyhow::Context;
 
-use crate::constants::U256_1_000_000;
+use crate::{
+    constants::U256_1_000_000, types::amm::Amm, utils::uniswap_v3_concentrated_liquidity_token_tvls,
+};
 
 #[derive(Debug)]
 #[cfg_attr(test, derive(Clone, PartialEq))]
@@ -13,6 +16,23 @@ pub struct ConcentratedAmmPoolLiquidityPosition {
     pub lower_tick: i32,
     pub upper_tick: i32,
     pub alm_strategy_id: Option<Bytes>,
+}
+
+impl ConcentratedAmmPoolLiquidityPosition {
+    pub fn token_tvls(
+        &self,
+        amm: Amm,
+        current_pool_tick: i32,
+    ) -> anyhow::Result<Option<(U256, U256)>> {
+        // TODO: might implement this for Carbon too?
+        Ok(match amm {
+            Amm::AlgebraIntegral | Amm::UniswapV3 => Some(
+                uniswap_v3_concentrated_liquidity_token_tvls(self, current_pool_tick)
+                    .context("Could not get concentrated position's token TVLs using the Uniswap v3 algorithm")?
+            ),
+            Amm::Nuri | Amm::Carbon | Amm::Croc | Amm::Curve | Amm::Velodrome => None
+        })
+    }
 }
 
 #[derive(Debug)]

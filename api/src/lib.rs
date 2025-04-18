@@ -229,9 +229,7 @@ pub async fn start() {
         .and(warp::path!("leaderboards" / i32 / B256))
         .and(warp::query::<routes::v1::leaderboards::Query>())
         .and_then(routes::v1::leaderboards::get_leaderboards)
-        .with(trace_route_success(
-            "/v1/leaderboards/$chainId/$campaignId",
-        ));
+        .with(trace_route_success("/v1/leaderboards/$chainId/$campaignId"));
 
     let get_initialized_ticks = v1_filter
         .clone()

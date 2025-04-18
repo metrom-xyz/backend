@@ -67,6 +67,16 @@ pub struct PriceRange {
 
 impl_from_to_sql_serde!(PriceRange);
 
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Weighting {
+    pub token0: f64,
+    pub token1: f64,
+    pub liquidity: f64,
+}
+
+impl_from_to_sql_serde!(Weighting);
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Specification {
@@ -78,6 +88,8 @@ pub struct Specification {
     pub kpi: Option<KpiSpecification>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_range: Option<PriceRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weighting: Option<Weighting>,
 }
 
 impl_from_to_sql_serde!(Specification);

@@ -5,7 +5,7 @@ use alloy::{
 use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
     merkle_tree::MerkleTree,
-    specification::{KpiGoal, KpiSpecification, PriceRange, Specification},
+    specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
     tx::Tx,
 };
 
@@ -88,6 +88,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         blacklist: None,
         kpi: None,
         price_range: None,
+        weighting: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -103,6 +104,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         blacklist: None,
         kpi: None,
         price_range: None,
+        weighting: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -118,6 +120,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         blacklist: Some(vec![Address::random()]),
         kpi: None,
         price_range: None,
+        weighting: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -133,6 +136,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
         blacklist: Some(vec![Address::random()]),
         kpi: None,
         price_range: None,
+        weighting: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -154,6 +158,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
             },
         }),
         price_range: None,
+        weighting: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -175,6 +180,7 @@ async fn test_specification(client: &tokio_postgres::Client) {
             },
         }),
         price_range: None,
+        weighting: None,
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])
@@ -196,6 +202,33 @@ async fn test_specification(client: &tokio_postgres::Client) {
             },
         }),
         price_range: Some(PriceRange { from: 0, to: 10 }),
+        weighting: None,
+    };
+    let from_db: Specification = client
+        .query_one("SELECT $1::JSONB as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+
+    // weighting
+    let value = Specification {
+        whitelist: Some(vec![Address::random()]),
+        blacklist: Some(vec![Address::random()]),
+        kpi: Some(KpiSpecification {
+            minimum_payout_percentage: Some(90.0),
+            goal: KpiGoal::RangePoolTvl {
+                lower_usd_target: 0.0,
+                upper_usd_target: 10000.0,
+            },
+        }),
+        price_range: Some(PriceRange { from: 0, to: 10 }),
+        weighting: Some(Weighting {
+            token0: 0.2,
+            token1: 0.2,
+            liquidity: 0.6,
+        }),
     };
     let from_db: Specification = client
         .query_one("SELECT $1::JSONB as value", &[&value])

@@ -71,6 +71,6 @@ impl AmmSubgraphClient for CarbonPricingSubgraphClient {
     }
 }
 
-mod processing;
 mod pricing;
+mod processing;
 mod ticks;
