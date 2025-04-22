@@ -227,7 +227,7 @@ impl Db {
                 .await?
                 .query_typed(
                     "WITH average_kpi_measurement AS (
-                        SELECT AVG(percentage) AS percentage
+                        SELECT AVG(LEAST(percentage, 1)) AS percentage
                         FROM kpi_measurements
                         WHERE chain_id = $1 AND campaign_id = $2
                     )
