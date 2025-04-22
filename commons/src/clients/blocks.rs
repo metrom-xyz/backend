@@ -19,6 +19,7 @@ use crate::types::LightBlock;
 use super::MetromProvider;
 
 const BLOCKS_RANGE: u64 = 15;
+const AVERAGE_BLOCK_TIME_MILLIS_RANGE: u64 = 100;
 
 #[derive(Error, Debug)]
 pub enum FetchLatestSafeBlockError {
@@ -158,7 +159,8 @@ async fn calculate_average_block_time_millis(
 
     let latest_fetched_raw_block = fetch_latest_safe_raw_block(rpc_provider.clone()).await?;
 
-    let previous_block_number = latest_fetched_raw_block.header.number - BLOCKS_RANGE;
+    let previous_block_number =
+        latest_fetched_raw_block.header.number - AVERAGE_BLOCK_TIME_MILLIS_RANGE;
     let previous_block = rpc_provider
         .get_block_by_number(BlockNumberOrTag::Number(previous_block_number))
         .await
@@ -173,7 +175,7 @@ async fn calculate_average_block_time_millis(
         (latest_fetched_raw_block.header.number - previous_block.header.number) as f64;
     let seconds_amount =
         (latest_fetched_raw_block.header.timestamp - previous_block.header.timestamp) as f64;
-    let average_block_time_millis = (seconds_amount / blocks_amount).round() as u64 * 1000;
+    let average_block_time_millis = ((seconds_amount / blocks_amount) * 1000.0).round() as u64;
 
     Ok((latest_fetched_raw_block, average_block_time_millis))
 }
@@ -255,7 +257,7 @@ mod test {
     use super::*;
 
     #[tokio::test]
-    async fn test_fetch_block_at() {
+    async fn test_fetch_block_at_mainnet() {
         let rpc_provider =
             Arc::new(get_chain_http_provider(1, "https://eth.llamarpc.com".into()).unwrap());
 
