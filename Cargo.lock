@@ -3614,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-commons"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "alloy",
  "metrom-commons",
