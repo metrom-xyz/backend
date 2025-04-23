@@ -1,0 +1,569 @@
+use alloy::primitives::{Bytes, U256};
+use chrono::NaiveDateTime;
+use cynic::QueryBuilder;
+use tracing::Instrument;
+
+use crate::{
+    subgraphs::{
+        amms::{
+            velodrome::VelodromeSubgraphClient, ConcentratedLiquidityProcessingAmmSubgraphClient,
+            FullRangeLiquidityProcessingAmmSubgraphClient,
+            MixedLiquidityProcessingAmmSubgraphClient,
+        },
+        SerdeU256, SortableUpdate,
+    },
+    types::{
+        amm_pool_id::AmmPoolId,
+        positions::{
+            ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition,
+            MixedAmmPoolLiquidityPositions,
+        },
+        updates::{
+            ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent,
+            MixedLiquidityAmmPoolUpdateEvents, Update,
+        },
+    },
+    utils::{naive_date_time_to_u256, u256_to_naive_date_time},
+};
+
+use super::commons::{
+    ConcentratedLiquidityChange, ConcentratedLiquidityTransfer, ConcentratedPoolEventsInRangeQuery,
+    ConcentratedPoolEventsInRangeVariables, FullRangeLiquidityChange, FullRangeLiquidityTransfer,
+    FullRangePoolEventsInRangeQuery, FullRangePoolEventsInRangeVariables,
+    InitialConcentratedPosition, InitialConcentratedPositionsQuery,
+    InitialConcentratedPositionsVariables, InitialFullRangePosition,
+    InitialFullRangePositionsQuery, InitialFullRangePositionsVariables, InitialMixedPositionsQuery,
+    InitialMixedPositionsVariables, MixedPoolEventsInRangeQuery, MixedPoolEventsInRangeVariables,
+    TickChange,
+};
+
+impl From<InitialConcentratedPosition> for ConcentratedAmmPoolLiquidityPosition {
+    fn from(value: InitialConcentratedPosition) -> Self {
+        Self {
+            id: value.id.0,
+            owner: value.owner.0,
+            liquidity: value.liquidity.0,
+            direct: false,
+            lower_tick: value.lower_tick,
+            upper_tick: value.upper_tick,
+        }
+    }
+}
+
+impl TryFrom<ConcentratedLiquidityTransfer> for Update<ConcentratedAmmPoolUpdateEvent> {
+    type Error = anyhow::Error;
+
+    fn try_from(value: ConcentratedLiquidityTransfer) -> anyhow::Result<Self> {
+        Ok(Self {
+            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
+            event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+                position_id: value.position.id.0,
+                to: value.to.0,
+            },
+        })
+    }
+}
+
+impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEvent> {
+    type Error = anyhow::Error;
+
+    fn try_from(value: ConcentratedLiquidityChange) -> anyhow::Result<Self> {
+        Ok(Self {
+            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
+            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                position_id: value.position.id.0,
+                owner: value.position.owner.0,
+                lower_tick: value.position.lower_tick,
+                upper_tick: value.position.upper_tick,
+                direct: false,
+                delta: value.delta.0,
+            },
+        })
+    }
+}
+
+impl TryFrom<TickChange> for Update<ConcentratedAmmPoolUpdateEvent> {
+    type Error = anyhow::Error;
+
+    fn try_from(value: TickChange) -> anyhow::Result<Self> {
+        Ok(Self {
+            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
+            event: ConcentratedAmmPoolUpdateEvent::TickChange(value.tick),
+        })
+    }
+}
+
+impl From<InitialFullRangePosition> for FullRangeAmmPoolLiquidityPosition {
+    fn from(value: InitialFullRangePosition) -> Self {
+        Self {
+            owner: value.owner.0,
+            liquidity: value.liquidity.0,
+        }
+    }
+}
+
+impl TryFrom<FullRangeLiquidityTransfer> for Update<FullRangeAmmPoolUpdateEvent> {
+    type Error = anyhow::Error;
+
+    fn try_from(value: FullRangeLiquidityTransfer) -> anyhow::Result<Self> {
+        Ok(Self {
+            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
+            event: FullRangeAmmPoolUpdateEvent::LiquidityTransfer {
+                from: value.from.0,
+                to: value.to.0,
+                amount: value.amount.0,
+            },
+        })
+    }
+}
+
+impl TryFrom<FullRangeLiquidityChange> for Update<FullRangeAmmPoolUpdateEvent> {
+    type Error = anyhow::Error;
+
+    fn try_from(value: FullRangeLiquidityChange) -> anyhow::Result<Self> {
+        Ok(Self {
+            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
+            event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                owner: value.position.owner.0,
+                delta: value.delta.0,
+            },
+        })
+    }
+}
+
+impl VelodromeSubgraphClient {
+    async fn fetch_concentrated_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+        first_page: Vec<InitialConcentratedPosition>,
+    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+        let mut positions: Vec<ConcentratedAmmPoolLiquidityPosition> =
+            first_page.into_iter().map(|pos| pos.into()).collect();
+
+        if positions.len() < self.page_size {
+            return Ok(positions);
+        }
+
+        let mut last_id = positions.last().unwrap().id.clone();
+
+        loop {
+            let initial_positions = self
+                .client
+                .query(InitialConcentratedPositionsQuery::build(
+                    InitialConcentratedPositionsVariables {
+                        block: block_number as i32,
+                        page_size: self.page_size as i32,
+                        pool: pool_id.encode_hex_with_prefix(),
+                        liquidity_gt: Some(U256::ZERO.into()),
+                        last_id: Some(last_id.into()),
+                    },
+                ))
+                .in_current_span()
+                .await?
+                .concentrated_positions;
+
+            last_id = if initial_positions.len() < self.page_size {
+                Bytes::new()
+            } else {
+                initial_positions.last().unwrap().id.0.clone()
+            };
+
+            for initial_position in initial_positions.into_iter() {
+                positions.push(initial_position.into());
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        Ok(positions)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn fetch_concentrated_updates_in_range(
+        &self,
+        page_size: usize,
+        from: Option<SerdeU256>,
+        to: Option<SerdeU256>,
+        pool_id: AmmPoolId,
+        liquidity_transfers_first_page: Vec<ConcentratedLiquidityTransfer>,
+        liquidity_changes_first_page: Vec<ConcentratedLiquidityChange>,
+        tick_changes_first_page: Vec<TickChange>,
+    ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
+        let should_break = liquidity_transfers_first_page.len() < page_size
+            && liquidity_changes_first_page.len() < page_size
+            && tick_changes_first_page.len() < page_size;
+
+        let mut last_liquidity_transfer_id =
+            liquidity_transfers_first_page.last().unwrap().id.0.clone();
+        let mut last_liquidity_change_id =
+            liquidity_changes_first_page.last().unwrap().id.0.clone();
+        let mut last_tick_change_id = tick_changes_first_page.last().unwrap().id.0.clone();
+
+        let mut updates: Vec<SortableUpdate<Update<ConcentratedAmmPoolUpdateEvent>>> = vec![];
+        for update in liquidity_transfers_first_page.into_iter() {
+            updates.push(SortableUpdate {
+                id: update.id.0.clone(),
+                update: update.try_into()?,
+            });
+        }
+        for update in liquidity_changes_first_page.into_iter() {
+            updates.push(SortableUpdate {
+                id: update.id.0.clone(),
+                update: update.try_into()?,
+            });
+        }
+        for update in tick_changes_first_page.into_iter() {
+            updates.push(SortableUpdate {
+                id: update.id.0.clone(),
+                update: update.try_into()?,
+            });
+        }
+
+        if should_break {
+            updates.sort_by_key(|update| update.id.clone());
+            return Ok(updates
+                .into_iter()
+                .map(|sortable| sortable.update)
+                .collect());
+        }
+
+        loop {
+            let ConcentratedPoolEventsInRangeQuery {
+                concentrated_liquidity_transfers,
+                concentrated_liquidity_changes,
+                tick_changes,
+            } = self
+                .client
+                .query(ConcentratedPoolEventsInRangeQuery::build(
+                    ConcentratedPoolEventsInRangeVariables {
+                        from,
+                        to,
+                        page_size: page_size as i32,
+                        pool: pool_id.encode_hex_with_prefix(),
+                        last_liquidity_transfer_id: Some(last_liquidity_transfer_id.into()),
+                        last_liquidity_change_id: Some(last_liquidity_change_id.into()),
+                        last_tick_change_id: Some(last_tick_change_id.into()),
+                    },
+                ))
+                .in_current_span()
+                .await?;
+
+            last_liquidity_transfer_id = if concentrated_liquidity_transfers.len() < page_size {
+                Bytes::new()
+            } else {
+                concentrated_liquidity_transfers
+                    .last()
+                    .unwrap()
+                    .id
+                    .0
+                    .clone()
+            };
+            last_liquidity_change_id = if concentrated_liquidity_changes.len() < page_size {
+                Bytes::new()
+            } else {
+                concentrated_liquidity_changes.last().unwrap().id.0.clone()
+            };
+            last_tick_change_id = if tick_changes.len() < page_size {
+                Bytes::new()
+            } else {
+                tick_changes.last().unwrap().id.0.clone()
+            };
+
+            let should_break = concentrated_liquidity_transfers.len() < page_size
+                && concentrated_liquidity_changes.len() < page_size
+                && tick_changes.len() < page_size;
+
+            for update in concentrated_liquidity_transfers.into_iter() {
+                updates.push(SortableUpdate {
+                    id: update.id.0.clone(),
+                    update: update.try_into()?,
+                });
+            }
+            for update in concentrated_liquidity_changes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: update.id.0.clone(),
+                    update: update.try_into()?,
+                });
+            }
+            for update in tick_changes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: update.id.0.clone(),
+                    update: update.try_into()?,
+                });
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        updates.sort_by_key(|update| update.id.clone());
+        Ok(updates
+            .into_iter()
+            .map(|sortable| sortable.update)
+            .collect())
+    }
+
+    async fn fetch_full_range_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+        first_page: Vec<InitialFullRangePosition>,
+    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
+        let mut positions: Vec<FullRangeAmmPoolLiquidityPosition> =
+            first_page.into_iter().map(|pos| pos.into()).collect();
+
+        if positions.len() < self.page_size {
+            return Ok(positions);
+        }
+
+        let mut last_id: Bytes = positions.last().unwrap().owner.0.into();
+
+        loop {
+            let initial_positions = self
+                .client
+                .query(InitialFullRangePositionsQuery::build(
+                    InitialFullRangePositionsVariables {
+                        block: block_number as i32,
+                        page_size: self.page_size as i32,
+                        pool: pool_id.encode_hex_with_prefix(),
+                        liquidity_gt: Some(U256::ZERO.into()),
+                        last_id: Some(last_id.into()),
+                    },
+                ))
+                .in_current_span()
+                .await?
+                .full_range_positions;
+
+            last_id = if initial_positions.len() < self.page_size {
+                Bytes::new()
+            } else {
+                initial_positions.last().unwrap().id.0.clone()
+            };
+
+            for initial_position in initial_positions.into_iter() {
+                positions.push(initial_position.into());
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        Ok(positions)
+    }
+
+    async fn fetch_full_range_updates_in_range(
+        &self,
+        page_size: usize,
+        from: Option<SerdeU256>,
+        to: Option<SerdeU256>,
+        pool_id: AmmPoolId,
+        liquidity_transfers_first_page: Vec<FullRangeLiquidityTransfer>,
+        liquidity_changes_first_page: Vec<FullRangeLiquidityChange>,
+    ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
+        let should_break = liquidity_transfers_first_page.len() < page_size
+            && liquidity_changes_first_page.len() < page_size;
+
+        let mut last_liquidity_transfer_id =
+            liquidity_transfers_first_page.last().unwrap().id.0.clone();
+        let mut last_liquidity_change_id =
+            liquidity_changes_first_page.last().unwrap().id.0.clone();
+
+        let mut updates: Vec<SortableUpdate<Update<FullRangeAmmPoolUpdateEvent>>> = vec![];
+        for update in liquidity_transfers_first_page.into_iter() {
+            updates.push(SortableUpdate {
+                id: update.id.0.clone(),
+                update: update.try_into()?,
+            });
+        }
+        for update in liquidity_changes_first_page.into_iter() {
+            updates.push(SortableUpdate {
+                id: update.id.0.clone(),
+                update: update.try_into()?,
+            });
+        }
+
+        if should_break {
+            updates.sort_by_key(|update| update.id.clone());
+
+            return Ok(updates
+                .into_iter()
+                .map(|sortable| sortable.update)
+                .collect());
+        }
+
+        loop {
+            let FullRangePoolEventsInRangeQuery {
+                full_range_liquidity_transfers,
+                full_range_liquidity_changes,
+            } = self
+                .client
+                .query(FullRangePoolEventsInRangeQuery::build(
+                    FullRangePoolEventsInRangeVariables {
+                        from,
+                        to,
+                        page_size: page_size as i32,
+                        pool: pool_id.encode_hex_with_prefix(),
+                        last_liquidity_transfer_id: Some(last_liquidity_transfer_id.into()),
+                        last_liquidity_change_id: Some(last_liquidity_change_id.into()),
+                    },
+                ))
+                .in_current_span()
+                .await?;
+
+            last_liquidity_transfer_id = if full_range_liquidity_transfers.len() < page_size {
+                Bytes::new()
+            } else {
+                full_range_liquidity_transfers.last().unwrap().id.0.clone()
+            };
+            last_liquidity_change_id = if full_range_liquidity_changes.len() < page_size {
+                Bytes::new()
+            } else {
+                full_range_liquidity_changes.last().unwrap().id.0.clone()
+            };
+
+            let should_break = full_range_liquidity_transfers.len() < page_size
+                && full_range_liquidity_changes.len() < page_size;
+
+            for update in full_range_liquidity_transfers.into_iter() {
+                updates.push(SortableUpdate {
+                    id: update.id.0.clone(),
+                    update: update.try_into()?,
+                });
+            }
+            for update in full_range_liquidity_changes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: update.id.0.clone(),
+                    update: update.try_into()?,
+                });
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        updates.sort_by_key(|update| update.id.clone());
+
+        Ok(updates
+            .into_iter()
+            .map(|sortable| sortable.update)
+            .collect())
+    }
+}
+
+#[async_trait::async_trait]
+impl MixedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClient {
+    async fn fetch_initial_campaign_positions(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<MixedAmmPoolLiquidityPositions> {
+        // the first page fetched is used to understand how to proceed next,
+        // if with the full range or concentrated liquidity approaches
+        let response = self
+            .client
+            .query(InitialMixedPositionsQuery::build(
+                InitialMixedPositionsVariables {
+                    block: block_number as i32,
+                    page_size: self.page_size as i32,
+                    pool: pool_id.encode_hex_with_prefix(),
+                    liquidity_gt: Some(U256::ZERO.into()),
+                },
+            ))
+            .in_current_span()
+            .await?;
+
+        if !response.concentrated_positions.is_empty() {
+            Ok(MixedAmmPoolLiquidityPositions::Concentrated(
+                self.fetch_concentrated_initial_campaign_positions(
+                    block_number,
+                    pool_id,
+                    response.concentrated_positions,
+                )
+                .await?,
+            ))
+        } else if !response.full_range_positions.is_empty() {
+            Ok(MixedAmmPoolLiquidityPositions::FullRange(
+                self.fetch_full_range_initial_campaign_positions(
+                    block_number,
+                    pool_id,
+                    response.full_range_positions,
+                )
+                .await?,
+            ))
+        } else {
+            anyhow::bail!("No pool with id {pool_id} was found")
+        }
+    }
+
+    async fn fetch_pool_updates_in_range(
+        &self,
+        pool_id: AmmPoolId,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<MixedLiquidityAmmPoolUpdateEvents> {
+        if to <= from {
+            anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
+        }
+
+        let page_size = self.page_size / 3;
+
+        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
+        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
+
+        let response = self
+            .client
+            .query(MixedPoolEventsInRangeQuery::build(
+                MixedPoolEventsInRangeVariables {
+                    from,
+                    to,
+                    page_size: page_size as i32,
+                    pool: pool_id.encode_hex_with_prefix(),
+                },
+            ))
+            .in_current_span()
+            .await?;
+
+        if !response.concentrated_liquidity_transfers.is_empty() {
+            Ok(MixedLiquidityAmmPoolUpdateEvents::Concentrated(
+                self.fetch_concentrated_updates_in_range(
+                    page_size,
+                    from,
+                    to,
+                    pool_id,
+                    response.concentrated_liquidity_transfers,
+                    response.concentrated_liquidity_changes,
+                    response.tick_changes,
+                )
+                .await?,
+            ))
+        } else if !response.full_range_liquidity_transfers.is_empty() {
+            Ok(MixedLiquidityAmmPoolUpdateEvents::FullRange(
+                self.fetch_full_range_updates_in_range(
+                    page_size,
+                    from,
+                    to,
+                    pool_id,
+                    response.full_range_liquidity_transfers,
+                    response.full_range_liquidity_changes,
+                )
+                .await?,
+            ))
+        } else {
+            anyhow::bail!("No pool with id {pool_id} was found")
+        }
+    }
+
+    fn as_concentrated_liquidity(&self) -> &dyn ConcentratedLiquidityProcessingAmmSubgraphClient {
+        self
+    }
+
+    fn as_full_range_liquidity(&self) -> &dyn FullRangeLiquidityProcessingAmmSubgraphClient {
+        self
+    }
+}

@@ -82,7 +82,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             )
             .await
         }
-        Amm::Nuri => {
+        Amm::Nuri | Amm::Velodrome => {
             let amm_subgraph_client =
                 protocols_subgraphs_registry.try_get_mixed_liquidity(&campaign.target.dex)?;
             process_mixed_amm_pool_liquidity_campaign(

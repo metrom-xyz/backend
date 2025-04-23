@@ -23,6 +23,10 @@ fn main() {
         .from_sdl_file("subgraphs/amms/nuri.graphql")
         .unwrap();
 
+    cynic_codegen::register_schema("velodrome-amm-subgraph")
+        .from_sdl_file("subgraphs/amms/velodrome.graphql")
+        .unwrap();
+
     cynic_codegen::register_schema("liquity-v2-subgraph")
         .from_sdl_file("subgraphs/liquity-v2.graphql")
         .unwrap();
