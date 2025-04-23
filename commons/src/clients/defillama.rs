@@ -13,7 +13,7 @@ use super::get_retryable_http_client;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const REQUESTS_PER_SECOND: u32 = 5;
 
-const DEFILLAMA_COINS_API_URL: &str = "https://coins.llama.fi";
+pub const DEFILLAMA_COINS_API_URL: &str = "https://coins.llama.fi";
 
 #[derive(Deserialize)]
 struct TokenPriceResponse {
@@ -26,13 +26,15 @@ struct TokenPricesResponse {
 }
 
 pub struct DefiLlamaClient {
+    base_url: String,
     client: reqwest_middleware::ClientWithMiddleware,
     rate_limiter: DefaultDirectRateLimiter,
 }
 
 impl DefiLlamaClient {
-    pub fn new() -> anyhow::Result<Self> {
+    pub fn new(base_url: String) -> anyhow::Result<Self> {
         Ok(Self {
+            base_url,
             client: get_retryable_http_client(TIMEOUT)?,
             rate_limiter: RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(REQUESTS_PER_SECOND).unwrap(),
@@ -43,7 +45,7 @@ impl DefiLlamaClient {
     pub async fn fetch_prices(&self, ids: HashSet<String>) -> anyhow::Result<HashMap<String, f64>> {
         let url = format!(
             "{}/prices/current/{}",
-            DEFILLAMA_COINS_API_URL,
+            self.base_url,
             ids.into_iter().collect::<Vec<String>>().join(",")
         );
 

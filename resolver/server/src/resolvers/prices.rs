@@ -7,10 +7,10 @@ use std::{
 use alloy::primitives::Address;
 use anyhow::Context;
 use futures::{stream::FuturesUnordered, StreamExt};
-use metrom_commons::subgraphs::amms::PriceableAmmSubgraphClient;
+use metrom_commons::{
+    clients::defillama::DefiLlamaClient, subgraphs::amms::PriceableAmmSubgraphClient,
+};
 use moka::future::Cache;
-
-use crate::defillama::DefiLlamaClient;
 
 use super::utils::resolve_priceable_pool_token_prices;
 
