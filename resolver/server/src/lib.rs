@@ -1,13 +1,12 @@
 mod db;
-mod defillama;
 mod resolvers;
 mod routes;
 mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL};
 use metrom_commons::{
+    clients::defillama::DefiLlamaClient,
     subgraphs::{
         amms::{
             algebra_integral::AlgebraIntegralPricingSubgraphClient,
@@ -52,10 +51,8 @@ pub async fn start() {
     let blocks_at_timestamp_cache_ttl =
         Duration::from_secs(config.caching.blocks_at_timestamp_cache_duration_seconds);
 
-    let defillama_client = Arc::new(
-        DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
-            .expect("Could not instantiate DefiLlama client"),
-    );
+    let defillama_client =
+        Arc::new(DefiLlamaClient::new().expect("Could not instantiate DefiLlama client"));
 
     let mut call_context = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
