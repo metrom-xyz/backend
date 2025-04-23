@@ -1,0 +1,525 @@
+use std::collections::HashMap;
+
+use alloy::{
+    hex::ToHexExt,
+    primitives::{Address, U256},
+};
+use cynic::{QueryBuilder, QueryFragment, QueryVariables};
+
+use crate::{
+    subgraphs::{
+        amms::{
+            convert_i32_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
+        },
+        velodrome_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
+    },
+    types::{amm::Amm, amm_pool_id::AmmPoolId},
+    utils::humanize_u256,
+};
+
+use super::VelodromePricingSubgraphClient;
+
+// shared query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "velodrome-amm-subgraph", graphql_type = "Token")]
+pub struct SubgraphToken {
+    pub id: SerdeAddress,
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "velodrome-amm-subgraph", graphql_type = "ConcentratedPool")]
+struct SubgraphPriceableConcentratedAmmPool {
+    id: SerdeAddress,
+    token0: SubgraphToken,
+    token1: SubgraphToken,
+    token0_tvl: SerdeU256,
+    token1_tvl: SerdeU256,
+    price: SerdeF64,
+    fee: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "velodrome-amm-subgraph", graphql_type = "FullRangePool")]
+struct SubgraphPriceableFullRangeAmmPool {
+    id: SerdeAddress,
+    token0: SubgraphToken,
+    token1: SubgraphToken,
+    token0_tvl: SerdeU256,
+    token1_tvl: SerdeU256,
+    price: SerdeF64,
+    fee: i32,
+}
+
+// priceable pools by addresses query structs
+
+#[derive(QueryVariables, Debug)]
+struct PriceableAmmPoolsByAddressesQueryVariables {
+    page_size: Option<i32>,
+    last_concentrated_id: Option<SerdeAddress>,
+    last_full_range_id: Option<SerdeAddress>,
+    addresses: Option<Vec<SerdeAmmPoolId>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PriceableAmmPoolsByAddressesQueryVariables"
+)]
+struct PriceableAmmPoolsByAddressesQuery {
+    #[arguments(
+        first: $page_size,
+        where: { id_gt: $last_concentrated_id, id_in: $addresses }
+    )]
+    concentrated_pools: Vec<SubgraphPriceableConcentratedAmmPool>,
+    #[arguments(
+        first: $page_size,
+        where: { id_gt: $last_full_range_id, id_in: $addresses }
+    )]
+    full_range_pools: Vec<SubgraphPriceableFullRangeAmmPool>,
+}
+
+// priceable pools by tokens query
+
+#[derive(QueryVariables, Debug)]
+struct PriceableAmmPoolsByTokensQueryVariables {
+    page_size: Option<i32>,
+    last_concentrated_token0_pools_id: Option<SerdeAddress>,
+    last_concentrated_token1_pools_id: Option<SerdeAddress>,
+    last_full_range_token0_pools_id: Option<SerdeAddress>,
+    last_full_range_token1_pools_id: Option<SerdeAddress>,
+    base_token_addresses: Option<Vec<String>>,
+    quote_token_addresses: Option<Vec<String>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PriceableAmmPoolsByTokensQueryVariables"
+)]
+struct PriceableAmmPoolsByTokensQuery {
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_concentrated_token0_pools_id,
+            token0_in: $base_token_addresses,
+            token1_in: $quote_token_addresses
+        }
+    )]
+    #[cynic(rename = "concentratedPools")]
+    concentrated_token0_pools: Vec<SubgraphPriceableConcentratedAmmPool>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_concentrated_token1_pools_id,
+            token0_in: $quote_token_addresses,
+            token1_in: $base_token_addresses
+        }
+    )]
+    #[cynic(rename = "concentratedPools")]
+    concentrated_token1_pools: Vec<SubgraphPriceableConcentratedAmmPool>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_full_range_token0_pools_id,
+            token0_in: $base_token_addresses,
+            token1_in: $quote_token_addresses
+        }
+    )]
+    #[cynic(rename = "fullRangePools")]
+    full_range_token0_pools: Vec<SubgraphPriceableFullRangeAmmPool>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_full_range_token1_pools_id,
+            token0_in: $quote_token_addresses,
+            token1_in: $base_token_addresses
+        }
+    )]
+    #[cynic(rename = "fullRangePools")]
+    full_range_token1_pools: Vec<SubgraphPriceableFullRangeAmmPool>,
+}
+
+// all priceable pools query structs
+
+#[derive(QueryVariables, Debug)]
+struct PriceableAmmPoolsContainingTokensQueryVariables {
+    page_size: Option<i32>,
+    last_concentrated_token0_pool_id: Option<SerdeAddress>,
+    last_concentrated_token1_pool_id: Option<SerdeAddress>,
+    last_full_range_token0_pool_id: Option<SerdeAddress>,
+    last_full_range_token1_pool_id: Option<SerdeAddress>,
+    liquidity_gt: Option<SerdeU256>,
+    addresses: Option<Vec<String>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PriceableAmmPoolsContainingTokensQueryVariables"
+)]
+struct PriceableAmmPoolsContainingTokensQuery {
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_concentrated_token0_pool_id,
+            liquidity_gt: $liquidity_gt,
+            token0_in: $addresses
+        }
+    )]
+    #[cynic(rename = "concentratedPools")]
+    concentrated_token0_pools: Vec<SubgraphPriceableConcentratedAmmPool>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_concentrated_token1_pool_id,
+            liquidity_gt: $liquidity_gt,
+            token1_in: $addresses
+        }
+    )]
+    #[cynic(rename = "concentratedPools")]
+    concentrated_token1_pools: Vec<SubgraphPriceableConcentratedAmmPool>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_full_range_token0_pool_id,
+            liquidity_gt: $liquidity_gt,
+            token0_in: $addresses
+        }
+    )]
+    #[cynic(rename = "fullRangePools")]
+    full_range_token0_pools: Vec<SubgraphPriceableFullRangeAmmPool>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_full_range_token1_pool_id,
+            liquidity_gt: $liquidity_gt,
+            token1_in: $addresses
+        }
+    )]
+    #[cynic(rename = "fullRangePools")]
+    full_range_token1_pools: Vec<SubgraphPriceableFullRangeAmmPool>,
+}
+
+#[async_trait::async_trait]
+impl PriceableAmmSubgraphClient for VelodromePricingSubgraphClient {
+    fn supports_get_all_pools_with_tvl(&self) -> bool {
+        self.supports_get_all_pools_with_tvl
+    }
+
+    async fn fetch_priceable_pools_by_ids(
+        &self,
+        ids: Vec<AmmPoolId>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let mut pools = HashMap::new();
+        let mut last_concentrated_id = Address::ZERO;
+        let mut last_full_range_id = Address::ZERO;
+
+        let ids: Vec<SerdeAmmPoolId> = ids.into_iter().map(|id| id.into()).collect();
+        loop {
+            let PriceableAmmPoolsByAddressesQuery {
+                concentrated_pools,
+                full_range_pools,
+            } = self
+                .client
+                .query(PriceableAmmPoolsByAddressesQuery::build(
+                    PriceableAmmPoolsByAddressesQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        last_concentrated_id: Some(SerdeAddress(last_concentrated_id)),
+                        last_full_range_id: Some(SerdeAddress(last_full_range_id)),
+                        addresses: Some(ids.clone()),
+                    },
+                ))
+                .await?;
+
+            last_concentrated_id = if concentrated_pools.len() < self.page_size {
+                Address::ZERO
+            } else {
+                concentrated_pools.last().unwrap().id.0
+            };
+            last_full_range_id = if full_range_pools.len() < self.page_size {
+                Address::ZERO
+            } else {
+                full_range_pools.last().unwrap().id.0
+            };
+
+            let should_break = concentrated_pools.len() < self.page_size
+                && full_range_pools.len() < self.page_size;
+
+            for pool in concentrated_pools.into_iter() {
+                pools.insert(
+                    AmmPoolId::Address(pool.id.0),
+                    convert_concentrated_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
+                );
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        Ok(pools)
+    }
+
+    async fn fetch_priceable_pools_by_tokens(
+        &self,
+        base_token_addresses: Vec<Address>,
+        quote_token_addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
+        if base_token_addresses.is_empty() || quote_token_addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        if let Some(ref pool_id_algorithm) = self.pool_id_algorithm {
+            return self
+                .fetch_priceable_pools_by_ids(
+                    pool_id_algorithm
+                        .amm_pool_ids_by_tokens(base_token_addresses, quote_token_addresses)?,
+                )
+                .await;
+        }
+
+        let mut priceable_pools = HashMap::new();
+        let mut last_concentrated_token0_pools_id = Address::ZERO;
+        let mut last_concentrated_token1_pools_id = Address::ZERO;
+        let mut last_full_range_token0_pools_id = Address::ZERO;
+        let mut last_full_range_token1_pools_id = Address::ZERO;
+
+        let base_token_addresses: Vec<String> = base_token_addresses
+            .into_iter()
+            .map(|address| address.encode_hex_with_prefix())
+            .collect();
+        let quote_token_addresses: Vec<String> = quote_token_addresses
+            .iter()
+            .map(|address| address.encode_hex_with_prefix())
+            .collect();
+        loop {
+            let PriceableAmmPoolsByTokensQuery {
+                concentrated_token0_pools,
+                concentrated_token1_pools,
+                full_range_token0_pools,
+                full_range_token1_pools,
+            } = self
+                .client
+                .query(PriceableAmmPoolsByTokensQuery::build(
+                    PriceableAmmPoolsByTokensQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        last_concentrated_token0_pools_id: Some(SerdeAddress(
+                            last_concentrated_token0_pools_id,
+                        )),
+                        last_concentrated_token1_pools_id: Some(SerdeAddress(
+                            last_concentrated_token1_pools_id,
+                        )),
+                        last_full_range_token0_pools_id: Some(SerdeAddress(
+                            last_full_range_token0_pools_id,
+                        )),
+                        last_full_range_token1_pools_id: Some(SerdeAddress(
+                            last_full_range_token1_pools_id,
+                        )),
+                        base_token_addresses: Some(base_token_addresses.clone()),
+                        quote_token_addresses: Some(quote_token_addresses.clone()),
+                    },
+                ))
+                .await?;
+
+            if let Some(last) = concentrated_token0_pools.last() {
+                last_concentrated_token0_pools_id = last.id.0;
+            }
+            if let Some(last) = concentrated_token1_pools.last() {
+                last_concentrated_token1_pools_id = last.id.0;
+            }
+            if let Some(last) = full_range_token0_pools.last() {
+                last_full_range_token0_pools_id = last.id.0;
+            }
+            if let Some(last) = full_range_token1_pools.last() {
+                last_full_range_token1_pools_id = last.id.0;
+            }
+
+            let should_break = concentrated_token0_pools.len() < self.page_size
+                && concentrated_token1_pools.len() < self.page_size
+                && full_range_token0_pools.len() < self.page_size
+                && full_range_token1_pools.len() < self.page_size;
+
+            let mut concentrated_pools = concentrated_token0_pools;
+            concentrated_pools.extend(concentrated_token1_pools);
+
+            for pool in concentrated_pools.into_iter() {
+                priceable_pools.insert(
+                    AmmPoolId::Address(pool.id.0),
+                    convert_concentrated_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
+                );
+            }
+
+            let mut full_range_pools = full_range_token0_pools;
+            full_range_pools.extend(full_range_token1_pools);
+
+            for pool in full_range_pools.into_iter() {
+                priceable_pools.insert(
+                    AmmPoolId::Address(pool.id.0),
+                    convert_full_range_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
+                );
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        Ok(priceable_pools)
+    }
+
+    async fn fetch_priceable_pools_containing_tokens(
+        &self,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>> {
+        if addresses.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        if !self.supports_get_all_pools_with_tvl {
+            Err(anyhow::anyhow!(
+                "Fetching all pools with TVLs is not supported"
+            ))?;
+        }
+
+        let mut priceable_pools = HashMap::new();
+        let mut last_concentrated_token0_pool_id = Address::ZERO;
+        let mut last_concentrated_token1_pool_id = Address::ZERO;
+        let mut last_full_range_token0_pool_id = Address::ZERO;
+        let mut last_full_range_token1_pool_id = Address::ZERO;
+
+        let addresses: Vec<String> = addresses
+            .into_iter()
+            .map(|address| address.encode_hex_with_prefix())
+            .collect();
+        loop {
+            let PriceableAmmPoolsContainingTokensQuery {
+                concentrated_token0_pools,
+                concentrated_token1_pools,
+                full_range_token0_pools,
+                full_range_token1_pools,
+            } = self
+                .client
+                .query(PriceableAmmPoolsContainingTokensQuery::build(
+                    PriceableAmmPoolsContainingTokensQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        last_concentrated_token0_pool_id: Some(SerdeAddress(
+                            last_concentrated_token0_pool_id,
+                        )),
+                        last_concentrated_token1_pool_id: Some(SerdeAddress(
+                            last_concentrated_token1_pool_id,
+                        )),
+                        last_full_range_token0_pool_id: Some(SerdeAddress(
+                            last_full_range_token0_pool_id,
+                        )),
+                        last_full_range_token1_pool_id: Some(SerdeAddress(
+                            last_full_range_token1_pool_id,
+                        )),
+                        liquidity_gt: Some(SerdeU256(U256::ZERO)),
+                        addresses: Some(addresses.clone()),
+                    },
+                ))
+                .await?;
+
+            if let Some(last) = concentrated_token0_pools.last() {
+                last_concentrated_token0_pool_id = last.id.0;
+            }
+            if let Some(last) = concentrated_token1_pools.last() {
+                last_concentrated_token1_pool_id = last.id.0;
+            }
+            if let Some(last) = full_range_token0_pools.last() {
+                last_full_range_token0_pool_id = last.id.0;
+            }
+            if let Some(last) = full_range_token1_pools.last() {
+                last_full_range_token1_pool_id = last.id.0;
+            }
+
+            let should_break = concentrated_token0_pools.len() < self.page_size
+                && concentrated_token1_pools.len() < self.page_size
+                && full_range_token0_pools.len() < self.page_size
+                && full_range_token1_pools.len() < self.page_size;
+
+            let mut concentrated_pools = concentrated_token0_pools;
+            concentrated_pools.extend(concentrated_token1_pools);
+            for pool in concentrated_pools.into_iter() {
+                priceable_pools.insert(
+                    AmmPoolId::Address(pool.id.0),
+                    convert_concentrated_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
+                );
+            }
+
+            let mut full_range_pools = full_range_token0_pools;
+            full_range_pools.extend(full_range_token1_pools);
+            for pool in full_range_pools.into_iter() {
+                priceable_pools.insert(
+                    AmmPoolId::Address(pool.id.0),
+                    convert_full_range_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
+                );
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        Ok(priceable_pools)
+    }
+}
+
+fn convert_subgraph_token(
+    token: SubgraphToken,
+    tvl: U256,
+    token0_price: f64,
+) -> anyhow::Result<PriceableToken> {
+    Ok(PriceableToken {
+        address: token.id.0,
+        decimals: token.decimals,
+        name: token.name,
+        symbol: token.symbol,
+        tvl: humanize_u256(tvl, token.decimals as u8)?,
+        token0_price,
+    })
+}
+
+macro_rules! impl_convert_priceable_amm_pool {
+    ($name:ident, $type:ty) => {
+        fn $name(
+            pool: $type,
+            dex: String,
+            fee_unit: Option<u32>,
+        ) -> anyhow::Result<PriceableAmmPool<PriceableToken>> {
+            Ok(PriceableAmmPool {
+                dex,
+                amm: Amm::Velodrome,
+                id: AmmPoolId::Address(pool.id.0),
+                tokens: vec![
+                    convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,
+                    // notice the price is inverted here because it represents the amount of token
+                    // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
+                    convert_subgraph_token(pool.token1, pool.token1_tvl.0, 1.0 / pool.price.0)?,
+                ],
+                fee: convert_i32_subgraph_fee(pool.fee, fee_unit),
+            })
+        }
+    };
+}
+
+impl_convert_priceable_amm_pool!(
+    convert_concentrated_priceable_amm_pool,
+    SubgraphPriceableConcentratedAmmPool
+);
+
+impl_convert_priceable_amm_pool!(
+    convert_full_range_priceable_amm_pool,
+    SubgraphPriceableFullRangeAmmPool
+);

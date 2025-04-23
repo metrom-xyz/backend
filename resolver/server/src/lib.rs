@@ -13,8 +13,8 @@ use metrom_commons::{
             algebra_integral::AlgebraIntegralPricingSubgraphClient,
             carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient,
             curve::CurveBaseTokenSubgraphClient, nuri::NuriPricingSubgraphClient,
-            uniswap_v3::UniswapV3PricingSubgraphClient, BaseTokenAmmSubgraphClient,
-            PriceableAmmSubgraphClient,
+            uniswap_v3::UniswapV3PricingSubgraphClient, velodrome::VelodromePricingSubgraphClient,
+            BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient,
         },
         liquity_v2::LiquityV2SubgraphClient,
     },
@@ -170,6 +170,26 @@ pub async fn start() {
                             .unwrap_or_else(|err| {
                                 panic!(
                                     "Could not get Nuri subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            }),
+                        ));
+                    }
+                    Amm::Velodrome => {
+                        priceable_amm_subgraph_clients.push(Box::new(
+                            VelodromePricingSubgraphClient::new(
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                amm_config.supports_get_all_pools_with_tvl,
+                                // TODO: consider setting an AMM pool id algorithm for Velodrome
+                                None,
+                                amm_config.fee_unit,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
+                            )
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Velodrome subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                                 )
                             }),
                         ));

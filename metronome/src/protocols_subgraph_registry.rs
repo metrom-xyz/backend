@@ -6,7 +6,8 @@ use metrom_commons::{
         amms::{
             algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient,
             croc::CrocSubgraphClient, curve::CurveSubgraphClient, nuri::NuriSubgraphClient,
-            uniswap_v3::UniswapV3SubgraphClient, CarbonLiquidityProcessingAmmSubgraphClient,
+            uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
+            CarbonLiquidityProcessingAmmSubgraphClient,
             ConcentratedLiquidityProcessingAmmSubgraphClient,
             FullRangeLiquidityProcessingAmmSubgraphClient,
             MixedLiquidityProcessingAmmSubgraphClient,
@@ -94,6 +95,18 @@ impl ProtocolsSubgraphRegistry {
                 self.mixed_liquidities.insert(
                     dex.clone(),
                     Box::new(NuriSubgraphClient::new(
+                        dex,
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?),
+                );
+            }
+            Amm::Velodrome => {
+                self.mixed_liquidities.insert(
+                    dex.clone(),
+                    Box::new(VelodromeSubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,
