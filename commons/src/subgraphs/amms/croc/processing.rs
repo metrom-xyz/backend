@@ -1,4 +1,4 @@
-use alloy::primitives::Bytes;
+use alloy::primitives::{Bytes, U256};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
@@ -28,7 +28,6 @@ struct InitialCampaignPosition {
     lower_tick: Option<i32>,
     upper_tick: Option<i32>,
     concentrated_liquidity: SerdeU256,
-    ambient_liquidity: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -71,7 +70,6 @@ struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
     concentrated_delta: SerdeI256,
-    ambient_delta: SerdeI256,
     position: LiquidityChangeEventPosition,
 }
 
@@ -89,6 +87,7 @@ struct PoolEventsInRangeVariables {
     to: Option<SerdeU256>,
     page_size: i32,
     pool: String,
+    concentrated_delta_not: Option<SerdeU256>,
     last_liquidity_change_id: Option<SerdeBytes>,
     last_tick_change_id: Option<SerdeBytes>,
 }
@@ -106,7 +105,8 @@ struct PoolEventsInRangeQuery {
             id_gt: $last_liquidity_change_id,
             position_: { pool: $pool },
             timestamp_gt: $from,
-            timestamp_lte: $to
+            timestamp_lte: $to,
+            concentratedDelta_not: $concentrated_delta_not
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
@@ -154,8 +154,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                let liquidity = initial_position.concentrated_liquidity.0
-                    + initial_position.ambient_liquidity.0;
+                let liquidity = initial_position.concentrated_liquidity.0;
                 if liquidity.is_zero() {
                     continue;
                 }
@@ -205,6 +204,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                     to,
                     page_size: self.page_size as i32,
                     pool: pool_id.encode_hex_with_prefix(),
+                    concentrated_delta_not: Some(U256::ZERO.into()),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_tick_change_id: Some(last_tick_change_id.clone().into()),
                 }))
@@ -232,8 +232,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                             lower_tick: liquidity_change.position.lower_tick.unwrap_or(MIN_TICK),
                             upper_tick: liquidity_change.position.upper_tick.unwrap_or(MAX_TICK),
                             direct: true,
-                            delta: liquidity_change.concentrated_delta.0
-                                + liquidity_change.ambient_delta.0,
+                            delta: liquidity_change.concentrated_delta.0,
                         },
                     },
                 });

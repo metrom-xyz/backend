@@ -57,7 +57,6 @@ struct PoolTickAtBlockQuery {
 struct SubgraphPool {
     tick: i32,
     concentrated_liquidity: SerdeU256,
-    ambient_liquidity: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -168,7 +167,7 @@ impl TicksAmmSubgraphClient for CrocSubgraphClient {
         if let Some(pool) = pool {
             Ok(ActiveTick {
                 idx: pool.tick,
-                liquidity: pool.concentrated_liquidity.0 + pool.ambient_liquidity.0,
+                liquidity: pool.concentrated_liquidity.0,
             })
         } else {
             Err(anyhow::anyhow!("No pool with id {pool_id}"))
@@ -265,9 +264,7 @@ impl TicksAmmSubgraphClient for CrocSubgraphClient {
 
         ticks_in_range.sort_by_key(|t| t.idx);
 
-        let ambient_liquidity: I256 = pool.ambient_liquidity.0.try_into()?;
-        let mut liquidity_in_range =
-            lower_tick_just_outside_range.liquidity_net.0 + ambient_liquidity;
+        let mut liquidity_in_range = lower_tick_just_outside_range.liquidity_net.0;
 
         let mut ticks = vec![Tick {
             idx: lower_tick_just_outside_range.idx,
