@@ -50,6 +50,7 @@ pub enum FetchBlockAtError {
 pub struct RpcBlocksClient {
     rate_limiter: DefaultDirectRateLimiter,
     client: Arc<MetromProvider>,
+    safe_block_offset: u64,
 }
 
 #[mockall::automock]
@@ -57,16 +58,23 @@ impl RpcBlocksClient {
     pub async fn new(
         rpc_provider: Arc<MetromProvider>,
         max_rps: u32,
+        safe_block_offset: u64,
     ) -> Result<Self, CalculateAverageBlockTimeError> {
         Ok(Self {
             rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap())),
             client: rpc_provider,
+            safe_block_offset,
         })
     }
 
     pub async fn fetch_latest_safe_block(&self) -> Result<LightBlock, FetchLatestSafeBlockError> {
         self.rate_limiter.until_ready().await;
-        let raw_block = fetch_latest_safe_raw_block(self.client.clone()).await?;
+        let raw_block = fetch_latest_safe_raw_block(
+            &self.rate_limiter,
+            self.client.clone(),
+            self.safe_block_offset,
+        )
+        .await?;
 
         let number = raw_block.header.number as i64;
         let timestamp = DateTime::from_timestamp(raw_block.header.timestamp as i64, 0)
@@ -156,11 +164,17 @@ async fn calculate_average_block_time_millis(
     rpc_provider: Arc<MetromProvider>,
 ) -> Result<(Block, u64), CalculateAverageBlockTimeError> {
     rate_limiter.until_ready().await;
-
-    let latest_fetched_raw_block = fetch_latest_safe_raw_block(rpc_provider.clone()).await?;
+    let latest_fetched_raw_block = rpc_provider
+        .get_block(BlockId::latest())
+        .await
+        .map_err(FetchLatestSafeRawBlockError::Fetch)?
+        .ok_or(FetchLatestSafeRawBlockError::NoBlock)?;
 
     let previous_block_number =
         latest_fetched_raw_block.header.number - AVERAGE_BLOCK_TIME_MILLIS_RANGE;
+
+    rate_limiter.until_ready().await;
+
     let previous_block = rpc_provider
         .get_block_by_number(BlockNumberOrTag::Number(previous_block_number))
         .await
@@ -189,10 +203,24 @@ pub enum FetchLatestSafeRawBlockError {
 }
 
 async fn fetch_latest_safe_raw_block(
+    rate_limiter: &DefaultDirectRateLimiter,
     rpc_provider: Arc<MetromProvider>,
+    offset: u64,
 ) -> Result<Block, FetchLatestSafeRawBlockError> {
+    rate_limiter.until_ready().await;
+
+    let latest_block = rpc_provider
+        .get_block(BlockId::latest())
+        .await
+        .map_err(FetchLatestSafeRawBlockError::Fetch)?
+        .ok_or(FetchLatestSafeRawBlockError::NoBlock)?;
+
+    let latest_safe_block_number = latest_block.header.number - offset;
+
+    rate_limiter.until_ready().await;
+
     rpc_provider
-        .get_block(BlockId::safe())
+        .get_block_by_number(BlockNumberOrTag::Number(latest_safe_block_number))
         .await
         .map_err(FetchLatestSafeRawBlockError::Fetch)?
         .ok_or(FetchLatestSafeRawBlockError::NoBlock)
@@ -258,12 +286,15 @@ mod test {
 
     #[tokio::test]
     async fn test_fetch_block_at_mainnet() {
+        let rate_limiter = RateLimiter::direct(Quota::per_second(NonZeroU32::new(3).unwrap()));
+
         let rpc_provider =
             Arc::new(get_chain_http_provider(1, "https://eth.llamarpc.com".into()).unwrap());
 
-        let latest_safe_raw_block = fetch_latest_safe_raw_block(rpc_provider.clone())
-            .await
-            .unwrap();
+        let latest_safe_raw_block =
+            fetch_latest_safe_raw_block(&rate_limiter, rpc_provider.clone(), 10)
+                .await
+                .unwrap();
         let reference_block = rpc_provider
             .get_block_by_number(BlockNumberOrTag::Number(
                 latest_safe_raw_block.header.number - 100,
@@ -272,7 +303,7 @@ mod test {
             .unwrap()
             .unwrap();
 
-        let client = RpcBlocksClient::new(rpc_provider, 3).await.unwrap();
+        let client = RpcBlocksClient::new(rpc_provider, 3, 10).await.unwrap();
 
         let reference_block_timestamp =
             DateTime::from_timestamp(reference_block.header.timestamp as i64, 0)

@@ -54,7 +54,10 @@ struct BlockAtTimestampQuery {
     #[arguments(first: 1, orderBy: timestamp, orderDirection: asc, where: { timestamp_gte: $timestamp })]
     blocks: Vec<Block>,
 }
-pub struct BlocksSubgraphClient(SubgraphClient);
+pub struct BlocksSubgraphClient {
+    client: SubgraphClient,
+    safe_block_offset: i32,
+}
 
 #[mockall::automock]
 impl BlocksSubgraphClient {
@@ -62,16 +65,25 @@ impl BlocksSubgraphClient {
         url: String,
         timeout: Duration,
         max_rps: u32,
+        safe_block_offset: u64,
     ) -> anyhow::Result<Self, SubgraphClientError> {
-        Ok(Self(SubgraphClient::new(url, timeout, max_rps)?))
+        Ok(Self {
+            client: SubgraphClient::new(url, timeout, max_rps)?,
+            safe_block_offset: if safe_block_offset == 0 {
+                safe_block_offset
+            } else {
+                safe_block_offset - 1
+            } as i32,
+        })
     }
 
-    pub async fn fetch_latest_block(&self, offset: i32) -> anyhow::Result<LightBlock> {
-        let skip = if offset == 0 { offset } else { offset - 1 };
+    pub async fn fetch_latest_safe_block(&self) -> anyhow::Result<LightBlock> {
         let block = self
-            .0
+            .client
             .query(LatestBlockWithOffsetQuery::build(
-                LatestBlockWithOffsetVariables { skip },
+                LatestBlockWithOffsetVariables {
+                    skip: self.safe_block_offset,
+                },
             ))
             .in_current_span()
             .await?
@@ -89,7 +101,7 @@ impl BlocksSubgraphClient {
 
     pub async fn fetch_block_at(&self, timestamp: NaiveDateTime) -> anyhow::Result<LightBlock> {
         let block = self
-            .0
+            .client
             .query(BlockAtTimestampQuery::build(BlockAtTimestampVariables {
                 timestamp: Some(SerdeU256(naive_date_time_to_u256(timestamp))),
             }))
