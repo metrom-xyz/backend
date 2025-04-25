@@ -3595,7 +3595,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-client"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "alloy",
  "chrono",
