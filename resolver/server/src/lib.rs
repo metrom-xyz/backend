@@ -251,10 +251,13 @@ pub async fn start() {
         );
 
         let blocks_resolver = match chain_config.blocks_resolver {
-            BlocksResolverConfig::Rpc => BlocksResolver::new_rpc_based(
+            BlocksResolverConfig::Rpc {
+                latest_safe_block_offset,
+            } => BlocksResolver::new_rpc_based(
                 blocks_at_timestamp_cache_ttl,
                 chain_id,
                 chain_config.rpc_url,
+                latest_safe_block_offset,
                 RPC_MAX_RPS,
             )
             .await

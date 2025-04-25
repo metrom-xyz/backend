@@ -8,10 +8,7 @@ use moka::future::Cache;
 use std::{sync::Arc, time::Duration};
 
 enum Inner {
-    Subgraph {
-        safe_block_offset: i32,
-        client: BlocksSubgraphClient,
-    },
+    Subgraph(BlocksSubgraphClient),
     Rpc(RpcBlocksClient),
 }
 
@@ -24,16 +21,18 @@ impl BlocksResolver {
     pub fn new_subgraph_based(
         cache_ttl: Duration,
         subgraph_url: String,
-        safe_block_offset: i32,
+        safe_block_offset: u64,
         timeout: Duration,
         max_rps: u32,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             cache: Cache::builder().time_to_live(cache_ttl).build(),
-            inner: Inner::Subgraph {
+            inner: Inner::Subgraph(BlocksSubgraphClient::new(
+                subgraph_url,
+                timeout,
+                max_rps,
                 safe_block_offset,
-                client: BlocksSubgraphClient::new(subgraph_url, timeout, max_rps)?,
-            },
+            )?),
         })
     }
 
@@ -41,6 +40,7 @@ impl BlocksResolver {
         cache_ttl: Duration,
         chain_id: i32,
         rpc_url: String,
+        safe_block_offset: u64,
         max_rps: u32,
     ) -> anyhow::Result<Self> {
         Ok(Self {
@@ -49,6 +49,7 @@ impl BlocksResolver {
                 RpcBlocksClient::new(
                     get_chain_http_provider(chain_id, rpc_url).map(Arc::new)?,
                     max_rps,
+                    safe_block_offset,
                 )
                 .await?,
             ),
@@ -57,10 +58,7 @@ impl BlocksResolver {
 
     pub async fn resolve_latest_safe(&self) -> anyhow::Result<LightBlock> {
         Ok(match self.inner {
-            Inner::Subgraph {
-                ref client,
-                ref safe_block_offset,
-            } => client.fetch_latest_block(*safe_block_offset).await?,
+            Inner::Subgraph(ref client) => client.fetch_latest_safe_block().await?,
             Inner::Rpc(ref client) => client.fetch_latest_safe_block().await?,
         })
     }
@@ -70,7 +68,7 @@ impl BlocksResolver {
             Ok(block)
         } else {
             let block = match self.inner {
-                Inner::Subgraph { ref client, .. } => client.fetch_block_at(timestamp).await?,
+                Inner::Subgraph(ref client) => client.fetch_block_at(timestamp).await?,
                 Inner::Rpc(ref client) => client.fetch_block_at(timestamp).await?,
             };
 
