@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
@@ -43,18 +44,31 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
 
         let campaign_activation_block = resolver_client
             .resolve_block_at(chain_id, campaign.from)
-            .await?;
+            .await
+            .with_context(|| format!("Could not resolve block at timestamp {}", campaign.from))?;
 
         let pool_tick = amm_subgraph_client
             .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
-            .await?;
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch pool tick at block number {}",
+                    campaign_activation_block.number
+                )
+            })?;
         campaign.target.tick = Some(pool_tick);
 
         let positions = amm_subgraph_client
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
-            .await?;
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch initial campaign positions at block number number {}",
+                    campaign_activation_block.number
+                )
+            })?;
 
         campaign.updated_at = Some(campaign.from);
 
@@ -70,6 +84,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         positions,
     )
     .await
+    .with_context(|| format!("Could not process initialized campaign"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -98,7 +113,8 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
         campaign.specification.as_ref(),
     )
     .in_current_span()
-    .await?;
+    .await
+    .context("Could not process KPI")?;
 
     let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
         campaign,
@@ -116,17 +132,26 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             distribution_period.to,
         )
         .in_current_span()
-        .await?;
+        .await
+        .with_context(|| {
+            format!(
+                "Could not fetch pool updates in range {} to {}",
+                distribution_period.from, distribution_period.to
+            )
+        })?;
 
     for update in updates.into_iter() {
-        updates_processor.process_update(update)?;
+        updates_processor
+            .process_update(update)
+            .context("Could not process update")?;
     }
 
     let finalized_updates_bundle = <ConcentratedLiquidityUpdatesProcessor as UpdatesProcessor<
         ProcessableAmmPool,
         ConcentratedAmmPoolLiquidityPosition,
         CarbonAmmPoolUpdateEvent,
-    >>::finalize(updates_processor)?;
+    >>::finalize(updates_processor)
+    .context("Could not finalize updates processor")?;
 
     db.save_processed_campaign(
         chain_id,
@@ -145,4 +170,5 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     )
     .in_current_span()
     .await
+    .context("Could not store processed campaign")
 }

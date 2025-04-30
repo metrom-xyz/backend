@@ -110,7 +110,7 @@ pub async fn process_campaign(
         .with_context(|| {
             format!(
                 "Could not process AMM pool liquidity campaign with id {}",
-                campaign.id,
+                campaign.id
             )
         }),
         ProcessableTarget::LiquityV2Debt(brand) => process_liquity_v2_debt_campaign(
