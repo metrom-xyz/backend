@@ -348,3 +348,50 @@ fn convert_priceable_amm_pool(
         fee: None,
     })
 }
+
+#[cfg(test)]
+mod test {
+    use std::time::Duration;
+
+    use alloy::primitives::address;
+
+    use crate::subgraphs::amms::{carbon::CarbonPricingSubgraphClient, PriceableAmmSubgraphClient};
+
+    #[tokio::test]
+    async fn test_get() {
+        let client = CarbonPricingSubgraphClient::new(
+            "carbon".into(),
+            "https://api.studio.thegraph.com/query/68570/metrom-carbon-sei/version/latest".into(),
+            true,
+            Duration::from_secs(10),
+            2,
+            100,
+        )
+        .unwrap();
+
+        let base_tokens = vec![
+            // eth
+            address!("0x160345fC359604fC6e70E3c5fAcbdE5F7A9342d8"),
+            // usdc
+            address!("0x3894085Ef7Ff0f0aeDf52E2A2704928d1Ec074F1"),
+            //sei
+            address!("0xE30feDd158A2e3b13e9badaeABaFc5516e95e8C7"),
+            address!("0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"),
+        ];
+
+        let pools = client
+            .fetch_priceable_pools_containing_tokens(base_tokens)
+            .await
+            .unwrap();
+
+        println!("POOLS LENGTH: {}", pools.len());
+
+        for (_, pool) in pools {
+            println!("POOL: {}", pool.id);
+            for token in pool.tokens {
+                println!("{} TVL: {}", token.symbol, token.tvl);
+            }
+            println!("");
+        }
+    }
+}
