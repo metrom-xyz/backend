@@ -210,7 +210,7 @@ impl
                         alm_strategy.insert_position(AlmStrategyPosition {
                             owner,
                             liquidity: resolved_delta,
-                            strategy_id: strategy_id,
+                            strategy_id,
                         });
                     }
                 }
@@ -234,7 +234,7 @@ impl
                         alm_strategy.insert_position(AlmStrategyPosition {
                             owner: to,
                             liquidity: amount,
-                            strategy_id: strategy_id,
+                            strategy_id,
                         });
                     }
                 }
