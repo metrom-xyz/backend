@@ -5,12 +5,17 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::{
-        amms::{velodrome::VelodromeSubgraphClient, ConcentratedLiquidityProcessingAmmSubgraphClient},
+        amms::{
+            velodrome::VelodromeSubgraphClient, ConcentratedLiquidityProcessingAmmSubgraphClient,
+        },
         SerdeU256, SortableUpdate,
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::{
+            AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
+            ConcentratedAmmPoolLiquidityPositions,
+        },
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -18,7 +23,8 @@ use crate::{
 
 use super::commons::{
     ConcentratedPoolEventsInRangeQuery, ConcentratedPoolEventsInRangeVariables,
-    InitialConcentratedPositionsQuery, InitialConcentratedPositionsVariables,
+    InitialAlmStrategyPositionsQuery, InitialAlmStrategyPositionsVariables,
+    InitialStandaloneConcentratedPositionsQuery, InitialStandaloneConcentratedPositionsVariables,
 };
 
 #[async_trait::async_trait]
@@ -27,15 +33,16 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
 
-        let mut positions = vec![];
+        let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
+
         loop {
             let initial_positions = self
                 .client
-                .query(InitialConcentratedPositionsQuery::build(
-                    InitialConcentratedPositionsVariables {
+                .query(InitialStandaloneConcentratedPositionsQuery::build(
+                    InitialStandaloneConcentratedPositionsVariables {
                         block: block_number as i32,
                         page_size: self.page_size as i32,
                         pool: pool_id.encode_hex_with_prefix(),
@@ -54,14 +61,52 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.push(ConcentratedAmmPoolLiquidityPosition {
+                positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
-                    direct: false,
                     lower_tick: initial_position.lower_tick,
                     upper_tick: initial_position.upper_tick,
+                    alm_strategy_id: initial_position.alm_strategy.map(|strat| strat.id.0),
                 });
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        let mut last_id = Bytes::new();
+
+        loop {
+            let initial_positions = self
+                .client
+                .query(InitialAlmStrategyPositionsQuery::build(
+                    InitialAlmStrategyPositionsVariables {
+                        block: block_number as i32,
+                        page_size: self.page_size as i32,
+                        pool: pool_id.encode_hex_with_prefix(),
+                        last_id: Some(last_id.into()),
+                        liquidity_gt: Some(U256::ZERO.into()),
+                    },
+                ))
+                .in_current_span()
+                .await?
+                .alm_strategy_positions;
+
+            last_id = if initial_positions.len() < self.page_size {
+                Bytes::new()
+            } else {
+                initial_positions.last().unwrap().id.0.clone()
+            };
+
+            for initial_position in initial_positions.into_iter() {
+                let alm_strategy_id = initial_position.strategy.id.0;
+                positions.insert_alm_strategy_position(AlmStrategyPosition {
+                    owner: initial_position.owner.0,
+                    liquidity: initial_position.liquidity.0,
+                    strategy_id: alm_strategy_id.clone(),
+                })?;
             }
 
             if last_id.is_empty() {
@@ -133,8 +178,11 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
                             owner: liquidity_change.position.owner.0,
                             lower_tick: liquidity_change.position.lower_tick,
                             upper_tick: liquidity_change.position.upper_tick,
-                            direct: false,
                             delta: liquidity_change.delta.0,
+                            alm_strategy_id: liquidity_change
+                                .position
+                                .alm_strategy
+                                .map(|strat| strat.id.0),
                         },
                     },
                 });

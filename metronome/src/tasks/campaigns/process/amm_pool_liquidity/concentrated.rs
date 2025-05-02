@@ -4,7 +4,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
-    types::{positions::ConcentratedAmmPoolLiquidityPosition, updates::CarbonAmmPoolUpdateEvent},
+    types::{positions::ConcentratedAmmPoolLiquidityPositions, updates::CarbonAmmPoolUpdateEvent},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -95,7 +95,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     amm_subgraph_client: &dyn ConcentratedLiquidityProcessingAmmSubgraphClient,
-    positions: Vec<ConcentratedAmmPoolLiquidityPosition>,
+    positions: ConcentratedAmmPoolLiquidityPositions,
 ) -> anyhow::Result<()> {
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
 
@@ -149,7 +149,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
 
     let finalized_updates_bundle = <ConcentratedLiquidityUpdatesProcessor as UpdatesProcessor<
         ProcessableAmmPool,
-        ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolLiquidityPositions,
         CarbonAmmPoolUpdateEvent,
     >>::finalize(updates_processor)
     .context("Could not finalize updates processor")?;

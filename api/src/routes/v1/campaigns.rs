@@ -3,16 +3,13 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{
-    ruint::{self},
-    utils::format_units,
-    Address, B256, U256,
-};
+use alloy::primitives::{utils::format_units, Address, B256, U256};
 use anyhow::Context;
 use chrono::Utc;
 use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
 use metrom_commons::{
     api_error,
+    constants::U256_1_000_000,
     subgraphs::{amms::ActiveTick, SerdeU256},
     types::{amm_pool_id::AmmPoolId, specification::KpiGoal},
     unwrap_or_api_error,
@@ -37,7 +34,6 @@ use crate::{
 
 const SECONDS_IN_YEAR: f64 = 31536000.0;
 const ONE_HUNDRED: f64 = 100.0;
-const ONE_MILLION: U256 = ruint::uint!(1_000_000_U256);
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
@@ -711,7 +707,7 @@ fn process_usd_tvl(
                     })
                 {
                     let multiplier: u64 =
-                        (range_liquidity * ONE_MILLION / active_tick.liquidity).try_into()?;
+                        (range_liquidity * U256_1_000_000 / active_tick.liquidity).try_into()?;
 
                     (multiplier as f64).min(1_000_000.0) / 1_000_000.0
                 } else {

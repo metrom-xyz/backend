@@ -40,7 +40,7 @@ pub struct InitialConcentratedPositionsQuery {
             id_gt: $last_id,
             liquidity_gt: $liquidity_gt,
             // FIXME: for now direct positions are ignored, address this once direct
-            // positions are supported
+            // positions and ALMs are supported
             direct: false
         }
     )]
@@ -52,7 +52,6 @@ pub struct InitialConcentratedPositionsQuery {
 pub struct ConcentratedLiquidityChangeEventPosition {
     pub id: SerdeBytes,
     pub owner: SerdeAddress,
-    pub direct: bool,
     pub lower_tick: i32,
     pub upper_tick: i32,
 }
@@ -73,7 +72,6 @@ pub struct ConcentratedLiquidityChange {
 #[cynic(schema = "nuri-amm-subgraph", graphql_type = "ConcentratedPosition")]
 pub struct ConcentratedLiquidityTransferEventPosition {
     pub id: SerdeBytes,
-    pub direct: bool,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -120,7 +118,12 @@ pub struct ConcentratedPoolEventsInRangeQuery {
             id_gt: $last_liquidity_change_id,
             pool: $pool,
             timestamp_gt: $from,
-            timestamp_lte: $to
+            timestamp_lte: $to,
+            position_: {
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions and ALMs are supported
+                direct: false
+            }
         }
     )]
     pub concentrated_liquidity_changes: Vec<ConcentratedLiquidityChange>,
@@ -130,7 +133,12 @@ pub struct ConcentratedPoolEventsInRangeQuery {
             id_gt: $last_liquidity_transfer_id,
             pool: $pool,
             timestamp_gt: $from,
-            timestamp_lte: $to
+            timestamp_lte: $to,
+            position_: {
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions and ALMs are supported
+                direct: false
+            }
         }
     )]
     pub concentrated_liquidity_transfers: Vec<ConcentratedLiquidityTransfer>,
@@ -275,7 +283,7 @@ pub struct InitialMixedPositionsQuery {
             pool: $pool,
             liquidity_gt: $liquidity_gt,
             // FIXME: for now direct positions are ignored, address this once direct
-            // positions are supported
+            // positions and ALM are supported
             direct: false
         }
     )]

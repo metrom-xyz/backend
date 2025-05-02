@@ -7,20 +7,27 @@ use crate::subgraphs::{
 // concentrated
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "velodrome-amm-subgraph", graphql_type = "AlmStrategy")]
+pub struct WrappedAlmStrategyId {
+    pub id: SerdeBytes,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "velodrome-amm-subgraph",
     graphql_type = "ConcentratedPosition"
 )]
-pub struct InitialConcentratedPosition {
+pub struct InitialStandaloneConcentratedPosition {
     pub id: SerdeBytes,
     pub owner: SerdeAddress,
     pub lower_tick: i32,
     pub upper_tick: i32,
     pub liquidity: SerdeU256,
+    pub alm_strategy: Option<WrappedAlmStrategyId>,
 }
 
 #[derive(QueryVariables, Debug)]
-pub struct InitialConcentratedPositionsVariables {
+pub struct InitialStandaloneConcentratedPositionsVariables {
     pub block: i32,
     pub page_size: i32,
     pub pool: String,
@@ -32,15 +39,51 @@ pub struct InitialConcentratedPositionsVariables {
 #[cynic(
     schema = "velodrome-amm-subgraph",
     graphql_type = "Query",
-    variables = "InitialConcentratedPositionsVariables"
+    variables = "InitialStandaloneConcentratedPositionsVariables"
 )]
-pub struct InitialConcentratedPositionsQuery {
+pub struct InitialStandaloneConcentratedPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
         where: { pool: $pool, id_gt: $last_id, liquidity_gt: $liquidity_gt }
     )]
-    pub concentrated_positions: Vec<InitialConcentratedPosition>,
+    pub concentrated_positions: Vec<InitialStandaloneConcentratedPosition>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
+    graphql_type = "AlmStrategyPosition"
+)]
+pub struct InitialAlmStrategyPosition {
+    pub id: SerdeBytes,
+    pub owner: SerdeAddress,
+    pub liquidity: SerdeU256,
+    pub strategy: WrappedAlmStrategyId,
+}
+
+#[derive(QueryVariables, Debug)]
+pub struct InitialAlmStrategyPositionsVariables {
+    pub block: i32,
+    pub page_size: i32,
+    pub pool: String,
+    pub liquidity_gt: Option<SerdeU256>,
+    pub last_id: Option<SerdeBytes>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
+    graphql_type = "Query",
+    variables = "InitialAlmStrategyPositionsVariables"
+)]
+pub struct InitialAlmStrategyPositionsQuery {
+    #[arguments(
+        block: { number: $block },
+        first: $page_size,
+        where: { pool: $pool, id_gt: $last_id, liquidity_gt: $liquidity_gt }
+    )]
+    pub alm_strategy_positions: Vec<InitialAlmStrategyPosition>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -53,6 +96,7 @@ pub struct ConcentratedLiquidityChangeEventPosition {
     pub owner: SerdeAddress,
     pub lower_tick: i32,
     pub upper_tick: i32,
+    pub alm_strategy: Option<WrappedAlmStrategyId>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -273,7 +317,7 @@ pub struct InitialMixedPositionsQuery {
         first: $page_size,
         where: { pool: $pool, liquidity_gt: $liquidity_gt }
     )]
-    pub concentrated_positions: Vec<InitialConcentratedPosition>,
+    pub concentrated_positions: Vec<InitialStandaloneConcentratedPosition>,
     #[arguments(
         block: { number: $block },
         first: $page_size,

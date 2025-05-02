@@ -10,7 +10,7 @@ use crate::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
         updates::{CarbonAmmPoolLiquidityPositionOrder, CarbonAmmPoolUpdateEvent, Update},
     },
     utils::{encode_carbon_order_id, naive_date_time_to_u256, u256_to_naive_date_time},
@@ -165,7 +165,7 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -191,20 +191,20 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
             for strategy in strategies.into_iter() {
                 positions.push(ConcentratedAmmPoolLiquidityPosition {
                     id: encode_carbon_order_id(strategy.id.0.clone(), 0),
-                    direct: true,
                     owner: strategy.owner.0,
                     lower_tick: strategy.order0.lower_tick,
                     upper_tick: strategy.order0.upper_tick,
                     liquidity: strategy.order0.liquidity.0,
+                    alm_strategy_id: None,
                 });
 
                 positions.push(ConcentratedAmmPoolLiquidityPosition {
                     id: encode_carbon_order_id(strategy.id.0, 1),
-                    direct: true,
                     owner: strategy.owner.0,
                     lower_tick: strategy.order1.lower_tick,
                     upper_tick: strategy.order1.upper_tick,
                     liquidity: strategy.order1.liquidity.0,
+                    alm_strategy_id: None,
                 });
             }
 
@@ -213,7 +213,7 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     async fn fetch_pool_updates_in_range(

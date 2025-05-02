@@ -1,19 +1,16 @@
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    fmt::Display,
-    hash::Hash,
-};
+use std::{collections::HashMap, fmt::Display, hash::Hash};
 
 use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
+    constants::U256_1_000_000,
     types::merkle_tree::RewardAssignment,
     utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
 
 use crate::{
-    constants::{DEFAULT_BLACKLISTED_ADDRESSES, ONE_MILLION},
+    constants::DEFAULT_BLACKLISTED_ADDRESSES,
     types::campaigns::{
         Distributions, KpiMeasurement, PointAssignment, ProcessableDistributables,
         ProcessableTargetedCampaign,
@@ -32,6 +29,12 @@ pub trait DistributablePosition<G> {
     fn active_weight(&self, campaign: &ProcessableTargetedCampaign<G>) -> anyhow::Result<U256>;
 }
 
+pub trait DistributablePositions<G> {
+    type Position: DistributablePosition<G>;
+
+    fn resolved(&mut self) -> Vec<&Self::Position>;
+}
+
 struct ActivePosition {
     pub owner: Address,
     pub weight: U256,
@@ -39,7 +42,7 @@ struct ActivePosition {
 
 pub struct FinalizedDistributionsBundle<G, P> {
     pub campaign: ProcessableTargetedCampaign<G>,
-    pub positions: Vec<P>,
+    pub positions: P,
     pub distributions: Distributions,
     pub kpi_measurement: Option<KpiMeasurement>,
 }
@@ -72,14 +75,14 @@ impl Distributables {
             Distributables::Points(points) => {
                 *points.distributed.entry(to).or_default() +=
                     points.amount * period_percentage * position_active_weight
-                        / ONE_MILLION
+                        / U256_1_000_000
                         / total_active_weight;
             }
             Distributables::Rewards(rewards) => {
                 for reward in rewards.iter_mut() {
                     *reward.distributed.entry(to).or_default() +=
                         reward.amount * period_percentage * position_active_weight
-                            / ONE_MILLION
+                            / U256_1_000_000
                             / total_active_weight;
                 }
             }
@@ -94,7 +97,7 @@ impl Distributables {
             Distributables::Rewards(rewards) => {
                 for reward in rewards.iter_mut() {
                     *reward.distributed.entry(Address::ZERO).or_default() +=
-                        reward.amount * period_percentage / ONE_MILLION;
+                        reward.amount * period_percentage / U256_1_000_000;
                 }
             }
         }
@@ -142,26 +145,26 @@ pub struct ProcessedKpi {
     pub distributable_percentage: U256,
 }
 
-pub struct Distributor<G, P: DistributablePosition<G>> {
+pub struct Distributor<G, P: DistributablePositions<G>> {
     campaign: ProcessableTargetedCampaign<G>,
     kpi_measurement: Option<KpiMeasurement>,
     distribution_period: DistributionPeriod,
     distributables: Distributables,
-    positions_by_id: HashMap<P::Id, P>,
+    positions: P,
 }
 
-impl<G, P: DistributablePosition<G>> Distributor<G, P> {
+impl<G, P: DistributablePositions<G>> Distributor<G, P> {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<G>,
         distribution_period: DistributionPeriod,
-        positions: Vec<P>,
+        positions: P,
         processed_kpi: ProcessedKpi,
     ) -> Self {
         // get distributables
         let distributables = match campaign.distributables {
             ProcessableDistributables::Points(amount) => {
                 Distributables::Points(DistributablePoints {
-                    amount: amount * distribution_period.distributable_percentage / ONE_MILLION,
+                    amount: amount * distribution_period.distributable_percentage / U256_1_000_000,
                     distributed: HashMap::new(),
                 })
             }
@@ -171,11 +174,11 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
                     .map(|reward| {
                         let period_reward_amount = reward.amount
                             * distribution_period.distributable_percentage
-                            / ONE_MILLION;
+                            / U256_1_000_000;
 
                         let distributable_amount = period_reward_amount
                             * processed_kpi.distributable_percentage
-                            / ONE_MILLION;
+                            / U256_1_000_000;
 
                         let recoverable_amount = period_reward_amount - distributable_amount;
 
@@ -199,12 +202,7 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
             kpi_measurement: processed_kpi.measurement,
             distribution_period,
             distributables,
-            positions_by_id: positions
-                .into_iter()
-                .fold(HashMap::new(), |mut acc, position| {
-                    acc.insert(position.id(), position);
-                    acc
-                }),
+            positions,
         }
     }
 
@@ -212,8 +210,8 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
         &mut self.campaign
     }
 
-    pub fn position(&mut self, id: P::Id) -> Entry<P::Id, P> {
-        self.positions_by_id.entry(id)
+    pub fn positions(&mut self) -> &mut P {
+        &mut self.positions
     }
 
     pub fn distribute(&mut self, timestamp: NaiveDateTime) -> anyhow::Result<()> {
@@ -250,7 +248,7 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
 
         let mut total_active_weight = U256::ZERO;
         let mut active_positions = vec![];
-        for position in self.positions_by_id.values() {
+        for position in self.positions.resolved() {
             let owner = position.owner();
 
             let active_weight = position.active_weight(&self.campaign).with_context(|| {
@@ -300,7 +298,7 @@ impl<G, P: DistributablePosition<G>> Distributor<G, P> {
 
         Ok(FinalizedDistributionsBundle {
             campaign: self.campaign,
-            positions: self.positions_by_id.into_values().collect(),
+            positions: self.positions,
             distributions: self.distributables.finalize(),
             kpi_measurement: self.kpi_measurement,
         })

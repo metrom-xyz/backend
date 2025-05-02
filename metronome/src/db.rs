@@ -7,8 +7,8 @@ pub mod tvl_measurements;
 use metrom_commons::{
     db::DbConnectError,
     types::positions::{
-        ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition,
-        LiquityV2DebtPosition,
+        ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions,
+        LiquityV2DebtPositions,
     },
 };
 use tracing::Instrument;
@@ -35,10 +35,10 @@ use metrom_commons::types::{
 
 #[derive(Debug)]
 pub enum UpdatedPositions {
-    ConcentratedAmmPoolLiquidity(Vec<ConcentratedAmmPoolLiquidityPosition>),
-    FullRangeAmmPoolLiquidity(Vec<FullRangeAmmPoolLiquidityPosition>),
-    LiquityV2Debt(Vec<LiquityV2DebtPosition>),
-    LiquityV2StabilityPool(Vec<LiquityV2DebtPosition>),
+    ConcentratedAmmPoolLiquidity(ConcentratedAmmPoolLiquidityPositions),
+    FullRangeAmmPoolLiquidity(FullRangeAmmPoolLiquidityPositions),
+    LiquityV2Debt(LiquityV2DebtPositions),
+    LiquityV2StabilityPool(LiquityV2DebtPositions),
 }
 
 pub struct Db(deadpool_postgres::Pool);
@@ -84,19 +84,19 @@ mockall::mock! {
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>>;
+        ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions>;
 
         pub async fn get_campaign_full_range_amm_pool_liquidity_positions(
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>>;
+        ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions>;
 
         pub async fn get_campaign_liquity_v2_debt_positions(
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> anyhow::Result<Vec<LiquityV2DebtPosition>>;
+        ) -> anyhow::Result<LiquityV2DebtPositions>;
 
         // transactions related
 

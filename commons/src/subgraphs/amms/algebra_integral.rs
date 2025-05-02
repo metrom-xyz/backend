@@ -12,7 +12,7 @@ use crate::{
         amm::Amm,
         amm_pool_id::AmmPoolId,
         amm_pool_id_algorithm::AmmPoolIdAlgorithm,
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::ConcentratedAmmPoolLiquidityPositions,
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
 };
@@ -56,7 +56,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for AlgebraIntegralSubgrap
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         self.0
             .fetch_initial_campaign_positions(block_number, pool_id)
             .await

@@ -10,7 +10,7 @@ use crate::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::FullRangeAmmPoolLiquidityPosition,
+        positions::{FullRangeAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPositions},
         updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -27,7 +27,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -65,7 +65,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     async fn fetch_pool_updates_in_range(

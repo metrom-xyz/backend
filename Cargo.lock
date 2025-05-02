@@ -3645,7 +3645,6 @@ dependencies = [
  "mockall_double",
  "reqwest",
  "reqwest-middleware",
- "ruint",
  "serde",
  "serde_json",
  "tokio",

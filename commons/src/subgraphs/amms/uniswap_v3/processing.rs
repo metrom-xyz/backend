@@ -11,7 +11,7 @@ use crate::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -69,7 +69,6 @@ struct InitialCampaignPositionsQuery {
 struct LiquidityChangeEventPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
-    direct: bool,
     lower_tick: SerdeI256,
     upper_tick: SerdeI256,
 }
@@ -87,7 +86,6 @@ struct LiquidityChange {
 #[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
 struct LiquidityTransferEventPosition {
     id: SerdeBytes,
-    direct: bool,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -129,7 +127,12 @@ struct PoolEventsInRangeQuery {
         first: $page_size,
         where: {
             id_gt: $last_liquidity_change_id,
-            position_: { pool: $pool },
+            position_: {
+                pool: $pool,
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions and ALMs are supported
+                direct: false
+            },
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -139,7 +142,12 @@ struct PoolEventsInRangeQuery {
         first: $page_size,
         where: {
             id_gt: $last_liquidity_transfer_id,
-            position_: { pool: $pool },
+            position_: {
+                pool: $pool,
+                // FIXME: for now direct positions are ignored, address this once direct
+                // positions and ALMs are supported
+                direct: false
+            },
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -163,7 +171,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -194,9 +202,9 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
-                    direct: false,
                     lower_tick: initial_position.lower_tick.0.try_into()?,
                     upper_tick: initial_position.upper_tick.0.try_into()?,
+                    alm_strategy_id: None,
                 });
             }
 
@@ -205,7 +213,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     async fn fetch_pool_updates_in_range(
@@ -258,37 +266,33 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                 && response.tick_moving_swaps.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                if !liquidity_change.position.direct {
-                    updates.push(SortableUpdate {
-                        id: liquidity_change.id.0,
-                        update: Update {
-                            timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                                position_id: liquidity_change.position.id.0,
-                                owner: liquidity_change.position.owner.0,
-                                lower_tick: liquidity_change.position.lower_tick.0.try_into()?,
-                                upper_tick: liquidity_change.position.upper_tick.0.try_into()?,
-                                direct: false,
-                                delta: liquidity_change.delta.0,
-                            },
+                updates.push(SortableUpdate {
+                    id: liquidity_change.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: liquidity_change.position.id.0,
+                            owner: liquidity_change.position.owner.0,
+                            lower_tick: liquidity_change.position.lower_tick.0.try_into()?,
+                            upper_tick: liquidity_change.position.upper_tick.0.try_into()?,
+                            delta: liquidity_change.delta.0,
+                            alm_strategy_id: None,
                         },
-                    });
-                }
+                    },
+                });
             }
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
-                if !liquidity_transfer.position.direct {
-                    updates.push(SortableUpdate {
-                        id: liquidity_transfer.id.0,
-                        update: Update {
-                            timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                            event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
-                                position_id: liquidity_transfer.position.id.0,
-                                to: liquidity_transfer.to.0,
-                            },
+                updates.push(SortableUpdate {
+                    id: liquidity_transfer.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+                            position_id: liquidity_transfer.position.id.0,
+                            to: liquidity_transfer.to.0,
                         },
-                    });
-                }
+                    },
+                });
             }
 
             for tick_moving_swap in response.tick_moving_swaps.into_iter() {
@@ -332,7 +336,7 @@ mod test {
     async fn test_pool_updates_sorting() {
         let mock_server = MockServer::start().await;
 
-        // in the following answer we don't care about the transaction timestamp,
+        // in the following response we don't care about the transaction timestamp,
         // since the ordering is exclusively done by event id
         Mock::given(method("POST"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!(
@@ -415,7 +419,7 @@ mod test {
         let mut updates = updates.into_iter();
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, delta: _, alm_strategy_id: _ }
                 if id == "0x01".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
@@ -429,7 +433,7 @@ mod test {
         ));
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, direct: _, delta: _ }
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, delta: _, alm_strategy_id: _ }
                 if id == "0x02".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
@@ -474,7 +478,7 @@ mod test {
         });
         assert_eq!(
             operation.query,
-            "query PoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityChangeId: Bytes, $lastLiquidityTransferId: Bytes, $lastTickUpdateId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityChangeId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      direct\n      lowerTick\n      upperTick\n    }\n  }\n  liquidityTransfers(first: $pageSize, where: {id_gt: $lastLiquidityTransferId, position_: {pool: $pool}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    position {\n      id\n      direct\n    }\n    to\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
+            "query PoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityChangeId: Bytes, $lastLiquidityTransferId: Bytes, $lastTickUpdateId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityChangeId, position_: {pool: $pool, direct: false}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n  }\n  liquidityTransfers(first: $pageSize, where: {id_gt: $lastLiquidityTransferId, position_: {pool: $pool, direct: false}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    position {\n      id\n    }\n    to\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
         );
         assert_eq!(
             serde_json::to_string(&operation.variables).unwrap(),

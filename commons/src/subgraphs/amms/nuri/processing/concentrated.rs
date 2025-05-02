@@ -10,7 +10,7 @@ use crate::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -27,7 +27,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -58,9 +58,9 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
-                    direct: false,
                     lower_tick: initial_position.lower_tick,
                     upper_tick: initial_position.upper_tick,
+                    alm_strategy_id: None,
                 });
             }
 
@@ -69,7 +69,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     async fn fetch_pool_updates_in_range(
@@ -124,37 +124,33 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                 && response.tick_moving_swaps.len() < page_size;
 
             for liquidity_change in response.concentrated_liquidity_changes.into_iter() {
-                if !liquidity_change.position.direct {
-                    updates.push(SortableUpdate {
-                        id: liquidity_change.id.0,
-                        update: Update {
-                            timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                                position_id: liquidity_change.position.id.0,
-                                owner: liquidity_change.position.owner.0,
-                                lower_tick: liquidity_change.position.lower_tick,
-                                upper_tick: liquidity_change.position.upper_tick,
-                                direct: false,
-                                delta: liquidity_change.delta.0,
-                            },
+                updates.push(SortableUpdate {
+                    id: liquidity_change.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: liquidity_change.position.id.0,
+                            owner: liquidity_change.position.owner.0,
+                            lower_tick: liquidity_change.position.lower_tick,
+                            upper_tick: liquidity_change.position.upper_tick,
+                            delta: liquidity_change.delta.0,
+                            alm_strategy_id: None,
                         },
-                    });
-                }
+                    },
+                });
             }
 
             for liquidity_transfer in response.concentrated_liquidity_transfers.into_iter() {
-                if !liquidity_transfer.position.direct {
-                    updates.push(SortableUpdate {
-                        id: liquidity_transfer.id.0,
-                        update: Update {
-                            timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                            event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
-                                position_id: liquidity_transfer.position.id.0,
-                                to: liquidity_transfer.to.0,
-                            },
+                updates.push(SortableUpdate {
+                    id: liquidity_transfer.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+                            position_id: liquidity_transfer.position.id.0,
+                            to: liquidity_transfer.to.0,
                         },
-                    });
-                }
+                    },
+                });
             }
 
             for tick_moving_swap in response.tick_moving_swaps.into_iter() {

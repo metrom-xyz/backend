@@ -8,8 +8,8 @@ use metrom_commons::types::{
     campaign_kind::CampaignKind,
     liquity_v2::LiquityV2Target,
     positions::{
-        ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition,
-        LiquityV2DebtPosition,
+        ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions,
+        LiquityV2DebtPositions,
     },
 };
 use tokio_postgres::{types::Type, Row};
@@ -33,10 +33,16 @@ struct UpdateRewardAssignmentsParams {
 struct UpdateConcentratedAmmPoolLiquidityPositionsParams<'a> {
     pub ids: Vec<&'a [u8]>,
     pub owners: Vec<FixedBytes<20>>,
-    pub directs: Vec<bool>,
     pub lower_ticks: Vec<i32>,
     pub upper_ticks: Vec<i32>,
     pub liquidities: Vec<U256>,
+    pub alm_strategy_ids: Vec<Option<&'a [u8]>>,
+}
+
+struct UpdateAlmStrategyPositionsParams<'a> {
+    pub owners: Vec<FixedBytes<20>>,
+    pub liquidities: Vec<U256>,
+    pub strategy_ids: Vec<&'a [u8]>,
 }
 
 struct UpdateFullRangeAmmPoolLiquidityPositionsParams {
@@ -337,25 +343,28 @@ async fn update_concentrated_amm_pool_liquidity_positions(
     transaction: &Transaction<'_>,
     chain_id: i32,
     campaign_id: B256,
-    positions: Vec<ConcentratedAmmPoolLiquidityPosition>,
+    positions: ConcentratedAmmPoolLiquidityPositions,
 ) -> anyhow::Result<()> {
-    for updates in positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+    let (concentrated_positions, alm_strategy_positions) = positions.finalize();
+
+    for updates in concentrated_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
         let params = updates.iter().fold(
             UpdateConcentratedAmmPoolLiquidityPositionsParams {
                 ids: vec![],
                 owners: vec![],
-                directs: vec![],
                 lower_ticks: vec![],
                 upper_ticks: vec![],
                 liquidities: vec![],
+                alm_strategy_ids: vec![],
             },
             |mut acc, position| {
                 acc.ids.push(&position.id);
                 acc.owners.push(position.owner.0);
-                acc.directs.push(position.direct);
                 acc.lower_ticks.push(position.lower_tick);
                 acc.upper_ticks.push(position.upper_tick);
                 acc.liquidities.push(position.liquidity);
+                acc.alm_strategy_ids
+                    .push(position.alm_strategy_id.as_ref().map(|id| &*id.0));
 
                 acc
             },
@@ -368,34 +377,34 @@ async fn update_concentrated_amm_pool_liquidity_positions(
                     campaign_id,
                     id,
                     owner,
-                    direct,
                     lower_tick,
                     upper_tick,
-                    liquidity
+                    liquidity,
+                    alm_strategy_id
                 )
                 SELECT 
                     $1,
                     $2,
                     id,
                     owner,
-                    direct,
                     lower_tick,
                     upper_tick,
-                    liquidity
+                    liquidity,
+                    alm_strategy_id
                 FROM UNNEST (
                     $3::BYTEA[],
                     $4::BYTEA[],
-                    $5::BOOLEAN[],
+                    $5::INTEGER[],
                     $6::INTEGER[],
-                    $7::INTEGER[],
-                    $8::NUMERIC[]
+                    $7::NUMERIC[],
+                    $8::BYTEA[],
                 ) AS t(
                     id,
                     owner,
-                    direct,
                     lower_tick,
                     upper_tick,
-                    liquidity
+                    liquidity,
+                    alm_strategy_id
                 )
                 ON CONFLICT (
                     chain_id,
@@ -405,17 +414,79 @@ async fn update_concentrated_amm_pool_liquidity_positions(
                 DO UPDATE
                 SET
                     liquidity = EXCLUDED.liquidity,
-                    owner = EXCLUDED.owner
-                ",
+                    owner = EXCLUDED.owner,
+                    alm_strategy_id = EXCLUDED.alm_strategy_id",
                 &[
                     &chain_id,
                     &campaign_id,
                     &params.ids,
                     &params.owners,
-                    &params.directs,
                     &params.lower_ticks,
                     &params.upper_ticks,
                     &params.liquidities,
+                    &params.alm_strategy_ids,
+                ],
+            )
+            .in_current_span()
+            .await?;
+    }
+
+    for updates in alm_strategy_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+        let params = updates.iter().fold(
+            UpdateAlmStrategyPositionsParams {
+                owners: vec![],
+                liquidities: vec![],
+                strategy_ids: vec![],
+            },
+            |mut acc, position| {
+                acc.owners.push(position.owner.0);
+                acc.liquidities.push(position.liquidity);
+                acc.strategy_ids.push(&*position.strategy_id.0);
+
+                acc
+            },
+        );
+
+        transaction
+            .execute(
+                "INSERT INTO alm_strategy_positions(
+                    chain_id,
+                    campaign_id,
+                    owner,
+                    liquidity,
+                    strategy_id
+                )
+                SELECT 
+                    $1,
+                    $2,
+                    owner,
+                    liquidity,
+                    strategy_id
+                FROM UNNEST (
+                    $3::BYTEA[],
+                    $4::NUMERIC[],
+                    $5::BYTEA[],
+                ) AS t(
+                    owner,
+                    liquidity,
+                    strategy_id
+                )
+                ON CONFLICT (
+                    chain_id,
+                    campaign_id,
+                    owner
+                )
+                DO UPDATE
+                SET
+                    liquidity = EXCLUDED.liquidity,
+                    owner = EXCLUDED.owner,
+                    strategy_id = EXCLUDED.strategy_id",
+                &[
+                    &chain_id,
+                    &campaign_id,
+                    &params.owners,
+                    &params.liquidities,
+                    &params.strategy_ids,
                 ],
             )
             .in_current_span()
@@ -429,9 +500,9 @@ async fn update_full_range_amm_pool_liquidity_positions(
     transaction: &Transaction<'_>,
     chain_id: i32,
     campaign_id: B256,
-    positions: Vec<FullRangeAmmPoolLiquidityPosition>,
+    positions: FullRangeAmmPoolLiquidityPositions,
 ) -> anyhow::Result<()> {
-    for updates in positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+    for updates in positions.finalize().chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
         let params = updates.iter().fold(
             UpdateFullRangeAmmPoolLiquidityPositionsParams {
                 owners: vec![],
@@ -471,9 +542,9 @@ async fn update_liquity_v2_debt_positions(
     transaction: &Transaction<'_>,
     chain_id: i32,
     campaign_id: B256,
-    positions: Vec<LiquityV2DebtPosition>,
+    positions: LiquityV2DebtPositions,
 ) -> anyhow::Result<()> {
-    for updates in positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+    for updates in positions.finalize().chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
         let params = updates.iter().fold(
             UpdateLiquityV2DebtPositionsParams {
                 ids: vec![],

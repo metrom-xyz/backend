@@ -1,10 +1,9 @@
 use std::time::Duration;
 
-use alloy::primitives::{address, Address, U256};
+use alloy::primitives::{address, Address};
 
 // misc (units etc)
 
-pub static ONE_MILLION: U256 = ruint::uint!(1_000_000_U256);
 pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
     address!("0000000000000000000000000000000000000000"),
     address!("000000000000000000000000000000000000dead"),

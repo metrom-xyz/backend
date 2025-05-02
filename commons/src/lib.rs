@@ -1,5 +1,6 @@
 pub mod clients;
 pub mod config;
+pub mod constants;
 pub mod contracts;
 pub mod cron_scheduler;
 pub mod db;
