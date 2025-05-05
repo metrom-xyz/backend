@@ -2,7 +2,9 @@ use std::collections::HashSet;
 
 use alloy::primitives::Address;
 use anyhow::Context;
-use metrom_commons::types::specification::{KpiGoal, KpiSpecification, PriceRange, Specification};
+use metrom_commons::types::specification::{
+    KpiGoal, KpiSpecification, PriceRange, Specification, Weighting,
+};
 
 use crate::constants::{MAX_BLACKLIST_LENGTH, MAX_RANGE_TICKS_AMOUNT, MAX_WHITELIST_LENGTH};
 
@@ -23,10 +25,14 @@ impl SpecificationExt for Specification {
         validate_range(&self.price_range)
             .context("The given specification has an invalid price range")?;
 
+        validate_weighting(&self.weighting)
+            .context("The given specification has an invalid weighting")?;
+
         if self.whitelist.is_none()
             && self.blacklist.is_none()
             && self.kpi.is_none()
             && self.price_range.is_none()
+            && self.weighting.is_none()
         {
             anyhow::bail!("The given specification has no fields");
         }
@@ -97,6 +103,23 @@ fn validate_range(price_range: &Option<PriceRange>) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn validate_weighting(weighting: &Option<Weighting>) -> anyhow::Result<()> {
+    if let Some(weighting) = weighting {
+        let sum = weighting.token0 + weighting.token1 + weighting.liquidity;
+        if sum != 1.0 {
+            anyhow::bail!(
+                "The given weighting doesn't add up to 1, but {} (token 0: {} - token 1: {}, liquidity: {})",
+                sum,
+                weighting.token0,
+                weighting.token1,
+                weighting.liquidity,
+            );
+        }
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -109,6 +132,7 @@ mod test {
             blacklist: None,
             kpi: None,
             price_range: None,
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -120,6 +144,7 @@ mod test {
             blacklist: None,
             kpi: None,
             price_range: None,
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -136,6 +161,7 @@ mod test {
                 }
             }),
             price_range: None,
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -152,6 +178,7 @@ mod test {
                 }
             }),
             price_range: None,
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -163,6 +190,7 @@ mod test {
             blacklist: Some(vec![Address::random(); blacklist_len]),
             kpi: None,
             price_range: None,
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -177,6 +205,7 @@ mod test {
                 blacklist: None,
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
             .validate()
             .unwrap(),
@@ -185,6 +214,7 @@ mod test {
                 blacklist: None,
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
         );
 
@@ -198,6 +228,7 @@ mod test {
                 blacklist: Some(vec![address, address]),
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
             .validate()
             .unwrap(),
@@ -206,6 +237,7 @@ mod test {
                 blacklist: Some(expected_blacklist),
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
         );
 
@@ -215,6 +247,7 @@ mod test {
             blacklist: None,
             kpi: None,
             price_range: Some(PriceRange { from: 10, to: 5 }),
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -225,6 +258,7 @@ mod test {
             blacklist: None,
             kpi: None,
             price_range: Some(PriceRange { from: 10, to: 10 }),
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -238,6 +272,66 @@ mod test {
                 from: 0,
                 to: MAX_RANGE_TICKS_AMOUNT + 1
             }),
+            weighting: None,
+        }
+        .validate()
+        .is_err());
+
+        // inconsistent weighting (sum < 0)
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: None,
+            weighting: Some(Weighting {
+                token0: -10.0,
+                token1: -20.0,
+                liquidity: 0.0
+            }),
+        }
+        .validate()
+        .is_err());
+
+        // inconsistent weighting (sum < 1)
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: None,
+            weighting: Some(Weighting {
+                token0: 0.2,
+                token1: 0.1,
+                liquidity: 0.0
+            }),
+        }
+        .validate()
+        .is_err());
+
+        // inconsistent weighting (sum > 1)
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: None,
+            weighting: Some(Weighting {
+                token0: 0.2,
+                token1: 0.6,
+                liquidity: 0.3
+            }),
+        }
+        .validate()
+        .is_err());
+
+        // too wide range
+        assert!(Specification {
+            whitelist: None,
+            blacklist: None,
+            kpi: None,
+            price_range: Some(PriceRange {
+                from: 0,
+                to: MAX_RANGE_TICKS_AMOUNT + 1
+            }),
+            weighting: None,
         }
         .validate()
         .is_err());
@@ -252,6 +346,7 @@ mod test {
                 blacklist: None,
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
             .validate()
             .unwrap(),
@@ -260,6 +355,7 @@ mod test {
                 blacklist: None,
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
         );
 
@@ -273,6 +369,7 @@ mod test {
                 blacklist: Some(vec![address]),
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
             .validate()
             .unwrap(),
@@ -281,6 +378,7 @@ mod test {
                 blacklist: Some(expected_blacklist),
                 kpi: None,
                 price_range: None,
+                weighting: None,
             }
         );
 
@@ -297,6 +395,7 @@ mod test {
                     }
                 }),
                 price_range: None,
+                weighting: None,
             }
             .validate()
             .unwrap(),
@@ -311,6 +410,7 @@ mod test {
                     }
                 }),
                 price_range: None,
+                weighting: None,
             }
         );
 
@@ -321,6 +421,7 @@ mod test {
                 blacklist: None,
                 kpi: None,
                 price_range: Some(PriceRange { from: 5, to: 10 }),
+                weighting: None,
             }
             .validate()
             .unwrap(),
@@ -329,6 +430,35 @@ mod test {
                 blacklist: None,
                 kpi: None,
                 price_range: Some(PriceRange { from: 5, to: 10 }),
+                weighting: None,
+            }
+        );
+
+        // valid weighting
+        assert_eq!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: None,
+                weighting: Some(Weighting {
+                    token0: 0.2,
+                    token1: 0.1,
+                    liquidity: 0.7
+                }),
+            }
+            .validate()
+            .unwrap(),
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: None,
+                weighting: Some(Weighting {
+                    token0: 0.2,
+                    token1: 0.1,
+                    liquidity: 0.7
+                }),
             }
         );
     }

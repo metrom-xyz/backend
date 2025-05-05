@@ -81,6 +81,6 @@ impl AmmSubgraphClient for CrocPricingSubgraphClient {
     }
 }
 
-mod processing;
 mod pricing;
+mod processing;
 mod ticks;
