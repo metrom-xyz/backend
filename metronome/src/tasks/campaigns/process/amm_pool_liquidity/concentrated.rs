@@ -75,6 +75,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         positions
     };
 
+    let campaign_id = campaign.id;
     process_initialized_concentrated_amm_pool_liquidity_campaign(
         chain_id,
         db,
@@ -84,7 +85,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         positions,
     )
     .await
-    .with_context(|| format!("Could not process initialized campaign"))
+    .with_context(|| format!("Could not process initialized campaign with id {campaign_id}"))
 }
 
 #[allow(clippy::too_many_arguments)]
