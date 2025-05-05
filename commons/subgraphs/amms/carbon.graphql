@@ -64,10 +64,15 @@ scalar Int8
 
 type Order {
   id: Bytes!
+  y: BigInt!
+  z: BigInt!
+  A: BigInt!
+  B: BigInt!
   lowerTick: Int!
   upperTick: Int!
   liquidity: BigInt!
   tokenTvl: BigInt!
+  active: Boolean!
   pool: Pool!
 }
 
@@ -90,6 +95,38 @@ input Order_filter {
   id_not_in: [Bytes!]
   id_contains: Bytes
   id_not_contains: Bytes
+  y: BigInt
+  y_not: BigInt
+  y_gt: BigInt
+  y_lt: BigInt
+  y_gte: BigInt
+  y_lte: BigInt
+  y_in: [BigInt!]
+  y_not_in: [BigInt!]
+  z: BigInt
+  z_not: BigInt
+  z_gt: BigInt
+  z_lt: BigInt
+  z_gte: BigInt
+  z_lte: BigInt
+  z_in: [BigInt!]
+  z_not_in: [BigInt!]
+  A: BigInt
+  A_not: BigInt
+  A_gt: BigInt
+  A_lt: BigInt
+  A_gte: BigInt
+  A_lte: BigInt
+  A_in: [BigInt!]
+  A_not_in: [BigInt!]
+  B: BigInt
+  B_not: BigInt
+  B_gt: BigInt
+  B_lt: BigInt
+  B_gte: BigInt
+  B_lte: BigInt
+  B_in: [BigInt!]
+  B_not_in: [BigInt!]
   lowerTick: Int
   lowerTick_not: Int
   lowerTick_gt: Int
@@ -122,6 +159,10 @@ input Order_filter {
   tokenTvl_lte: BigInt
   tokenTvl_in: [BigInt!]
   tokenTvl_not_in: [BigInt!]
+  active: Boolean
+  active_not: Boolean
+  active_in: [Boolean!]
+  active_not_in: [Boolean!]
   pool: String
   pool_not: String
   pool_gt: String
@@ -153,10 +194,15 @@ input Order_filter {
 
 enum Order_orderBy {
   id
+  y
+  z
+  A
+  B
   lowerTick
   upperTick
   liquidity
   tokenTvl
+  active
   pool
   pool__id
   pool__onChainId
@@ -603,8 +649,9 @@ type Query {
 type Strategy {
   id: Bytes!
   owner: Bytes!
-  order0: Order
-  order1: Order
+  order0: Order!
+  order1: Order!
+  active: Boolean!
   pool: Pool!
 }
 
@@ -613,8 +660,8 @@ type StrategyChange {
   timestamp: BigInt!
   strategyId: Bytes!
   owner: Bytes!
-  order0: Order
-  order1: Order
+  order0: Order!
+  order1: Order!
   pool: Pool!
 }
 
@@ -735,16 +782,26 @@ enum StrategyChange_orderBy {
   owner
   order0
   order0__id
+  order0__y
+  order0__z
+  order0__A
+  order0__B
   order0__lowerTick
   order0__upperTick
   order0__liquidity
   order0__tokenTvl
+  order0__active
   order1
   order1__id
+  order1__y
+  order1__z
+  order1__A
+  order1__B
   order1__lowerTick
   order1__upperTick
   order1__liquidity
   order1__tokenTvl
+  order1__active
   pool
   pool__id
   pool__onChainId
@@ -1000,6 +1057,10 @@ input Strategy_filter {
   order1_not_ends_with: String
   order1_not_ends_with_nocase: String
   order1_: Order_filter
+  active: Boolean
+  active_not: Boolean
+  active_in: [Boolean!]
+  active_not_in: [Boolean!]
   pool: String
   pool_not: String
   pool_gt: String
@@ -1034,16 +1095,27 @@ enum Strategy_orderBy {
   owner
   order0
   order0__id
+  order0__y
+  order0__z
+  order0__A
+  order0__B
   order0__lowerTick
   order0__upperTick
   order0__liquidity
   order0__tokenTvl
+  order0__active
   order1
   order1__id
+  order1__y
+  order1__z
+  order1__A
+  order1__B
   order1__lowerTick
   order1__upperTick
   order1__liquidity
   order1__tokenTvl
+  order1__active
+  active
   pool
   pool__id
   pool__onChainId

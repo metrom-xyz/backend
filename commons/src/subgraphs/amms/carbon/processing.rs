@@ -33,8 +33,8 @@ struct SubgraphOrder {
 struct SubgraphStrategy {
     id: SerdeBytes,
     owner: SerdeAddress,
-    order0: Option<SubgraphOrder>,
-    order1: Option<SubgraphOrder>,
+    order0: SubgraphOrder,
+    order1: SubgraphOrder,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -69,8 +69,8 @@ struct StrategyChange {
     timestamp: SerdeU256,
     strategy_id: SerdeBytes,
     owner: SerdeAddress,
-    order0: Option<SubgraphOrder>,
-    order1: Option<SubgraphOrder>,
+    order0: SubgraphOrder,
+    order1: SubgraphOrder,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -189,27 +189,23 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
             };
 
             for strategy in strategies.into_iter() {
-                if let Some(order) = strategy.order0 {
-                    positions.push(ConcentratedAmmPoolLiquidityPosition {
-                        id: encode_carbon_order_id(strategy.id.0.clone(), 0),
-                        direct: true,
-                        owner: strategy.owner.0,
-                        lower_tick: order.lower_tick,
-                        upper_tick: order.upper_tick,
-                        liquidity: order.liquidity.0,
-                    });
-                }
+                positions.push(ConcentratedAmmPoolLiquidityPosition {
+                    id: encode_carbon_order_id(strategy.id.0.clone(), 0),
+                    direct: true,
+                    owner: strategy.owner.0,
+                    lower_tick: strategy.order0.lower_tick,
+                    upper_tick: strategy.order0.upper_tick,
+                    liquidity: strategy.order0.liquidity.0,
+                });
 
-                if let Some(order) = strategy.order1 {
-                    positions.push(ConcentratedAmmPoolLiquidityPosition {
-                        id: encode_carbon_order_id(strategy.id.0, 1),
-                        direct: true,
-                        owner: strategy.owner.0,
-                        lower_tick: order.lower_tick,
-                        upper_tick: order.upper_tick,
-                        liquidity: order.liquidity.0,
-                    });
-                }
+                positions.push(ConcentratedAmmPoolLiquidityPosition {
+                    id: encode_carbon_order_id(strategy.id.0, 1),
+                    direct: true,
+                    owner: strategy.owner.0,
+                    lower_tick: strategy.order1.lower_tick,
+                    upper_tick: strategy.order1.upper_tick,
+                    liquidity: strategy.order1.liquidity.0,
+                });
             }
 
             if last_id.is_empty() {
@@ -283,20 +279,16 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
                         event: CarbonAmmPoolUpdateEvent::StrategyChange {
                             id: strategy_change.strategy_id.0,
                             owner: strategy_change.owner.0,
-                            order0: strategy_change.order0.map(|order| {
-                                CarbonAmmPoolLiquidityPositionOrder {
-                                    lower_tick: order.lower_tick,
-                                    upper_tick: order.upper_tick,
-                                    liquidity: order.liquidity.0,
-                                }
-                            }),
-                            order1: strategy_change.order1.map(|order| {
-                                CarbonAmmPoolLiquidityPositionOrder {
-                                    lower_tick: order.lower_tick,
-                                    upper_tick: order.upper_tick,
-                                    liquidity: order.liquidity.0,
-                                }
-                            }),
+                            order0: CarbonAmmPoolLiquidityPositionOrder {
+                                lower_tick: strategy_change.order0.lower_tick,
+                                upper_tick: strategy_change.order0.upper_tick,
+                                liquidity: strategy_change.order0.liquidity.0,
+                            },
+                            order1: CarbonAmmPoolLiquidityPositionOrder {
+                                lower_tick: strategy_change.order1.lower_tick,
+                                upper_tick: strategy_change.order1.upper_tick,
+                                liquidity: strategy_change.order1.liquidity.0,
+                            },
                         },
                     },
                 });
