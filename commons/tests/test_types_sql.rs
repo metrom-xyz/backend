@@ -225,9 +225,9 @@ async fn test_specification(client: &tokio_postgres::Client) {
         }),
         price_range: Some(PriceRange { from: 0, to: 10 }),
         weighting: Some(Weighting {
-            token0: 0.2,
-            token1: 0.2,
-            liquidity: 0.6,
+            token0: 2000,
+            token1: 3000,
+            liquidity: 6000,
         }),
     };
     let from_db: Specification = client
