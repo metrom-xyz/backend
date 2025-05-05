@@ -233,7 +233,7 @@ pub async fn start() {
             chain_config.base_tokens.keys().copied().collect(),
             prices_cache_ttl,
             prices_cache_ttl,
-            config.pricing.minimum_base_token_usd_liquidity,
+            chain_config.pricing.minimum_base_token_usd_liquidity,
         );
 
         let prices_resolver = PricesResolver::new(

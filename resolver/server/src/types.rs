@@ -57,6 +57,7 @@ pub struct AmmConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
+    pub pricing: PricingConfig,
     pub rpc_url: String,
     pub multicall3_address: Address,
     pub blocks_resolver: BlocksResolverConfig,
@@ -69,7 +70,6 @@ pub struct ChainConfig {
 pub struct Config {
     pub db: DbConfig,
     pub api: ApiConfig,
-    pub pricing: PricingConfig,
     pub caching: CachingConfig,
     pub chains: HashMap<i32, ChainConfig>,
 }
