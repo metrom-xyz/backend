@@ -659,7 +659,7 @@ checksum = "dcfed56ad506cb2c684a14971b8861fdc3baaaae314b9e5f9bb532cbe3ba7a4f"
 
 [[package]]
 name = "api"
-version = "1.31.4"
+version = "1.32.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -3595,7 +3595,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-client"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "alloy",
  "chrono",
@@ -3614,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-commons"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "alloy",
  "metrom-commons",
@@ -3625,7 +3625,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.24.8"
+version = "1.25.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4723,7 +4723,7 @@ dependencies = [
 
 [[package]]
 name = "resolver-server"
-version = "1.13.2"
+version = "1.14.0"
 dependencies = [
  "alloy",
  "anyhow",
