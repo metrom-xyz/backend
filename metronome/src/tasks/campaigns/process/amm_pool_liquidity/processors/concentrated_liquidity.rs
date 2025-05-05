@@ -202,51 +202,47 @@ impl
                 order0,
                 order1,
             } => {
-                if let Some(order) = order0 {
-                    let order_id = encode_carbon_order_id(id.clone(), 0);
-                    match self.0.position(order_id.clone()) {
-                        Entry::Occupied(mut entry) => {
-                            let position = entry.get_mut();
-                            position.owner = owner;
-                            position.lower_tick = order.lower_tick;
-                            position.upper_tick = order.upper_tick;
-                            position.liquidity = order.liquidity;
-                        }
-                        Entry::Vacant(entry) => {
-                            entry.insert(ConcentratedAmmPoolLiquidityPosition {
-                                id: order_id,
-                                owner,
-                                direct: true,
-                                lower_tick: order.lower_tick,
-                                upper_tick: order.upper_tick,
-                                liquidity: order.liquidity,
-                            });
-                        }
-                    };
-                }
+                let order_id = encode_carbon_order_id(id.clone(), 0);
+                match self.0.position(order_id.clone()) {
+                    Entry::Occupied(mut entry) => {
+                        let position = entry.get_mut();
+                        position.owner = owner;
+                        position.lower_tick = order0.lower_tick;
+                        position.upper_tick = order0.upper_tick;
+                        position.liquidity = order0.liquidity;
+                    }
+                    Entry::Vacant(entry) => {
+                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                            id: order_id,
+                            owner,
+                            direct: true,
+                            lower_tick: order0.lower_tick,
+                            upper_tick: order0.upper_tick,
+                            liquidity: order0.liquidity,
+                        });
+                    }
+                };
 
-                if let Some(order) = order1 {
-                    let order_id = encode_carbon_order_id(id.clone(), 0);
-                    match self.0.position(order_id.clone()) {
-                        Entry::Occupied(mut entry) => {
-                            let position = entry.get_mut();
-                            position.owner = owner;
-                            position.lower_tick = order.lower_tick;
-                            position.upper_tick = order.upper_tick;
-                            position.liquidity = order.liquidity;
-                        }
-                        Entry::Vacant(entry) => {
-                            entry.insert(ConcentratedAmmPoolLiquidityPosition {
-                                id: order_id,
-                                owner,
-                                direct: true,
-                                lower_tick: order.lower_tick,
-                                upper_tick: order.upper_tick,
-                                liquidity: order.liquidity,
-                            });
-                        }
-                    };
-                }
+                let order_id = encode_carbon_order_id(id.clone(), 1);
+                match self.0.position(order_id.clone()) {
+                    Entry::Occupied(mut entry) => {
+                        let position = entry.get_mut();
+                        position.owner = owner;
+                        position.lower_tick = order1.lower_tick;
+                        position.upper_tick = order1.upper_tick;
+                        position.liquidity = order1.liquidity;
+                    }
+                    Entry::Vacant(entry) => {
+                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                            id: order_id,
+                            owner,
+                            direct: true,
+                            lower_tick: order1.lower_tick,
+                            upper_tick: order1.upper_tick,
+                            liquidity: order1.liquidity,
+                        });
+                    }
+                };
             }
             CarbonAmmPoolUpdateEvent::StrategyTransfer { id, to } => {
                 // here we don't throw if we don't find the orders as they might have been blacklisted
