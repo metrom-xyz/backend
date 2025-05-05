@@ -1,18 +1,20 @@
-use std::{collections::hash_map::Entry, sync::Arc};
+use std::sync::Arc;
 
 use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{
-    liquity_v2::LiquityV2Target,
-    positions::LiquityV2DebtPosition,
-    updates::{LiquityV2StabilityPoolUpdateEvent, Update},
+use metrom_commons::{
+    constants::U256_1_000_000,
+    types::{
+        liquity_v2::LiquityV2Target,
+        positions::{LiquityV2DebtPosition, LiquityV2DebtPositions},
+        updates::{LiquityV2StabilityPoolUpdateEvent, Update},
+    },
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
-    constants::ONE_MILLION,
     db::UpdatedPositions,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tasks::campaigns::process::{
@@ -30,13 +32,13 @@ use super::super::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-struct Processor(pub Distributor<LiquityV2Target, LiquityV2DebtPosition>);
+struct Processor(pub Distributor<LiquityV2Target, LiquityV2DebtPositions>);
 
 impl Processor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
-        positions: Vec<LiquityV2DebtPosition>,
+        positions: LiquityV2DebtPositions,
     ) -> Self {
         Self(
             Distributor::new(
@@ -44,7 +46,7 @@ impl Processor {
                 distribution_period,
                 positions,
                 ProcessedKpi {
-                    distributable_percentage: ONE_MILLION,
+                    distributable_percentage: U256_1_000_000,
                     measurement: None,
                 },
             )
@@ -54,7 +56,7 @@ impl Processor {
     }
 }
 
-impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2StabilityPoolUpdateEvent>
+impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPositions, LiquityV2StabilityPoolUpdateEvent>
     for Processor
 {
     fn process_update(
@@ -69,9 +71,10 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2Stability
             delta,
         } = update.event;
 
-        match self.0.position(position_id.clone()) {
-            Entry::Occupied(mut entry) => {
-                let position = entry.get_mut();
+        let positions = self.0.positions();
+
+        match positions.by_id(&position_id) {
+            Some(position) => {
                 let absolute_delta: U256 = delta.abs().try_into()?;
                 if delta.is_negative() {
                     position.debt =
@@ -85,12 +88,12 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2Stability
                     position.debt += absolute_delta;
                 }
             }
-            Entry::Vacant(entry) => {
+            None => {
                 let resolved_delta: U256 = delta
                     .try_into()
                     .context("Negative delta for new position")?;
 
-                entry.insert(LiquityV2DebtPosition {
+                positions.insert(LiquityV2DebtPosition {
                     id: position_id,
                     owner,
                     debt: resolved_delta,
@@ -103,7 +106,7 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2Stability
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, LiquityV2DebtPosition>> {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, LiquityV2DebtPositions>> {
         self.0.finalize()
     }
 }

@@ -1,10 +1,12 @@
-use std::collections::hash_map::Entry;
-
 use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
 use metrom_commons::{
+    constants::U256_1_000_000,
     types::{
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::{
+            AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
+            ConcentratedAmmPoolLiquidityPositions,
+        },
         updates::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent, Update},
     },
     utils::encode_carbon_order_id,
@@ -12,11 +14,11 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    constants::ONE_MILLION,
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
-            DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi,
+            DistributablePosition, DistributablePositions, Distributor,
+            FinalizedDistributionsBundle, ProcessedKpi,
         },
         updates_processor::UpdatesProcessor,
     },
@@ -53,7 +55,7 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
 
             if self.lower_tick >= price_range.from && self.upper_tick <= price_range.to {
                 // the position is fully in the incentivized range, return its full weight
-                ONE_MILLION
+                U256_1_000_000
             } else if self.upper_tick <= price_range.from
                 || self.lower_tick >= price_range.to
                 || lower_bound > upper_bound
@@ -75,27 +77,35 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
                         )
                     })?;
 
-                intersecting_range * ONE_MILLION / full_range
+                intersecting_range * U256_1_000_000 / full_range
             }
         } else if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
-            ONE_MILLION
+            U256_1_000_000
         } else {
             U256::ZERO
         };
 
-        Ok(self.liquidity * multiplier / ONE_MILLION)
+        Ok(self.liquidity * multiplier / U256_1_000_000)
+    }
+}
+
+impl DistributablePositions<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityPositions {
+    type Position = ConcentratedAmmPoolLiquidityPosition;
+
+    fn resolved(&mut self) -> Vec<&Self::Position> {
+        self.resolved_positions()
     }
 }
 
 pub struct ConcentratedLiquidityUpdatesProcessor(
-    Distributor<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPosition>,
+    Distributor<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPositions>,
 );
 
 impl ConcentratedLiquidityUpdatesProcessor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
-        positions: Vec<ConcentratedAmmPoolLiquidityPosition>,
+        positions: ConcentratedAmmPoolLiquidityPositions,
         processed_kpi: ProcessedKpi,
     ) -> Self {
         Self(
@@ -109,7 +119,7 @@ impl ConcentratedLiquidityUpdatesProcessor {
 impl
     UpdatesProcessor<
         ProcessableAmmPool,
-        ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolLiquidityPositions,
         ConcentratedAmmPoolUpdateEvent,
     > for ConcentratedLiquidityUpdatesProcessor
 {
@@ -119,17 +129,18 @@ impl
     ) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
+        let positions = self.0.positions();
+
         match update.event {
             ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                 position_id,
                 owner,
                 lower_tick,
                 upper_tick,
-                direct,
                 delta,
-            } => match self.0.position(position_id.clone()) {
-                Entry::Occupied(mut entry) => {
-                    let position = entry.get_mut();
+                alm_strategy_id,
+            } => match positions.concentrated_position_by_id(&position_id) {
+                Some(position) => {
                     let absolute_delta: U256 = delta.abs().try_into()?;
                     if delta.is_negative() {
                         position.liquidity = position
@@ -145,30 +156,88 @@ impl
                         position.liquidity += absolute_delta;
                     }
                 }
-                Entry::Vacant(entry) => {
+                None => {
                     let resolved_delta: U256 = delta
                         .try_into()
                         .context("Negative delta for new position")?;
 
-                    entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                    positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
                         id: position_id,
                         owner,
                         liquidity: resolved_delta,
-                        direct,
                         lower_tick,
                         upper_tick,
+                        alm_strategy_id,
                     });
                 }
             },
             ConcentratedAmmPoolUpdateEvent::LiquidityTransfer { position_id, to } => {
                 // here we don't throw if we don't find the position as it might have been blacklisted
                 // for example
-                if let Entry::Occupied(entry) = self.0.position(position_id) {
-                    entry.into_mut().owner = to;
+                if let Some(position) = positions.concentrated_position_by_id(&position_id) {
+                    position.owner = to;
                 }
             }
             ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) => {
                 self.0.campaign().target.tick = Some(new_tick);
+            }
+            ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange {
+                strategy_id,
+                owner,
+                delta,
+            } => {
+                if let Some(alm_strategy) = positions.alm_strategy_by_id(&strategy_id) {
+                    if let Some(position) = alm_strategy.position_by_owner(&owner) {
+                        let absolute_delta: U256 = delta.abs().try_into()?;
+                        if delta.is_negative() {
+                            position.liquidity = position
+                                .liquidity
+                                .checked_sub(absolute_delta)
+                                .with_context(|| {
+                                    format!(
+                                        "Tried to burn more than allowed on ALM position for owner {}",
+                                        owner
+                                    )
+                                })?;
+                        } else {
+                            position.liquidity += absolute_delta;
+                        }
+                    } else {
+                        let resolved_delta: U256 = delta.try_into().with_context(|| {
+                            format!("Negative delta for new ALM position for owner {}", owner)
+                        })?;
+
+                        alm_strategy.insert_position(AlmStrategyPosition {
+                            owner,
+                            liquidity: resolved_delta,
+                            strategy_id,
+                        });
+                    }
+                }
+            }
+            ConcentratedAmmPoolUpdateEvent::AlmLiquidityTransfer {
+                strategy_id,
+                owner,
+                to,
+                amount,
+            } => {
+                if let Some(alm_strategy) = positions.alm_strategy_by_id(&strategy_id) {
+                    if let Some(position) = alm_strategy.position_by_owner(&owner) {
+                        position.liquidity -= amount;
+                    } else {
+                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                    }
+
+                    if let Some(position) = alm_strategy.position_by_owner(&to) {
+                        position.liquidity += amount;
+                    } else {
+                        alm_strategy.insert_position(AlmStrategyPosition {
+                            owner: to,
+                            liquidity: amount,
+                            strategy_id,
+                        });
+                    }
+                }
             }
         };
 
@@ -178,7 +247,7 @@ impl
     fn finalize(
         self,
     ) -> anyhow::Result<
-        FinalizedDistributionsBundle<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPosition>,
+        FinalizedDistributionsBundle<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPositions>,
     > {
         self.0.finalize()
     }
@@ -188,12 +257,14 @@ impl
 impl
     UpdatesProcessor<
         ProcessableAmmPool,
-        ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolLiquidityPositions,
         CarbonAmmPoolUpdateEvent,
     > for ConcentratedLiquidityUpdatesProcessor
 {
     fn process_update(&mut self, update: Update<CarbonAmmPoolUpdateEvent>) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
+
+        let positions = self.0.positions();
 
         match update.event {
             CarbonAmmPoolUpdateEvent::StrategyChange {
@@ -203,43 +274,41 @@ impl
                 order1,
             } => {
                 let order_id = encode_carbon_order_id(id.clone(), 0);
-                match self.0.position(order_id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        let position = entry.get_mut();
+                match positions.concentrated_position_by_id(&order_id) {
+                    Some(position) => {
                         position.owner = owner;
                         position.lower_tick = order0.lower_tick;
                         position.upper_tick = order0.upper_tick;
                         position.liquidity = order0.liquidity;
                     }
-                    Entry::Vacant(entry) => {
-                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                    None => {
+                        positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
                             id: order_id,
                             owner,
-                            direct: true,
                             lower_tick: order0.lower_tick,
                             upper_tick: order0.upper_tick,
                             liquidity: order0.liquidity,
+                            alm_strategy_id: None,
                         });
                     }
                 };
 
                 let order_id = encode_carbon_order_id(id.clone(), 1);
-                match self.0.position(order_id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        let position = entry.get_mut();
+                match positions.concentrated_position_by_id(&order_id) {
+                    Some(position) => {
                         position.owner = owner;
                         position.lower_tick = order1.lower_tick;
                         position.upper_tick = order1.upper_tick;
                         position.liquidity = order1.liquidity;
                     }
-                    Entry::Vacant(entry) => {
-                        entry.insert(ConcentratedAmmPoolLiquidityPosition {
+                    None => {
+                        positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
                             id: order_id,
                             owner,
-                            direct: true,
                             lower_tick: order1.lower_tick,
                             upper_tick: order1.upper_tick,
                             liquidity: order1.liquidity,
+                            alm_strategy_id: None,
                         });
                     }
                 };
@@ -248,31 +317,31 @@ impl
                 // here we don't throw if we don't find the orders as they might have been blacklisted
                 // for example
 
-                if let Entry::Occupied(entry) =
-                    self.0.position(encode_carbon_order_id(id.clone(), 0))
+                if let Some(position) =
+                    positions.concentrated_position_by_id(&encode_carbon_order_id(id.clone(), 0))
                 {
-                    entry.into_mut().owner = to;
+                    position.owner = to;
                 }
 
-                if let Entry::Occupied(entry) =
-                    self.0.position(encode_carbon_order_id(id.clone(), 1))
+                if let Some(position) =
+                    positions.concentrated_position_by_id(&encode_carbon_order_id(id.clone(), 1))
                 {
-                    entry.into_mut().owner = to;
+                    position.owner = to;
                 }
             }
             CarbonAmmPoolUpdateEvent::StrategyDelete(id) => {
                 // here we just set liquidity to zero for both the deleted strategy's orders
 
-                if let Entry::Occupied(entry) =
-                    self.0.position(encode_carbon_order_id(id.clone(), 0))
+                if let Some(position) =
+                    positions.concentrated_position_by_id(&encode_carbon_order_id(id.clone(), 0))
                 {
-                    entry.into_mut().liquidity = U256::ZERO;
+                    position.liquidity = U256::ZERO;
                 }
 
-                if let Entry::Occupied(entry) =
-                    self.0.position(encode_carbon_order_id(id.clone(), 1))
+                if let Some(position) =
+                    positions.concentrated_position_by_id(&encode_carbon_order_id(id.clone(), 1))
                 {
-                    entry.into_mut().liquidity = U256::ZERO;
+                    position.liquidity = U256::ZERO;
                 }
             }
             CarbonAmmPoolUpdateEvent::TickChange(new_tick) => {
@@ -286,7 +355,7 @@ impl
     fn finalize(
         self,
     ) -> anyhow::Result<
-        FinalizedDistributionsBundle<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPosition>,
+        FinalizedDistributionsBundle<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPositions>,
     > {
         self.0.finalize()
     }
@@ -305,7 +374,7 @@ mod test {
 
     use crate::{
         tasks::campaigns::process::amm_pool_liquidity::process_kpi,
-        test_updates_processor_scenario,
+        test_concentrated_liquidity_updates_processor_scenario,
         types::campaigns::{ProcessableAmmPool, ProcessableDistributables, Reward},
     };
 
@@ -321,65 +390,66 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
-                    processor_type: ConcentratedLiquidityUpdatesProcessor,
-        position_type: ConcentratedAmmPoolLiquidityPosition,
-        update_type: ConcentratedAmmPoolUpdateEvent,
-                    campaign: {
-                        from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                        to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-                        specification: None,
-                        pool: {
-                            amm: Amm::UniswapV3,
-                            tick: Some("0".parse().unwrap())
-                        }
-                    },
-                    positions: [],
-                    points: None::<U256>,
-                    rewards: [
-                        {
-                            token_address: reward_token_address,
-                            amount: "10000000000000000000".parse().unwrap()
-                        }
-                    ],
-                    mocked_average_tvl: None,
-                    updates: [
-                        // simulate a position creation at second 5 with 5 liquidity units
-                        Update {
-                            timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                                position_id: Bytes::new(),
-                                owner,
-                                delta: "5000000000000000000".parse().unwrap(),
-                                lower_tick: -1,
-                                upper_tick: 1,
-                                direct: false
-                            }
-                        }
-                    ],
-                    assertions: {
-                        kpi_measurement_percentage: None::<f64>,
-                        rewards_distributions: {
-                            length: 2,
-                            matches: [
-                                {
-                                    account: Address::ZERO,
-                                    token_address: reward_token_address,
-                                    amount: "5000000000000000000".parse().unwrap()
-                                },
-                                {
-                                    account: owner,
-                                    token_address: reward_token_address,
-                                    amount: "5000000000000000000".parse().unwrap()
-                                }
-                            ]
-                        },
-                        points_distributions: {
-                            length: 0,
-                            matches: []
-                        }
+        test_concentrated_liquidity_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [],
+            alm_strategy_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: reward_token_address,
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        alm_strategy_id: None
                     }
-                });
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO,
+                            token_address: reward_token_address,
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: owner,
+                            token_address: reward_token_address,
+                            amount: "5000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
     }
 
     #[tokio::test]
@@ -388,52 +458,53 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
-                    processor_type: ConcentratedLiquidityUpdatesProcessor,
-        position_type: ConcentratedAmmPoolLiquidityPosition,
-        update_type: ConcentratedAmmPoolUpdateEvent,
-                    campaign: {
-                        from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                        to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-                        specification: None,
-                        pool: {
-                            amm: Amm::UniswapV3,
-                            tick: Some("0".parse().unwrap())
-                        }
+        test_concentrated_liquidity_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [],
+            alm_strategy_positions: [],
+            points: Some("10000000000000000000".parse::<U256>().unwrap()),
+            rewards: [],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        alm_strategy_id: None,
                     },
-                    positions: [],
-                    points: Some("10000000000000000000".parse::<U256>().unwrap()),
-                    rewards: [],
-                    mocked_average_tvl: None,
-                    updates: [
-                        // simulate a position creation at second 5 with 5 liquidity units
-                        Update {
-                            timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                                position_id: Bytes::new(),
-                                owner,
-                                delta: "5000000000000000000".parse().unwrap(),
-                                lower_tick: -1,
-                                upper_tick: 1,
-                                direct: false,
-                            },
-                        }
-                    ],
-                    assertions: {
-                        kpi_measurement_percentage: None::<f64>,
-                        rewards_distributions: {
-                            length: 0,
-                            matches: []
-                        },
-                        points_distributions: {
-                            length: 1,
-                            matches: [{
-                                account: owner,
-                                amount: "5000000000000000000".parse().unwrap()
-                            }]
-                        }
-                    }
-                });
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 0,
+                    matches: []
+                },
+                points_distributions: {
+                    length: 1,
+                    matches: [{
+                        account: owner,
+                        amount: "5000000000000000000".parse().unwrap()
+                    }]
+                }
+            }
+        });
     }
 
     #[tokio::test]
@@ -446,9 +517,9 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -460,6 +531,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [{
                 token_address: reward_token,
@@ -476,7 +548,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -488,7 +560,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -523,9 +595,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -537,6 +609,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: Some("10000000000000000000".parse::<U256>().unwrap()),
             rewards: [{
                 token_address: reward_token,
@@ -553,7 +626,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -565,7 +638,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -600,9 +673,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -614,6 +687,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -636,7 +710,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -648,7 +722,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -694,9 +768,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -720,6 +794,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -738,7 +813,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -750,7 +825,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -786,9 +861,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -812,6 +887,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -830,7 +906,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -842,7 +918,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -883,9 +959,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -909,6 +985,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -927,7 +1004,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -939,7 +1016,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -975,9 +1052,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1001,6 +1078,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1019,7 +1097,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1031,7 +1109,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1073,9 +1151,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1099,6 +1177,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1117,7 +1196,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1129,7 +1208,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1161,9 +1240,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1187,6 +1266,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1205,7 +1285,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1217,7 +1297,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1254,9 +1334,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1280,6 +1360,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1298,7 +1379,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1310,7 +1391,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1347,9 +1428,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1373,6 +1454,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1391,7 +1473,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1403,7 +1485,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1441,9 +1523,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1467,6 +1549,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1489,7 +1572,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1501,7 +1584,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1549,9 +1632,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1575,6 +1658,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1597,7 +1681,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1609,7 +1693,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1667,9 +1751,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1693,6 +1777,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1715,7 +1800,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1727,7 +1812,7 @@ mod test {
                         delta: "5000000000000000000".parse().unwrap(),
                         lower_tick: -1,
                         upper_tick: 1,
-                        direct: false,
+                        alm_strategy_id: None,
                     },
                 }
             ],
@@ -1775,9 +1860,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1801,6 +1886,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1818,25 +1904,25 @@ mod test {
                 Update {
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: Bytes::new(),
-                            owner: first_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                            lower_tick: -1,
-                            upper_tick: 1,
-                            direct: false,
-                        },
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        alm_strategy_id: None,
+                    },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: "0x02".parse().unwrap(),
-                            owner: second_owner,
-                            delta: "5000000000000000000".parse().unwrap(),
-                            lower_tick: -1,
-                            upper_tick: 1,
-                            direct: false,
-                        },
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        alm_strategy_id: None,
+                    },
                 }
             ],
             assertions: {
@@ -1893,9 +1979,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -1919,6 +2005,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -1942,7 +2029,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -1955,7 +2042,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 }
             ],
@@ -1993,9 +2080,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2019,6 +2106,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -2042,7 +2130,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -2055,7 +2143,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 }
             ],
@@ -2093,9 +2181,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2119,6 +2207,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -2142,7 +2231,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -2155,7 +2244,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 }
             ],
@@ -2203,9 +2292,9 @@ mod test {
         let first_owner = Address::random();
         let second_owner = Address::random();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2229,6 +2318,7 @@ mod test {
                 }
             },
             positions: [],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [
                 {
@@ -2252,7 +2342,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
@@ -2265,7 +2355,7 @@ mod test {
                             delta: "5000000000000000000".parse().unwrap(),
                             lower_tick: -1,
                             upper_tick: 1,
-                            direct: false,
+                            alm_strategy_id: None,
                         },
                 }
             ],
@@ -2314,9 +2404,9 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2345,7 +2435,7 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: -1,
                     upper_tick: 1,
-                    direct: false,
+                    alm_strategy_id: None,
                 },
                 // this one should have reduced weight due to the wide range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -2354,9 +2444,10 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: -10,
                     upper_tick: 10,
-                    direct: false,
+                    alm_strategy_id: None,
                 }
             ],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [{
                 token_address: reward_token,
@@ -2399,9 +2490,9 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2429,7 +2520,7 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: -25,
                     upper_tick: 25,
-                    direct: false,
+                    alm_strategy_id: None,
                 },
                 // this position is only 75% into the range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -2438,9 +2529,10 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: 25,
                     upper_tick: 125,
-                    direct: false,
+                    alm_strategy_id: None,
                 }
             ],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [{
                 token_address: reward_token,
@@ -2483,9 +2575,9 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2513,7 +2605,7 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: -25,
                     upper_tick: 25,
-                    direct: false,
+                    alm_strategy_id: None,
                 },
                 // this position is only 75% into the range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -2522,9 +2614,10 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: 25,
                     upper_tick: 125,
-                    direct: false,
+                    alm_strategy_id: None,
                 }
             ],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [{
                 token_address: reward_token,
@@ -2542,7 +2635,7 @@ mod test {
                             delta: "-5000000000000000000".parse().unwrap(),
                             lower_tick: 25,
                             upper_tick: 125,
-                            direct: false,
+                            alm_strategy_id: None,
                         }
                 }
             ],
@@ -2581,9 +2674,9 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2611,7 +2704,7 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: -25,
                     upper_tick: -10,
-                    direct: false,
+                    alm_strategy_id: None,
                 },
                 // this position is entirely above the range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -2620,9 +2713,10 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: 125,
                     upper_tick: 150,
-                    direct: false,
+                    alm_strategy_id: None,
                 }
             ],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [{
                 token_address: reward_token,
@@ -2660,9 +2754,9 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2690,7 +2784,7 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: 25,
                     upper_tick: 50,
-                    direct: false,
+                    alm_strategy_id: None,
                 },
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[1u8]),
@@ -2698,9 +2792,10 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: 0,
                     upper_tick: 100,
-                    direct: false,
+                    alm_strategy_id: None,
                 }
             ],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [{
                 token_address: reward_token,
@@ -2740,9 +2835,9 @@ mod test {
             .parse::<Address>()
             .unwrap();
 
-        test_updates_processor_scenario!({
+        test_concentrated_liquidity_updates_processor_scenario!({
             processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPosition,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
             update_type: ConcentratedAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -2768,9 +2863,10 @@ mod test {
                     liquidity: "5000000000000000000".parse().unwrap(),
                     lower_tick: 0,
                     upper_tick: 0,
-                    direct: false,
+                    alm_strategy_id: None,
                 }
             ],
+            alm_strategy_positions: [],
             points: None::<U256>,
             rewards: [{
                 token_address: reward_token,
@@ -2787,6 +2883,106 @@ mod test {
                             account: first_owner,
                             token_address: reward_token,
                             amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_generic_conditions_alm_strategy() {
+        let reward_token = Address::random();
+        let alm_strategy_id = Bytes::from_static(&[0u8, 1u8, 2u8, 3u8]);
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+        let third_owner = "0x0000000000000000000000000000000000000003"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPositions,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap())
+                }
+            },
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -100,
+                    upper_tick: 100,
+                    alm_strategy_id: None,
+                },
+                // The ALM strategy's underlying position
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -1000,
+                    upper_tick: 2000,
+                    alm_strategy_id: Some(alm_strategy_id.clone())
+                }
+            ],
+            alm_strategy_positions: [
+                AlmStrategyPosition {
+                    owner: second_owner,
+                    liquidity: "800000".parse().unwrap(),
+                    strategy_id: alm_strategy_id.clone()
+                },
+                AlmStrategyPosition {
+                    owner: third_owner,
+                    liquidity: "200000".parse().unwrap(),
+                    strategy_id: alm_strategy_id
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 3,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: reward_token,
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: reward_token,
+                            amount: "4000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: third_owner,
+                            token_address: reward_token,
+                            amount: "1000000000000000000".parse().unwrap()
                         }
                     ]
                 },

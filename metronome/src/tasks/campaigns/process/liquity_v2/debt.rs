@@ -1,20 +1,23 @@
-use std::{collections::hash_map::Entry, sync::Arc};
+use std::sync::Arc;
 
 use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{
-    liquity_v2::LiquityV2Target,
-    positions::LiquityV2DebtPosition,
-    updates::{LiquityV2MintedDebtUpdateEvent, Update},
+use metrom_commons::{
+    constants::U256_1_000_000,
+    types::{
+        liquity_v2::LiquityV2Target,
+        positions::{LiquityV2DebtPosition, LiquityV2DebtPositions},
+        updates::{LiquityV2MintedDebtUpdateEvent, Update},
+    },
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
-    constants::ONE_MILLION,
     db::UpdatedPositions,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
+    tasks::campaigns::process::distributor::DistributablePositions,
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
@@ -46,13 +49,21 @@ impl DistributablePosition<LiquityV2Target> for LiquityV2DebtPosition {
     }
 }
 
-struct Processor(pub Distributor<LiquityV2Target, LiquityV2DebtPosition>);
+impl DistributablePositions<LiquityV2Target> for LiquityV2DebtPositions {
+    type Position = LiquityV2DebtPosition;
+
+    fn resolved(&mut self) -> Vec<&Self::Position> {
+        self.as_ref_vec()
+    }
+}
+
+struct Processor(pub Distributor<LiquityV2Target, LiquityV2DebtPositions>);
 
 impl Processor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
-        positions: Vec<LiquityV2DebtPosition>,
+        positions: LiquityV2DebtPositions,
     ) -> Self {
         Self(
             Distributor::new(
@@ -60,7 +71,7 @@ impl Processor {
                 distribution_period,
                 positions,
                 ProcessedKpi {
-                    distributable_percentage: ONE_MILLION,
+                    distributable_percentage: U256_1_000_000,
                     measurement: None,
                 },
             )
@@ -70,7 +81,7 @@ impl Processor {
     }
 }
 
-impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDebtUpdateEvent>
+impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPositions, LiquityV2MintedDebtUpdateEvent>
     for Processor
 {
     fn process_update(
@@ -79,15 +90,16 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDeb
     ) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
+        let positions = self.0.positions();
+
         match update.event {
             LiquityV2MintedDebtUpdateEvent::DebtChange {
                 position_id,
                 owner,
                 delta,
             } => {
-                match self.0.position(position_id.clone()) {
-                    Entry::Occupied(mut entry) => {
-                        let position = entry.get_mut();
+                match positions.by_id(&position_id) {
+                    Some(position) => {
                         let absolute_delta: U256 = delta.abs().try_into()?;
                         if delta.is_negative() {
                             position.debt = position
@@ -98,12 +110,12 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDeb
                             position.debt += absolute_delta;
                         }
                     }
-                    Entry::Vacant(entry) => {
+                    None => {
                         let resolved_delta: U256 = delta
                             .try_into()
                             .context("Negative delta for new position")?;
 
-                        entry.insert(LiquityV2DebtPosition {
+                        positions.insert(LiquityV2DebtPosition {
                             id: position_id,
                             owner,
                             debt: resolved_delta,
@@ -112,8 +124,8 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDeb
                 };
             }
             LiquityV2MintedDebtUpdateEvent::TroveTransfer { position_id, to } => {
-                if let Entry::Occupied(entry) = self.0.position(position_id) {
-                    entry.into_mut().owner = to;
+                if let Some(position) = positions.by_id(&position_id) {
+                    position.owner = to;
                 }
             }
         }
@@ -123,7 +135,7 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPosition, LiquityV2MintedDeb
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, LiquityV2DebtPosition>> {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, LiquityV2DebtPositions>> {
         let finalized_bundle = self.0.finalize()?;
 
         Ok(FinalizedDistributionsBundle {

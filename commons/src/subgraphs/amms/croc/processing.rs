@@ -10,7 +10,7 @@ use crate::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::ConcentratedAmmPoolLiquidityPosition,
+        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time, MAX_TICK, MIN_TICK},
@@ -128,7 +128,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -163,9 +163,9 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity,
-                    direct: true,
                     lower_tick: initial_position.lower_tick.unwrap_or(MIN_TICK),
                     upper_tick: initial_position.upper_tick.unwrap_or(MAX_TICK),
+                    alm_strategy_id: None,
                 });
             }
 
@@ -174,7 +174,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     async fn fetch_pool_updates_in_range(
@@ -231,8 +231,8 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                             owner: liquidity_change.position.owner.0,
                             lower_tick: liquidity_change.position.lower_tick.unwrap_or(MIN_TICK),
                             upper_tick: liquidity_change.position.upper_tick.unwrap_or(MAX_TICK),
-                            direct: true,
                             delta: liquidity_change.concentrated_delta.0,
+                            alm_strategy_id: None,
                         },
                     },
                 });

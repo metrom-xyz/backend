@@ -14,14 +14,25 @@ pub enum ConcentratedAmmPoolUpdateEvent {
         owner: Address,
         lower_tick: i32,
         upper_tick: i32,
-        direct: bool,
         delta: I256,
+        alm_strategy_id: Option<Bytes>,
     },
     LiquidityTransfer {
         position_id: Bytes,
         to: Address,
     },
     TickChange(i32),
+    AlmLiquidityChange {
+        strategy_id: Bytes,
+        owner: Address,
+        delta: I256,
+    },
+    AlmLiquidityTransfer {
+        strategy_id: Bytes,
+        owner: Address,
+        to: Address,
+        amount: U256,
+    },
 }
 
 #[derive(Debug)]

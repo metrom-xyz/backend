@@ -17,7 +17,7 @@ use crate::{
         liquity_v2_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
     },
     types::{
-        positions::LiquityV2DebtPosition,
+        positions::{LiquityV2DebtPosition, LiquityV2DebtPositions},
         updates::{LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -300,7 +300,7 @@ impl LiquityV2SubgraphClient {
         &self,
         block_number: i64,
         collateral: Address,
-    ) -> anyhow::Result<Vec<LiquityV2DebtPosition>> {
+    ) -> anyhow::Result<LiquityV2DebtPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -339,7 +339,7 @@ impl LiquityV2SubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     pub async fn fetch_minted_debt_updates_in_range(
@@ -435,7 +435,7 @@ impl LiquityV2SubgraphClient {
         &self,
         block_number: i64,
         collateral: Address,
-    ) -> anyhow::Result<Vec<LiquityV2DebtPosition>> {
+    ) -> anyhow::Result<LiquityV2DebtPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -474,7 +474,7 @@ impl LiquityV2SubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     pub async fn fetch_stability_pool_updates_in_range(

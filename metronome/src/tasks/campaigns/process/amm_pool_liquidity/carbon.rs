@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::CarbonLiquidityProcessingAmmSubgraphClient,
-    types::{positions::ConcentratedAmmPoolLiquidityPosition, updates::CarbonAmmPoolUpdateEvent},
+    types::{positions::ConcentratedAmmPoolLiquidityPositions, updates::CarbonAmmPoolUpdateEvent},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -104,7 +104,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
 
     let finalized_updates_bundle = <ConcentratedLiquidityUpdatesProcessor as UpdatesProcessor<
         ProcessableAmmPool,
-        ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolLiquidityPositions,
         CarbonAmmPoolUpdateEvent,
     >>::finalize(updates_processor)?;
 

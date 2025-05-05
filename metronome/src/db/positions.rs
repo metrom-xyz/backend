@@ -1,6 +1,8 @@
-use alloy::primitives::{Address, B256};
+use alloy::primitives::{Address, Bytes, B256};
 use metrom_commons::types::positions::{
-    ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition, LiquityV2DebtPosition,
+    AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
+    ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPosition,
+    FullRangeAmmPoolLiquidityPositions, LiquityV2DebtPosition, LiquityV2DebtPositions,
 };
 use tokio_postgres::types::Type;
 use tracing::Instrument;
@@ -12,7 +14,7 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: B256,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let rows = self
             .0
             .get()
@@ -22,10 +24,10 @@ impl Db {
                 "SELECT
                     id,
                     owner,
-                    direct,
                     liquidity,
                     lower_tick,
-                    upper_tick
+                    upper_tick,
+                    alm_strategy_id
                 FROM concentrated_amm_pool_liquidity_positions
                 WHERE chain_id = $1 AND campaign_id = $2",
                 &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
@@ -33,17 +35,56 @@ impl Db {
             .in_current_span()
             .await?;
 
-        let mut positions = vec![];
+        let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
+
         for row in rows.into_iter() {
             let id: Vec<u8> = row.try_get("id")?;
-            positions.push(ConcentratedAmmPoolLiquidityPosition {
+            let alm_strategy_id = row
+                .try_get::<_, Option<Vec<u8>>>("alm_strategy_id")?
+                .map(Bytes::from);
+
+            positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
                 id: id.into(),
                 owner: Address(row.try_get("owner")?),
                 liquidity: row.try_get("liquidity")?,
-                direct: row.try_get("direct")?,
                 lower_tick: row.try_get("lower_tick")?,
                 upper_tick: row.try_get("upper_tick")?,
-            })
+                alm_strategy_id,
+            });
+        }
+
+        let alm_strategy_ids: Vec<Vec<u8>> = positions
+            .alm_strategy_ids()
+            .into_iter()
+            .map(|id| id.0.to_vec())
+            .collect();
+
+        let rows = self
+            .0
+            .get()
+            .in_current_span()
+            .await?
+            .query_typed(
+                "SELECT owner, liquidity, strategy_id
+                FROM alm_strategy_positions
+                WHERE chain_id = $1 AND campaign_id = $2 AND strategy_id IN $3",
+                &[
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                    (&alm_strategy_ids, Type::BYTEA_ARRAY),
+                ],
+            )
+            .in_current_span()
+            .await?;
+
+        for row in rows.into_iter() {
+            let alm_strategy_id: Vec<u8> = row.try_get("strategy_id")?;
+
+            positions.insert_alm_strategy_position(AlmStrategyPosition {
+                owner: Address(row.try_get("owner")?),
+                liquidity: row.try_get("liquidity")?,
+                strategy_id: Bytes::from(alm_strategy_id),
+            })?;
         }
 
         Ok(positions)
@@ -53,7 +94,7 @@ impl Db {
         &self,
         chain_id: i32,
         campaign_id: B256,
-    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
         let rows = self
             .0
             .get()
@@ -76,14 +117,14 @@ impl Db {
             })
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     pub async fn get_campaign_liquity_v2_debt_positions(
         &self,
         chain_id: i32,
         campaign_id: B256,
-    ) -> anyhow::Result<Vec<LiquityV2DebtPosition>> {
+    ) -> anyhow::Result<LiquityV2DebtPositions> {
         let rows = self
             .0
             .get()
@@ -112,6 +153,6 @@ impl Db {
             })
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 }

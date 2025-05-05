@@ -15,7 +15,8 @@ use crate::{
     types::{
         amm_pool_id::AmmPoolId,
         positions::{
-            ConcentratedAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPosition,
+            ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
+            FullRangeAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPositions,
             MixedAmmPoolLiquidityPositions,
         },
         updates::{
@@ -43,9 +44,9 @@ impl From<InitialConcentratedPosition> for ConcentratedAmmPoolLiquidityPosition 
             id: value.id.0,
             owner: value.owner.0,
             liquidity: value.liquidity.0,
-            direct: false,
             lower_tick: value.lower_tick,
             upper_tick: value.upper_tick,
+            alm_strategy_id: None,
         }
     }
 }
@@ -75,8 +76,8 @@ impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEv
                 owner: value.position.owner.0,
                 lower_tick: value.position.lower_tick,
                 upper_tick: value.position.upper_tick,
-                direct: value.position.direct,
                 delta: value.delta.0,
+                alm_strategy_id: None,
             },
         })
     }
@@ -137,12 +138,12 @@ impl NuriSubgraphClient {
         block_number: i64,
         pool_id: AmmPoolId,
         first_page: Vec<InitialConcentratedPosition>,
-    ) -> anyhow::Result<Vec<ConcentratedAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut positions: Vec<ConcentratedAmmPoolLiquidityPosition> =
             first_page.into_iter().map(|pos| pos.into()).collect();
 
         if positions.len() < self.page_size {
-            return Ok(positions);
+            return Ok(positions.into());
         }
 
         let mut last_id = positions.last().unwrap().id.clone();
@@ -178,7 +179,7 @@ impl NuriSubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -312,12 +313,12 @@ impl NuriSubgraphClient {
         block_number: i64,
         pool_id: AmmPoolId,
         first_page: Vec<InitialFullRangePosition>,
-    ) -> anyhow::Result<Vec<FullRangeAmmPoolLiquidityPosition>> {
+    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
         let mut positions: Vec<FullRangeAmmPoolLiquidityPosition> =
             first_page.into_iter().map(|pos| pos.into()).collect();
 
         if positions.len() < self.page_size {
-            return Ok(positions);
+            return Ok(positions.into());
         }
 
         let mut last_id: Bytes = positions.last().unwrap().owner.0.into();
@@ -353,7 +354,7 @@ impl NuriSubgraphClient {
             }
         }
 
-        Ok(positions)
+        Ok(positions.into())
     }
 
     async fn fetch_full_range_updates_in_range(
