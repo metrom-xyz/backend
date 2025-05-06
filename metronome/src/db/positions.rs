@@ -67,7 +67,9 @@ impl Db {
             .query_typed(
                 "SELECT owner, liquidity, strategy_id
                 FROM alm_strategy_positions
-                WHERE chain_id = $1 AND campaign_id = $2 AND strategy_id IN $3",
+                WHERE chain_id = $1
+                    AND campaign_id = $2
+                    AND strategy_id IN (SELECT UNNEST($3::BYTEA[]))",
                 &[
                     (&chain_id, Type::INT4),
                     (&campaign_id, Type::BYTEA),
