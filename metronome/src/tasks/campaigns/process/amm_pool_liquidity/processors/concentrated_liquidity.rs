@@ -301,41 +301,51 @@ impl
                 order0,
                 order1,
             } => {
-                let order_id = encode_carbon_order_id(id.clone(), 0);
-                match positions.concentrated_position_by_id(&order_id) {
+                let order0_id = encode_carbon_order_id(id.clone(), 0);
+                let liquidity0 = if order0.active {
+                    order0.liquidity
+                } else {
+                    U256::ZERO
+                };
+                match positions.concentrated_position_by_id(&order0_id) {
                     Some(position) => {
                         position.owner = owner;
                         position.lower_tick = order0.lower_tick;
                         position.upper_tick = order0.upper_tick;
-                        position.liquidity = order0.liquidity;
+                        position.liquidity = liquidity0;
                     }
                     None => {
                         positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
-                            id: order_id,
+                            id: order0_id,
                             owner,
                             lower_tick: order0.lower_tick,
                             upper_tick: order0.upper_tick,
-                            liquidity: order0.liquidity,
+                            liquidity: liquidity0,
                             alm_strategy_id: None,
                         });
                     }
                 };
 
-                let order_id = encode_carbon_order_id(id.clone(), 1);
-                match positions.concentrated_position_by_id(&order_id) {
+                let order1_id = encode_carbon_order_id(id.clone(), 1);
+                let liquidity1 = if order1.active {
+                    order1.liquidity
+                } else {
+                    U256::ZERO
+                };
+                match positions.concentrated_position_by_id(&order1_id) {
                     Some(position) => {
                         position.owner = owner;
                         position.lower_tick = order1.lower_tick;
                         position.upper_tick = order1.upper_tick;
-                        position.liquidity = order1.liquidity;
+                        position.liquidity = liquidity1;
                     }
                     None => {
                         positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
-                            id: order_id,
+                            id: order1_id,
                             owner,
                             lower_tick: order1.lower_tick,
                             upper_tick: order1.upper_tick,
-                            liquidity: order1.liquidity,
+                            liquidity: liquidity1,
                             alm_strategy_id: None,
                         });
                     }

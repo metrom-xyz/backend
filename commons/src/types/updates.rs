@@ -53,6 +53,7 @@ pub struct CarbonAmmPoolLiquidityPositionOrder {
     pub lower_tick: i32,
     pub upper_tick: i32,
     pub liquidity: U256,
+    pub active: bool,
 }
 
 #[derive(Debug)]
