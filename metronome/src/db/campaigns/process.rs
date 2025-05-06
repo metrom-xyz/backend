@@ -397,7 +397,7 @@ async fn update_concentrated_amm_pool_liquidity_positions(
                     $5::INTEGER[],
                     $6::INTEGER[],
                     $7::NUMERIC[],
-                    $8::BYTEA[],
+                    $8::BYTEA[]
                 ) AS t(
                     id,
                     owner,
@@ -465,7 +465,7 @@ async fn update_concentrated_amm_pool_liquidity_positions(
                 FROM UNNEST (
                     $3::BYTEA[],
                     $4::NUMERIC[],
-                    $5::BYTEA[],
+                    $5::BYTEA[]
                 ) AS t(
                     owner,
                     liquidity,
@@ -527,8 +527,7 @@ async fn update_full_range_amm_pool_liquidity_positions(
                 FROM UNNEST ($3::BYTEA[], $4::NUMERIC[]) AS t(owner, liquidity)
                 ON CONFLICT (chain_id, campaign_id, owner)
                 DO UPDATE
-                SET liquidity = EXCLUDED.liquidity, owner = EXCLUDED.owner
-                ",
+                SET liquidity = EXCLUDED.liquidity, owner = EXCLUDED.owner",
                 &[&chain_id, &campaign_id, &params.owners, &params.liquidities],
             )
             .in_current_span()
