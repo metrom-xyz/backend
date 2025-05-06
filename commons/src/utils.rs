@@ -7,8 +7,6 @@ use alloy::primitives::{
 use chrono::{DateTime, NaiveDateTime, TimeDelta};
 use thiserror::Error;
 
-use crate::types::positions::ConcentratedAmmPoolLiquidityPosition;
-
 pub const MIN_TICK: i32 = -887272;
 pub const MAX_TICK: i32 = -MIN_TICK;
 
@@ -78,35 +76,37 @@ pub fn sqrt_price_at_tick(tick: i32) -> U256 {
 }
 
 pub fn uniswap_v3_concentrated_liquidity_token_tvls(
-    position: &ConcentratedAmmPoolLiquidityPosition,
+    position_lower_tick: i32,
+    position_upper_tick: i32,
+    position_liquidity: U256,
     current_pool_tick: i32,
 ) -> anyhow::Result<(U256, U256)> {
-    let lower_sqrt_price = sqrt_price_at_tick(position.lower_tick);
-    let upper_sqrt_price = sqrt_price_at_tick(position.upper_tick);
+    let lower_sqrt_price = sqrt_price_at_tick(position_lower_tick);
+    let upper_sqrt_price = sqrt_price_at_tick(position_upper_tick);
 
-    if current_pool_tick < position.lower_tick {
+    if current_pool_tick < position_lower_tick {
         // Position is above the current price → holds only token0
-        let numerator = position.liquidity * (upper_sqrt_price - lower_sqrt_price);
+        let numerator = position_liquidity * (upper_sqrt_price - lower_sqrt_price);
         let denominator = (lower_sqrt_price * upper_sqrt_price) >> 96;
 
         Ok((numerator / denominator, U256::ZERO))
-    } else if current_pool_tick >= position.upper_tick {
+    } else if current_pool_tick >= position_upper_tick {
         // Position is below the current price → holds only token1
 
         Ok((
             U256::ZERO,
-            (position.liquidity * (upper_sqrt_price - lower_sqrt_price)) >> 96,
+            (position_liquidity * (upper_sqrt_price - lower_sqrt_price)) >> 96,
         ))
     } else {
         // Position spans the current tick → holds both token0 and token1
         let current_pool_sqrt_price = sqrt_price_at_tick(current_pool_tick);
 
-        let token0_numerator = position.liquidity * (upper_sqrt_price - current_pool_sqrt_price);
+        let token0_numerator = position_liquidity * (upper_sqrt_price - current_pool_sqrt_price);
         let token0_denominator = (current_pool_sqrt_price * upper_sqrt_price) >> 96;
 
         Ok((
             token0_numerator / token0_denominator,
-            (position.liquidity * (current_pool_sqrt_price - lower_sqrt_price)) >> 96,
+            (position_liquidity * (current_pool_sqrt_price - lower_sqrt_price)) >> 96,
         ))
     }
 }
