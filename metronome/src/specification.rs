@@ -2,8 +2,9 @@ use std::collections::HashSet;
 
 use alloy::primitives::Address;
 use anyhow::Context;
-use metrom_commons::types::specification::{
-    KpiGoal, KpiSpecification, PriceRange, Specification, Weighting,
+use metrom_commons::{
+    constants::U32_1_000_000,
+    types::specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
 };
 
 use crate::constants::{MAX_BLACKLIST_LENGTH, MAX_RANGE_TICKS_AMOUNT, MAX_WHITELIST_LENGTH};
@@ -106,9 +107,10 @@ fn validate_range(price_range: &Option<PriceRange>) -> anyhow::Result<()> {
 fn validate_weighting(weighting: &Option<Weighting>) -> anyhow::Result<()> {
     if let Some(weighting) = weighting {
         let sum = weighting.token0 + weighting.token1 + weighting.liquidity;
-        if sum != 1.0 {
+        if sum != U32_1_000_000 {
             anyhow::bail!(
-                "The given weighting doesn't add up to 1, but {} (token 0: {} - token 1: {}, liquidity: {})",
+                "The given weighting doesn't add up to {}, but {} (token 0: {} - token 1: {}, liquidity: {})",
+                U32_1_000_000,
                 sum,
                 weighting.token0,
                 weighting.token1,
@@ -277,21 +279,6 @@ mod test {
         .validate()
         .is_err());
 
-        // inconsistent weighting (sum < 0)
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: None,
-            weighting: Some(Weighting {
-                token0: -10.0,
-                token1: -20.0,
-                liquidity: 0.0
-            }),
-        }
-        .validate()
-        .is_err());
-
         // inconsistent weighting (sum < 1)
         assert!(Specification {
             whitelist: None,
@@ -299,9 +286,9 @@ mod test {
             kpi: None,
             price_range: None,
             weighting: Some(Weighting {
-                token0: 0.2,
-                token1: 0.1,
-                liquidity: 0.0
+                token0: 2000,
+                token1: 1000,
+                liquidity: 0
             }),
         }
         .validate()
@@ -314,9 +301,9 @@ mod test {
             kpi: None,
             price_range: None,
             weighting: Some(Weighting {
-                token0: 0.2,
-                token1: 0.6,
-                liquidity: 0.3
+                token0: 200_000,
+                token1: 600_000,
+                liquidity: 300_000
             }),
         }
         .validate()
@@ -442,9 +429,9 @@ mod test {
                 kpi: None,
                 price_range: None,
                 weighting: Some(Weighting {
-                    token0: 0.2,
-                    token1: 0.1,
-                    liquidity: 0.7
+                    token0: 200_000,
+                    token1: 100_000,
+                    liquidity: 700_000
                 }),
             }
             .validate()
@@ -455,9 +442,9 @@ mod test {
                 kpi: None,
                 price_range: None,
                 weighting: Some(Weighting {
-                    token0: 0.2,
-                    token1: 0.1,
-                    liquidity: 0.7
+                    token0: 200_000,
+                    token1: 100_000,
+                    liquidity: 700_000
                 }),
             }
         );

@@ -9,7 +9,7 @@ use metrom_commons::{
         },
         updates::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent, Update},
     },
-    utils::{encode_carbon_order_id, f64_to_scaled_u256},
+    utils::encode_carbon_order_id,
 };
 use tracing::Instrument;
 
@@ -99,9 +99,9 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
                 .token_tvls(campaign.target.amm, current_tick)
                 .context("Could not get concentrated liquidity position token TVLs")?
             {
-                let token0_multiplier = f64_to_scaled_u256(weighting.token0);
-                let token1_multiplier = f64_to_scaled_u256(weighting.token1);
-                let liquidity_multiplier = f64_to_scaled_u256(weighting.liquidity);
+                let token0_multiplier: U256 = weighting.token0.try_into()?;
+                let token1_multiplier: U256 = weighting.token1.try_into()?;
+                let liquidity_multiplier: U256 = weighting.liquidity.try_into()?;
 
                 let liquidity_weight = liquidity_weight * liquidity_multiplier / U256_1_000_000;
                 let token0_weight = token0_tvl * token0_multiplier / U256_1_000_000;
@@ -395,9 +395,12 @@ mod test {
 
     use alloy::primitives::B256;
     use chrono::DateTime;
-    use metrom_commons::types::{
-        amm::Amm,
-        specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
+    use metrom_commons::{
+        constants::U32_1_000_000,
+        types::{
+            amm::Amm,
+            specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
+        },
     };
 
     use crate::{
@@ -3071,9 +3074,9 @@ mod test {
                         to: 100
                     }),
                     weighting: Some(Weighting {
-                        token0: 1.0,
-                        token1: 0.0,
-                        liquidity: 0.0
+                        token0: U32_1_000_000,
+                        token1: 0,
+                        liquidity: 0
                     })
                 }),
                 pool: {
@@ -3155,9 +3158,9 @@ mod test {
                         to: 100
                     }),
                     weighting: Some(Weighting {
-                        token0: 0.0,
-                        token1: 1.0,
-                        liquidity: 0.0
+                        token0: 0,
+                        token1: U32_1_000_000,
+                        liquidity: 0
                     })
                 }),
                 pool: {
@@ -3202,7 +3205,7 @@ mod test {
                             account: second_owner,
                             token_address: reward_token,
                             amount: "10000000000000000000".parse().unwrap()
-                        }
+                            }
                     ]
                 },
                 points_distributions: {

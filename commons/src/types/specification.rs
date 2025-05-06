@@ -70,9 +70,9 @@ impl_from_to_sql_serde!(PriceRange);
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Weighting {
-    pub token0: f64,
-    pub token1: f64,
-    pub liquidity: f64,
+    pub token0: u32,
+    pub token1: u32,
+    pub liquidity: u32,
 }
 
 impl_from_to_sql_serde!(Weighting);
