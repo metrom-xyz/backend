@@ -7,7 +7,7 @@ use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
     liquity_v2::LiquityV2Target,
-    specification::{KpiGoal, PriceRange},
+    specification::{KpiGoal, PriceRange, Weighting},
 };
 use serde::{Deserialize, Serialize};
 use tokio_postgres::{
@@ -51,6 +51,8 @@ pub struct SpecificationWithKpiMeasurement {
     pub blacklist: Option<Vec<Address>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price_range: Option<PriceRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weighting: Option<Weighting>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kpi: Option<KpiSpecificationWithMeasurement>,
 }
@@ -332,6 +334,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                             blacklist: specification.blacklist,
                             whitelist: specification.whitelist,
                             price_range: specification.price_range,
+                            weighting: specification.weighting,
                             kpi: specification
                                 .kpi
                                 .map(|kpi| KpiSpecificationWithMeasurement {
