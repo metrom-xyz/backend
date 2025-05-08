@@ -45,8 +45,8 @@ pub struct AlmStrategyPosition {
 
 #[derive(Debug, Default)]
 pub struct AlmStrategy {
-    underlying_positions: HashMap<Bytes, ConcentratedAmmPoolLiquidityPosition>,
-    positions: HashMap<Address, AlmStrategyPosition>,
+    pub underlying_positions: HashMap<Bytes, ConcentratedAmmPoolLiquidityPosition>,
+    pub positions: HashMap<Address, AlmStrategyPosition>,
 }
 
 impl AlmStrategy {
