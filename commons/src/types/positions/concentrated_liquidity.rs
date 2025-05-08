@@ -73,8 +73,8 @@ impl AlmStrategy {
 
 #[derive(Debug, Default)]
 pub struct ConcentratedAmmPoolLiquidityPositions {
-    standalone: HashMap<Bytes, ConcentratedAmmPoolLiquidityPosition>,
-    alm_strategies: HashMap<Bytes, AlmStrategy>,
+    pub standalone: HashMap<Bytes, ConcentratedAmmPoolLiquidityPosition>,
+    pub alm_strategies: HashMap<Bytes, AlmStrategy>,
 
     // used to return a references vec in the resolved_positions function
     // to avoid the borrow checker complaining

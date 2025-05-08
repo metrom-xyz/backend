@@ -10,7 +10,7 @@ pub use concentrated_liquidity::{
 macro_rules! impl_base_positions_by_owner {
     ($name:ident, $inner:ty) => {
         #[derive(Debug, Default)]
-        pub struct $name(std::collections::HashMap<Address, $inner>);
+        pub struct $name(pub std::collections::HashMap<Address, $inner>);
 
         impl From<Vec<$inner>> for $name {
             fn from(value: Vec<$inner>) -> Self {
@@ -52,7 +52,7 @@ impl_base_positions_by_owner!(
 macro_rules! impl_base_positions_by_id {
     ($name:ident, $inner:ty) => {
         #[derive(Debug, Default)]
-        pub struct $name(std::collections::HashMap<Bytes, $inner>);
+        pub struct $name(pub std::collections::HashMap<Bytes, $inner>);
 
         impl From<Vec<$inner>> for $name {
             fn from(value: Vec<$inner>) -> Self {
