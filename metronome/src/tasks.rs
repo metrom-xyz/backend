@@ -146,6 +146,8 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
             db: params.db.clone(),
             data_manager_client: params.data_manager_client.clone(),
             tx_manager: tx_manager.clone(),
+            metrom_contract_address: params.config.metrom_contract_address,
+            multicall_contract: multicall_contract.clone(),
         }),
         |_, params| {
             async move {
