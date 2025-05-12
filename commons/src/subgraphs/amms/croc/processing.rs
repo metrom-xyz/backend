@@ -6,7 +6,7 @@ use tracing::Instrument;
 use crate::{
     subgraphs::{
         amms::ConcentratedLiquidityProcessingAmmSubgraphClient, croc_amm_subgraph_schema as schema,
-        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, SortableUpdate,
+        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -219,31 +219,23 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                 && response.tick_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: liquidity_change.id.0,
-                    update: Update {
-                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.id.0,
-                            owner: liquidity_change.position.owner.0,
-                            lower_tick: liquidity_change.position.lower_tick.unwrap_or(MIN_TICK),
-                            upper_tick: liquidity_change.position.upper_tick.unwrap_or(MAX_TICK),
-                            delta: liquidity_change.concentrated_delta.0,
-                            alm_strategy_id: None,
-                        },
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: liquidity_change.position.id.0,
+                        owner: liquidity_change.position.owner.0,
+                        lower_tick: liquidity_change.position.lower_tick.unwrap_or(MIN_TICK),
+                        upper_tick: liquidity_change.position.upper_tick.unwrap_or(MAX_TICK),
+                        delta: liquidity_change.concentrated_delta.0,
+                        alm_strategy_id: None,
                     },
                 });
             }
 
             for tick_moving_swap in response.tick_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: tick_moving_swap.id.0,
-                    update: Update {
-                        timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::TickChange(
-                            tick_moving_swap.new_tick,
-                        ),
-                    },
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::TickChange(tick_moving_swap.new_tick),
                 });
             }
 
@@ -252,11 +244,112 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id.clone());
+        updates.sort_by_key(|update| update.timestamp);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates.into_iter().collect())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use std::time::Duration;
+
+    use alloy::primitives::Address;
+    use chrono::Utc;
+    use serde_json::json;
+    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_pool_updates_sorting() {
+        let mock_server = MockServer::start().await;
+
+        // in the following response we don't care about the transaction timestamp,
+        // since the ordering is exclusively done by event id
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!(
+                {
+                    "data": {
+                        "liquidityChanges": [
+                            {
+                                "id": "0x01",
+                                "timestamp": "1",
+                                "concentratedDelta": "63264451473160",
+                                "position": {
+                                    "id": "0x01",
+                                    "owner": "0x0000000000000000000000000000000000000001",
+                                    "lowerTick": 253287,
+                                    "upperTick": 253307
+                                }
+                            },
+                            {
+                                "id": "0x05",
+                                "timestamp": "5",
+                                "concentratedDelta": "66683484",
+                                "position": {
+                                    "id": "0x02",
+                                    "owner": "0x0000000000000000000000000000000000000002",
+                                    "lowerTick": 253288,
+                                    "upperTick": 2533190
+                                }
+                            },
+                        ],
+                        "tickChanges": [
+                            {
+                                "id": "0x02",
+                                "timestamp": "2",
+                                "newTick": 276224
+                            },
+                            {
+                                "id": "0x08",
+                                "timestamp": "8",
+                                "newTick": 73263
+                            }
+                        ]
+                    }
+                }
+            )))
+            .up_to_n_times(1)
+            .mount(&mock_server)
+            .await;
+
+        let updates = CrocSubgraphClient::new(
+            "foo".into(),
+            mock_server.uri(),
+            Duration::from_secs(2),
+            5,
+            100,
+        )
+        .unwrap()
+        .fetch_pool_updates_in_range(
+            AmmPoolId::Address(Address::ZERO),
+            Utc::now().naive_utc(),
+            Utc::now().naive_utc(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(updates.len(), 4);
+
+        let mut updates = updates.into_iter();
+        assert!(matches!(
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, delta: _, alm_strategy_id: _ }
+                if id == "0x01".parse::<Bytes>().unwrap()
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 276224
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, delta: _, alm_strategy_id: _ }
+                if id == "0x02".parse::<Bytes>().unwrap()
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 73263
+        ));
     }
 }
