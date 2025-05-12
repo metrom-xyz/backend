@@ -134,6 +134,8 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
 
         let mut last_liquidity_transfer_id = Bytes::new();
         let mut last_liquidity_change_id = Bytes::new();
+        let mut last_alm_strategy_liquidity_transfer_id = Bytes::new();
+        let mut last_alm_strategy_liquidity_change_id = Bytes::new();
         let mut last_tick_change_id = Bytes::new();
 
         let mut updates = vec![];
@@ -148,6 +150,12 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
                         pool: pool_id.encode_hex_with_prefix(),
                         last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                         last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
+                        last_alm_strategy_liquidity_transfer_id: Some(
+                            last_alm_strategy_liquidity_transfer_id.clone().into(),
+                        ),
+                        last_alm_strategy_liquidity_change_id: Some(
+                            last_alm_strategy_liquidity_change_id.clone().into(),
+                        ),
                         last_tick_change_id: Some(last_tick_change_id.clone().into()),
                     },
                 ))
@@ -160,12 +168,20 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
             if let Some(last) = response.concentrated_liquidity_transfers.last() {
                 last_liquidity_transfer_id = last.id.0.clone();
             }
+            if let Some(last) = response.alm_strategy_liquidity_changes.last() {
+                last_alm_strategy_liquidity_change_id = last.id.0.clone();
+            }
+            if let Some(last) = response.alm_strategy_liquidity_transfers.last() {
+                last_alm_strategy_liquidity_transfer_id = last.id.0.clone();
+            }
             if let Some(last) = response.tick_changes.last() {
                 last_tick_change_id = last.id.0.clone();
             }
 
             let should_break = response.concentrated_liquidity_changes.len() < page_size
                 && response.concentrated_liquidity_transfers.len() < page_size
+                && response.alm_strategy_liquidity_changes.len() < page_size
+                && response.alm_strategy_liquidity_transfers.len() < page_size
                 && response.tick_changes.len() < page_size;
 
             for liquidity_change in response.concentrated_liquidity_changes.into_iter() {
@@ -196,6 +212,35 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
                         event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
                             position_id: liquidity_transfer.position.id.0,
                             to: liquidity_transfer.to.0,
+                        },
+                    },
+                });
+            }
+
+            for liquidity_change in response.alm_strategy_liquidity_changes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: liquidity_change.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange {
+                            strategy_id: liquidity_change.strategy.id.0,
+                            owner: liquidity_change.position.owner.0,
+                            delta: liquidity_change.delta.0,
+                        },
+                    },
+                });
+            }
+
+            for liquidity_transfer in response.alm_strategy_liquidity_transfers.into_iter() {
+                updates.push(SortableUpdate {
+                    id: liquidity_transfer.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::AlmLiquidityTransfer {
+                            strategy_id: liquidity_transfer.strategy.id.0,
+                            owner: liquidity_transfer.from.0,
+                            to: liquidity_transfer.to.0,
+                            amount: liquidity_transfer.amount.0,
                         },
                     },
                 });
