@@ -15,6 +15,15 @@ pub struct WrappedAlmStrategyId {
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "velodrome-amm-subgraph",
+    graphql_type = "AlmStrategyPosition"
+)]
+pub struct WrappedAlmStrategyPositionOwner {
+    pub owner: SerdeAddress,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
     graphql_type = "ConcentratedPosition"
 )]
 pub struct InitialStandaloneConcentratedPosition {
@@ -114,6 +123,19 @@ pub struct ConcentratedLiquidityChange {
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "velodrome-amm-subgraph",
+    graphql_type = "AlmStrategyLiquidityChange"
+)]
+pub struct AlmStrategyLiquidityChange {
+    pub id: SerdeBytes,
+    pub timestamp: SerdeU256,
+    pub delta: SerdeI256,
+    pub strategy: WrappedAlmStrategyId,
+    pub position: WrappedAlmStrategyPositionOwner,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
     graphql_type = "ConcentratedPosition"
 )]
 pub struct ConcentratedLiquidityTransferEventPosition {
@@ -133,6 +155,20 @@ pub struct ConcentratedLiquidityTransfer {
 }
 
 #[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
+    graphql_type = "AlmStrategyLiquidityTransfer"
+)]
+pub struct AlmStrategyLiquidityTransfer {
+    pub id: SerdeBytes,
+    pub timestamp: SerdeU256,
+    pub strategy: WrappedAlmStrategyId,
+    pub from: SerdeAddress,
+    pub to: SerdeAddress,
+    pub amount: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "velodrome-amm-subgraph", graphql_type = "TickChange")]
 pub struct TickChange {
     pub id: SerdeBytes,
@@ -148,6 +184,8 @@ pub struct ConcentratedPoolEventsInRangeVariables {
     pub pool: String,
     pub last_liquidity_change_id: Option<SerdeBytes>,
     pub last_liquidity_transfer_id: Option<SerdeBytes>,
+    pub last_alm_strategy_liquidity_change_id: Option<SerdeBytes>,
+    pub last_alm_strategy_liquidity_transfer_id: Option<SerdeBytes>,
     pub last_tick_change_id: Option<SerdeBytes>,
 }
 
@@ -178,6 +216,26 @@ pub struct ConcentratedPoolEventsInRangeQuery {
         }
     )]
     pub concentrated_liquidity_transfers: Vec<ConcentratedLiquidityTransfer>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_alm_strategy_liquidity_change_id,
+            pool: $pool,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    pub alm_strategy_liquidity_changes: Vec<AlmStrategyLiquidityChange>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_alm_strategy_liquidity_transfer_id,
+            pool: $pool,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    pub alm_strategy_liquidity_transfers: Vec<AlmStrategyLiquidityTransfer>,
     #[arguments(
         first: $page_size,
         where: {
@@ -352,6 +410,16 @@ pub struct MixedPoolEventsInRangeQuery {
         where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
     )]
     pub concentrated_liquidity_transfers: Vec<ConcentratedLiquidityTransfer>,
+    #[arguments(
+        first: $page_size,
+        where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
+    )]
+    pub alm_strategy_liquidity_changes: Vec<AlmStrategyLiquidityChange>,
+    #[arguments(
+        first: $page_size,
+        where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
+    )]
+    pub alm_strategy_liquidity_transfers: Vec<AlmStrategyLiquidityTransfer>,
     #[arguments(
         first: $page_size,
         where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
