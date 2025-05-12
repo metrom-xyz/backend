@@ -35,6 +35,7 @@ struct InitialCampaignPositionsVariables {
     block: i32,
     page_size: i32,
     pool: String,
+    concentrated_liquidity_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
 }
 
@@ -48,7 +49,7 @@ struct InitialCampaignPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { pool: $pool, id_gt: $last_id }
+        where: { pool: $pool, id_gt: $last_id, concentratedLiquidity_gt: $concentrated_liquidity_gt }
     )]
     positions: Vec<InitialCampaignPosition>,
 }
@@ -140,6 +141,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                         block: block_number as i32,
                         page_size: self.page_size as i32,
                         pool: pool_id.encode_hex_with_prefix(),
+                        concentrated_liquidity_gt: Some(U256::ZERO.into()),
                         last_id: Some(last_id.into()),
                     },
                 ))
@@ -154,15 +156,10 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                let liquidity = initial_position.concentrated_liquidity.0;
-                if liquidity.is_zero() {
-                    continue;
-                }
-
                 positions.push(ConcentratedAmmPoolLiquidityPosition {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
-                    liquidity,
+                    liquidity: initial_position.concentrated_liquidity.0,
                     lower_tick: initial_position.lower_tick.unwrap_or(MIN_TICK),
                     upper_tick: initial_position.upper_tick.unwrap_or(MAX_TICK),
                     alm_strategy_id: None,
