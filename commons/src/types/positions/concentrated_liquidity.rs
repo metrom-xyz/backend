@@ -188,18 +188,16 @@ impl ConcentratedAmmPoolLiquidityPositions {
         Vec<ConcentratedAmmPoolLiquidityPosition>,
         Vec<AlmStrategyPosition>,
     ) {
+        let mut concentrated_positions: Vec<ConcentratedAmmPoolLiquidityPosition> =
+            self.standalone.into_values().collect();
         let mut alm_strategy_positions = vec![];
 
         for alm_strategy in self.alm_strategies.into_values() {
-            for (_, position) in alm_strategy.positions.into_iter() {
-                alm_strategy_positions.push(position);
-            }
+            concentrated_positions.extend(alm_strategy.underlying_positions.into_values());
+            alm_strategy_positions.extend(alm_strategy.positions.into_values());
         }
 
-        (
-            self.standalone.into_values().collect(),
-            alm_strategy_positions,
-        )
+        (concentrated_positions, alm_strategy_positions)
     }
 }
 
