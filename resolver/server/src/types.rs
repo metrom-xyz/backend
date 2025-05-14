@@ -39,6 +39,7 @@ pub struct CachingConfig {
 pub enum BlocksResolverConfig {
     Rpc {
         latest_safe_block_offset: u64,
+        max_batch_call_size: u64,
     },
     Subgraph {
         subgraph_url: String,

@@ -253,12 +253,14 @@ pub async fn start() {
         let blocks_resolver = match chain_config.blocks_resolver {
             BlocksResolverConfig::Rpc {
                 latest_safe_block_offset,
+                max_batch_call_size,
             } => BlocksResolver::new_rpc_based(
                 blocks_at_timestamp_cache_ttl,
                 chain_id,
                 chain_config.rpc_url,
                 latest_safe_block_offset,
                 RPC_MAX_RPS,
+                max_batch_call_size,
             )
             .await
             .expect("Could not instantiate RPC-based blocks resolver"),

@@ -18,7 +18,6 @@ use crate::types::LightBlock;
 
 use super::MetromProvider;
 
-const BLOCKS_RANGE: u64 = 15;
 const AVERAGE_BLOCK_TIME_MILLIS_RANGE: u64 = 100;
 
 #[derive(Error, Debug)]
@@ -51,6 +50,7 @@ pub struct RpcBlocksClient {
     rate_limiter: DefaultDirectRateLimiter,
     client: Arc<MetromProvider>,
     safe_block_offset: u64,
+    max_batch_call_size: u64,
 }
 
 #[mockall::automock]
@@ -59,11 +59,13 @@ impl RpcBlocksClient {
         rpc_provider: Arc<MetromProvider>,
         max_rps: u32,
         safe_block_offset: u64,
+        max_batch_call_size: u64,
     ) -> Result<Self, CalculateAverageBlockTimeError> {
         Ok(Self {
             rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(max_rps).unwrap())),
             client: rpc_provider,
             safe_block_offset,
+            max_batch_call_size,
         })
     }
 
@@ -111,8 +113,9 @@ impl RpcBlocksClient {
             self.rate_limiter.until_ready().await;
             let blocks = fetch_blocks_in_range(
                 self.client.client(),
-                predicted_block_number - BLOCKS_RANGE / 2,
-                (predicted_block_number + BLOCKS_RANGE / 2).min(latest_safe_block.header.number),
+                predicted_block_number - self.max_batch_call_size / 2,
+                (predicted_block_number + self.max_batch_call_size / 2)
+                    .min(latest_safe_block.header.number),
             )
             .await?;
             for block in blocks.iter().rev() {
@@ -226,9 +229,7 @@ pub enum FetchBlocksInRangeError {
     InvalidRange(u64, u64),
     #[error("Could not add block by number {0} to batch to compute block production rate")]
     AddBlockByNumberToBatch(u64, #[source] RpcError<TransportErrorKind>),
-    #[error(
-        "Could not fetch latest {BLOCKS_RANGE} blocks from RPC to compute block production rate"
-    )]
+    #[error("Could not fetch latest blocks from RPC to compute block production rate")]
     FetchRange(#[source] RpcError<TransportErrorKind>),
     #[error("Could not fetch block by number from RPC to compute block production rate")]
     FetchByNumber(#[source] RpcError<TransportErrorKind>),
@@ -297,7 +298,7 @@ mod test {
             .unwrap()
             .unwrap();
 
-        let client = RpcBlocksClient::new(rpc_provider, 3, 10).await.unwrap();
+        let client = RpcBlocksClient::new(rpc_provider, 3, 10, 15).await.unwrap();
 
         let reference_block_timestamp =
             DateTime::from_timestamp(reference_block.header.timestamp as i64, 0)
@@ -336,7 +337,7 @@ mod test {
         let rpc_provider =
             Arc::new(get_chain_http_provider(1329, "https://evm-rpc.sei-apis.com".into()).unwrap());
 
-        let client = RpcBlocksClient::new(rpc_provider, 3, 10).await.unwrap();
+        let client = RpcBlocksClient::new(rpc_provider, 3, 10, 15).await.unwrap();
 
         let reference_block_timestamp =
             DateTime::from_timestamp(1746437400, 0).unwrap().naive_utc();

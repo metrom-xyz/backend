@@ -42,6 +42,7 @@ impl BlocksResolver {
         rpc_url: String,
         safe_block_offset: u64,
         max_rps: u32,
+        max_batch_call_size: u64,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             cache: Cache::builder().time_to_live(cache_ttl).build(),
@@ -50,6 +51,7 @@ impl BlocksResolver {
                     get_chain_http_provider(chain_id, rpc_url).map(Arc::new)?,
                     max_rps,
                     safe_block_offset,
+                    max_batch_call_size,
                 )
                 .await?,
             ),
