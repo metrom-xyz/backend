@@ -282,12 +282,21 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
             }
         }
 
+        println!("TOTAL ACTIVE WEIGHT: {}", total_active_weight);
+
         if active_positions.is_empty() {
             println!("ACTIVE POSITIONS IS EMPTY, MARKING FOR RECOVERY");
             self.distributables
                 .mark_for_recovery(period_distributables_percentage);
         } else {
             for active_position in active_positions.iter() {
+                println!(
+                    "DISTRIBUTING TO ACTIVE POSITION OWNER BY: {}, {} {} {}",
+                    active_position.owner,
+                    period_distributables_percentage,
+                    active_position.weight,
+                    total_active_weight
+                );
                 self.distributables.distribute(
                     active_position.owner,
                     period_distributables_percentage,
