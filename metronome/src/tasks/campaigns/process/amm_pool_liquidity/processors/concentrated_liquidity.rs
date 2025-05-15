@@ -88,7 +88,19 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
             U256::ZERO
         };
 
+        println!(
+            "POSITION LOWER TICK: {}, UPPER TICK: {}, POOL CURRENT TICK: {}",
+            self.lower_tick, self.upper_tick, current_tick
+        );
+
+        println!(
+            "PRICE RANGE LIQ MULTIPLIER: {}",
+            price_range_liquidity_multiplier
+        );
+
         let liquidity_weight = self.liquidity * price_range_liquidity_multiplier / U256_1_000_000;
+
+        println!("LIQ WEIGHT: {}", price_range_liquidity_multiplier);
 
         if let Some(weighting) = campaign
             .specification

@@ -264,6 +264,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
                     position.id()
                 )
             })?;
+            println!("ACTIVE WEIGHT: {}", active_weight);
 
             // if the owner of the position is NOT in the default blacklisted addresses AND NOT
             // in the blacklist (if any) AND IN in the whitelist (if any) AND the position's active
@@ -282,6 +283,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
         }
 
         if active_positions.is_empty() {
+            println!("ACTIVE POSITIONS IS EMPTY, MARKING FOR RECOVERY");
             self.distributables
                 .mark_for_recovery(period_distributables_percentage);
         } else {
