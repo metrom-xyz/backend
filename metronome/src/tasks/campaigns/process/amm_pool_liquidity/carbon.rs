@@ -34,6 +34,8 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     resolver_client: Arc<ResolverClient>,
     amm_subgraph_client: &dyn CarbonLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
+    println!("CARBON - Processing campaign {}", campaign.id);
+
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
             .in_current_span()
@@ -60,6 +62,8 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
 
         positions
     };
+
+    println!("CARBON - Positions amount: {}", positions.standalone.len());
 
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
 
@@ -107,6 +111,8 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
         ConcentratedAmmPoolLiquidityPositions,
         CarbonAmmPoolUpdateEvent,
     >>::finalize(updates_processor)?;
+
+    println!("CARBON - Finalized bundle: {:?}", finalized_updates_bundle);
 
     db.save_processed_campaign(
         chain_id,

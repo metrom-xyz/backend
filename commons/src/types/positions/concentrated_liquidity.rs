@@ -83,10 +83,13 @@ pub struct ConcentratedAmmPoolLiquidityPositions {
 
 impl From<Vec<ConcentratedAmmPoolLiquidityPosition>> for ConcentratedAmmPoolLiquidityPositions {
     fn from(value: Vec<ConcentratedAmmPoolLiquidityPosition>) -> Self {
-        Self {
-            standalone: value.into_iter().map(|pos| (pos.id.clone(), pos)).collect(),
-            ..Default::default()
+        let mut out = Self::default();
+
+        for position in value.into_iter() {
+            out.insert_concentrated(position);
         }
+
+        out
     }
 }
 

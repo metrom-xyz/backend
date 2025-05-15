@@ -35,11 +35,13 @@ pub trait DistributablePositions<G> {
     fn resolved(&mut self) -> Vec<&Self::Position>;
 }
 
+#[derive(Debug)]
 struct ActivePosition {
     pub owner: Address,
     pub weight: U256,
 }
 
+#[derive(Debug)]
 pub struct FinalizedDistributionsBundle<G, P> {
     pub campaign: ProcessableTargetedCampaign<G>,
     pub positions: P,
@@ -47,17 +49,20 @@ pub struct FinalizedDistributionsBundle<G, P> {
     pub kpi_measurement: Option<KpiMeasurement>,
 }
 
+#[derive(Debug)]
 struct DistributableReward {
     token_address: Address,
     amount: U256,
     distributed: HashMap<Address, U256>,
 }
 
+#[derive(Debug)]
 struct DistributablePoints {
     amount: U256,
     distributed: HashMap<Address, U256>,
 }
 
+#[derive(Debug)]
 enum Distributables {
     Rewards(Vec<DistributableReward>),
     Points(DistributablePoints),
@@ -140,11 +145,13 @@ impl Distributables {
     }
 }
 
+#[derive(Debug)]
 pub struct ProcessedKpi {
     pub measurement: Option<KpiMeasurement>,
     pub distributable_percentage: U256,
 }
 
+#[derive(Debug)]
 pub struct Distributor<G, P: DistributablePositions<G>> {
     campaign: ProcessableTargetedCampaign<G>,
     kpi_measurement: Option<KpiMeasurement>,

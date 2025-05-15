@@ -5,7 +5,7 @@ use metrom_commons::utils::{f64_to_scaled_u256, get_elapsed_seconds};
 
 use crate::types::campaigns::ProcessableTargetedCampaign;
 
-#[derive(Copy, Clone)]
+#[derive(Debug, Copy, Clone)]
 pub struct DistributionPeriod {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
