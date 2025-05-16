@@ -36,12 +36,6 @@ pub trait DistributablePositions<G> {
 }
 
 #[derive(Debug)]
-struct ActivePosition {
-    pub owner: Address,
-    pub weight: U256,
-}
-
-#[derive(Debug)]
 pub struct FinalizedDistributionsBundle<G, P> {
     pub campaign: ProcessableTargetedCampaign<G>,
     pub positions: P,
@@ -85,6 +79,15 @@ impl Distributables {
             }
             Distributables::Rewards(rewards) => {
                 for reward in rewards.iter_mut() {
+                    println!(
+                        "DISTRIBUTING {} TO ACTIVE POSITION OWNED BY: {}: {} * {} * {} / 1000000 / {}",
+                        reward.token_address,
+                        to,
+                        reward.amount,
+                        period_percentage,
+                        position_active_weight,
+                        total_active_weight
+                    );
                     *reward.distributed.entry(to).or_default() +=
                         reward.amount * period_percentage * position_active_weight
                             / U256_1_000_000
@@ -254,7 +257,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
             .and_then(|specification| specification.blacklist.as_ref());
 
         let mut total_active_weight = U256::ZERO;
-        let mut active_positions = vec![];
+        let mut active_positions: HashMap<Address, U256> = HashMap::new();
         for position in self.positions.resolved() {
             let owner = position.owner();
 
@@ -264,7 +267,6 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
                     position.id()
                 )
             })?;
-            println!("ACTIVE WEIGHT: {}", active_weight);
 
             // if the owner of the position is NOT in the default blacklisted addresses AND NOT
             // in the blacklist (if any) AND IN in the whitelist (if any) AND the position's active
@@ -275,10 +277,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
                 && !active_weight.is_zero()
             {
                 total_active_weight += active_weight;
-                active_positions.push(ActivePosition {
-                    owner,
-                    weight: active_weight,
-                });
+                *active_positions.entry(owner).or_default() += active_weight;
             }
         }
 
@@ -289,18 +288,11 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
             self.distributables
                 .mark_for_recovery(period_distributables_percentage);
         } else {
-            for active_position in active_positions.iter() {
-                println!(
-                    "DISTRIBUTING TO ACTIVE POSITION OWNER BY: {}, {} {} {}",
-                    active_position.owner,
-                    period_distributables_percentage,
-                    active_position.weight,
-                    total_active_weight
-                );
+            for (owner, weight) in active_positions.into_iter() {
                 self.distributables.distribute(
-                    active_position.owner,
+                    owner,
                     period_distributables_percentage,
-                    active_position.weight,
+                    weight,
                     total_active_weight,
                 );
             }
