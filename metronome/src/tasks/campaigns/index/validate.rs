@@ -116,9 +116,9 @@ pub async fn validate(
             );
 
             if let Some(specification) = specification.as_ref() {
-                if specification.weighting.is_some() && !resolved_pool.amm.supports_weighting() {
+                if specification.weighting.is_some() && !resolved_pool.supports_weighting() {
                     tracing::error!(
-                        "Targeted pool's AMM {} does not support weighting, but a weighting config was in the specification, marking the campaign as invalid",
+                        "Targeted pool {} does not support weighting, but a weighting config was in the specification, marking the campaign as invalid",
                         resolved_pool.amm
                     );
                     return mark_indexed_campaign_invalid(indexed_campaign);
