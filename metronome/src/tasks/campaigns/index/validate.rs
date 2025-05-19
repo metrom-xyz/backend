@@ -65,44 +65,6 @@ pub async fn validate(
         indexed_campaign.id
     );
 
-    let target = match kind {
-        CampaignKind::AmmPoolLiquidity => {
-            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data, true) {
-                AmmPoolId::Address(res.pool_id)
-            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode(&indexed_campaign.data, true) {
-                AmmPoolId::B256(res.pool_id)
-            } else {
-                tracing::error!("Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid", indexed_campaign.data);
-                return mark_indexed_campaign_invalid(indexed_campaign);
-            };
-
-            let resolved_pool = unwrap_or_mark_as_invalid!(
-                resolver_client.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
-                indexed_campaign,
-                "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
-                indexed_campaign.id
-            );
-
-            IndexedTarget::AmmPoolLiquidity(IndexedAmmPool {
-                id: pool_id,
-                dex: resolved_pool.dex,
-                amm: resolved_pool.amm,
-            })
-        }
-        CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
-            indexed_campaign,
-            "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
-            indexed_campaign.id
-        )),
-        CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
-            indexed_campaign,
-            "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
-            indexed_campaign.id
-        )),
-    };
-
     let mut specification = None;
 
     if !indexed_campaign.specification_hash.is_zero() {
@@ -134,6 +96,54 @@ pub async fn validate(
             );
         }
     }
+
+    let target = match kind {
+        CampaignKind::AmmPoolLiquidity => {
+            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data, true) {
+                AmmPoolId::Address(res.pool_id)
+            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode(&indexed_campaign.data, true) {
+                AmmPoolId::B256(res.pool_id)
+            } else {
+                tracing::error!("Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid", indexed_campaign.data);
+                return mark_indexed_campaign_invalid(indexed_campaign);
+            };
+
+            let resolved_pool = unwrap_or_mark_as_invalid!(
+                resolver_client.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
+                indexed_campaign,
+                "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
+                indexed_campaign.id
+            );
+
+            if let Some(specification) = specification.as_ref() {
+                if specification.weighting.is_some() && !resolved_pool.amm.supports_weighting() {
+                    tracing::error!(
+                        "Targeted pool's AMM {} does not support weighting, but a weighting config was in the specification, marking the campaign as invalid",
+                        resolved_pool.amm
+                    );
+                    return mark_indexed_campaign_invalid(indexed_campaign);
+                }
+            }
+
+            IndexedTarget::AmmPoolLiquidity(IndexedAmmPool {
+                id: pool_id,
+                dex: resolved_pool.dex,
+                amm: resolved_pool.amm,
+            })
+        }
+        CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
+            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
+            indexed_campaign,
+            "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
+            indexed_campaign.id
+        )),
+        CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
+            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
+            indexed_campaign,
+            "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
+            indexed_campaign.id
+        )),
+    };
 
     IndexingBundle {
         campaign: IndexedCampaign {

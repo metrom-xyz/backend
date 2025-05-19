@@ -1,34 +1,348 @@
+use std::collections::HashMap;
+
 use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
+use chrono::NaiveDateTime;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
+        amm::Amm,
         positions::{
             AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
             ConcentratedAmmPoolLiquidityPositions,
         },
+        specification::PriceRange,
         updates::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent, Update},
     },
-    utils::encode_carbon_order_id,
+    utils::{encode_carbon_order_id, f64_to_scaled_u256, get_elapsed_seconds},
 };
 use tracing::Instrument;
 
 use crate::{
+    constants::DEFAULT_BLACKLISTED_ADDRESSES,
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
-            DistributablePosition, DistributablePositions, Distributor,
-            FinalizedDistributionsBundle, ProcessedKpi,
+            DistributablePoints, DistributableReward, Distributables, FinalizedDistributionsBundle,
+            ProcessedKpi,
         },
         updates_processor::UpdatesProcessor,
     },
-    types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
+    types::campaigns::{
+        KpiMeasurement, ProcessableAmmPool, ProcessableDistributables, ProcessableTargetedCampaign,
+    },
 };
 
-impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityPosition {
-    type Id = Bytes;
+pub trait DistributableConcentratedLiquidityPosition {
+    fn id(&self) -> Bytes;
 
-    fn id(&self) -> Self::Id {
+    fn owner(&self) -> Address;
+
+    fn is_active(&self, current_pool_tick: i32) -> bool;
+
+    fn token0_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256>;
+
+    fn token1_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256>;
+
+    fn liquidity_weight(&self, price_range: Option<&PriceRange>) -> anyhow::Result<U256>;
+}
+
+pub trait DistributableConcentratedLiquidityPositions {
+    type Position: DistributableConcentratedLiquidityPosition;
+
+    fn resolved(&mut self) -> Vec<&Self::Position>;
+}
+
+#[derive(Debug)]
+pub struct Distributor {
+    campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
+    kpi_measurement: Option<KpiMeasurement>,
+    distribution_period: DistributionPeriod,
+    distributables: Distributables,
+    positions: ConcentratedAmmPoolLiquidityPositions,
+}
+
+impl Distributor {
+    pub async fn new(
+        campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
+        distribution_period: DistributionPeriod,
+        positions: ConcentratedAmmPoolLiquidityPositions,
+        processed_kpi: ProcessedKpi,
+    ) -> Self {
+        // get distributables
+        let distributables = match campaign.distributables {
+            ProcessableDistributables::Points(amount) => {
+                Distributables::Points(DistributablePoints {
+                    amount: amount * distribution_period.distributable_percentage / U256_1_000_000,
+                    distributed: HashMap::new(),
+                })
+            }
+            ProcessableDistributables::Rewards(ref rewards) => Distributables::Rewards(
+                rewards
+                    .iter()
+                    .map(|reward| {
+                        let period_reward_amount = reward.amount
+                            * distribution_period.distributable_percentage
+                            / U256_1_000_000;
+
+                        let distributable_amount = period_reward_amount
+                            * processed_kpi.distributable_percentage
+                            / U256_1_000_000;
+
+                        let recoverable_amount = period_reward_amount - distributable_amount;
+
+                        let mut distributed = HashMap::new();
+                        if !recoverable_amount.is_zero() {
+                            distributed.insert(Address::ZERO, recoverable_amount);
+                        }
+
+                        DistributableReward {
+                            token_address: reward.token_address,
+                            amount: distributable_amount,
+                            distributed,
+                        }
+                    })
+                    .collect(),
+            ),
+        };
+
+        Self {
+            campaign,
+            kpi_measurement: processed_kpi.measurement,
+            distribution_period,
+            distributables,
+            positions,
+        }
+    }
+
+    pub fn campaign(&mut self) -> &mut ProcessableTargetedCampaign<ProcessableAmmPool> {
+        &mut self.campaign
+    }
+
+    pub fn positions(&mut self) -> &mut ConcentratedAmmPoolLiquidityPositions {
+        &mut self.positions
+    }
+
+    pub fn distribute(&mut self, timestamp: NaiveDateTime) -> anyhow::Result<()> {
+        if timestamp < self.distribution_period.from || timestamp > self.distribution_period.to {
+            anyhow::bail!(
+                "The given update timestamp is outside the distribution period (period from {} to {}, update timestamp: {})",
+                self.distribution_period.from,
+                self.distribution_period.to,
+                timestamp
+            );
+        }
+
+        let last_updated_at = self.campaign.updated_at.with_context(|| {
+            format!(
+                "No updated at field for campaign with id {}",
+                self.campaign.id,
+            )
+        })?;
+
+        let update_period_duration = get_elapsed_seconds(last_updated_at, timestamp)?;
+        let period_distributables_percentage =
+            f64_to_scaled_u256(update_period_duration / self.distribution_period.duration);
+
+        let whitelist = self
+            .campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.whitelist.as_ref());
+        let blacklist = self
+            .campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.blacklist.as_ref());
+        let price_range = self
+            .campaign
+            .specification
+            .as_ref()
+            .and_then(|specification| specification.price_range.as_ref());
+        let current_pool_tick = self
+            .campaign
+            .target
+            .tick
+            .context("Missing tick state on concentrated AMM pool target")?;
+
+        struct Weights {
+            token0: U256,
+            token1: U256,
+            liquidity: U256,
+        }
+
+        let reward_partitions = if let Some(specification) = self.campaign.specification.as_ref() {
+            if let Some(weighting) = specification.weighting.as_ref() {
+                Weights {
+                    token0: weighting.token0.try_into()?,
+                    token1: weighting.token1.try_into()?,
+                    liquidity: weighting.liquidity.try_into()?,
+                }
+            } else {
+                Weights {
+                    token0: U256::ZERO,
+                    token1: U256::ZERO,
+                    liquidity: U256_1_000_000,
+                }
+            }
+        } else {
+            Weights {
+                token0: U256::ZERO,
+                token1: U256::ZERO,
+                liquidity: U256_1_000_000,
+            }
+        };
+
+        let mut total_active_weight = Weights {
+            token0: U256::ZERO,
+            token1: U256::ZERO,
+            liquidity: U256::ZERO,
+        };
+        let mut active_positions: HashMap<Address, Weights> = HashMap::new();
+        for position in self.positions.resolved() {
+            let owner = position.owner();
+
+            if !position.is_active(current_pool_tick)
+                || DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner)
+                || blacklist.is_some_and(|blacklist| blacklist.contains(&owner))
+                || whitelist.is_some_and(|whitelist| !whitelist.contains(&owner))
+            {
+                continue;
+            }
+
+            if !reward_partitions.token0.is_zero() {
+                let token0_weight = position
+                    .token0_weight(self.campaign.target.amm, current_pool_tick)
+                    .with_context(|| {
+                        format!(
+                            "Could not get token0 weight for position with id {}",
+                            position.id()
+                        )
+                    })?;
+
+                total_active_weight.token0 += token0_weight;
+                active_positions
+                    .entry(owner)
+                    .or_insert(Weights {
+                        token0: U256::ZERO,
+                        token1: U256::ZERO,
+                        liquidity: U256::ZERO,
+                    })
+                    .token0 += token0_weight;
+            }
+
+            if !reward_partitions.token1.is_zero() {
+                let token1_weight = position
+                    .token1_weight(self.campaign.target.amm, current_pool_tick)
+                    .with_context(|| {
+                        format!(
+                            "Could not get token1 weight for position with id {}",
+                            position.id()
+                        )
+                    })?;
+
+                total_active_weight.token1 += token1_weight;
+                active_positions
+                    .entry(owner)
+                    .or_insert(Weights {
+                        token0: U256::ZERO,
+                        token1: U256::ZERO,
+                        liquidity: U256::ZERO,
+                    })
+                    .token1 += token1_weight;
+            }
+
+            if !reward_partitions.liquidity.is_zero() {
+                let liquidity_weight =
+                    position.liquidity_weight(price_range).with_context(|| {
+                        format!(
+                            "Could not get liquidity weight for position with id {}",
+                            position.id()
+                        )
+                    })?;
+                total_active_weight.liquidity += liquidity_weight;
+                active_positions
+                    .entry(owner)
+                    .or_insert(Weights {
+                        token0: U256::ZERO,
+                        token1: U256::ZERO,
+                        liquidity: U256::ZERO,
+                    })
+                    .liquidity += liquidity_weight;
+            }
+        }
+
+        if total_active_weight.token0.is_zero() {
+            self.distributables
+                .mark_for_recovery(period_distributables_percentage, reward_partitions.token0);
+        }
+
+        if total_active_weight.token1.is_zero() {
+            self.distributables
+                .mark_for_recovery(period_distributables_percentage, reward_partitions.token1);
+        }
+
+        if total_active_weight.liquidity.is_zero() {
+            self.distributables.mark_for_recovery(
+                period_distributables_percentage,
+                reward_partitions.liquidity,
+            );
+        }
+
+        for (owner, weights) in active_positions.into_iter() {
+            if !total_active_weight.token0.is_zero() {
+                self.distributables.distribute(
+                    owner,
+                    period_distributables_percentage,
+                    reward_partitions.token0,
+                    weights.token0,
+                    total_active_weight.token0,
+                );
+            }
+            if !total_active_weight.token1.is_zero() {
+                self.distributables.distribute(
+                    owner,
+                    period_distributables_percentage,
+                    reward_partitions.token1,
+                    weights.token1,
+                    total_active_weight.token1,
+                );
+            }
+
+            if !total_active_weight.liquidity.is_zero() {
+                self.distributables.distribute(
+                    owner,
+                    period_distributables_percentage,
+                    reward_partitions.liquidity,
+                    weights.liquidity,
+                    total_active_weight.liquidity,
+                );
+            }
+        }
+
+        self.campaign.updated_at = Some(timestamp);
+
+        Ok(())
+    }
+
+    pub fn finalize(
+        mut self,
+    ) -> anyhow::Result<
+        FinalizedDistributionsBundle<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPositions>,
+    > {
+        self.distribute(self.distribution_period.to)?;
+
+        Ok(FinalizedDistributionsBundle {
+            campaign: self.campaign,
+            positions: self.positions,
+            distributions: self.distributables.finalize(),
+            kpi_measurement: self.kpi_measurement,
+        })
+    }
+}
+
+impl DistributableConcentratedLiquidityPosition for ConcentratedAmmPoolLiquidityPosition {
+    fn id(&self) -> Bytes {
         self.id.clone()
     }
 
@@ -36,23 +350,26 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
         self.owner
     }
 
-    fn active_weight(
-        &self,
-        campaign: &ProcessableTargetedCampaign<ProcessableAmmPool>,
-    ) -> anyhow::Result<U256> {
-        let current_tick = campaign
-            .target
-            .tick
-            .context("Missing tick state on concentrated AMM pool target")?;
+    fn is_active(&self, current_pool_tick: i32) -> bool {
+        self.lower_tick <= current_pool_tick && self.upper_tick >= current_pool_tick
+    }
 
-        // Here we calculate the liquidity multiplier based on the price range spec, if available.
-        // In case the overall spec also has weighting setup, we will further adjust the multiplier
-        // when analyzing weighting later on
-        let price_range_liquidity_multiplier = if let Some(price_range) = campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.price_range.as_ref())
-        {
+    fn token0_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256> {
+        Ok(self
+            .token_tvls(amm, current_pool_tick)?
+            .unwrap_or((U256::ZERO, U256::ZERO))
+            .0)
+    }
+
+    fn token1_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256> {
+        Ok(self
+            .token_tvls(amm, current_pool_tick)?
+            .unwrap_or((U256::ZERO, U256::ZERO))
+            .1)
+    }
+
+    fn liquidity_weight(&self, price_range: Option<&PriceRange>) -> anyhow::Result<U256> {
+        let price_range_liquidity_multiplier = if let Some(price_range) = price_range {
             let lower_bound = price_range.from.max(self.lower_tick);
             let upper_bound = price_range.to.min(self.upper_tick);
 
@@ -82,42 +399,15 @@ impl DistributablePosition<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityP
 
                 intersecting_range * U256_1_000_000 / full_range
             }
-        } else if self.lower_tick <= current_tick && self.upper_tick >= current_tick {
-            U256_1_000_000
         } else {
-            U256::ZERO
+            U256_1_000_000
         };
 
-        let liquidity_weight = self.liquidity * price_range_liquidity_multiplier / U256_1_000_000;
-
-        if let Some(weighting) = campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.weighting.as_ref())
-        {
-            if let Some((token0_tvl, token1_tvl)) = self
-                .token_tvls(campaign.target.amm, current_tick)
-                .context("Could not get concentrated liquidity position token TVLs")?
-            {
-                let token0_multiplier: U256 = weighting.token0.try_into()?;
-                let token1_multiplier: U256 = weighting.token1.try_into()?;
-                let liquidity_multiplier: U256 = weighting.liquidity.try_into()?;
-
-                let liquidity_weight = liquidity_weight * liquidity_multiplier / U256_1_000_000;
-                let token0_weight = token0_tvl * token0_multiplier / U256_1_000_000;
-                let token1_weight = token1_tvl * token1_multiplier / U256_1_000_000;
-
-                Ok(liquidity_weight + token0_weight + token1_weight)
-            } else {
-                Ok(liquidity_weight)
-            }
-        } else {
-            Ok(liquidity_weight)
-        }
+        Ok(self.liquidity * price_range_liquidity_multiplier / U256_1_000_000)
     }
 }
 
-impl DistributablePositions<ProcessableAmmPool> for ConcentratedAmmPoolLiquidityPositions {
+impl DistributableConcentratedLiquidityPositions for ConcentratedAmmPoolLiquidityPositions {
     type Position = ConcentratedAmmPoolLiquidityPosition;
 
     fn resolved(&mut self) -> Vec<&Self::Position> {
@@ -125,9 +415,7 @@ impl DistributablePositions<ProcessableAmmPool> for ConcentratedAmmPoolLiquidity
     }
 }
 
-pub struct ConcentratedLiquidityUpdatesProcessor(
-    Distributor<ProcessableAmmPool, ConcentratedAmmPoolLiquidityPositions>,
-);
+pub struct ConcentratedLiquidityUpdatesProcessor(Distributor);
 
 impl ConcentratedLiquidityUpdatesProcessor {
     pub async fn new(
@@ -405,12 +693,9 @@ mod test {
 
     use alloy::primitives::B256;
     use chrono::DateTime;
-    use metrom_commons::{
-        constants::U32_1_000_000,
-        types::{
-            amm::Amm,
-            specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
-        },
+    use metrom_commons::types::{
+        amm::Amm,
+        specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
     };
 
     use crate::{
@@ -2568,7 +2853,7 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some(25)
                 }
             },
             positions: [
@@ -2654,7 +2939,7 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some(25)
                 }
             },
             positions: [
@@ -2835,7 +3120,7 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some(25)
                 }
             },
             positions: [
@@ -3059,12 +3344,15 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_single_reward_position_on_one_tick_with_token0_weighting() {
+    async fn test_success_single_reward_position_with_mixed_weighting() {
         let reward_token = Address::random();
         let first_owner = "0x0000000000000000000000000000000000000001"
             .parse::<Address>()
             .unwrap();
         let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+        let third_owner = "0x0000000000000000000000000000000000000003"
             .parse::<Address>()
             .unwrap();
 
@@ -3079,39 +3367,42 @@ mod test {
                     whitelist: None,
                     blacklist: None,
                     kpi: None,
-                    price_range: Some(PriceRange {
-                        from: 0,
-                        to: 100
-                    }),
+                    price_range: None,
                     weighting: Some(Weighting {
-                        token0: U32_1_000_000,
-                        token1: 0,
-                        liquidity: 0
+                        token0: 400_000,
+                        token1: 400_000,
+                        liquidity: 200_000
                     })
                 }),
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some(50)
+                    tick: Some(0)
                 }
             },
             positions: [
-                // This position should only have token 0 as it's entirely above the current pool's tick
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[0u8]),
                     owner: first_owner,
-                    liquidity: "5000000000000000000".parse().unwrap(),
-                    lower_tick: 70,
-                    upper_tick: 80,
-                    alm_strategy_id: None
+                    liquidity: "1343424997544".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    alm_strategy_id: None,
                 },
-                // This position should only have token 1 instead as it's entirely below the current pool's tick
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[1u8]),
                     owner: second_owner,
-                    liquidity: "5000000000000000000".parse().unwrap(),
-                    lower_tick: 10,
-                    upper_tick: 20,
-                    alm_strategy_id: None
+                    liquidity: "59303995694557".parse().unwrap(),
+                    lower_tick: 0,
+                    upper_tick: 10,
+                    alm_strategy_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[2u8]),
+                    owner: third_owner,
+                    liquidity: "100000000000000".parse().unwrap(),
+                    lower_tick: -100,
+                    upper_tick: -50,
+                    alm_strategy_id: None,
                 }
             ],
             alm_strategy_positions: [],
@@ -3125,97 +3416,18 @@ mod test {
             assertions: {
                 kpi_measurement_percentage: None::<f64>,
                 rewards_distributions: {
-                    length: 1,
+                    length: 2,
                     matches: [
                         {
                             account: first_owner,
                             token_address: reward_token,
-                            amount: "10000000000000000000".parse().unwrap()
-                        }
-                    ]
-                },
-                points_distributions: {
-                    length: 0,
-                    matches: []
-                }
-            }
-        });
-    }
-
-    #[tokio::test]
-    async fn test_success_single_reward_position_on_one_tick_with_token1_weighting() {
-        let reward_token = Address::random();
-        let first_owner = "0x0000000000000000000000000000000000000001"
-            .parse::<Address>()
-            .unwrap();
-        let second_owner = "0x0000000000000000000000000000000000000002"
-            .parse::<Address>()
-            .unwrap();
-
-        test_concentrated_liquidity_updates_processor_scenario!({
-            processor_type: ConcentratedLiquidityUpdatesProcessor,
-            position_type: ConcentratedAmmPoolLiquidityPositions,
-            update_type: ConcentratedAmmPoolUpdateEvent,
-            campaign: {
-                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
-                specification: Some(Specification {
-                    whitelist: None,
-                    blacklist: None,
-                    kpi: None,
-                    price_range: Some(PriceRange {
-                        from: 0,
-                        to: 100
-                    }),
-                    weighting: Some(Weighting {
-                        token0: 0,
-                        token1: U32_1_000_000,
-                        liquidity: 0
-                    })
-                }),
-                pool: {
-                    amm: Amm::UniswapV3,
-                    tick: Some(50)
-                }
-            },
-            positions: [
-                // This position should only have token 0 as it's entirely above the current pool's tick
-                ConcentratedAmmPoolLiquidityPosition {
-                    id: Bytes::from_static(&[0u8]),
-                    owner: first_owner,
-                    liquidity: "5000000000000000000".parse().unwrap(),
-                    lower_tick: 70,
-                    upper_tick: 80,
-                    alm_strategy_id: None,
-                },
-                // This position should only have token 1 instead as it's entirely below the current pool's tick
-                ConcentratedAmmPoolLiquidityPosition {
-                    id: Bytes::from_static(&[1u8]),
-                    owner: second_owner,
-                    liquidity: "5000000000000000000".parse().unwrap(),
-                    lower_tick: 10,
-                    upper_tick: 20,
-                    alm_strategy_id: None,
-                }
-            ],
-            alm_strategy_positions: [],
-            points: None::<U256>,
-            rewards: [{
-                token_address: reward_token,
-                amount: "10000000000000000000".parse().unwrap()
-            }],
-            mocked_average_tvl: None,
-            updates: [],
-            assertions: {
-                kpi_measurement_percentage: None::<f64>,
-                rewards_distributions: {
-                    length: 1,
-                    matches: [
+                            amount: "5655805558234687825".parse().unwrap()
+                        },
                         {
                             account: second_owner,
                             token_address: reward_token,
-                            amount: "10000000000000000000".parse().unwrap()
-                            }
+                            amount: "4344194441765312173".parse().unwrap()
+                        }
                     ]
                 },
                 points_distributions: {

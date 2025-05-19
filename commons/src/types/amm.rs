@@ -17,6 +17,15 @@ pub enum Amm {
     Velodrome,
 }
 
+impl Amm {
+    pub fn supports_weighting(&self) -> bool {
+        match self {
+            Self::AlgebraIntegral | Self::UniswapV3 => true,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum AmmFromStringError {
     #[error("String {0} cannot be converted to a valid AMM")]

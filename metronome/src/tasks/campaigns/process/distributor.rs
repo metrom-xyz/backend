@@ -44,20 +44,20 @@ pub struct FinalizedDistributionsBundle<G, P> {
 }
 
 #[derive(Debug)]
-struct DistributableReward {
-    token_address: Address,
-    amount: U256,
-    distributed: HashMap<Address, U256>,
+pub struct DistributableReward {
+    pub token_address: Address,
+    pub amount: U256,
+    pub distributed: HashMap<Address, U256>,
 }
 
 #[derive(Debug)]
-struct DistributablePoints {
-    amount: U256,
-    distributed: HashMap<Address, U256>,
+pub struct DistributablePoints {
+    pub amount: U256,
+    pub distributed: HashMap<Address, U256>,
 }
 
 #[derive(Debug)]
-enum Distributables {
+pub enum Distributables {
     Rewards(Vec<DistributableReward>),
     Points(DistributablePoints),
 }
@@ -67,37 +67,28 @@ impl Distributables {
         &mut self,
         to: Address,
         period_percentage: U256,
+        partition_weight: U256,
         position_active_weight: U256,
         total_active_weight: U256,
     ) {
+        let base_numerator = period_percentage * partition_weight * position_active_weight;
+        let base_denominator = U256_1_000_000 * U256_1_000_000 * total_active_weight;
+
         match self {
             Distributables::Points(points) => {
                 *points.distributed.entry(to).or_default() +=
-                    points.amount * period_percentage * position_active_weight
-                        / U256_1_000_000
-                        / total_active_weight;
+                    points.amount * base_numerator / base_denominator;
             }
             Distributables::Rewards(rewards) => {
                 for reward in rewards.iter_mut() {
-                    println!(
-                        "DISTRIBUTING {} TO ACTIVE POSITION OWNED BY: {}: {} * {} * {} / 1000000 / {}",
-                        reward.token_address,
-                        to,
-                        reward.amount,
-                        period_percentage,
-                        position_active_weight,
-                        total_active_weight
-                    );
                     *reward.distributed.entry(to).or_default() +=
-                        reward.amount * period_percentage * position_active_weight
-                            / U256_1_000_000
-                            / total_active_weight;
+                        reward.amount * base_numerator / base_denominator;
                 }
             }
         }
     }
 
-    pub fn mark_for_recovery(&mut self, period_percentage: U256) {
+    pub fn mark_for_recovery(&mut self, period_percentage: U256, partition_weight: U256) {
         match self {
             Distributables::Points(_) => {
                 // points cannot be recovered
@@ -105,7 +96,8 @@ impl Distributables {
             Distributables::Rewards(rewards) => {
                 for reward in rewards.iter_mut() {
                     *reward.distributed.entry(Address::ZERO).or_default() +=
-                        reward.amount * period_percentage / U256_1_000_000;
+                        reward.amount * period_percentage * partition_weight
+                            / (U256_1_000_000 * U256_1_000_000);
                 }
             }
         }
@@ -216,10 +208,6 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
         }
     }
 
-    pub fn campaign(&mut self) -> &mut ProcessableTargetedCampaign<G> {
-        &mut self.campaign
-    }
-
     pub fn positions(&mut self) -> &mut P {
         &mut self.positions
     }
@@ -281,17 +269,15 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
             }
         }
 
-        println!("TOTAL ACTIVE WEIGHT: {}", total_active_weight);
-
         if active_positions.is_empty() {
-            println!("ACTIVE POSITIONS IS EMPTY, MARKING FOR RECOVERY");
             self.distributables
-                .mark_for_recovery(period_distributables_percentage);
+                .mark_for_recovery(period_distributables_percentage, U256_1_000_000);
         } else {
             for (owner, weight) in active_positions.into_iter() {
                 self.distributables.distribute(
                     owner,
                     period_distributables_percentage,
+                    U256_1_000_000,
                     weight,
                     total_active_weight,
                 );
