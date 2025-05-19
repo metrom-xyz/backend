@@ -134,7 +134,7 @@ impl Db {
                 "INSERT INTO amm_pools(chain_id, id, dex, amm, liquidity_type, fee)
                 SELECT $1, id, dex, amm, liquidity_type, fee
                 FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::VARCHAR[], $6::DOUBLE PRECISION[])
-                AS t(id, dex, amm, fee)
+                AS t(id, dex, amm, liquidity_type, fee)
                 ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,

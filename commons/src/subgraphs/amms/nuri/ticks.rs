@@ -75,31 +75,6 @@ struct PoolTickQuery {
     concentrated_pool: Option<SubgraphPool>,
 }
 
-// ticks just outside range query
-
-#[derive(QueryVariables, Debug)]
-struct PoolLowerTickVariables {
-    pool: Option<String>,
-    lower_idx: Option<i32>,
-    liquidity_net_not: Option<SerdeI256>,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "nuri-amm-subgraph",
-    graphql_type = "Query",
-    variables = "PoolLowerTickVariables"
-)]
-struct PoolLowerTickQuery {
-    #[arguments(
-        first: 1,
-        orderBy: idx,
-        orderDirection: desc,
-        where: { pool: $pool, idx_lt: $lower_idx, liquidityNet_not: $liquidity_net_not }
-    )]
-    ticks: Vec<SubgraphTick>,
-}
-
 // ticks in range query
 
 #[derive(QueryVariables, Debug)]
@@ -208,34 +183,11 @@ impl TicksAmmSubgraphClient for NuriSubgraphClient {
 
         let (lower_range_idx, upper_range_idx) = if active_tick.idx <= lower_idx {
             (active_tick.idx, upper_idx)
-        } else if active_tick.idx >= lower_idx {
+        } else if active_tick.idx >= upper_idx {
             (lower_idx, active_tick.idx)
         } else {
             (lower_idx, upper_idx)
         };
-
-        let mut lower_ticks_just_outside_range = self
-            .client
-            .query(PoolLowerTickQuery::build(PoolLowerTickVariables {
-                pool: pool_id.encode_hex_with_prefix().into(),
-                lower_idx: Some(lower_range_idx),
-                liquidity_net_not: Some(SerdeI256(I256::ZERO)),
-            }))
-            .await?;
-
-        let lower_tick_just_outside_range =
-            if let Some(lower_tick) = lower_ticks_just_outside_range.ticks.pop() {
-                lower_tick
-            } else {
-                return Ok(ActiveTickAndLiquidityInRange {
-                    active_tick,
-                    liquidity_in_range: LiquidityInRange {
-                        from: lower_idx,
-                        to: upper_idx,
-                        liquidity: U256::ZERO,
-                    },
-                });
-            };
 
         let mut ticks_in_range = self
             .fetch_pool_ticks_in_range(pool_id, lower_range_idx, upper_range_idx)
@@ -243,15 +195,17 @@ impl TicksAmmSubgraphClient for NuriSubgraphClient {
 
         ticks_in_range.sort_by_key(|t| t.idx);
 
-        let mut liquidity_in_range = lower_tick_just_outside_range.liquidity_net.0;
+        let (lower_ticks, upper_ticks): (Vec<Tick>, Vec<Tick>) = ticks_in_range
+            .into_iter()
+            .partition(|tick| tick.idx < active_tick.idx);
 
-        let mut ticks = vec![Tick {
-            idx: lower_tick_just_outside_range.idx,
-            liquidity_net: lower_tick_just_outside_range.liquidity_net.0,
-        }];
-        ticks.extend(ticks_in_range.into_iter());
+        let mut liquidity_in_range: I256 = active_tick.liquidity.try_into()?;
 
-        for tick in ticks.into_iter() {
+        for tick in lower_ticks.into_iter() {
+            liquidity_in_range -= tick.liquidity_net;
+        }
+
+        for tick in upper_ticks.into_iter() {
             liquidity_in_range += tick.liquidity_net;
         }
 
