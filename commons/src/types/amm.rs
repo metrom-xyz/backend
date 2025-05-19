@@ -19,10 +19,7 @@ pub enum Amm {
 
 impl Amm {
     pub fn supports_weighting(&self) -> bool {
-        match self {
-            Self::AlgebraIntegral | Self::UniswapV3 => true,
-            _ => false,
-        }
+        matches!(self, Self::AlgebraIntegral | Self::UniswapV3)
     }
 }
 
