@@ -13,7 +13,7 @@ use crate::{
         },
         croc_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
     },
-    types::{amm::Amm, amm_pool_id::AmmPoolId},
+    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
 };
 
@@ -351,6 +351,7 @@ fn convert_priceable_amm_pool(
     Ok(PriceableAmmPool {
         dex,
         amm: Amm::Croc,
+        liquidity_type: AmmPoolLiquidityType::Concentrated,
         id: AmmPoolId::Address(pool.id.0),
         tokens: vec![
             convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,

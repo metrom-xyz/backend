@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use alloy::primitives::{Address, FixedBytes};
-use metrom_commons::types::{amm::Amm, amm_pool_id::AmmPoolId};
+use metrom_commons::types::{
+    amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType,
+};
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use tokio_postgres::types::Type;
 
@@ -23,6 +25,7 @@ impl Db {
                     p.id,
                     p.dex,
                     p.amm,
+                    p.liquidity_type,
                     p.fee,
                     t.address AS token_address,
                     t.decimals AS token_decimals,
@@ -50,6 +53,7 @@ impl Db {
                 .or_insert(AmmPool {
                     dex: row.try_get("dex")?,
                     amm: row.try_get("amm")?,
+                    liquidity_type: row.try_get("liquidity_type")?,
                     tokens: vec![],
                     fee: row.try_get("fee")?,
                     usd_tvl: None, // this will have to be filled from other venues
@@ -76,6 +80,7 @@ impl Db {
             ids: Vec<AmmPoolId>,
             dexes: Vec<String>,
             amms: Vec<Amm>,
+            liquidity_types: Vec<AmmPoolLiquidityType>,
             fees: Vec<Option<f64>>,
         }
 
@@ -106,6 +111,7 @@ impl Db {
                 acc.pools.ids.push(*id);
                 acc.pools.dexes.push(pool.dex.clone());
                 acc.pools.amms.push(pool.amm);
+                acc.pools.liquidity_types.push(pool.liquidity_type);
                 acc.pools.fees.push(pool.fee);
 
                 for token in pool.tokens.iter() {
@@ -125,9 +131,9 @@ impl Db {
 
         let inserted_pools = transaction
             .execute(
-                "INSERT INTO amm_pools(chain_id, id, dex, amm, fee)
-                SELECT $1, id, dex, amm, fee
-                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::DOUBLE PRECISION[])
+                "INSERT INTO amm_pools(chain_id, id, dex, amm, liquidity_type, fee)
+                SELECT $1, id, dex, amm, liquidity_type, fee
+                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::VARCHAR[], $6::DOUBLE PRECISION[])
                 AS t(id, dex, amm, fee)
                 ON CONFLICT DO NOTHING",
                 &[
@@ -135,6 +141,7 @@ impl Db {
                     &insert_params.pools.ids,
                     &insert_params.pools.dexes,
                     &insert_params.pools.amms,
+                    &insert_params.pools.liquidity_types,
                     &insert_params.pools.fees,
                 ],
             )

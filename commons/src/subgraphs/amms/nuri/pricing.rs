@@ -13,7 +13,7 @@ use crate::{
         },
         nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
     },
-    types::{amm::Amm, amm_pool_id::AmmPoolId},
+    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
 };
 
@@ -492,7 +492,7 @@ fn convert_subgraph_token(
 }
 
 macro_rules! impl_convert_priceable_amm_pool {
-    ($name:ident, $type:ty) => {
+    ($name:ident, $type:ty, $liquidity_type:expr) => {
         fn $name(
             pool: $type,
             dex: String,
@@ -501,6 +501,7 @@ macro_rules! impl_convert_priceable_amm_pool {
             Ok(PriceableAmmPool {
                 dex,
                 amm: Amm::Nuri,
+                liquidity_type: $liquidity_type,
                 id: AmmPoolId::Address(pool.id.0),
                 tokens: vec![
                     convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,
@@ -516,10 +517,12 @@ macro_rules! impl_convert_priceable_amm_pool {
 
 impl_convert_priceable_amm_pool!(
     convert_concentrated_priceable_amm_pool,
-    SubgraphPriceableConcentratedAmmPool
+    SubgraphPriceableConcentratedAmmPool,
+    AmmPoolLiquidityType::Concentrated
 );
 
 impl_convert_priceable_amm_pool!(
     convert_full_range_priceable_amm_pool,
-    SubgraphPriceableFullRangeAmmPool
+    SubgraphPriceableFullRangeAmmPool,
+    AmmPoolLiquidityType::FullRange
 );

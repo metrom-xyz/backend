@@ -1,6 +1,7 @@
 pub mod amm;
 pub mod amm_pool_id;
 pub mod amm_pool_id_algorithm;
+pub mod amm_pool_liquidity_type;
 pub mod campaign_kind;
 pub mod liquity_v2;
 pub mod merkle_tree;

@@ -3,7 +3,9 @@ use alloy::{
     rpc::types::TransactionRequest,
 };
 use metrom_commons::types::{
+    amm::Amm,
     amm_pool_id::AmmPoolId,
+    amm_pool_liquidity_type::AmmPoolLiquidityType,
     merkle_tree::MerkleTree,
     specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
     tx::Tx,
@@ -37,7 +39,9 @@ async fn test_types_sql_serde() {
     test_merkle_tree(&client).await;
     test_tx(&client).await;
     test_specification(&client).await;
+    test_amm(&client).await;
     test_amm_pool_id(&client).await;
+    test_amm_pool_liquidity_type(&client).await;
 }
 
 async fn test_merkle_tree(client: &tokio_postgres::Client) {
@@ -239,6 +243,28 @@ async fn test_specification(client: &tokio_postgres::Client) {
     assert_eq!(from_db, value);
 }
 
+async fn test_amm(client: &tokio_postgres::Client) {
+    // multi-word
+    let value = Amm::AlgebraIntegral;
+    let from_db: Amm = client
+        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+
+    // single word
+    let value = Amm::Croc;
+    let from_db: Amm = client
+        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+}
+
 async fn test_amm_pool_id(client: &tokio_postgres::Client) {
     // address
     let value = AmmPoolId::Address(Address::random());
@@ -253,6 +279,26 @@ async fn test_amm_pool_id(client: &tokio_postgres::Client) {
     // b256
     let value = AmmPoolId::B256(B256::random());
     let from_db: AmmPoolId = client
+        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+}
+
+async fn test_amm_pool_liquidity_type(client: &tokio_postgres::Client) {
+    let value = AmmPoolLiquidityType::Concentrated;
+    let from_db: AmmPoolLiquidityType = client
+        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+
+    let value = AmmPoolLiquidityType::FullRange;
+    let from_db: AmmPoolLiquidityType = client
         .query_one("SELECT $1::BYTEA as value", &[&value])
         .await
         .unwrap()

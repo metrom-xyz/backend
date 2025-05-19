@@ -16,6 +16,7 @@ use crate::{
     types::{
         amm::Amm,
         amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
         positions::{
             ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions,
             MixedAmmPoolLiquidityPositions,
@@ -147,6 +148,7 @@ pub struct PriceableAmmPool<T> {
     pub id: AmmPoolId,
     pub dex: String,
     pub amm: Amm,
+    pub liquidity_type: AmmPoolLiquidityType,
     pub tokens: Vec<T>,
     pub fee: Option<f64>,
 }
