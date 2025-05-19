@@ -2,7 +2,7 @@ use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use metrom_commons::{
     subgraphs::{amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient},
-    types::{amm::Amm, amm_pool_id::AmmPoolId},
+    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaU256},
 };
 use metrom_resolver_client::{
@@ -93,6 +93,7 @@ pub struct AmmPoolWithTvlAndId {
     pub id: UtoipaAmmPoolId,
     pub dex: String,
     pub amm: Amm,
+    pub liquidity_type: AmmPoolLiquidityType,
     pub tokens: Vec<UtoipaAddress>,
     pub usd_tvl: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,6 +106,7 @@ impl From<(AmmPoolId, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndId {
             id: id.into(),
             dex: pool.dex,
             amm: pool.amm,
+            liquidity_type: pool.liquidity_type,
             tokens: pool
                 .tokens
                 .into_iter()

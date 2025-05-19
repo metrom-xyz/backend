@@ -162,6 +162,7 @@ fn process_pools(
             id: id.into(),
             dex: pool.dex,
             amm: pool.amm,
+            liquidity_type: pool.liquidity_type,
             tokens: pool
                 .tokens
                 .into_iter()

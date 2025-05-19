@@ -9,7 +9,9 @@ use alloy::primitives::Address;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::get_retryable_http_client,
-    types::{amm::Amm, amm_pool_id::AmmPoolId, LightBlock},
+    types::{
+        amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType, LightBlock,
+    },
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
@@ -43,6 +45,7 @@ pub struct PricedToken {
 pub struct AmmPoolWithTvl {
     pub dex: String,
     pub amm: Amm,
+    pub liquidity_type: AmmPoolLiquidityType,
     pub tokens: Vec<TokenWithAddress>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
