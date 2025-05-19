@@ -9,7 +9,7 @@ use crate::{
         amms::{BaseTokenAmmSubgraphClient, PriceableAmmPool, TokenWithTvl},
         curve_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeU256,
     },
-    types::{amm::Amm, amm_pool_id::AmmPoolId},
+    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
 };
 
@@ -150,6 +150,7 @@ fn convert_priceable_amm_pool_containing_base_tokens(
     Ok(Some(PriceableAmmPool {
         dex,
         amm: Amm::Curve,
+        liquidity_type: AmmPoolLiquidityType::FullRange,
         id: AmmPoolId::Address(pool.id.0),
         tokens,
         fee: None,

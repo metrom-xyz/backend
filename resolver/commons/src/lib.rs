@@ -1,5 +1,8 @@
 use alloy::primitives::Address;
-use metrom_commons::{subgraphs::SerdeU256, types::amm::Amm};
+use metrom_commons::{
+    subgraphs::SerdeU256,
+    types::{amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -24,6 +27,7 @@ pub struct TokenWithAddress {
 pub struct AmmPool {
     pub dex: String,
     pub amm: Amm,
+    pub liquidity_type: AmmPoolLiquidityType,
     pub tokens: Vec<TokenWithAddress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fee: Option<f64>,
