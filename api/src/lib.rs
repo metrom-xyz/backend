@@ -10,7 +10,8 @@ use metrom_commons::{
     subgraphs::{
         amms::{
             algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient,
-            croc::CrocSubgraphClient, uniswap_v3::UniswapV3SubgraphClient, TicksAmmSubgraphClient,
+            croc::CrocSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
+            velodrome::VelodromeSubgraphClient, TicksAmmSubgraphClient,
         },
         metrom::MetromSubgraphClient,
     },
@@ -100,6 +101,16 @@ pub async fn start() {
                             SUBGRAPH_PAGE_SIZE,
                         )
                         .expect("Could not instantiate Carbon subgraph client"),
+                    ),
+                    Amm::Velodrome => Box::new(
+                        VelodromeSubgraphClient::new(
+                            brand,
+                            dex.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE,
+                        )
+                        .expect("Could not instantiate Velodrome subgraph client"),
                     ),
                     amm => {
                         panic!("AMM {amm} is not supported");
