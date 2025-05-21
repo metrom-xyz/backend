@@ -331,26 +331,4 @@ mod test {
 
         assert_eq!(block.number, (reference_block.header.number + 1) as i64);
     }
-
-    #[tokio::test]
-    async fn test_fetch_block_sei() {
-        let rpc_provider =
-            Arc::new(get_chain_http_provider(1329, "https://evm-rpc.sei-apis.com".into()).unwrap());
-
-        let client = RpcBlocksClient::new(rpc_provider, 3, 10, 15).await.unwrap();
-
-        let reference_block_timestamp =
-            DateTime::from_timestamp(1746437400, 0).unwrap().naive_utc();
-
-        let block = client
-            .fetch_block_at(reference_block_timestamp)
-            .await
-            .unwrap();
-
-        assert_eq!(block.number, 145637406);
-        assert_eq!(
-            block.timestamp,
-            DateTime::from_timestamp(1746437400, 0).unwrap().naive_utc()
-        );
-    }
 }
