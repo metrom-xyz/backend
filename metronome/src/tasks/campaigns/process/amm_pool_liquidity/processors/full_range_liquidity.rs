@@ -1,7 +1,7 @@
-use alloy::primitives::{Address, U256};
+use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
 use metrom_commons::types::{
-    positions::{FullRangeAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPositions},
+    positions::{BaseWeightedPosition, BaseWeightedPositions},
     updates::{FullRangeAmmPoolUpdateEvent, Update},
 };
 use tracing::Instrument;
@@ -18,7 +18,7 @@ use crate::{
     types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
 };
 
-impl DistributablePosition<ProcessableAmmPool> for FullRangeAmmPoolLiquidityPosition {
+impl DistributablePosition<ProcessableAmmPool> for BaseWeightedPosition {
     type Id = Address;
 
     fn id(&self) -> Self::Id {
@@ -33,12 +33,12 @@ impl DistributablePosition<ProcessableAmmPool> for FullRangeAmmPoolLiquidityPosi
         &self,
         _campaign: &ProcessableTargetedCampaign<ProcessableAmmPool>,
     ) -> anyhow::Result<U256> {
-        Ok(self.liquidity)
+        Ok(self.weight)
     }
 }
 
-impl DistributablePositions<ProcessableAmmPool> for FullRangeAmmPoolLiquidityPositions {
-    type Position = FullRangeAmmPoolLiquidityPosition;
+impl DistributablePositions<ProcessableAmmPool> for BaseWeightedPositions {
+    type Position = BaseWeightedPosition;
 
     fn resolved(&mut self) -> Vec<&Self::Position> {
         self.as_ref_vec()
@@ -47,30 +47,31 @@ impl DistributablePositions<ProcessableAmmPool> for FullRangeAmmPoolLiquidityPos
 
 #[allow(unused)]
 pub struct FullRangeLiquidityUpdatesProcessor(
-    Distributor<ProcessableAmmPool, FullRangeAmmPoolLiquidityPositions>,
+    Distributor<ProcessableAmmPool, BaseWeightedPositions>,
 );
 
 impl FullRangeLiquidityUpdatesProcessor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
-        positions: FullRangeAmmPoolLiquidityPositions,
+        positions: BaseWeightedPositions,
         processed_kpi: ProcessedKpi,
     ) -> Self {
         Self(
-            Distributor::new(campaign, distribution_period, positions, processed_kpi)
-                .in_current_span()
-                .await,
+            Distributor::new(
+                campaign,
+                distribution_period,
+                positions,
+                Some(processed_kpi),
+            )
+            .in_current_span()
+            .await,
         )
     }
 }
 
-impl
-    UpdatesProcessor<
-        ProcessableAmmPool,
-        FullRangeAmmPoolLiquidityPositions,
-        FullRangeAmmPoolUpdateEvent,
-    > for FullRangeLiquidityUpdatesProcessor
+impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPositions, FullRangeAmmPoolUpdateEvent>
+    for FullRangeLiquidityUpdatesProcessor
 {
     fn process_update(
         &mut self,
@@ -82,13 +83,15 @@ impl
 
         match update.event {
             FullRangeAmmPoolUpdateEvent::LiquidityChange { owner, delta } => {
-                match positions.by_owner(&owner) {
+                let owner_bytes: Bytes = owner.0.into();
+
+                match positions.by_id(&owner_bytes) {
                     Some(position) => {
                         let absolute_delta: U256 =
                             delta.abs().try_into().context("Negative delta")?;
                         if delta.is_negative() {
-                            position.liquidity = position
-                                .liquidity
+                            position.weight = position
+                                .weight
                                 .checked_sub(absolute_delta)
                                 .with_context(|| {
                                     format!(
@@ -96,7 +99,7 @@ impl
                                     )
                                 })?;
                         } else {
-                            position.liquidity += absolute_delta;
+                            position.weight += absolute_delta;
                         }
                     }
                     None => {
@@ -104,26 +107,29 @@ impl
                             .try_into()
                             .context("Negative delta for new position")?;
 
-                        positions.insert(FullRangeAmmPoolLiquidityPosition {
+                        positions.insert(BaseWeightedPosition {
+                            id: owner_bytes,
                             owner,
-                            liquidity: resolved_delta,
+                            weight: resolved_delta,
                         });
                     }
                 }
             }
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
-                match positions.by_owner(&from) {
+                match positions.by_id(&from.0.into()) {
                     None => return Err(anyhow::anyhow!("No source position owned by {from} while processing a liquidity transfer event")),
                     Some(position) => {
-                        position.liquidity -= amount;
+                        position.weight -= amount;
                     }
                 }
 
-                match positions.by_owner(&to) {
-                    Some(position) => position.liquidity += amount,
-                    None => positions.insert(FullRangeAmmPoolLiquidityPosition {
+                let to_bytes = to.0.into();
+                match positions.by_id(&to_bytes) {
+                    Some(position) => position.weight += amount,
+                    None => positions.insert(BaseWeightedPosition {
+                        id: to_bytes,
                         owner: to,
-                        liquidity: amount,
+                        weight: amount,
                     }),
                 };
             }
@@ -134,9 +140,8 @@ impl
 
     fn finalize(
         self,
-    ) -> anyhow::Result<
-        FinalizedDistributionsBundle<ProcessableAmmPool, FullRangeAmmPoolLiquidityPositions>,
-    > {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<ProcessableAmmPool, BaseWeightedPositions>>
+    {
         self.0.finalize()
     }
 }
@@ -192,7 +197,7 @@ mod test {
 
         test_full_range_updates_processor_scenario!({
             processor_type: FullRangeLiquidityUpdatesProcessor,
-            position_type: FullRangeAmmPoolLiquidityPositions,
+            position_type: BaseWeightedPositions,
             update_type: FullRangeAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
@@ -287,7 +292,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -371,7 +376,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -480,7 +485,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -602,7 +607,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -748,7 +753,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -886,7 +891,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1024,7 +1029,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1155,7 +1160,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1295,7 +1300,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1419,7 +1424,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1543,7 +1548,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1673,7 +1678,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1806,7 +1811,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -1966,7 +1971,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -2148,7 +2153,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -2308,7 +2313,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -2490,7 +2495,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -2647,7 +2652,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -2803,7 +2808,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,
@@ -2963,7 +2968,7 @@ mod test {
             FullRangeLiquidityUpdatesProcessor::new(
                 campaign,
                 distribution_period,
-                FullRangeAmmPoolLiquidityPositions::default(),
+                BaseWeightedPositions::default(),
                 processed_kpi,
             )
             .await,

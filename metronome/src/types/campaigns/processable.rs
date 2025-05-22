@@ -19,6 +19,7 @@ pub enum ProcessableTarget {
     AmmPoolLiquidity(ProcessableAmmPool),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
+    AmpedLiquidity(Address),
 }
 
 #[derive(Debug)]

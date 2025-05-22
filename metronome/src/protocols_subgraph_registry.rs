@@ -12,6 +12,7 @@ use metrom_commons::{
             FullRangeLiquidityProcessingAmmSubgraphClient,
             MixedLiquidityProcessingAmmSubgraphClient,
         },
+        amped::AmpedSubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
     },
     types::amm::Amm,
@@ -27,6 +28,7 @@ pub struct ProtocolsSubgraphRegistry {
     carbon_liquidities: HashMap<String, Box<dyn CarbonLiquidityProcessingAmmSubgraphClient>>,
     mixed_liquidities: HashMap<String, Box<dyn MixedLiquidityProcessingAmmSubgraphClient>>,
     liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
+    amped: Option<AmpedSubgraphClient>,
 }
 
 impl ProtocolsSubgraphRegistry {
@@ -135,6 +137,17 @@ impl ProtocolsSubgraphRegistry {
         Ok(())
     }
 
+    pub fn set_amped(&mut self, url: String) -> anyhow::Result<()> {
+        self.amped = Some(AmpedSubgraphClient::new(
+            url,
+            SUBGRAPH_TIMEOUT,
+            SUBGRAPH_MAX_RPS,
+            SUBGRAPH_PAGE_SIZE,
+        )?);
+
+        Ok(())
+    }
+
     pub fn try_get_concentrated_liquidity(
         &self,
         dex: &String,
@@ -183,5 +196,11 @@ impl ProtocolsSubgraphRegistry {
         self.liquity_v2s
             .get(&brand)
             .with_context(|| format!("No Liquity v2 brand {brand} in the registry"))
+    }
+
+    pub fn try_get_amped(&self) -> anyhow::Result<&AmpedSubgraphClient> {
+        self.amped
+            .as_ref()
+            .with_context(|| format!("No Amped subgraph client in the registry"))
     }
 }

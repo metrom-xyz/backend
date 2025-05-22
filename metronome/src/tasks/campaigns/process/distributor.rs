@@ -160,7 +160,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
         campaign: ProcessableTargetedCampaign<G>,
         distribution_period: DistributionPeriod,
         positions: P,
-        processed_kpi: ProcessedKpi,
+        processed_kpi: Option<ProcessedKpi>,
     ) -> Self {
         // get distributables
         let distributables = match campaign.distributables {
@@ -179,7 +179,10 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
                             / U256_1_000_000;
 
                         let distributable_amount = period_reward_amount
-                            * processed_kpi.distributable_percentage
+                            * processed_kpi
+                                .as_ref()
+                                .map(|kpi| kpi.distributable_percentage)
+                                .unwrap_or(U256_1_000_000)
                             / U256_1_000_000;
 
                         let recoverable_amount = period_reward_amount - distributable_amount;
@@ -201,7 +204,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
 
         Self {
             campaign,
-            kpi_measurement: processed_kpi.measurement,
+            kpi_measurement: processed_kpi.and_then(|kpi| kpi.measurement),
             distribution_period,
             distributables,
             positions,

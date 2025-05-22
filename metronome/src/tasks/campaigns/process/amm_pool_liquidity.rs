@@ -439,7 +439,7 @@ mod test {
             };
 
             #[allow(unused_mut)]
-            let mut positions = FullRangeAmmPoolLiquidityPositions::default();
+            let mut positions = BaseWeightedPositions::default();
             $(positions.insert($position);)*
 
             let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();

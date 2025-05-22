@@ -17,7 +17,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
 
 // reexport this stuff
-pub use metrom_resolver_commons::{AmmPool, LiquityV2Collateral, Token, TokenWithAddress};
+pub use metrom_resolver_commons::{
+    AmmPool, AmpedCollateral, LiquityV2Collateral, Token, TokenWithAddress,
+};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +53,22 @@ pub struct AmmPoolWithTvl {
     pub fee: Option<f64>,
 }
 
+trait Selector: Serialize {
+    fn is_empty(&self) -> bool;
+}
+
+impl<K: Serialize, V: Serialize> Selector for HashMap<K, V> {
+    fn is_empty(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl<T: Serialize> Selector for HashSet<T> {
+    fn is_empty(&self) -> bool {
+        self.is_empty()
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum ResolveError {
     #[error("An error occurred while serializing the query string")]
@@ -78,10 +96,10 @@ impl ResolverClient {
         })
     }
 
-    async fn resolve_multiple<I: Serialize + Clone, O: DeserializeOwned, Q: Serialize>(
+    async fn resolve_multiple<S: Selector, O: DeserializeOwned, Q: Serialize>(
         &self,
         resource: &str,
-        selector: HashMap<i32, I>,
+        selector: S,
         query: Option<Q>,
     ) -> Result<HashMap<i32, O>, ResolveError> {
         if selector.is_empty() {
@@ -426,6 +444,27 @@ impl ResolverClient {
             .json::<LightBlock>()
             .await
             .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_all_amped_collaterals_in_chain(
+        &self,
+        chain_id: i32,
+    ) -> Result<HashMap<Address, AmpedCollateral>, ResolveError> {
+        let mut selector = HashSet::new();
+        selector.insert(chain_id);
+
+        self.resolve_multiple("amped/collaterals", selector, None::<()>)
+            .await?
+            .remove(&chain_id)
+            .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_all_amped_collaterals(
+        &self,
+        chain_ids: HashSet<i32>,
+    ) -> Result<HashMap<i32, HashMap<Address, AmpedCollateral>>, ResolveError> {
+        self.resolve_multiple("amped/collaterals", chain_ids, None::<()>)
+            .await
     }
 }
 

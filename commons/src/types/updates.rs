@@ -100,3 +100,9 @@ pub struct LiquityV2StabilityPoolUpdateEvent {
     pub owner: Address,
     pub delta: I256,
 }
+
+#[derive(Debug)]
+pub struct AmpedSizeChangeEvent {
+    pub owner: Address,
+    pub delta: I256,
+}

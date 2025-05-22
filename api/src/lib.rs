@@ -281,6 +281,12 @@ pub async fn start() {
         .and_then(routes::v1::data_hashes::get_data_hashes)
         .with(trace_route_success("/v1/data-hashes/$chainId/$campaignId"));
 
+    let get_amped_collaterals = v1_filter
+        .clone()
+        .and(warp::path!("amped" / i32 / "collaterals"))
+        .and_then(routes::v1::amped::get_collaterals)
+        .with(trace_route_success("/v1/amped/$chainId/collaterals"));
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -306,6 +312,7 @@ pub async fn start() {
             .or(get_liquidity_in_range)
             .or(get_liquity_v2_collaterals)
             .or(get_data_hashes)
+            .or(get_amped_collaterals)
             .recover(handle_rejection)
             .with(cors),
     )

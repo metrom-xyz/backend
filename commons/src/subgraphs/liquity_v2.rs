@@ -17,7 +17,7 @@ use crate::{
         liquity_v2_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
     },
     types::{
-        positions::{LiquityV2DebtPosition, LiquityV2DebtPositions},
+        positions::{BaseWeightedPosition, BaseWeightedPositions},
         updates::{LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -282,7 +282,7 @@ impl LiquityV2SubgraphClient {
         &self,
         block_number: i64,
         collateral: Address,
-    ) -> anyhow::Result<LiquityV2DebtPositions> {
+    ) -> anyhow::Result<BaseWeightedPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -309,10 +309,10 @@ impl LiquityV2SubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                positions.push(LiquityV2DebtPosition {
+                positions.push(BaseWeightedPosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
-                    debt: subgraph_position.minted_debt.0,
+                    weight: subgraph_position.minted_debt.0,
                 });
             }
 
@@ -417,7 +417,7 @@ impl LiquityV2SubgraphClient {
         &self,
         block_number: i64,
         collateral: Address,
-    ) -> anyhow::Result<LiquityV2DebtPositions> {
+    ) -> anyhow::Result<BaseWeightedPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -444,10 +444,10 @@ impl LiquityV2SubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                positions.push(LiquityV2DebtPosition {
+                positions.push(BaseWeightedPosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
-                    debt: subgraph_position.tvl.0,
+                    weight: subgraph_position.tvl.0,
                 });
             }
 

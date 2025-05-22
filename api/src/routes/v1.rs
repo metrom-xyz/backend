@@ -2,6 +2,7 @@ use utoipa::OpenApi;
 
 pub mod activities;
 pub mod amm_pools;
+pub mod amped;
 pub mod campaigns;
 pub mod claims;
 pub mod data_hashes;
@@ -29,6 +30,7 @@ pub mod ticks;
         ticks::get_liquidity_in_range,
         liquity_v2::get_collaterals,
         data_hashes::get_data_hashes,
+        amped::get_collaterals,
     ),
     tags((name = "v1", description = "V1 APIs"))
 )]

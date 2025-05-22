@@ -1,4 +1,5 @@
 mod amm_pool_liquidity;
+mod amped_liquidity;
 mod distribution_period;
 mod distributor;
 mod liquity_v2;
@@ -7,6 +8,7 @@ mod updates_processor;
 use std::sync::Arc;
 
 use amm_pool_liquidity::process_amm_pool_liquidity_campaign;
+use amped_liquidity::process_amped_liquidity_campaign;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use liquity_v2::{
@@ -163,5 +165,29 @@ pub async fn process_campaign(
                 )
             })
         }
+        ProcessableTarget::AmpedLiquidity(collateral_address) => process_amped_liquidity_campaign(
+            chain_id,
+            db.clone(),
+            to_timestamp,
+            ProcessableTargetedCampaign {
+                id: campaign.id,
+                from: campaign.from,
+                to: campaign.to,
+                target: collateral_address,
+                specification: campaign.specification,
+                updated_at: campaign.updated_at,
+                distributables: campaign.distributables,
+            },
+            resolver_client.clone(),
+            protocols_subgraph_registry.clone(),
+        )
+        .in_current_span()
+        .await
+        .with_context(|| {
+            format!(
+                "Could not process Amped liquidity campaign with id {}",
+                campaign.id,
+            )
+        }),
     }
 }

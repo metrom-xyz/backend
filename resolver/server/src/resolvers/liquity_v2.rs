@@ -111,7 +111,6 @@ impl LiquityV2Resolver {
             .await
             .context("Could not find resolved prices")?;
 
-        let mut to_cache = HashMap::new();
         for (brand, partial_collaterals) in partially_resolved_by_brand.into_iter() {
             for (address, partial_collateral) in partial_collaterals.into_iter() {
                 let resolved_price = *resolved_prices
@@ -139,7 +138,9 @@ impl LiquityV2Resolver {
                     .entry(brand.clone())
                     .or_default()
                     .insert(address, collateral.clone());
-                to_cache.insert((brand.clone(), address), collateral);
+                self.cache
+                    .insert((brand.clone(), address), collateral)
+                    .await;
             }
         }
 

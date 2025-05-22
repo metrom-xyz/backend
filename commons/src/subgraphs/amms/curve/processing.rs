@@ -10,7 +10,7 @@ use crate::{
     },
     types::{
         amm_pool_id::AmmPoolId,
-        positions::{FullRangeAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPositions},
+        positions::{BaseWeightedPosition, BaseWeightedPositions},
         updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -124,7 +124,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
+    ) -> anyhow::Result<BaseWeightedPositions> {
         let mut last_id = Bytes::new();
 
         let mut positions = vec![];
@@ -151,9 +151,10 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.push(FullRangeAmmPoolLiquidityPosition {
+                positions.push(BaseWeightedPosition {
+                    id: initial_position.owner.0 .0.into(),
                     owner: initial_position.owner.0,
-                    liquidity: initial_position.liquidity.0,
+                    weight: initial_position.liquidity.0,
                 });
             }
 

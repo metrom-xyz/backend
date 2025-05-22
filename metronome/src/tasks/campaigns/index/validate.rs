@@ -15,7 +15,8 @@ use tracing::Instrument;
 
 use crate::{
     db::indexing::{
-        IndexedAmmPool, IndexedCampaign, IndexedLiquityV2Target, IndexedTarget, IndexingBundle,
+        IndexedAmmPool, IndexedAmpedLiquidityTarget, IndexedCampaign, IndexedLiquityV2Target,
+        IndexedTarget, IndexingBundle,
     },
     specification::SpecificationExt,
 };
@@ -34,6 +35,10 @@ alloy::sol! {
 
     struct LiquityV2Data {
         bytes32 brand;
+        address collateral;
+    }
+
+    struct AmpedData {
         address collateral;
     }
 }
@@ -144,6 +149,12 @@ pub async fn validate(
             "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
+        CampaignKind::AmpedLiquidity => IndexedTarget::AmpedLiquidity(unwrap_or_mark_as_invalid!(
+            validate_amped_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
+            indexed_campaign,
+            "Could not resolve Amped liquidity campaign with id {}, marking the campaign as invalid: {:?}",
+            indexed_campaign.id
+        )),
     };
 
     IndexingBundle {
@@ -217,6 +228,49 @@ async fn validate_liquity_v2_campaign(
 
     Ok(IndexedLiquityV2Target {
         brand,
+        collateral_address: data.collateral,
+    })
+}
+
+async fn validate_amped_campaign(
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    indexed_campaign: &IndexedSubgraphCampaign,
+) -> anyhow::Result<IndexedAmpedLiquidityTarget> {
+    let data = AmpedData::abi_decode_params_validate(&indexed_campaign.data)
+        .context("Could not decode data")?;
+
+    if data.collateral == Address::ZERO {
+        anyhow::bail!(
+            "Zero address collateral for campaign with id {}",
+            indexed_campaign.id
+        )
+    }
+
+    let valid_collaterals = resolver_client
+        .resolve_all_amped_collaterals_in_chain(chain_id)
+        .in_current_span()
+        .await
+        .with_context(|| {
+            format!(
+                "Could not resolve Amped collaterals in chain with id {}",
+                chain_id
+            )
+        })?;
+
+    if !valid_collaterals.contains_key(&data.collateral) {
+        anyhow::bail!(
+            "Unsupported collateral {} given, supported values are: {}",
+            data.collateral,
+            valid_collaterals
+                .into_keys()
+                .map(|address| address.to_string())
+                .collect::<Vec<String>>()
+                .join(", ")
+        )
+    }
+
+    Ok(IndexedAmpedLiquidityTarget {
         collateral_address: data.collateral,
     })
 }

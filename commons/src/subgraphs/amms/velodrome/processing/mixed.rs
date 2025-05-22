@@ -15,9 +15,9 @@ use crate::{
     types::{
         amm_pool_id::AmmPoolId,
         positions::{
-            AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
-            ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPosition,
-            FullRangeAmmPoolLiquidityPositions, MixedAmmPoolLiquidityPositions,
+            AlmStrategyPosition, BaseWeightedPosition, BaseWeightedPositions,
+            ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
+            MixedAmmPoolLiquidityPositions,
         },
         updates::{
             ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent,
@@ -140,11 +140,12 @@ impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
     }
 }
 
-impl From<InitialFullRangePosition> for FullRangeAmmPoolLiquidityPosition {
+impl From<InitialFullRangePosition> for BaseWeightedPosition {
     fn from(value: InitialFullRangePosition) -> Self {
         Self {
+            id: value.owner.0 .0.into(),
             owner: value.owner.0,
-            liquidity: value.liquidity.0,
+            weight: value.liquidity.0,
         }
     }
 }
@@ -455,8 +456,8 @@ impl VelodromeSubgraphClient {
         block_number: i64,
         pool_id: AmmPoolId,
         first_page: Vec<InitialFullRangePosition>,
-    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
-        let mut positions: Vec<FullRangeAmmPoolLiquidityPosition> =
+    ) -> anyhow::Result<BaseWeightedPositions> {
+        let mut positions: Vec<BaseWeightedPosition> =
             first_page.into_iter().map(|pos| pos.into()).collect();
 
         if positions.len() < self.page_size {

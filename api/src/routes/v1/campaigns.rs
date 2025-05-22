@@ -16,7 +16,7 @@ use metrom_commons::{
     utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaB256, UtoipaU256},
 };
 use metrom_resolver_client::{
-    AmmPoolWithTvl as ResolverAmmPoolWithTvl, LiquityV2Collateral,
+    AmmPoolWithTvl as ResolverAmmPoolWithTvl, AmpedCollateral, LiquityV2Collateral,
     PricedToken as ResolverPricedToken,
 };
 use serde::{Deserialize, Serialize};
@@ -74,6 +74,8 @@ pub enum ProcessedCampaignTargetPayload {
         brand: String,
         collateral: UtoipaAddress,
     },
+    #[serde(rename_all = "camelCase")]
+    AmpedLiquidity { collateral: UtoipaAddress },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -276,6 +278,7 @@ pub async fn process_campaigns(
         pool_ids_with_tvl_by_chain: HashMap<i32, HashSet<AmmPoolId>>,
         pools_with_range_goal_by_chain: HashMap<i32, HashSet<AmmPoolWithRange>>,
         liquity_v2_collaterals_brands_by_chain: HashMap<i32, HashSet<String>>,
+        amped_chains: HashSet<i32>,
     }
 
     let Accumulator {
@@ -285,6 +288,7 @@ pub async fn process_campaigns(
         pool_ids_with_tvl_by_chain,
         pools_with_range_goal_by_chain,
         liquity_v2_collaterals_brands_by_chain,
+        amped_chains,
     } = campaigns.iter().fold(
         Accumulator {
             token_addresses_by_chain: HashMap::new(),
@@ -293,6 +297,7 @@ pub async fn process_campaigns(
             pool_ids_with_tvl_by_chain: HashMap::new(),
             pools_with_range_goal_by_chain: HashMap::new(),
             liquity_v2_collaterals_brands_by_chain: HashMap::new(),
+            amped_chains: HashSet::new(),
         },
         |mut acc: Accumulator, campaign| {
             let campaign_ended = campaign.ended();
@@ -345,6 +350,9 @@ pub async fn process_campaigns(
                         .or_default()
                         .insert(target.brand.clone());
                 }
+                CampaignTarget::AmpedLiquidity(_) => {
+                    acc.amped_chains.insert(campaign.chain_id);
+                }
             };
 
             acc
@@ -358,6 +366,7 @@ pub async fn process_campaigns(
         mut resolved_amm_pools_with_tvl_by_chain,
         mut resolved_liquidity_in_range_by_chain,
         mut resolved_all_liquity_v2_collaterals_by_chain,
+        mut resolved_all_amped_collaterals_by_chain,
     ) = try_join!(
         call_context
             .resolver
@@ -385,7 +394,11 @@ pub async fn process_campaigns(
         call_context
             .resolver
             .resolve_all_liquity_v2_collaterals(liquity_v2_collaterals_brands_by_chain)
-            .map_err(|err| anyhow::anyhow!("Could not resolve Liquity v2 collaterals: {err:?}"))
+            .map_err(|err| anyhow::anyhow!("Could not resolve Liquity v2 collaterals: {err:?}")),
+        call_context
+            .resolver
+            .resolve_all_amped_collaterals(amped_chains)
+            .map_err(|err| anyhow::anyhow!("Could not resolve Amped collaterals: {err:?}"))
     )?;
 
     let mut processed_campaigns = vec![];
@@ -401,6 +414,9 @@ pub async fn process_campaigns(
                 .entry(chain_id)
                 .or_default(),
             resolved_all_liquity_v2_collaterals_by_chain
+                .entry(chain_id)
+                .or_default(),
+            resolved_all_amped_collaterals_by_chain
                 .entry(chain_id)
                 .or_default(),
         )?);
@@ -455,6 +471,21 @@ pub async fn process_campaigns(
         }
     }
 
+    for (chain_id, collaterals) in resolved_all_amped_collaterals_by_chain.iter() {
+        let by_chain_id = resolved_priced_tokens.entry(*chain_id).or_default();
+        for (address, collateral) in collaterals.iter() {
+            by_chain_id.insert(
+                UtoipaAddress(*address),
+                PricedToken {
+                    decimals: collateral.decimals,
+                    name: collateral.name.clone(),
+                    symbol: collateral.symbol.clone(),
+                    usd_price: collateral.usd_price,
+                },
+            );
+        }
+    }
+
     let mut resolved_amm_pools: HashMap<i32, HashMap<UtoipaAmmPoolId, AmmPool>> = HashMap::new();
     for (chain_id, pools) in resolved_amm_pools_without_tvl_by_chain.into_iter() {
         let pools_by_chain = resolved_amm_pools.entry(chain_id).or_default();
@@ -506,6 +537,7 @@ fn process_campaign(
     resolved_amm_pools_with_tvl: &HashMap<AmmPoolId, ResolverAmmPoolWithTvl>,
     resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+    resolved_amped_collaterals: &HashMap<Address, AmpedCollateral>,
 ) -> anyhow::Result<ProcessedCampaign> {
     let (distributables, snapshotted_at) = process_distributables(&campaign)?;
     let apr = if campaign.ended() {
@@ -517,6 +549,7 @@ fn process_campaign(
             resolved_amm_pools_with_tvl,
             resolved_active_ticks_and_liquidities_in_range,
             resolved_liquity_v2_collaterals,
+            resolved_amped_collaterals,
         )?
     };
 
@@ -557,6 +590,12 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
             payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
                 brand: target.brand.clone(),
                 collateral: target.collateral_address.into(),
+            },
+        },
+        CampaignTarget::AmpedLiquidity(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::AmpedLiquidity {
+                collateral: (*target).into(),
             },
         },
     }
@@ -613,6 +652,7 @@ fn process_apr(
     resolved_amm_pools: &HashMap<AmmPoolId, ResolverAmmPoolWithTvl>,
     resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+    resolved_amped_collaterals: &HashMap<Address, AmpedCollateral>,
 ) -> anyhow::Result<Option<f64>> {
     let apr = match campaign.distributables {
         CampaignDistributables::Rewards(ref rewards) => {
@@ -639,6 +679,7 @@ fn process_apr(
                 resolved_amm_pools,
                 resolved_active_ticks_and_liquidities_in_range,
                 resolved_liquity_v2_collaterals,
+                resolved_amped_collaterals,
             )
             .context("Could not process USD TVL")?;
 
@@ -683,6 +724,7 @@ fn process_usd_tvl(
     resolved_amm_pools: &HashMap<AmmPoolId, ResolverAmmPoolWithTvl>,
     resolved_active_ticks_and_liquidities_in_range: &HashMap<AmmPoolWithRange, (ActiveTick, U256)>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+    resolved_amped_collaterals: &HashMap<Address, AmpedCollateral>,
 ) -> anyhow::Result<f64> {
     match campaign.target {
         CampaignTarget::AmmPoolLiquidity(ref target) => {
@@ -751,6 +793,15 @@ fn process_usd_tvl(
                 )
             })?
             .stability_pool_debt),
+        CampaignTarget::AmpedLiquidity(ref target) => Ok(resolved_amped_collaterals
+            .get(target)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collateral with address {} in chain with id {}",
+                    target, campaign.chain_id
+                )
+            })?
+            .usd_tvl),
     }
 }
 
