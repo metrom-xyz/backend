@@ -1,0 +1,1 @@
+DROP TABLE base_weighted_positions;
