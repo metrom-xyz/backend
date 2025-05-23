@@ -6,6 +6,7 @@ use chrono::Utc;
 use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
+    gmx_v1::GmxV1Target,
     liquity_v2::LiquityV2Target,
     specification::{KpiGoal, PriceRange, Weighting},
 };
@@ -72,7 +73,7 @@ pub enum CampaignTarget {
     AmmPoolLiquidity(AmmPoolLiquidityTarget),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
-    AmpedLiquidity(Address),
+    GmxV1Liquidity(GmxV1Target),
 }
 
 pub struct Campaign {
@@ -117,7 +118,8 @@ impl Db {
                 p.dex AS pool_dex,
                 l.brand AS lv2t_brand,
                 l.collateral_address AS lv2t_collateral_address,
-                a.collateral_address AS amped_collateral_address,
+                g.brand AS gv1t_brand,
+                g.collateral_address AS gv1t_collateral_address,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -128,8 +130,8 @@ impl Db {
                     AND c.id = p.campaign_id
                 LEFT JOIN liquity_v2_targets l ON c.chain_id = l.chain_id
                     AND c.id = l.campaign_id
-                LEFT JOIN amped_targets a ON c.chain_id = a.chain_id
-                    AND c.id = a.campaign_id
+                LEFT JOIN gmx_v1_targets g ON c.chain_id = g.chain_id
+                    AND c.id = g.campaign_id
                 LEFT JOIN rewards r ON r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
                 LEFT JOIN points po ON po.chain_id = c.chain_id
@@ -203,7 +205,8 @@ impl Db {
                     p.dex AS pool_dex,
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
-                    a.collateral_address AS amped_collateral_address,
+                    g.brand AS gv1t_brand,
+                    g.collateral_address AS gv1t_collateral_address,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -212,7 +215,7 @@ impl Db {
                 FROM campaigns c
                     LEFT JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
                     LEFT JOIN liquity_v2_targets l ON l.chain_id = c.chain_id AND c.id = l.campaign_id
-                    LEFT JOIN amped_targets a ON c.chain_id = a.chain_id AND c.id = a.campaign_id
+                    LEFT JOIN gmx_v1_targets g ON c.chain_id = g.chain_id AND c.id = g.campaign_id
                     LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                     LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
                     LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
@@ -252,7 +255,8 @@ impl Db {
                         p.dex AS pool_dex,
                         l.brand AS lv2t_brand,
                         l.collateral_address AS lv2t_collateral_address,
-                        a.collateral_address AS amped_collateral_address,
+                        g.brand AS gv1t_brand,
+                        g.collateral_address AS gv1t_collateral_address,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -261,7 +265,7 @@ impl Db {
                     FROM campaigns c
                         LEFT JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
                         LEFT JOIN liquity_v2_targets l ON c.chain_id = l.chain_id AND c.id = l.campaign_id
-                        LEFT JOIN amped_targets a ON c.chain_id = a.chain_id AND c.id = a.campaign_id
+                        LEFT JOIN gmx_v1_targets g ON c.chain_id = g.chain_id AND c.id = g.campaign_id
                         LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
                         LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
                         JOIN average_kpi_measurement a ON TRUE
@@ -325,9 +329,9 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                     CampaignKind::LiquityV2StabilityPool => {
                         CampaignTarget::LiquityV2StabilityPool(decode_liquity_v2_target(&row)?)
                     }
-                    CampaignKind::AmpedLiquidity => CampaignTarget::AmpedLiquidity(Address(
-                        row.try_get("amped_collateral_address")?,
-                    )),
+                    CampaignKind::GmxV1Liquidity => {
+                        CampaignTarget::GmxV1Liquidity(decode_gmx_v1_target(&row)?)
+                    }
                 };
 
                 entry.insert(Campaign {
@@ -383,5 +387,12 @@ fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres
     Ok(LiquityV2Target {
         brand: row.try_get("lv2t_brand")?,
         collateral_address: Address(row.try_get("lv2t_collateral_address")?),
+    })
+}
+
+fn decode_gmx_v1_target(row: &Row) -> Result<GmxV1Target, tokio_postgres::error::Error> {
+    Ok(GmxV1Target {
+        brand: row.try_get("gv1t_brand")?,
+        collateral_address: Address(row.try_get("gv1t_collateral_address")?),
     })
 }

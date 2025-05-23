@@ -189,7 +189,7 @@ pub struct LiquityV2CollateralWithAddress {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct AmpedCollateralWithAddress {
+pub struct GmxV1CollateralWithAddress {
     pub address: UtoipaAddress,
     pub tvl: UtoipaU256,
     pub usd_tvl: f64,

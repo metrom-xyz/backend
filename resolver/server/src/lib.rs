@@ -15,13 +15,13 @@ use metrom_commons::{
             uniswap_v3::UniswapV3PricingSubgraphClient, velodrome::VelodromePricingSubgraphClient,
             BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient,
         },
-        amped::AmpedSubgraphClient,
+        gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
     },
     types::amm::Amm,
     warp::{handle_rejection, trace_route_success},
 };
-use resolvers::{amped::AmpedResolver, blocks::BlocksResolver, liquity_v2::LiquityV2Resolver};
+use resolvers::{blocks::BlocksResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver};
 use warp::Filter;
 
 use crate::{
@@ -49,8 +49,8 @@ pub async fn start() {
     let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_duration_seconds);
     let liquity_v2_collaterals_cache_ttl =
         Duration::from_secs(config.caching.liquity_v2_collaterals_cache_duration_seconds);
-    let amped_collaterals_cache_ttl =
-        Duration::from_secs(config.caching.amped_collaterals_cache_duration_seconds);
+    let gmx_v1_collaterals_cache_ttl =
+        Duration::from_secs(config.caching.gmx_v1_collaterals_cache_duration_seconds);
     let blocks_at_timestamp_cache_ttl =
         Duration::from_secs(config.caching.blocks_at_timestamp_cache_duration_seconds);
 
@@ -215,21 +215,18 @@ pub async fn start() {
         }
         let liquity_v2_subgraph_clients = Arc::new(liquity_v2_subgraph_clients);
 
-        let amped_subgraph_client = chain_config.amped.map(|subgraph_url| {
-            Arc::new(
-                AmpedSubgraphClient::new(
-                    subgraph_url,
-                    SUBGRAPH_TIMEOUT,
-                    SUBGRAPH_MAX_RPS,
-                    SUBGRAPH_PAGE_SIZE,
-                )
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "Could not get Amped subgraph client on chain with id {chain_id}: {err:?}",
-                    )
-                }),
-            )
-        });
+        let mut gmx_v1_subgraph_clients = vec![];
+        for (brand, subgraph_url) in chain_config.gmx_v1s.into_iter() {
+            gmx_v1_subgraph_clients.push(
+                    GmxV1SubgraphClient::new(brand.clone(), subgraph_url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE)
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "Could not get GMX v1 subgraph client for brand {brand} on chain with id {chain_id}: {err:?}",
+                        )
+                    }),
+                );
+        }
+        let gmx_v1_subgraph_clients = Arc::new(gmx_v1_subgraph_clients);
 
         let token_resolver = TokensResolver::new(
             chain_id,
@@ -269,8 +266,11 @@ pub async fn start() {
             liquity_v2_subgraph_clients,
         );
 
-        let amped_resolver = amped_subgraph_client
-            .map(|client| AmpedResolver::new(chain_id, amped_collaterals_cache_ttl, client));
+        let gmx_v1_resolver = GmxV1Resolver::new(
+            chain_id,
+            gmx_v1_collaterals_cache_ttl,
+            gmx_v1_subgraph_clients,
+        );
 
         let blocks_resolver = match chain_config.blocks_resolver {
             BlocksResolverConfig::Rpc {
@@ -307,7 +307,7 @@ pub async fn start() {
                     prices: prices_resolver,
                     amms: amm_resolver,
                     liquity_v2s: liquity_v2_resolver,
-                    amped: amped_resolver,
+                    gmx_v1s: gmx_v1_resolver,
                     blocks: blocks_resolver,
                 },
             },
@@ -381,6 +381,17 @@ pub async fn start() {
         .and_then(routes::liquity_v2::collaterals::resolve)
         .with(trace_route_success("/v1/resolvers/liquity-v2/collaterals"));
 
+    let v1_gmx_v1_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("gmx-v1"));
+
+    let gmx_v1_collaterals_resolver = v1_gmx_v1_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("collaterals"))
+        .and(warp::body::json())
+        .and_then(routes::gmx_v1::collaterals::resolve)
+        .with(trace_route_success("/v1/resolvers/gmx-v1/collaterals"));
+
     let latest_safe_blocks_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
@@ -399,17 +410,6 @@ pub async fn start() {
             "/v1/resolvers/blocks/{chainId}/{timestamp}",
         ));
 
-    let v1_amped_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("amped"));
-
-    let amped_collaterals_resolver = v1_amped_resolvers_filter
-        .clone()
-        .and(warp::post())
-        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
-        .and(warp::path!("collaterals"))
-        .and(warp::body::json())
-        .and_then(routes::amped::collaterals::resolve)
-        .with(trace_route_success("/v1/resolvers/amped/collaterals"));
-
     warp::serve(
         tokens_resolver
             .or(prices_resolver)
@@ -417,9 +417,9 @@ pub async fn start() {
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
             .or(liquity_v2_collaterals_resolver)
+            .or(gmx_v1_collaterals_resolver)
             .or(latest_safe_blocks_resolver)
             .or(blocks_at_timestamp_resolver)
-            .or(amped_collaterals_resolver)
             .recover(handle_rejection),
     )
     .run((config.api.host, config.api.port))

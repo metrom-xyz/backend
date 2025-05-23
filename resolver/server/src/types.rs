@@ -5,8 +5,8 @@ use metrom_commons::types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm}
 use serde::Deserialize;
 
 use crate::resolvers::{
-    amms::AmmResolver, amped::AmpedResolver, blocks::BlocksResolver, liquity_v2::LiquityV2Resolver,
-    prices::PricesResolver, tokens::TokensResolver,
+    amms::AmmResolver, blocks::BlocksResolver, gmx_v1::GmxV1Resolver,
+    liquity_v2::LiquityV2Resolver, prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -30,7 +30,7 @@ pub struct PricingConfig {
 pub struct CachingConfig {
     pub pricing_cache_duration_seconds: u64,
     pub liquity_v2_collaterals_cache_duration_seconds: u64,
-    pub amped_collaterals_cache_duration_seconds: u64,
+    pub gmx_v1_collaterals_cache_duration_seconds: u64,
     pub blocks_at_timestamp_cache_duration_seconds: u64,
 }
 
@@ -65,7 +65,7 @@ pub struct ChainConfig {
     pub blocks_resolver: BlocksResolverConfig,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
     pub liquity_v2s: HashMap<String, String>,
-    pub amped: Option<String>,
+    pub gmx_v1s: HashMap<String, String>,
     pub base_tokens: HashMap<Address, String>,
 }
 
@@ -82,7 +82,7 @@ pub struct Resolvers {
     pub prices: PricesResolver,
     pub amms: AmmResolver,
     pub liquity_v2s: LiquityV2Resolver,
-    pub amped: Option<AmpedResolver>,
+    pub gmx_v1s: GmxV1Resolver,
     pub blocks: BlocksResolver,
 }
 

@@ -34,7 +34,8 @@ pub struct IndexedLiquityV2Target {
     pub collateral_address: Address,
 }
 
-pub struct IndexedAmpedLiquidityTarget {
+pub struct IndexedGmxV1Target {
+    pub brand: String,
     pub collateral_address: Address,
 }
 
@@ -42,7 +43,7 @@ pub enum IndexedTarget {
     AmmPoolLiquidity(IndexedAmmPool),
     LiquityV2Debt(IndexedLiquityV2Target),
     LiquityV2StabilityPool(IndexedLiquityV2Target),
-    AmpedLiquidity(IndexedAmpedLiquidityTarget),
+    GmxV1Liquidity(IndexedGmxV1Target),
 }
 
 pub struct IndexedReward {
@@ -101,8 +102,9 @@ struct InsertLiquityV2TargetsParams {
     pub collateral_addresses: Vec<FixedBytes<20>>,
 }
 
-struct InsertAmpedTargetsParams {
+struct InsertGmxV1TargetsParams {
     pub campaign_ids: Vec<B256>,
+    pub brands: Vec<String>,
     pub collateral_addresses: Vec<FixedBytes<20>>,
 }
 
@@ -128,7 +130,7 @@ struct AdvanceIndexingParams {
     pub campaigns: InsertCampaignsParams,
     pub amm_pools: InsertAmmPoolsParams,
     pub liquity_v2_targets: InsertLiquityV2TargetsParams,
-    pub amped_targets: InsertAmpedTargetsParams,
+    pub gmx_v1_targets: InsertGmxV1TargetsParams,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -187,8 +189,9 @@ impl Db {
                     campaign_ids: vec![],
                     collateral_addresses: vec![],
                 },
-                amped_targets: InsertAmpedTargetsParams {
+                gmx_v1_targets: InsertGmxV1TargetsParams {
                     campaign_ids: vec![],
+                    brands: vec![],
                     collateral_addresses: vec![],
                 },
                 rewards: InsertRewardsParams {
@@ -235,9 +238,10 @@ impl Db {
                                 .collateral_addresses
                                 .push(target.collateral_address.0);
                         }
-                        IndexedTarget::AmpedLiquidity(target) => {
-                            acc.amped_targets.campaign_ids.push(bundle.campaign.id);
-                            acc.amped_targets
+                        IndexedTarget::GmxV1Liquidity(target) => {
+                            acc.gmx_v1_targets.campaign_ids.push(bundle.campaign.id);
+                            acc.gmx_v1_targets.brands.push(target.brand);
+                            acc.gmx_v1_targets
                                 .collateral_addresses
                                 .push(target.collateral_address.0);
                         }
@@ -380,23 +384,24 @@ impl Db {
                     .context("Could not insert new Liquity v2 targets")?;
             }
 
-            if !params.amped_targets.campaign_ids.is_empty() {
+            if !params.gmx_v1_targets.campaign_ids.is_empty() {
                 transaction
                     .execute(
-                        "INSERT INTO amped_targets(chain_id, campaign_id, collateral_address)
-                        SELECT $1, campaign_id, collateral_address
-                        FROM UNNEST($2::BYTEA[], $3::BYTEA[])
-                        AS t(campaign_id, collateral_address)
+                        "INSERT INTO gmx_v1_targets(chain_id, campaign_id, brand, collateral_address)
+                        SELECT $1, campaign_id, brand, collateral_address
+                        FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[])
+                        AS t(campaign_id, brand, collateral_address)
                         ON CONFLICT DO NOTHING",
                         &[
                             &chain_id,
-                            &params.amped_targets.campaign_ids,
-                            &params.amped_targets.collateral_addresses,
+                            &params.gmx_v1_targets.campaign_ids,
+                            &params.gmx_v1_targets.brands,
+                            &params.gmx_v1_targets.collateral_addresses,
                         ],
                     )
                     .in_current_span()
                     .await
-                    .context("Could not insert new Amped targets")?;
+                    .context("Could not insert new GMX v1 targets")?;
             }
 
             transaction

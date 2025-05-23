@@ -60,7 +60,7 @@ pub struct LiquityV2Collateral {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct AmpedCollateral {
+pub struct GmxV1Collateral {
     pub decimals: i32,
     pub symbol: String,
     pub name: String,

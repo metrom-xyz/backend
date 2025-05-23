@@ -12,7 +12,7 @@ use metrom_commons::{
             FullRangeLiquidityProcessingAmmSubgraphClient,
             MixedLiquidityProcessingAmmSubgraphClient,
         },
-        amped::AmpedSubgraphClient,
+        gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
     },
     types::amm::Amm,
@@ -28,7 +28,7 @@ pub struct ProtocolsSubgraphRegistry {
     carbon_liquidities: HashMap<String, Box<dyn CarbonLiquidityProcessingAmmSubgraphClient>>,
     mixed_liquidities: HashMap<String, Box<dyn MixedLiquidityProcessingAmmSubgraphClient>>,
     liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
-    amped: Option<AmpedSubgraphClient>,
+    gmx_v1s: HashMap<String, GmxV1SubgraphClient>,
 }
 
 impl ProtocolsSubgraphRegistry {
@@ -137,13 +137,17 @@ impl ProtocolsSubgraphRegistry {
         Ok(())
     }
 
-    pub fn set_amped(&mut self, url: String) -> anyhow::Result<()> {
-        self.amped = Some(AmpedSubgraphClient::new(
-            url,
-            SUBGRAPH_TIMEOUT,
-            SUBGRAPH_MAX_RPS,
-            SUBGRAPH_PAGE_SIZE,
-        )?);
+    pub fn add_gmx_v1(&mut self, brand: String, url: String) -> anyhow::Result<()> {
+        self.gmx_v1s.insert(
+            brand.clone(),
+            GmxV1SubgraphClient::new(
+                brand,
+                url,
+                SUBGRAPH_TIMEOUT,
+                SUBGRAPH_MAX_RPS,
+                SUBGRAPH_PAGE_SIZE,
+            )?,
+        );
 
         Ok(())
     }
@@ -198,9 +202,9 @@ impl ProtocolsSubgraphRegistry {
             .with_context(|| format!("No Liquity v2 brand {brand} in the registry"))
     }
 
-    pub fn try_get_amped(&self) -> anyhow::Result<&AmpedSubgraphClient> {
-        self.amped
-            .as_ref()
-            .with_context(|| format!("No Amped subgraph client in the registry"))
+    pub fn try_get_gmx_v1(&self, brand: String) -> anyhow::Result<&GmxV1SubgraphClient> {
+        self.gmx_v1s
+            .get(&brand)
+            .with_context(|| format!("No GMX v1 brand {} in the registry", brand))
     }
 }

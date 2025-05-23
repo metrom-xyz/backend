@@ -38,7 +38,7 @@ use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
 fn get_protocols_subgraph_registry(
     dexes_config: HashMap<String, DexConfig>,
     liquity_v2s_config: HashMap<String, String>,
-    amped_endpoint: Option<String>,
+    gmx_v1s_config: HashMap<String, String>,
 ) -> anyhow::Result<ProtocolsSubgraphRegistry> {
     let mut registry = ProtocolsSubgraphRegistry::default();
 
@@ -50,8 +50,8 @@ fn get_protocols_subgraph_registry(
         registry.add_liquity_v2(brand, endpoint)?;
     }
 
-    if let Some(endpoint) = amped_endpoint {
-        registry.set_amped(endpoint)?;
+    for (brand, endpoint) in gmx_v1s_config.into_iter() {
+        registry.add_gmx_v1(brand, endpoint)?;
     }
 
     Ok(registry)
@@ -70,7 +70,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     let protocols_subgraph_registry = Arc::new(get_protocols_subgraph_registry(
         params.config.dexes,
         params.config.liquity_v2s,
-        params.config.amped,
+        params.config.gmx_v1s,
     )?);
 
     let rpc_provider = get_chain_http_provider(params.chain_id, params.config.rpc_url)

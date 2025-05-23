@@ -4,8 +4,9 @@ use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
+    gmx_v1::GmxV1Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions},
-    updates::{AmpedSizeChangeEvent, Update},
+    updates::{GmxV1SizeChangeEvent, Update},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -28,7 +29,7 @@ use super::{
     },
 };
 
-impl DistributablePosition<Address> for BaseWeightedPosition {
+impl DistributablePosition<GmxV1Target> for BaseWeightedPosition {
     type Id = Address;
 
     fn id(&self) -> Self::Id {
@@ -41,13 +42,13 @@ impl DistributablePosition<Address> for BaseWeightedPosition {
 
     fn active_weight(
         &self,
-        _campaign: &ProcessableTargetedCampaign<Address>,
+        _campaign: &ProcessableTargetedCampaign<GmxV1Target>,
     ) -> anyhow::Result<U256> {
         Ok(self.weight)
     }
 }
 
-impl DistributablePositions<Address> for BaseWeightedPositions {
+impl DistributablePositions<GmxV1Target> for BaseWeightedPositions {
     type Position = BaseWeightedPosition;
 
     fn resolved(&mut self) -> Vec<&Self::Position> {
@@ -56,11 +57,11 @@ impl DistributablePositions<Address> for BaseWeightedPositions {
 }
 
 #[allow(unused)]
-pub struct AmpedLiquidityUpdatesProcessor(Distributor<Address, BaseWeightedPositions>);
+pub struct GmxV1LiquidityUpdatesProcessor(Distributor<GmxV1Target, BaseWeightedPositions>);
 
-impl AmpedLiquidityUpdatesProcessor {
+impl GmxV1LiquidityUpdatesProcessor {
     pub async fn new(
-        campaign: ProcessableTargetedCampaign<Address>,
+        campaign: ProcessableTargetedCampaign<GmxV1Target>,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
     ) -> Self {
@@ -69,7 +70,7 @@ impl AmpedLiquidityUpdatesProcessor {
                 campaign,
                 distribution_period,
                 positions,
-                // No KPI is supported for Amped campaigns
+                // No KPI is supported for GMX v1 campaigns
                 None,
             )
             .in_current_span()
@@ -78,10 +79,10 @@ impl AmpedLiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<Address, BaseWeightedPositions, AmpedSizeChangeEvent>
-    for AmpedLiquidityUpdatesProcessor
+impl UpdatesProcessor<GmxV1Target, BaseWeightedPositions, GmxV1SizeChangeEvent>
+    for GmxV1LiquidityUpdatesProcessor
 {
-    fn process_update(&mut self, update: Update<AmpedSizeChangeEvent>) -> anyhow::Result<()> {
+    fn process_update(&mut self, update: Update<GmxV1SizeChangeEvent>) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
         let positions = self.0.positions();
@@ -127,20 +128,21 @@ impl UpdatesProcessor<Address, BaseWeightedPositions, AmpedSizeChangeEvent>
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<Address, BaseWeightedPositions>> {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<GmxV1Target, BaseWeightedPositions>> {
         self.0.finalize()
     }
 }
 
-pub async fn process_amped_liquidity_campaign(
+pub async fn process_gmx_v1_liquidity_campaign(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    mut campaign: ProcessableTargetedCampaign<Address>,
+    mut campaign: ProcessableTargetedCampaign<GmxV1Target>,
     resolver_client: Arc<ResolverClient>,
     protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
-    let amped_subgraph_client = protocols_subgraph_registry.try_get_amped()?;
+    let gmx_v1_subgraph_client =
+        protocols_subgraph_registry.try_get_gmx_v1(campaign.target.brand.clone())?;
 
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_id, campaign.id)
@@ -153,19 +155,22 @@ pub async fn process_amped_liquidity_campaign(
             .resolve_block_at(chain_id, campaign.from)
             .await?;
 
-        let amped_positions = amped_subgraph_client
-            .fetch_positions_at_block(campaign_activation_block.number, campaign.target)
+        let gmx_v1_positions = gmx_v1_subgraph_client
+            .fetch_positions_at_block(
+                campaign_activation_block.number,
+                campaign.target.collateral_address,
+            )
             .in_current_span()
             .await?;
 
         campaign.updated_at = Some(campaign.from);
 
-        let mut positions = Vec::with_capacity(amped_positions.0.len());
-        for (_, amped_position) in amped_positions.0.into_iter() {
+        let mut positions = Vec::with_capacity(gmx_v1_positions.0.len());
+        for (_, gmx_v1_position) in gmx_v1_positions.0.into_iter() {
             positions.push(BaseWeightedPosition {
-                id: amped_position.id,
-                owner: amped_position.owner,
-                weight: amped_position.weight,
+                id: gmx_v1_position.id,
+                owner: gmx_v1_position.owner,
+                weight: gmx_v1_position.weight,
             })
         }
 
@@ -179,14 +184,14 @@ pub async fn process_amped_liquidity_campaign(
         return Ok(());
     }
 
-    let campaign_collateral = campaign.target;
+    let campaign_collateral = campaign.target.collateral_address;
 
     let mut updates_processor =
-        AmpedLiquidityUpdatesProcessor::new(campaign, distribution_period, positions)
+        GmxV1LiquidityUpdatesProcessor::new(campaign, distribution_period, positions)
             .in_current_span()
             .await;
 
-    let updates = amped_subgraph_client
+    let updates = gmx_v1_subgraph_client
         .fetch_updates_in_range(
             distribution_period.from,
             distribution_period.to,
@@ -207,7 +212,7 @@ pub async fn process_amped_liquidity_campaign(
             id: finalized_updates_bundle.campaign.id,
             from: finalized_updates_bundle.campaign.from,
             to: finalized_updates_bundle.campaign.to,
-            target: ProcessableTarget::AmpedLiquidity(finalized_updates_bundle.campaign.target),
+            target: ProcessableTarget::GmxV1Liquidity(finalized_updates_bundle.campaign.target),
             specification: finalized_updates_bundle.campaign.specification,
             updated_at: finalized_updates_bundle.campaign.updated_at,
             distributables: finalized_updates_bundle.campaign.distributables,

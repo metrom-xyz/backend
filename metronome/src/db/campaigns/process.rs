@@ -6,6 +6,7 @@ use chrono::NaiveDateTime;
 use deadpool_postgres::Transaction;
 use metrom_commons::types::{
     campaign_kind::CampaignKind,
+    gmx_v1::GmxV1Target,
     liquity_v2::LiquityV2Target,
     positions::{BaseWeightedPositions, ConcentratedAmmPoolLiquidityPositions},
 };
@@ -73,7 +74,8 @@ impl Db {
                     p.sqrt_price_x96,
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
-                    a.collateral_address AS amped_collateral_address,
+                    g.brand AS gv1t_brand,
+                    g.collateral_address AS gv1t_collateral_address,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -83,8 +85,8 @@ impl Db {
                         AND c.id = p.campaign_id
                     LEFT JOIN liquity_v2_targets l ON c.chain_id = l.chain_id
                         AND c.id = l.campaign_id
-                    LEFT JOIN amped_targets a ON c.chain_id = a.chain_id
-                        AND c.id = a.campaign_id
+                    LEFT JOIN gmx_v1_targets g ON c.chain_id = g.chain_id
+                        AND c.id = g.campaign_id
                     LEFT JOIN rewards r ON c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
                     LEFT JOIN points po ON c.chain_id = po.chain_id
@@ -138,9 +140,9 @@ impl Db {
                                 &row,
                             )?)
                         }
-                        CampaignKind::AmpedLiquidity => ProcessableTarget::AmpedLiquidity(Address(
-                            row.try_get("amped_collateral_address")?,
-                        )),
+                        CampaignKind::GmxV1Liquidity => {
+                            ProcessableTarget::GmxV1Liquidity(decode_gmx_v1_target(&row)?)
+                        }
                     };
 
                     let specification: Option<metrom_commons::types::specification::Specification> =
@@ -303,7 +305,7 @@ impl Db {
             }
             ProcessableTarget::LiquityV2Debt(_)
             | ProcessableTarget::LiquityV2StabilityPool(_)
-            | ProcessableTarget::AmpedLiquidity(_) => {}
+            | ProcessableTarget::GmxV1Liquidity(_) => {}
         }
 
         transaction
@@ -540,5 +542,12 @@ fn decode_liquity_v2_target(row: &Row) -> anyhow::Result<LiquityV2Target> {
     Ok(LiquityV2Target {
         brand: row.try_get("lv2t_brand")?,
         collateral_address: Address(row.try_get("lv2t_collateral_address")?),
+    })
+}
+
+fn decode_gmx_v1_target(row: &Row) -> anyhow::Result<GmxV1Target> {
+    Ok(GmxV1Target {
+        brand: row.try_get("gv1t_brand")?,
+        collateral_address: Address(row.try_get("gv1t_collateral_address")?),
     })
 }

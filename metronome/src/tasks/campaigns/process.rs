@@ -1,16 +1,16 @@
 mod amm_pool_liquidity;
-mod amped_liquidity;
 mod distribution_period;
 mod distributor;
+mod gmx_v1_liquidity;
 mod liquity_v2;
 mod updates_processor;
 
 use std::sync::Arc;
 
 use amm_pool_liquidity::process_amm_pool_liquidity_campaign;
-use amped_liquidity::process_amped_liquidity_campaign;
 use anyhow::Context;
 use chrono::NaiveDateTime;
+use gmx_v1_liquidity::process_gmx_v1_liquidity_campaign;
 use liquity_v2::{
     debt::process_liquity_v2_debt_campaign,
     stability_pool::process_liquity_v2_stability_pool_campaign,
@@ -115,7 +115,7 @@ pub async fn process_campaign(
                 campaign.id
             )
         }),
-        ProcessableTarget::LiquityV2Debt(brand) => process_liquity_v2_debt_campaign(
+        ProcessableTarget::LiquityV2Debt(target) => process_liquity_v2_debt_campaign(
             chain_id,
             db.clone(),
             to_timestamp,
@@ -123,7 +123,7 @@ pub async fn process_campaign(
                 id: campaign.id,
                 from: campaign.from,
                 to: campaign.to,
-                target: brand,
+                target,
                 specification: campaign.specification,
                 updated_at: campaign.updated_at,
                 distributables: campaign.distributables,
@@ -139,7 +139,7 @@ pub async fn process_campaign(
                 campaign.id,
             )
         }),
-        ProcessableTarget::LiquityV2StabilityPool(brand) => {
+        ProcessableTarget::LiquityV2StabilityPool(target) => {
             process_liquity_v2_stability_pool_campaign(
                 chain_id,
                 db.clone(),
@@ -148,7 +148,7 @@ pub async fn process_campaign(
                     id: campaign.id,
                     from: campaign.from,
                     to: campaign.to,
-                    target: brand,
+                    target,
                     specification: campaign.specification,
                     updated_at: campaign.updated_at,
                     distributables: campaign.distributables,
@@ -165,7 +165,7 @@ pub async fn process_campaign(
                 )
             })
         }
-        ProcessableTarget::AmpedLiquidity(collateral_address) => process_amped_liquidity_campaign(
+        ProcessableTarget::GmxV1Liquidity(target) => process_gmx_v1_liquidity_campaign(
             chain_id,
             db.clone(),
             to_timestamp,
@@ -173,7 +173,7 @@ pub async fn process_campaign(
                 id: campaign.id,
                 from: campaign.from,
                 to: campaign.to,
-                target: collateral_address,
+                target,
                 specification: campaign.specification,
                 updated_at: campaign.updated_at,
                 distributables: campaign.distributables,
@@ -185,7 +185,7 @@ pub async fn process_campaign(
         .await
         .with_context(|| {
             format!(
-                "Could not process Amped liquidity campaign with id {}",
+                "Could not process GMX v1 liquidity campaign with id {}",
                 campaign.id,
             )
         }),

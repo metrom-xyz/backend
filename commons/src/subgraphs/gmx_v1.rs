@@ -1,4 +1,7 @@
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use alloy::{
     hex::ToHexExt,
@@ -10,10 +13,10 @@ use tracing::Instrument;
 
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{amped_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
+    subgraphs::{gmx_v1_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
     types::{
         positions::{BaseWeightedPosition, BaseWeightedPositions},
-        updates::{AmpedSizeChangeEvent, Update},
+        updates::{GmxV1SizeChangeEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
@@ -23,7 +26,7 @@ use super::SortableUpdate;
 // common query structs
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amped-subgraph", graphql_type = "Position")]
+#[cynic(schema = "gmx-v1-subgraph", graphql_type = "Position")]
 struct Position {
     id: SerdeBytes,
     owner: SerdeAddress,
@@ -31,13 +34,13 @@ struct Position {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amped-subgraph", graphql_type = "Position")]
+#[cynic(schema = "gmx-v1-subgraph", graphql_type = "Position")]
 struct WrappedPositionOwner {
     owner: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amped-subgraph", graphql_type = "LiquidityChange")]
+#[cynic(schema = "gmx-v1-subgraph", graphql_type = "LiquidityChange")]
 struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
@@ -58,7 +61,7 @@ struct LiquidityChangesInRangeByCollateralVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amped-subgraph",
+    schema = "gmx-v1-subgraph",
     graphql_type = "Query",
     variables = "LiquidityChangesInRangeByCollateralVariables"
 )]
@@ -88,7 +91,7 @@ struct PositionsByCollateralVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amped-subgraph",
+    schema = "gmx-v1-subgraph",
     graphql_type = "Query",
     variables = "PositionsByCollateralVariables"
 )]
@@ -104,7 +107,7 @@ struct PositionsByCollateralQuery {
 // collaterals query struct
 
 #[derive(Debug)]
-pub struct PartiallyResolvedAmpedCollateral {
+pub struct PartiallyResolvedGmxV1Collateral {
     pub name: String,
     pub symbol: String,
     pub decimals: i32,
@@ -113,7 +116,7 @@ pub struct PartiallyResolvedAmpedCollateral {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "amped-subgraph", graphql_type = "Collateral")]
+#[cynic(schema = "gmx-v1-subgraph", graphql_type = "Collateral")]
 struct SubgraphCollateral {
     id: SerdeAddress,
     name: String,
@@ -131,7 +134,7 @@ struct CollateralsQueryVariables {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
-    schema = "amped-subgraph",
+    schema = "gmx-v1-subgraph",
     graphql_type = "Query",
     variables = "CollateralsQueryVariables"
 )]
@@ -140,19 +143,40 @@ struct CollateralsQuery {
     collaterals: Vec<SubgraphCollateral>,
 }
 
-pub struct AmpedSubgraphClient {
+#[derive(QueryVariables, Debug)]
+struct CollateralsByAddressQueryVariables {
+    page_size: Option<i32>,
+    last_id: Option<SerdeAddress>,
+    id_in: Option<Vec<SerdeAddress>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "liquity-v2-subgraph",
+    graphql_type = "Query",
+    variables = "CollateralsByAddressQueryVariables"
+)]
+struct CollateralsByAddressQuery {
+    #[arguments(first: $page_size, where: { id_gt: $last_id, id_in: $id_in })]
+    collaterals: Vec<SubgraphCollateral>,
+}
+
+pub struct GmxV1SubgraphClient {
+    pub brand: String,
     client: SubgraphClient,
     page_size: usize,
 }
 
-impl AmpedSubgraphClient {
+impl GmxV1SubgraphClient {
     pub fn new(
+        brand: String,
         url: String,
         timeout: Duration,
         max_rps: u32,
         page_size: usize,
     ) -> Result<Self, SubgraphClientError> {
         Ok(Self {
+            brand,
             client: SubgraphClient::new(url, timeout, max_rps)?,
             page_size,
         })
@@ -209,7 +233,7 @@ impl AmpedSubgraphClient {
         from: NaiveDateTime,
         to: NaiveDateTime,
         collateral: Address,
-    ) -> anyhow::Result<Vec<Update<AmpedSizeChangeEvent>>> {
+    ) -> anyhow::Result<Vec<Update<GmxV1SizeChangeEvent>>> {
         if to <= from {
             return Err(anyhow::anyhow!(
                 "Invalid range given: to ({to}) is before or same as from ({from})"
@@ -249,7 +273,7 @@ impl AmpedSubgraphClient {
                     id: update.id.0,
                     update: Update {
                         timestamp: u256_to_naive_date_time(update.timestamp.0)?,
-                        event: AmpedSizeChangeEvent {
+                        event: GmxV1SizeChangeEvent {
                             owner: update.position.owner.0,
                             delta: update.delta.0,
                         },
@@ -272,19 +296,34 @@ impl AmpedSubgraphClient {
 
     pub async fn fetch_collaterals(
         &self,
-    ) -> anyhow::Result<HashMap<Address, PartiallyResolvedAmpedCollateral>> {
+        addresses: HashSet<Address>,
+    ) -> anyhow::Result<HashMap<Address, PartiallyResolvedGmxV1Collateral>> {
         let mut collaterals = HashMap::new();
         let mut last_id = Address::ZERO;
 
+        let id_in: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
+
         loop {
-            let subgraph_collaterals = self
-                .client
-                .query(CollateralsQuery::build(CollateralsQueryVariables {
-                    page_size: Some(self.page_size as i32),
-                    last_id: Some(last_id.into()),
-                }))
-                .await?
-                .collaterals;
+            let subgraph_collaterals = if id_in.is_empty() {
+                self.client
+                    .query(CollateralsQuery::build(CollateralsQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        last_id: Some(last_id.into()),
+                    }))
+                    .await?
+                    .collaterals
+            } else {
+                self.client
+                    .query(CollateralsByAddressQuery::build(
+                        CollateralsByAddressQueryVariables {
+                            page_size: Some(self.page_size as i32),
+                            last_id: Some(last_id.into()),
+                            id_in: Some(id_in.clone()),
+                        },
+                    ))
+                    .await?
+                    .collaterals
+            };
 
             last_id = if subgraph_collaterals.len() < self.page_size {
                 Address::ZERO
@@ -293,15 +332,13 @@ impl AmpedSubgraphClient {
             };
 
             for subgraph_collateral in subgraph_collaterals.into_iter() {
-                let decimals = subgraph_collateral.decimals;
-
                 collaterals.insert(
                     subgraph_collateral.id.0,
-                    PartiallyResolvedAmpedCollateral {
+                    PartiallyResolvedGmxV1Collateral {
                         symbol: subgraph_collateral.symbol,
                         name: subgraph_collateral.name,
                         decimals: subgraph_collateral.decimals,
-                        tvl: format_units(subgraph_collateral.tvl.0, decimals as u8)?.parse()?,
+                        tvl: subgraph_collateral.tvl.0,
                         usd_tvl: format_units(subgraph_collateral.usd_tvl.0, 18)?.parse()?,
                     },
                 );

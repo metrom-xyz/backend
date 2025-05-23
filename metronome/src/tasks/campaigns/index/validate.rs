@@ -15,8 +15,8 @@ use tracing::Instrument;
 
 use crate::{
     db::indexing::{
-        IndexedAmmPool, IndexedAmpedLiquidityTarget, IndexedCampaign, IndexedLiquityV2Target,
-        IndexedTarget, IndexingBundle,
+        IndexedAmmPool, IndexedCampaign, IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
+        IndexingBundle,
     },
     specification::SpecificationExt,
 };
@@ -38,7 +38,8 @@ alloy::sol! {
         address collateral;
     }
 
-    struct AmpedData {
+    struct GmxV1Data {
+        bytes32 brand;
         address collateral;
     }
 }
@@ -149,10 +150,10 @@ pub async fn validate(
             "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
-        CampaignKind::AmpedLiquidity => IndexedTarget::AmpedLiquidity(unwrap_or_mark_as_invalid!(
-            validate_amped_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
+        CampaignKind::GmxV1Liquidity => IndexedTarget::GmxV1Liquidity(unwrap_or_mark_as_invalid!(
+            validate_gmx_v1_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
             indexed_campaign,
-            "Could not resolve Amped liquidity campaign with id {}, marking the campaign as invalid: {:?}",
+            "Could not resolve GMX v1 liquidity campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
     };
@@ -232,13 +233,15 @@ async fn validate_liquity_v2_campaign(
     })
 }
 
-async fn validate_amped_campaign(
+async fn validate_gmx_v1_campaign(
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
-) -> anyhow::Result<IndexedAmpedLiquidityTarget> {
-    let data = AmpedData::abi_decode_params_validate(&indexed_campaign.data)
+) -> anyhow::Result<IndexedGmxV1Target> {
+    let data = GmxV1Data::abi_decode_params_validate(&indexed_campaign.data)
         .context("Could not decode data")?;
+
+    let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
 
     if data.collateral == Address::ZERO {
         anyhow::bail!(
@@ -247,30 +250,22 @@ async fn validate_amped_campaign(
         )
     }
 
-    let valid_collaterals = resolver_client
-        .resolve_all_amped_collaterals_in_chain(chain_id)
+    let mut collaterals = HashSet::new();
+    collaterals.insert(data.collateral);
+
+    resolver_client
+        .resolve_gmx_v1_collaterals_in_chain_for_brand(chain_id, brand.clone(), collaterals)
         .in_current_span()
         .await
         .with_context(|| {
             format!(
-                "Could not resolve Amped collaterals in chain with id {}",
-                chain_id
+                "Could not resolve collateral for address {}",
+                data.collateral
             )
         })?;
 
-    if !valid_collaterals.contains_key(&data.collateral) {
-        anyhow::bail!(
-            "Unsupported collateral {} given, supported values are: {}",
-            data.collateral,
-            valid_collaterals
-                .into_keys()
-                .map(|address| address.to_string())
-                .collect::<Vec<String>>()
-                .join(", ")
-        )
-    }
-
-    Ok(IndexedAmpedLiquidityTarget {
+    Ok(IndexedGmxV1Target {
+        brand,
         collateral_address: data.collateral,
     })
 }
