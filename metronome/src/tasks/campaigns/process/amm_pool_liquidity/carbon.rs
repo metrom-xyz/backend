@@ -45,11 +45,12 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
             .resolve_block_at(chain_id, campaign.from)
             .await?;
 
-        let pool_tick = amm_subgraph_client
-            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
+        let pool_state = amm_subgraph_client
+            .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await?;
-        campaign.target.tick = Some(pool_tick);
+        campaign.target.tick = Some(pool_state.tick);
+        campaign.target.price = Some(pool_state.price);
 
         let positions = amm_subgraph_client
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)

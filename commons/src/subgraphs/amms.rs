@@ -8,7 +8,7 @@ pub mod velodrome;
 
 use std::collections::HashMap;
 
-use alloy::primitives::{ruint::FromUintError, Address, I256, U256};
+use alloy::primitives::{Address, I256, U256};
 use chrono::NaiveDateTime;
 
 use crate::{
@@ -97,6 +97,11 @@ pub trait MixedLiquidityProcessingAmmSubgraphClient:
     fn as_full_range_liquidity(&self) -> &dyn FullRangeLiquidityProcessingAmmSubgraphClient;
 }
 
+pub struct ConcentratedLiquidityPoolState {
+    pub tick: i32,
+    pub price: f64,
+}
+
 pub struct ActiveTick {
     pub idx: i32,
     pub liquidity: U256,
@@ -120,11 +125,11 @@ pub struct ActiveTickAndLiquidityInRange {
 
 #[async_trait::async_trait]
 pub trait TicksAmmSubgraphClient: AmmSubgraphClient {
-    async fn fetch_pool_tick_at_block(
+    async fn fetch_pool_state_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<i32>;
+    ) -> anyhow::Result<ConcentratedLiquidityPoolState>;
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick>;
 
@@ -204,14 +209,6 @@ pub trait BaseTokenAmmSubgraphClient: AmmSubgraphClient {
         base_token_addresses: &[Address],
         ids: Vec<AmmPoolId>,
     ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<TokenWithTvl>>>;
-}
-
-fn convert_u256_subgraph_fee(
-    fee: U256,
-    fee_unit: Option<u32>,
-) -> Result<Option<f64>, FromUintError<i32>> {
-    let fee: i32 = fee.try_into()?;
-    Ok(convert_i32_subgraph_fee(fee, fee_unit))
 }
 
 fn convert_i32_subgraph_fee(fee: i32, fee_unit: Option<u32>) -> Option<f64> {

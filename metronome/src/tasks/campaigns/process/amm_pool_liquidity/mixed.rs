@@ -58,11 +58,12 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             .await?;
 
         if let MixedAmmPoolLiquidityPositions::Concentrated(_) = positions {
-            let pool_tick = amm_subgraph_client
-                .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
+            let pool_state = amm_subgraph_client
+                .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
                 .in_current_span()
                 .await?;
-            campaign.target.tick = Some(pool_tick);
+            campaign.target.tick = Some(pool_state.tick);
+            campaign.target.price = Some(pool_state.price);
         }
 
         campaign.updated_at = Some(campaign.from);

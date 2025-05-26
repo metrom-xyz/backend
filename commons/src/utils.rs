@@ -75,11 +75,19 @@ pub fn sqrt_price_at_tick(tick: i32) -> U256 {
     U256::from((sqrt_price * (1u128 << 96) as f64) as u128)
 }
 
+pub fn price_to_sqrt_price_x96(price: f64) -> U256 {
+    let sqrt_price = price.sqrt();
+    let scale = 2f64.powi(96);
+    let sqrt_price_x96 = sqrt_price * scale;
+    U256::from(sqrt_price_x96 as u128)
+}
+
 pub fn uniswap_v3_concentrated_liquidity_token_tvls(
     position_lower_tick: i32,
     position_upper_tick: i32,
     position_liquidity: U256,
     current_pool_tick: i32,
+    price: f64,
 ) -> anyhow::Result<(U256, U256)> {
     let lower_sqrt_price = sqrt_price_at_tick(position_lower_tick);
     let upper_sqrt_price = sqrt_price_at_tick(position_upper_tick);
@@ -98,7 +106,7 @@ pub fn uniswap_v3_concentrated_liquidity_token_tvls(
         ))
     } else {
         // Position spans the current tick → holds both token0 and token1
-        let current_pool_sqrt_price = sqrt_price_at_tick(current_pool_tick);
+        let current_pool_sqrt_price = price_to_sqrt_price_x96(price);
 
         let token0_numerator = position_liquidity * (upper_sqrt_price - current_pool_sqrt_price);
         let token0_denominator = current_pool_sqrt_price * upper_sqrt_price;
@@ -107,5 +115,24 @@ pub fn uniswap_v3_concentrated_liquidity_token_tvls(
             (token0_numerator << 96) / token0_denominator,
             (position_liquidity * (current_pool_sqrt_price - lower_sqrt_price)) >> 96,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls() {
+        let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
+            -9,
+            -8,
+            "8896215459863438".parse().unwrap(),
+            -9,
+            0.9991894675150622546559878828210646,
+        )
+        .unwrap();
+
+        println!("{:?}", tvls);
     }
 }

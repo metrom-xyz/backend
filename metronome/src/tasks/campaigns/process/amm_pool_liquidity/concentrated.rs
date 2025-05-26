@@ -47,17 +47,18 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             .await
             .with_context(|| format!("Could not resolve block at timestamp {}", campaign.from))?;
 
-        let pool_tick = amm_subgraph_client
-            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
+        let pool_state = amm_subgraph_client
+            .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await
             .with_context(|| {
                 format!(
-                    "Could not fetch pool tick at block number {}",
+                    "Could not fetch pool state at block number {}",
                     campaign_activation_block.number
                 )
             })?;
-        campaign.target.tick = Some(pool_tick);
+        campaign.target.tick = Some(pool_state.tick);
+        campaign.target.price = Some(pool_state.price);
 
         let positions = amm_subgraph_client
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)

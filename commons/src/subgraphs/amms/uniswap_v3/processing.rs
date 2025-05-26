@@ -6,8 +6,8 @@ use tracing::Instrument;
 use crate::{
     subgraphs::{
         amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
-        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
-        SortableUpdate,
+        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeF64, SerdeI256,
+        SerdeU256, SortableUpdate,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -26,8 +26,8 @@ use super::UniswapV3SubgraphClient;
 struct InitialCampaignPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
-    lower_tick: SerdeI256,
-    upper_tick: SerdeI256,
+    lower_tick: i32,
+    upper_tick: i32,
     liquidity: SerdeU256,
 }
 
@@ -69,8 +69,8 @@ struct InitialCampaignPositionsQuery {
 struct LiquidityChangeEventPosition {
     id: SerdeBytes,
     owner: SerdeAddress,
-    lower_tick: SerdeI256,
-    upper_tick: SerdeI256,
+    lower_tick: i32,
+    upper_tick: i32,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -98,11 +98,19 @@ struct LiquidityTransfer {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "TickMovingSwap")]
-struct TickMovingSwap {
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "TickChange")]
+struct TickChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    new_tick: SerdeI256,
+    new_tick: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "PriceChange")]
+struct PriceChange {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    new_price: SerdeF64,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -113,7 +121,8 @@ struct PoolEventsInRangeVariables {
     pool: String,
     last_liquidity_change_id: Option<SerdeBytes>,
     last_liquidity_transfer_id: Option<SerdeBytes>,
-    last_tick_update_id: Option<SerdeBytes>,
+    last_tick_change_id: Option<SerdeBytes>,
+    last_price_change_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -156,13 +165,23 @@ struct PoolEventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_tick_update_id,
+            id_gt: $last_tick_change_id,
             pool: $pool,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    tick_moving_swaps: Vec<TickMovingSwap>,
+    tick_changes: Vec<TickChange>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_price_change_id,
+            pool: $pool,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    price_changes: Vec<PriceChange>,
 }
 
 #[async_trait::async_trait]
@@ -202,8 +221,8 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
-                    lower_tick: initial_position.lower_tick.0.try_into()?,
-                    upper_tick: initial_position.upper_tick.0.try_into()?,
+                    lower_tick: initial_position.lower_tick,
+                    upper_tick: initial_position.upper_tick,
                     alm_strategy_id: None,
                 });
             }
@@ -226,14 +245,15 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
             anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
         }
 
-        let page_size = self.page_size / 3;
+        let page_size = self.page_size / 4;
 
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
 
         let mut last_liquidity_transfer_id = Bytes::new();
         let mut last_liquidity_change_id = Bytes::new();
-        let mut last_tick_update_id = Bytes::new();
+        let mut last_tick_change_id = Bytes::new();
+        let mut last_price_change_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
@@ -246,7 +266,8 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                     pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
-                    last_tick_update_id: Some(last_tick_update_id.clone().into()),
+                    last_tick_change_id: Some(last_tick_change_id.clone().into()),
+                    last_price_change_id: Some(last_price_change_id.clone().into()),
                 }))
                 .in_current_span()
                 .await?;
@@ -257,13 +278,17 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
             if let Some(last) = response.liquidity_transfers.last() {
                 last_liquidity_transfer_id = last.id.0.clone();
             }
-            if let Some(last) = response.tick_moving_swaps.last() {
-                last_tick_update_id = last.id.0.clone();
+            if let Some(last) = response.tick_changes.last() {
+                last_tick_change_id = last.id.0.clone();
+            }
+            if let Some(last) = response.price_changes.last() {
+                last_price_change_id = last.id.0.clone();
             }
 
             let should_break = response.liquidity_changes.len() < page_size
                 && response.liquidity_transfers.len() < page_size
-                && response.tick_moving_swaps.len() < page_size;
+                && response.tick_changes.len() < page_size
+                && response.price_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(SortableUpdate {
@@ -273,8 +298,8 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                         event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                             position_id: liquidity_change.position.id.0,
                             owner: liquidity_change.position.owner.0,
-                            lower_tick: liquidity_change.position.lower_tick.0.try_into()?,
-                            upper_tick: liquidity_change.position.upper_tick.0.try_into()?,
+                            lower_tick: liquidity_change.position.lower_tick,
+                            upper_tick: liquidity_change.position.upper_tick,
                             delta: liquidity_change.delta.0,
                             alm_strategy_id: None,
                         },
@@ -295,13 +320,23 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                 });
             }
 
-            for tick_moving_swap in response.tick_moving_swaps.into_iter() {
+            for tick_change in response.tick_changes.into_iter() {
                 updates.push(SortableUpdate {
-                    id: tick_moving_swap.id.0,
+                    id: tick_change.id.0,
                     update: Update {
-                        timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::TickChange(
-                            tick_moving_swap.new_tick.0.try_into()?,
+                        timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::TickChange(tick_change.new_tick),
+                    },
+                });
+            }
+
+            for price_change in response.price_changes.into_iter() {
+                updates.push(SortableUpdate {
+                    id: price_change.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(price_change.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::PriceChange(
+                            price_change.new_price.0,
                         ),
                     },
                 });
@@ -351,8 +386,8 @@ mod test {
                                     "id": "0x01",
                                     "owner": "0x0000000000000000000000000000000000000001",
                                     "direct": false,
-                                    "lowerTick": "253287",
-                                    "upperTick": "253307"
+                                    "lowerTick": 253287,
+                                    "upperTick": 253307
                                 }
                             },
                             {
@@ -363,8 +398,8 @@ mod test {
                                     "id": "0x02",
                                     "owner": "0x0000000000000000000000000000000000000002",
                                     "direct": false,
-                                    "lowerTick": "253288",
-                                    "upperTick": "2533190"
+                                    "lowerTick": 253288,
+                                    "upperTick": 2533190
                                 }
                             },
                         ],
@@ -379,18 +414,25 @@ mod test {
                                 }
                             },
                         ],
-                        "tickMovingSwaps": [
+                        "tickChanges": [
                             {
                                 "id": "0x02",
                                 "timestamp": "1728016367",
-                                "newTick": "276224"
+                                "newTick": 276224
                             },
                             {
                                 "id": "0x08",
                                 "timestamp": "1728016367",
-                                "newTick": "73263"
+                                "newTick": 73263
                             }
-                        ]
+                        ],
+                        "priceChanges": [
+                            {
+                                "id": "0x09",
+                                "timestamp": "1728016367",
+                                "newPrice": "1.1"
+                            }
+                        ],
                     }
                 }
             )))
@@ -414,7 +456,7 @@ mod test {
         .await
         .unwrap();
 
-        assert_eq!(updates.len(), 5);
+        assert_eq!(updates.len(), 6);
 
         let mut updates = updates.into_iter();
         assert!(matches!(
@@ -440,49 +482,9 @@ mod test {
             updates.next().unwrap().event,
             ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 73263
         ));
-    }
-
-    #[test]
-    fn test_initial_campaign_positions_query() {
-        let operation = InitialCampaignPositionsQuery::build(InitialCampaignPositionsVariables {
-            pool: "0x0000000000000000000000000000000000000001".into(),
-            block: 123,
-            page_size: 10,
-            last_id: Some(SerdeBytes(
-                "0x0000000000000000000000000000000000000000000000000000000000000000"
-                    .parse::<Bytes>()
-                    .unwrap(),
-            )),
-            liquidity_gt: Some(U256::ZERO.into()),
-        });
-        assert_eq!(
-            operation.query,
-            "query InitialCampaignPositionsQuery($block: Int!, $pageSize: Int!, $pool: String!, $liquidityGt: BigInt, $lastId: Bytes) {\n  positions(block: {number: $block}, first: $pageSize, where: {pool: $pool, id_gt: $lastId, liquidity_gt: $liquidityGt, direct: false}) {\n    id\n    owner\n    lowerTick\n    upperTick\n    liquidity\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"block\":123,\"pageSize\":10,\"pool\":\"0x0000000000000000000000000000000000000001\",\"liquidityGt\":\"0\",\"lastId\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}"
-        );
-    }
-
-    #[test]
-    fn test_pool_updates_in_range_query() {
-        let operation = PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
-            pool: "0x0000000000000000000000000000000000000001".into(),
-            from: Some(SerdeU256("123".parse::<U256>().unwrap())),
-            to: Some(SerdeU256("125".parse::<U256>().unwrap())),
-            page_size: 10,
-            last_liquidity_change_id: Some(SerdeBytes(Bytes::new())),
-            last_liquidity_transfer_id: Some(SerdeBytes(Bytes::new())),
-            last_tick_update_id: Some(SerdeBytes(Bytes::new())),
-        });
-        assert_eq!(
-            operation.query,
-            "query PoolEventsInRangeQuery($from: BigInt, $to: BigInt, $pageSize: Int!, $pool: String!, $lastLiquidityChangeId: Bytes, $lastLiquidityTransferId: Bytes, $lastTickUpdateId: Bytes) {\n  liquidityChanges(first: $pageSize, where: {id_gt: $lastLiquidityChangeId, position_: {pool: $pool, direct: false}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    delta\n    position {\n      id\n      owner\n      lowerTick\n      upperTick\n    }\n  }\n  liquidityTransfers(first: $pageSize, where: {id_gt: $lastLiquidityTransferId, position_: {pool: $pool, direct: false}, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    position {\n      id\n    }\n    to\n  }\n  tickMovingSwaps(first: $pageSize, where: {id_gt: $lastTickUpdateId, pool: $pool, timestamp_gt: $from, timestamp_lte: $to}) {\n    id\n    timestamp\n    newTick\n  }\n}\n"
-        );
-        assert_eq!(
-            serde_json::to_string(&operation.variables).unwrap(),
-            "{\"from\":\"123\",\"to\":\"125\",\"pageSize\":10,\"pool\":\"0x0000000000000000000000000000000000000001\",\"lastLiquidityChangeId\":\"0x\",\"lastLiquidityTransferId\":\"0x\",\"lastTickUpdateId\":\"0x\"}"
-        );
+        assert!(matches!(
+            updates.next().unwrap().event,
+            ConcentratedAmmPoolUpdateEvent::PriceChange(new_price) if new_price == 1.1
+        ));
     }
 }

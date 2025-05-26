@@ -78,6 +78,7 @@ impl Db {
                     p.dex,
                     p.id AS pool_id,
                     p.tick,
+                    p.price,
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
                     r.token_address AS reward_address,
@@ -131,6 +132,7 @@ impl Db {
                                 amm: row.try_get("amm")?,
                                 dex: row.try_get("dex")?,
                                 tick: row.try_get("tick")?,
+                                price: row.try_get("price")?,
                             })
                         }
                         CampaignKind::LiquityV2Debt => {
@@ -306,8 +308,8 @@ impl Db {
             ProcessableTarget::AmmPoolLiquidity(amm_pool) => {
                 transaction
                     .execute(
-                        "UPDATE amm_pools SET tick = $1 WHERE chain_id = $2 AND campaign_id = $3",
-                        &[&amm_pool.tick, &chain_id, &updated_campaign.id],
+                        "UPDATE amm_pools SET tick = $1, price = $2 WHERE chain_id = $3 AND campaign_id = $4",
+                        &[&amm_pool.tick, &amm_pool.price, &chain_id, &updated_campaign.id],
                     )
                     .in_current_span()
                     .await

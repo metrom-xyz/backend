@@ -9,7 +9,7 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use crate::{
     subgraphs::{
         amms::{
-            convert_u256_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
+            convert_i32_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
         },
         uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64,
         SerdeU256,
@@ -26,7 +26,7 @@ use super::UniswapV3PricingSubgraphClient;
 #[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Token")]
 pub struct SubgraphToken {
     pub id: SerdeAddress,
-    pub decimals: SerdeU256,
+    pub decimals: i32,
     pub symbol: String,
     pub name: String,
 }
@@ -40,7 +40,7 @@ struct SubgraphPriceableAmmPool {
     token0_tvl: SerdeU256,
     token1_tvl: SerdeU256,
     price: SerdeF64,
-    fee: SerdeU256,
+    fee: i32,
 }
 
 // priceable pools by addresses query structs
@@ -332,14 +332,12 @@ fn convert_subgraph_token(
     tvl: U256,
     token0_price: f64,
 ) -> anyhow::Result<PriceableToken> {
-    let decimals: i32 = token.decimals.0.try_into()?;
-
     Ok(PriceableToken {
         address: token.id.0,
-        decimals,
+        decimals: token.decimals,
         name: token.name,
         symbol: token.symbol,
-        tvl: humanize_u256(tvl, decimals as u8)?,
+        tvl: humanize_u256(tvl, token.decimals as u8)?,
         token0_price,
     })
 }
@@ -360,6 +358,6 @@ fn convert_priceable_amm_pool(
             // 1 required to get 1 unit of token 0. We actually want the opposite, so we invert
             convert_subgraph_token(pool.token1, pool.token1_tvl.0, 1.0 / pool.price.0)?,
         ],
-        fee: convert_u256_subgraph_fee(pool.fee.0, fee_unit)?,
+        fee: convert_i32_subgraph_fee(pool.fee, fee_unit),
     })
 }
