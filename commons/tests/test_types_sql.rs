@@ -247,7 +247,7 @@ async fn test_amm(client: &tokio_postgres::Client) {
     // multi-word
     let value = Amm::AlgebraIntegral;
     let from_db: Amm = client
-        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .query_one("SELECT $1::VARCHAR as value", &[&value])
         .await
         .unwrap()
         .try_get("value")
@@ -257,7 +257,7 @@ async fn test_amm(client: &tokio_postgres::Client) {
     // single word
     let value = Amm::Croc;
     let from_db: Amm = client
-        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .query_one("SELECT $1::VARCHAR as value", &[&value])
         .await
         .unwrap()
         .try_get("value")
@@ -290,7 +290,7 @@ async fn test_amm_pool_id(client: &tokio_postgres::Client) {
 async fn test_amm_pool_liquidity_type(client: &tokio_postgres::Client) {
     let value = AmmPoolLiquidityType::Concentrated;
     let from_db: AmmPoolLiquidityType = client
-        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .query_one("SELECT $1::VARCHAR as value", &[&value])
         .await
         .unwrap()
         .try_get("value")
@@ -299,7 +299,7 @@ async fn test_amm_pool_liquidity_type(client: &tokio_postgres::Client) {
 
     let value = AmmPoolLiquidityType::FullRange;
     let from_db: AmmPoolLiquidityType = client
-        .query_one("SELECT $1::BYTEA as value", &[&value])
+        .query_one("SELECT $1::VARCHAR as value", &[&value])
         .await
         .unwrap()
         .try_get("value")
