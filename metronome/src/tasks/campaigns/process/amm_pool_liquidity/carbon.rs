@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::CarbonLiquidityProcessingAmmSubgraphClient,
@@ -35,6 +36,35 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn CarbonLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
+        // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
+        // populate it the first time a campaign of this type gets processed, remove this once done
+        if let None = campaign.target.price {
+            let last_updated_at = campaign.updated_at.unwrap();
+
+            let campaign_last_updated_at_block = resolver_client
+                .resolve_block_at(chain_id, last_updated_at)
+                .await
+                .with_context(|| {
+                    format!("Could not resolve block at timestamp {}", last_updated_at)
+                })?;
+
+            let pool_state = amm_subgraph_client
+                .fetch_pool_state_at_block(
+                    campaign_last_updated_at_block.number,
+                    campaign.target.id,
+                )
+                .in_current_span()
+                .await
+                .with_context(|| {
+                    format!(
+                        "Could not fetch pool state at block number {}",
+                        campaign_last_updated_at_block.number
+                    )
+                })?;
+
+            campaign.target.price = Some(pool_state.price);
+        }
+
         db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
             .in_current_span()
             .await?
