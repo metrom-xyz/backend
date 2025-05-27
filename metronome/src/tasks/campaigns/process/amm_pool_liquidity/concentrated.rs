@@ -38,7 +38,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     let positions = if campaign.updated_at.is_some() {
         // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
         // populate it the first time a campaign of this type gets processed, remove this once done
-        if let None = campaign.target.price {
+        if campaign.target.price.is_none() {
             let last_updated_at = campaign.updated_at.unwrap();
 
             let campaign_last_updated_at_block = resolver_client
