@@ -23,11 +23,12 @@ impl ConcentratedAmmPoolLiquidityPosition {
         &self,
         amm: Amm,
         current_pool_tick: i32,
+        current_pool_price: f64,
     ) -> anyhow::Result<Option<(U256, U256)>> {
         // TODO: might implement this for Carbon too?
         Ok(match amm {
             Amm::AlgebraIntegral | Amm::UniswapV3 => Some(
-                uniswap_v3_concentrated_liquidity_token_tvls(self.lower_tick, self.upper_tick, self.liquidity, current_pool_tick)
+                uniswap_v3_concentrated_liquidity_token_tvls(self.lower_tick, self.upper_tick, self.liquidity, current_pool_tick, current_pool_price)
                     .context("Could not get concentrated position's token TVLs using the Uniswap v3 algorithm")?
             ),
             Amm::Nuri | Amm::Carbon | Amm::Croc | Amm::Curve | Amm::Velodrome => None

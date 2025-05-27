@@ -36,6 +36,35 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn ConcentratedLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
+        // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
+        // populate it the first time a campaign of this type gets processed, remove this once done
+        if campaign.target.price.is_none() {
+            let last_updated_at = campaign.updated_at.unwrap();
+
+            let campaign_last_updated_at_block = resolver_client
+                .resolve_block_at(chain_id, last_updated_at)
+                .await
+                .with_context(|| {
+                    format!("Could not resolve block at timestamp {}", last_updated_at)
+                })?;
+
+            let pool_state = amm_subgraph_client
+                .fetch_pool_state_at_block(
+                    campaign_last_updated_at_block.number,
+                    campaign.target.id,
+                )
+                .in_current_span()
+                .await
+                .with_context(|| {
+                    format!(
+                        "Could not fetch pool state at block number {}",
+                        campaign_last_updated_at_block.number
+                    )
+                })?;
+
+            campaign.target.price = Some(pool_state.price);
+        }
+
         db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
             .in_current_span()
             .await?
@@ -47,17 +76,18 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             .await
             .with_context(|| format!("Could not resolve block at timestamp {}", campaign.from))?;
 
-        let pool_tick = amm_subgraph_client
-            .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
+        let pool_state = amm_subgraph_client
+            .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await
             .with_context(|| {
                 format!(
-                    "Could not fetch pool tick at block number {}",
+                    "Could not fetch pool state at block number {}",
                     campaign_activation_block.number
                 )
             })?;
-        campaign.target.tick = Some(pool_tick);
+        campaign.target.tick = Some(pool_state.tick);
+        campaign.target.price = Some(pool_state.price);
 
         let positions = amm_subgraph_client
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)

@@ -19,7 +19,7 @@ use crate::{
 
 use super::{
     uniswap_v3::{UniswapV3PricingSubgraphClient, UniswapV3SubgraphClient},
-    ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient,
+    ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState,
     ConcentratedLiquidityProcessingAmmSubgraphClient, PriceableAmmPool, PriceableAmmSubgraphClient,
     PriceableToken, Tick, TicksAmmSubgraphClient,
 };
@@ -74,12 +74,14 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for AlgebraIntegralSubgrap
 
 #[async_trait::async_trait]
 impl TicksAmmSubgraphClient for AlgebraIntegralSubgraphClient {
-    async fn fetch_pool_tick_at_block(
+    async fn fetch_pool_state_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<i32> {
-        self.0.fetch_pool_tick_at_block(block_number, pool_id).await
+    ) -> anyhow::Result<ConcentratedLiquidityPoolState> {
+        self.0
+            .fetch_pool_state_at_block(block_number, pool_id)
+            .await
     }
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {

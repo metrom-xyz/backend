@@ -40,9 +40,19 @@ pub trait DistributableConcentratedLiquidityPosition {
 
     fn is_active(&self, current_pool_tick: i32) -> bool;
 
-    fn token0_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256>;
+    fn token0_weight(
+        &self,
+        amm: Amm,
+        current_pool_tick: i32,
+        current_pool_price: f64,
+    ) -> anyhow::Result<U256>;
 
-    fn token1_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256>;
+    fn token1_weight(
+        &self,
+        amm: Amm,
+        current_pool_tick: i32,
+        current_pool_price: f64,
+    ) -> anyhow::Result<U256>;
 
     fn liquidity_weight(&self, price_range: Option<&PriceRange>) -> anyhow::Result<U256>;
 }
@@ -164,6 +174,11 @@ impl Distributor {
             .target
             .tick
             .context("Missing tick state on concentrated AMM pool target")?;
+        let current_pool_price = self
+            .campaign
+            .target
+            .price
+            .context("Missing price state on concentrated AMM pool target")?;
 
         struct Weights {
             token0: U256,
@@ -212,7 +227,11 @@ impl Distributor {
 
             if !reward_partitions.token0.is_zero() {
                 let token0_weight = position
-                    .token0_weight(self.campaign.target.amm, current_pool_tick)
+                    .token0_weight(
+                        self.campaign.target.amm,
+                        current_pool_tick,
+                        current_pool_price,
+                    )
                     .with_context(|| {
                         format!(
                             "Could not get token0 weight for position with id {}",
@@ -233,7 +252,11 @@ impl Distributor {
 
             if !reward_partitions.token1.is_zero() {
                 let token1_weight = position
-                    .token1_weight(self.campaign.target.amm, current_pool_tick)
+                    .token1_weight(
+                        self.campaign.target.amm,
+                        current_pool_tick,
+                        current_pool_price,
+                    )
                     .with_context(|| {
                         format!(
                             "Could not get token1 weight for position with id {}",
@@ -354,16 +377,26 @@ impl DistributableConcentratedLiquidityPosition for ConcentratedAmmPoolLiquidity
         self.lower_tick <= current_pool_tick && self.upper_tick >= current_pool_tick
     }
 
-    fn token0_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256> {
+    fn token0_weight(
+        &self,
+        amm: Amm,
+        current_pool_tick: i32,
+        current_pool_price: f64,
+    ) -> anyhow::Result<U256> {
         Ok(self
-            .token_tvls(amm, current_pool_tick)?
+            .token_tvls(amm, current_pool_tick, current_pool_price)?
             .unwrap_or((U256::ZERO, U256::ZERO))
             .0)
     }
 
-    fn token1_weight(&self, amm: Amm, current_pool_tick: i32) -> anyhow::Result<U256> {
+    fn token1_weight(
+        &self,
+        amm: Amm,
+        current_pool_tick: i32,
+        current_pool_price: f64,
+    ) -> anyhow::Result<U256> {
         Ok(self
-            .token_tvls(amm, current_pool_tick)?
+            .token_tvls(amm, current_pool_tick, current_pool_price)?
             .unwrap_or((U256::ZERO, U256::ZERO))
             .1)
     }
@@ -496,6 +529,9 @@ impl
             }
             ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) => {
                 self.0.campaign().target.tick = Some(new_tick);
+            }
+            ConcentratedAmmPoolUpdateEvent::PriceChange(new_price) => {
+                self.0.campaign().target.price = Some(new_price);
             }
             ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange {
                 strategy_id,
@@ -726,7 +762,8 @@ mod test {
                 specification: None,
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -794,7 +831,8 @@ mod test {
                 specification: None,
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -853,7 +891,8 @@ mod test {
                 specification: None,
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -931,7 +970,8 @@ mod test {
                 specification: None,
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1009,7 +1049,8 @@ mod test {
                 specification: None,
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1117,7 +1158,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1211,7 +1253,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1310,7 +1353,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1404,7 +1448,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1504,7 +1549,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1594,7 +1640,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1689,7 +1736,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1784,7 +1832,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1880,7 +1929,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -1990,7 +2040,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -2110,7 +2161,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -2220,7 +2272,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -2340,7 +2393,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -2442,7 +2496,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -2544,7 +2599,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -2656,7 +2712,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [],
@@ -2766,7 +2823,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [
@@ -2853,7 +2911,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some(25)
+                    tick: Some(25),
+                    price: Some(1.0)
                 }
             },
             positions: [
@@ -2939,7 +2998,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some(25)
+                    tick: Some(25),
+                    price: Some(1.0)
                 }
             },
             positions: [
@@ -3039,7 +3099,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [
@@ -3120,7 +3181,8 @@ mod test {
 
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some(25)
+                    tick: Some(25),
+                    price: Some(1.0)
                 }
             },
             positions: [
@@ -3205,7 +3267,8 @@ mod test {
                 }),
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [
@@ -3302,7 +3365,8 @@ mod test {
                 }),
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some("0".parse().unwrap())
+                    tick: Some("0".parse().unwrap()),
+                    price: Some(1.0)
                 }
             },
             positions: [
@@ -3376,7 +3440,8 @@ mod test {
                 }),
                 pool: {
                     amm: Amm::UniswapV3,
-                    tick: Some(0)
+                    tick: Some(0),
+                    price: Some(1.0)
                 }
             },
             positions: [

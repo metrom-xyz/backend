@@ -6,10 +6,10 @@ use tracing::Instrument;
 use crate::{
     subgraphs::{
         amms::{
-            ActiveTick, ActiveTickAndLiquidityInRange, LiquidityInRange, Tick,
-            TicksAmmSubgraphClient,
+            ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState,
+            LiquidityInRange, Tick, TicksAmmSubgraphClient,
         },
-        croc_amm_subgraph_schema as schema, SerdeI256, SerdeU256,
+        croc_amm_subgraph_schema as schema, SerdeF64, SerdeI256, SerdeU256,
     },
     types::amm_pool_id::AmmPoolId,
 };
@@ -29,12 +29,13 @@ pub struct SubgraphTick {
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "croc-amm-subgraph", graphql_type = "Pool")]
-struct PoolTickAtBlock {
+struct PoolStateAtBlock {
     tick: i32,
+    price: SerdeF64,
 }
 
 #[derive(QueryVariables, Debug)]
-struct PoolTickAtBlockVariables {
+struct PoolStateAtBlockVariables {
     block: i32,
     pool: cynic::Id,
 }
@@ -43,11 +44,11 @@ struct PoolTickAtBlockVariables {
 #[cynic(
     schema = "croc-amm-subgraph",
     graphql_type = "Query",
-    variables = "PoolTickAtBlockVariables"
+    variables = "PoolStateAtBlockVariables"
 )]
-struct PoolTickAtBlockQuery {
+struct PoolStateAtBlockQuery {
     #[arguments(id: $pool, block: { number: $block })]
-    pool: Option<PoolTickAtBlock>,
+    pool: Option<PoolStateAtBlock>,
 }
 
 // current tick query structs
@@ -106,24 +107,28 @@ struct PoolTicksInRangeQuery {
 
 #[async_trait::async_trait]
 impl TicksAmmSubgraphClient for CrocSubgraphClient {
-    async fn fetch_pool_tick_at_block(
+    async fn fetch_pool_state_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<i32> {
+    ) -> anyhow::Result<ConcentratedLiquidityPoolState> {
         let pool = pool_id.encode_hex_with_prefix();
 
-        Ok(self
+        let state = self
             .client
-            .query(PoolTickAtBlockQuery::build(PoolTickAtBlockVariables {
+            .query(PoolStateAtBlockQuery::build(PoolStateAtBlockVariables {
                 block: block_number as i32,
                 pool: pool.clone().into(),
             }))
             .in_current_span()
             .await?
             .pool
-            .with_context(|| format!("No pool {pool}"))?
-            .tick)
+            .with_context(|| format!("No pool {pool}"))?;
+
+        Ok(ConcentratedLiquidityPoolState {
+            tick: state.tick,
+            price: state.price.0,
+        })
     }
 
     async fn fetch_pool_active_tick(&self, pool_id: AmmPoolId) -> anyhow::Result<ActiveTick> {

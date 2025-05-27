@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::MixedLiquidityProcessingAmmSubgraphClient,
@@ -33,6 +34,35 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             .in_current_span()
             .await?;
         if !positions.is_empty() {
+            // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
+            // populate it the first time a campaign of this type gets processed, remove this once done
+            if campaign.target.price.is_none() {
+                let last_updated_at = campaign.updated_at.unwrap();
+
+                let campaign_last_updated_at_block = resolver_client
+                    .resolve_block_at(chain_id, last_updated_at)
+                    .await
+                    .with_context(|| {
+                        format!("Could not resolve block at timestamp {}", last_updated_at)
+                    })?;
+
+                let pool_state = amm_subgraph_client
+                    .fetch_pool_state_at_block(
+                        campaign_last_updated_at_block.number,
+                        campaign.target.id,
+                    )
+                    .in_current_span()
+                    .await
+                    .with_context(|| {
+                        format!(
+                            "Could not fetch pool state at block number {}",
+                            campaign_last_updated_at_block.number
+                        )
+                    })?;
+
+                campaign.target.price = Some(pool_state.price);
+            }
+
             MixedAmmPoolLiquidityPositions::Concentrated(positions)
         } else {
             MixedAmmPoolLiquidityPositions::FullRange(
@@ -58,11 +88,12 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             .await?;
 
         if let MixedAmmPoolLiquidityPositions::Concentrated(_) = positions {
-            let pool_tick = amm_subgraph_client
-                .fetch_pool_tick_at_block(campaign_activation_block.number, campaign.target.id)
+            let pool_state = amm_subgraph_client
+                .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
                 .in_current_span()
                 .await?;
-            campaign.target.tick = Some(pool_tick);
+            campaign.target.tick = Some(pool_state.tick);
+            campaign.target.price = Some(pool_state.price);
         }
 
         campaign.updated_at = Some(campaign.from);
