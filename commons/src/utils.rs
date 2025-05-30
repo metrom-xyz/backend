@@ -125,11 +125,11 @@ mod test {
     #[test]
     pub fn test_uniswap_v3_concentrated_liquidity_token_tvls() {
         let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
-            -9,
-            -8,
-            "8896215459863438".parse().unwrap(),
-            -9,
-            0.9991894675150622546559878828210646,
+            -10,
+            -0,
+            "86211948585240".parse().unwrap(),
+            -1,
+            0.9999230025267721,
         )
         .unwrap();
 

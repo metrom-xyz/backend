@@ -1398,7 +1398,7 @@ type DistributeRewardEvent {
   metrom: Metrom!
   campaign: RewardsCampaign!
   root: Bytes!
-  data: Bytes!
+  dataHash: Bytes!
 }
 
 input DistributeRewardEvent_filter {
@@ -1485,16 +1485,16 @@ input DistributeRewardEvent_filter {
   root_not_in: [Bytes!]
   root_contains: Bytes
   root_not_contains: Bytes
-  data: Bytes
-  data_not: Bytes
-  data_gt: Bytes
-  data_lt: Bytes
-  data_gte: Bytes
-  data_lte: Bytes
-  data_in: [Bytes!]
-  data_not_in: [Bytes!]
-  data_contains: Bytes
-  data_not_contains: Bytes
+  dataHash: Bytes
+  dataHash_not: Bytes
+  dataHash_gt: Bytes
+  dataHash_lt: Bytes
+  dataHash_gte: Bytes
+  dataHash_lte: Bytes
+  dataHash_in: [Bytes!]
+  dataHash_not_in: [Bytes!]
+  dataHash_contains: Bytes
+  dataHash_not_contains: Bytes
   """
   Filter for the block changed event.
   """
@@ -1534,7 +1534,7 @@ enum DistributeRewardEvent_orderBy {
   campaign__dataHash
   campaign__root
   root
-  data
+  dataHash
 }
 
 type FeeRebate {

@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use alloy::primitives::{Address, Bytes, B256, U256};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{Address, Bytes, B256, U256},
+};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
@@ -317,6 +320,49 @@ struct CampaignIdsByOwnerQuery {
     points_campaigns: Vec<SubgraphPointsCampaign>,
 }
 
+// data hashes query struct
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
+struct WrappedTransactionTimestamp {
+    timestamp: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "DistributeRewardEvent")]
+struct DistributeRewardEvent {
+    id: SerdeBytes,
+    transaction: WrappedTransactionTimestamp,
+    data_hash: SerdeB256,
+}
+
+#[derive(QueryVariables, Debug)]
+pub struct DataHashesVariables {
+    page_size: Option<i32>,
+    last_id: Option<SerdeBytes>,
+    campaign_id: Option<String>,
+    from: Option<SerdeU256>,
+    to: Option<SerdeU256>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "DataHashesVariables"
+)]
+struct DataHashesQuery {
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_id,
+            campaign: $campaign_id,
+            transaction_: { timestamp_gt: $from, timestamp_lte: $to }
+        }
+    )]
+    distribute_reward_events: Vec<DistributeRewardEvent>,
+}
+
 #[derive(Clone, Debug)]
 pub struct IndexedSubgraphReward {
     pub token: Address,
@@ -365,6 +411,12 @@ pub struct Activity {
     pub id: Bytes,
     pub transaction: ActivityTransaction,
     pub payload: ActivitiesPayload,
+}
+
+#[derive(Debug)]
+pub struct DataHash {
+    pub timestamp: NaiveDateTime,
+    pub data_hash: B256,
 }
 
 pub struct MetromSubgraphClient {
@@ -661,6 +713,52 @@ impl MetromSubgraphClient {
         }
 
         Ok(ids)
+    }
+
+    pub async fn fetch_data_hashes_in_range(
+        &self,
+        campaign_id: B256,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
+    ) -> anyhow::Result<Vec<DataHash>> {
+        let mut data_hashes = vec![];
+        let mut last_id = Bytes::new();
+
+        let from = Some(SerdeU256(naive_date_time_to_u256(from)));
+        let to = Some(SerdeU256(naive_date_time_to_u256(to)));
+
+        loop {
+            let raw_data_hashes = self
+                .client
+                .query(DataHashesQuery::build(DataHashesVariables {
+                    page_size: Some(self.page_size as i32),
+                    last_id: Some(last_id.into()),
+                    campaign_id: Some(campaign_id.encode_hex_with_prefix()),
+                    from,
+                    to,
+                }))
+                .await?
+                .distribute_reward_events;
+
+            last_id = if raw_data_hashes.len() < self.page_size {
+                Bytes::new()
+            } else {
+                raw_data_hashes.last().unwrap().id.0.clone()
+            };
+
+            for raw_data_hash in raw_data_hashes.into_iter() {
+                data_hashes.push(DataHash {
+                    timestamp: u256_to_naive_date_time(raw_data_hash.transaction.timestamp.0)?,
+                    data_hash: raw_data_hash.data_hash.0,
+                });
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        Ok(data_hashes)
     }
 }
 

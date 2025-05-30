@@ -268,6 +268,13 @@ pub async fn start() {
             "/v1/liquity-v2/$chainId/$brand/collaterals",
         ));
 
+    let get_data_hashes = v1_filter
+        .clone()
+        .and(warp::path!("data-hashes" / i32 / B256))
+        .and(warp::query::<routes::v1::data_hashes::Query>())
+        .and_then(routes::v1::data_hashes::get_data_hashes)
+        .with(trace_route_success("/v1/data-hashes/$chainId/$campaignId"));
+
     let cors = warp::cors()
         .allow_any_origin()
         .allow_method(warp::http::Method::GET)
@@ -291,6 +298,7 @@ pub async fn start() {
             .or(get_initialized_ticks)
             .or(get_liquidity_in_range)
             .or(get_liquity_v2_collaterals)
+            .or(get_data_hashes)
             .recover(handle_rejection)
             .with(cors),
     )
