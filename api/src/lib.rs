@@ -220,6 +220,12 @@ pub async fn start() {
         .and_then(routes::v1::claims::get_claims)
         .with(trace_route_success("/v1/claims/$user"));
 
+    let get_claim_accounts = v1_filter
+        .clone()
+        .and(warp::path!("claims" / "accounts"))
+        .and_then(routes::v1::claims::get_claim_accounts)
+        .with(trace_route_success("/v1/claims/accounts"));
+
     let get_reimbursements = v1_filter
         .clone()
         .and(warp::path!("reimbursements" / Address))
@@ -292,6 +298,7 @@ pub async fn start() {
             .or(get_fee_tokens)
             .or(get_activities)
             .or(get_claims)
+            .or(get_claim_accounts)
             .or(get_reimbursements)
             .or(get_kpi_measurements)
             .or(get_leaderboards)

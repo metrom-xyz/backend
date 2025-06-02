@@ -22,6 +22,7 @@ pub mod ticks;
         reward_tokens::get_reward_tokens,
         activities::get_activities,
         claims::get_claims,
+        claims::get_claim_accounts,
         claims::get_reimbursements,
         kpi_measurements::get_kpi_measurements,
         leaderboards::get_leaderboards,

@@ -93,6 +93,53 @@ pub async fn get_claims(
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ClaimAccountsResponse {
+    pub accounts: HashMap<i32, HashSet<UtoipaAddress>>,
+}
+
+/// All accounts that have claimed.
+///
+/// Gets a list of those accounts that have claimed rewards on Metrom at least once,
+/// enumerated by the chain in which they did the claim(s).
+#[utoipa::path(
+    get,
+    path = "/claims/accounts",
+    tag = "Rewards",
+    responses(
+        (
+            status = 200,
+            description = "The list of the accounts that have claimed at least once, by chain.",
+            body = ClaimAccountsResponse
+        )
+    )
+)]
+pub async fn get_claim_accounts(call_context: Arc<CallContext>) -> Result<impl Reply, Rejection> {
+    let mut futures = call_context
+        .chain_context
+        .values()
+        .map(|chain_context| {
+            chain_context
+                .metrom_subgraph_client
+                .fetch_claim_accounts()
+                .map_ok(|accounts| (chain_context.chain_id, accounts))
+        })
+        .collect::<FuturesUnordered<_>>();
+
+    let mut accounts = HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_id, accounts_in_chain) =
+            unwrap_or_api_error!(result, "Could not fetch claim accounts");
+        accounts.insert(
+            chain_id,
+            accounts_in_chain.into_iter().map(UtoipaAddress).collect(),
+        );
+    }
+
+    Ok(warp::reply::json(&ClaimAccountsResponse { accounts }))
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ReimbursementsResponse {
     pub resolved_priced_tokens: HashMap<i32, HashMap<UtoipaAddress, PricedToken>>,
     pub reimbursements: Vec<ProcessedClaim>,

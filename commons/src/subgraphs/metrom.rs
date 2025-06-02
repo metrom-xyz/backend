@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use alloy::{
     hex::ToHexExt,
@@ -361,6 +361,32 @@ struct DataHashesQuery {
         }
     )]
     distribute_reward_events: Vec<DistributeRewardEvent>,
+}
+
+// claim accounts query struct
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "metrom-subgraph", graphql_type = "ClaimedByAccount")]
+struct ClaimedByAccount {
+    id: SerdeBytes,
+    account: SerdeAddress,
+}
+
+#[derive(QueryVariables, Debug)]
+pub struct ClaimedByAccountsVariables {
+    page_size: Option<i32>,
+    last_id: Option<SerdeBytes>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "ClaimedByAccountsVariables"
+)]
+struct ClaimedByAccountsQuery {
+    #[arguments(first: $page_size, where: { id_gt: $last_id })]
+    claimed_by_accounts: Vec<ClaimedByAccount>,
 }
 
 #[derive(Clone, Debug)]
@@ -759,6 +785,38 @@ impl MetromSubgraphClient {
         }
 
         Ok(data_hashes)
+    }
+
+    pub async fn fetch_claim_accounts(&self) -> anyhow::Result<HashSet<Address>> {
+        let mut accounts = HashSet::new();
+        let mut last_id = Bytes::new();
+
+        loop {
+            let raw_claim_accounts = self
+                .client
+                .query(ClaimedByAccountsQuery::build(ClaimedByAccountsVariables {
+                    page_size: Some(self.page_size as i32),
+                    last_id: Some(last_id.into()),
+                }))
+                .await?
+                .claimed_by_accounts;
+
+            last_id = if raw_claim_accounts.len() < self.page_size {
+                Bytes::new()
+            } else {
+                raw_claim_accounts.last().unwrap().id.0.clone()
+            };
+
+            for raw_claim_account in raw_claim_accounts.into_iter() {
+                accounts.insert(raw_claim_account.account.0);
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        Ok(accounts)
     }
 }
 
