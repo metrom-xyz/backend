@@ -280,6 +280,8 @@ impl VelodromeSubgraphClient {
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         let should_break = liquidity_transfers_first_page.len() < page_size
             && liquidity_changes_first_page.len() < page_size
+            && alm_strategy_liquidity_transfers_first_page.len() < page_size
+            && alm_strategy_liquidity_changes_first_page.len() < page_size
             && tick_changes_first_page.len() < page_size;
 
         let mut last_liquidity_transfer_id =
