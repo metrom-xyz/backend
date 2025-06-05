@@ -188,7 +188,7 @@ mod test {
                 pool: {
                     amm: $pool_amm:expr,
                     tick: $pool_tick:expr,
-                    price: $pool_price:expr
+                    sqrt_price_x96: $pool_sqrt_price_x96:expr
                 }
             },
             positions: [$($positions:expr),*],
@@ -253,7 +253,7 @@ mod test {
                     dex: "amm".into(),
                     amm: $pool_amm,
                     tick: $pool_tick,
-                    price: $pool_price,
+                    sqrt_price_x96: $pool_sqrt_price_x96,
                 },
                 specification: $campaign_specification,
                 updated_at: Some($campaign_from),
@@ -358,7 +358,7 @@ mod test {
                 pool: {
                     amm: $pool_amm:expr,
                     tick: $pool_tick:expr,
-                    price: $pool_price:expr
+                    sqrt_price_x96: $pool_sqrt_price_x96:expr
                 }
             },
             positions: [$($position:expr),*],
@@ -422,7 +422,7 @@ mod test {
                     dex: "amm".into(),
                     amm: $pool_amm,
                     tick: $pool_tick,
-                    price: $pool_price,
+                    sqrt_price_x96: $pool_sqrt_price_x96,
                 },
                 specification: $campaign_specification,
                 updated_at: Some($campaign_from),

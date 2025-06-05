@@ -25,7 +25,7 @@ use super::CrocPricingSubgraphClient;
 #[cynic(schema = "croc-amm-subgraph", graphql_type = "Token")]
 pub struct SubgraphToken {
     pub id: SerdeAddress,
-    pub decimals: SerdeU256,
+    pub decimals: i32,
     pub symbol: String,
     pub name: String,
 }
@@ -331,14 +331,12 @@ fn convert_subgraph_token(
     tvl: U256,
     token0_price: f64,
 ) -> anyhow::Result<PriceableToken> {
-    let decimals: i32 = token.decimals.0.try_into()?;
-
     Ok(PriceableToken {
         address: token.id.0,
-        decimals,
+        decimals: token.decimals,
         name: token.name,
         symbol: token.symbol,
-        tvl: humanize_u256(tvl, decimals as u8)?,
+        tvl: humanize_u256(tvl, token.decimals as u8)?,
         token0_price,
     })
 }

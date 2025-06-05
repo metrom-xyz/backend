@@ -70,7 +70,7 @@ pub fn encode_carbon_order_id(strategy_id: Bytes, order_index: u8) -> Bytes {
     Bytes(id.freeze())
 }
 
-pub fn sqrt_price_at_tick(tick: i32) -> U256 {
+pub fn sqrt_price_x96_at_tick(tick: i32) -> U256 {
     let sqrt_price = 1.0001f64.powf(tick as f64 / 2.0);
     U256::from((sqrt_price * (1u128 << 96) as f64) as u128)
 }
@@ -87,33 +87,33 @@ pub fn uniswap_v3_concentrated_liquidity_token_tvls(
     position_upper_tick: i32,
     position_liquidity: U256,
     current_pool_tick: i32,
-    price: f64,
+    current_pool_sqrt_price_x96: U256,
 ) -> anyhow::Result<(U256, U256)> {
-    let lower_sqrt_price = sqrt_price_at_tick(position_lower_tick);
-    let upper_sqrt_price = sqrt_price_at_tick(position_upper_tick);
+    let lower_sqrt_price_x96 = sqrt_price_x96_at_tick(position_lower_tick);
+    let upper_sqrt_price_x96 = sqrt_price_x96_at_tick(position_upper_tick);
 
     if current_pool_tick < position_lower_tick {
         // Position is above the current price → holds only token0
-        let numerator = position_liquidity * (upper_sqrt_price - lower_sqrt_price);
-        let denominator = lower_sqrt_price * upper_sqrt_price;
+        let numerator = position_liquidity * (upper_sqrt_price_x96 - lower_sqrt_price_x96);
+        let denominator = lower_sqrt_price_x96 * upper_sqrt_price_x96;
 
         Ok(((numerator << 96) / denominator, U256::ZERO))
     } else if current_pool_tick >= position_upper_tick {
         // Position is below the current price → holds only token1
         Ok((
             U256::ZERO,
-            (position_liquidity * (upper_sqrt_price - lower_sqrt_price)) >> 96,
+            (position_liquidity * (upper_sqrt_price_x96 - lower_sqrt_price_x96)) >> 96,
         ))
     } else {
         // Position spans the current tick → holds both token0 and token1
-        let current_pool_sqrt_price = price_to_sqrt_price_x96(price);
 
-        let token0_numerator = position_liquidity * (upper_sqrt_price - current_pool_sqrt_price);
-        let token0_denominator = current_pool_sqrt_price * upper_sqrt_price;
+        let token0_numerator =
+            position_liquidity * (upper_sqrt_price_x96 - current_pool_sqrt_price_x96);
+        let token0_denominator = current_pool_sqrt_price_x96 * upper_sqrt_price_x96;
 
         Ok((
             (token0_numerator << 96) / token0_denominator,
-            (position_liquidity * (current_pool_sqrt_price - lower_sqrt_price)) >> 96,
+            (position_liquidity * (current_pool_sqrt_price_x96 - lower_sqrt_price_x96)) >> 96,
         ))
     }
 }
@@ -123,16 +123,47 @@ mod test {
     use super::*;
 
     #[test]
-    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls() {
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_in_range() {
         let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
-            -10,
-            -0,
-            "86211948585240".parse().unwrap(),
-            -1,
-            0.9999230025267721,
+            -198660,
+            -197160,
+            "8169749439172499".parse().unwrap(),
+            -197599,
+            "4057838455171525554118655".parse().unwrap(),
         )
         .unwrap();
 
-        println!("{:?}", tvls);
+        assert_eq!(tvls.0, "3459949831303634080".parse().unwrap());
+        assert_eq!(tvls.1, "21625878601".parse().unwrap());
+    }
+
+    #[test]
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_below_range() {
+        let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
+            -204000,
+            -201480,
+            "60876320538293".parse().unwrap(),
+            -197599,
+            "4057838455171525554118655".parse().unwrap(), // sqrtPriceX96 at tick -60000
+        )
+        .unwrap();
+
+        assert_eq!(tvls.0, U256::ZERO);
+        assert_eq!(tvls.1, "303991464".parse().unwrap());
+    }
+
+    #[test]
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_entirely_above_price() {
+        let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
+            -344640,
+            -344580,
+            "5169630769578".parse().unwrap(),
+            -345802,
+            "2456207586240120590199".parse().unwrap(), // sqrtPriceX96 at tick -60000
+        )
+        .unwrap();
+
+        assert_eq!(tvls.0, "471298621139370624".parse().unwrap());
+        assert_eq!(tvls.1, U256::ZERO);
     }
 }

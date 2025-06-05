@@ -11,7 +11,7 @@ pub struct ProcessableAmmPool {
     pub amm: Amm,
     pub dex: String,
     pub tick: Option<i32>,
-    pub price: Option<f64>,
+    pub sqrt_price_x96: Option<U256>,
 }
 
 #[derive(Debug)]

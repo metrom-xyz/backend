@@ -36,7 +36,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         if !positions.is_empty() {
             // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
             // populate it the first time a campaign of this type gets processed, remove this once done
-            if campaign.target.price.is_none() {
+            if campaign.target.sqrt_price_x96.is_none() {
                 let last_updated_at = campaign.updated_at.unwrap();
 
                 let campaign_last_updated_at_block = resolver_client
@@ -60,7 +60,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                         )
                     })?;
 
-                campaign.target.price = Some(pool_state.price);
+                campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
             }
 
             MixedAmmPoolLiquidityPositions::Concentrated(positions)
@@ -93,7 +93,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 .in_current_span()
                 .await?;
             campaign.target.tick = Some(pool_state.tick);
-            campaign.target.price = Some(pool_state.price);
+            campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
         }
 
         campaign.updated_at = Some(campaign.from);

@@ -169,11 +169,12 @@ pub struct AlmStrategyLiquidityTransfer {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "velodrome-amm-subgraph", graphql_type = "TickChange")]
-pub struct TickChange {
+#[cynic(schema = "velodrome-amm-subgraph", graphql_type = "SwapChange")]
+pub struct SwapChange {
     pub id: SerdeBytes,
     pub timestamp: SerdeU256,
     pub tick: i32,
+    pub sqrt_price_x96: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -186,7 +187,7 @@ pub struct ConcentratedPoolEventsInRangeVariables {
     pub last_liquidity_transfer_id: Option<SerdeBytes>,
     pub last_alm_strategy_liquidity_change_id: Option<SerdeBytes>,
     pub last_alm_strategy_liquidity_transfer_id: Option<SerdeBytes>,
-    pub last_tick_change_id: Option<SerdeBytes>,
+    pub last_swap_change_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -239,13 +240,13 @@ pub struct ConcentratedPoolEventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_tick_change_id,
+            id_gt: $last_swap_change_id,
             pool: $pool,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    pub tick_changes: Vec<TickChange>,
+    pub swap_changes: Vec<SwapChange>,
 }
 
 // full range
@@ -424,7 +425,7 @@ pub struct MixedPoolEventsInRangeQuery {
         first: $page_size,
         where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
     )]
-    pub tick_changes: Vec<TickChange>,
+    pub swap_changes: Vec<SwapChange>,
 
     // full range
     #[arguments(

@@ -38,7 +38,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     let positions = if campaign.updated_at.is_some() {
         // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
         // populate it the first time a campaign of this type gets processed, remove this once done
-        if campaign.target.price.is_none() {
+        if campaign.target.sqrt_price_x96.is_none() {
             let last_updated_at = campaign.updated_at.unwrap();
 
             let campaign_last_updated_at_block = resolver_client
@@ -62,7 +62,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
                     )
                 })?;
 
-            campaign.target.price = Some(pool_state.price);
+            campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
         }
 
         db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
@@ -80,7 +80,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
             .in_current_span()
             .await?;
         campaign.target.tick = Some(pool_state.tick);
-        campaign.target.price = Some(pool_state.price);
+        campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
 
         let positions = amm_subgraph_client
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
