@@ -1,17 +1,17 @@
 [package]
 name = "metrom-resolver-client"
-version = "0.3.16"
+version = "0.3.17"
 edition = "2021"
 rust-version.workspace = true
 description = "A client for the Metrom resolver service."
 license = "GPL-3.0-or-later"
 
 [dependencies]
-alloy = { version = "0.12.6", features = ["std"] }
+alloy = { version = "1.0.9", features = ["std"] }
 chrono = "0.4.40"
 governor = "0.8.0"
-metrom-commons = { path = "../../commons", version = "1.23.1" }
-metrom-resolver-commons = { path = "../commons", version = "0.2.15" }
+metrom-commons = { path = "../../commons", version = "1.24.0-rc1" }
+metrom-resolver-commons = { path = "../commons", version = "0.2.16" }
 reqwest = { version = "0.12.12", features = ["json"] }
 reqwest-middleware = { version = "0.4.0", features = ["json"] }
 serde = { version = "1.0.217", features = ["derive"] }

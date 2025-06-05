@@ -1,11 +1,14 @@
 use alloy::primitives::{
+    aliases::I24,
     bytes::{BufMut, BytesMut},
     ruint::FromUintError,
     utils::format_units,
-    Bytes, I256, U256,
+    Bytes, I256, U160, U256,
 };
+use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, TimeDelta};
 use thiserror::Error;
+use uniswap_v3_sdk::utils::{get_amount_0_delta, get_amount_1_delta, get_sqrt_ratio_at_tick};
 
 pub const MIN_TICK: i32 = -887272;
 pub const MAX_TICK: i32 = -MIN_TICK;
@@ -70,16 +73,15 @@ pub fn encode_carbon_order_id(strategy_id: Bytes, order_index: u8) -> Bytes {
     Bytes(id.freeze())
 }
 
-pub fn sqrt_price_x96_at_tick(tick: i32) -> U256 {
-    let sqrt_price = 1.0001f64.powf(tick as f64 / 2.0);
-    U256::from((sqrt_price * (1u128 << 96) as f64) as u128)
-}
+fn sqrt_price_x96_at_tick(tick: i32) -> anyhow::Result<U160> {
+    let tick: I24 = tick
+        .try_into()
+        .with_context(|| format!("Could not convert tick {tick} to i24"))?;
 
-pub fn price_to_sqrt_price_x96(price: f64) -> U256 {
-    let sqrt_price = price.sqrt();
-    let scale = 2f64.powi(96);
-    let sqrt_price_x96 = sqrt_price * scale;
-    U256::from(sqrt_price_x96 as u128)
+    let sqrt_price_x96 = get_sqrt_ratio_at_tick(tick)
+        .with_context(|| format!("Could not convert tick {tick} to sqrt price x96"))?;
+
+    Ok(sqrt_price_x96)
 }
 
 pub fn uniswap_v3_concentrated_liquidity_token_tvls(
@@ -89,33 +91,52 @@ pub fn uniswap_v3_concentrated_liquidity_token_tvls(
     current_pool_tick: i32,
     current_pool_sqrt_price_x96: U256,
 ) -> anyhow::Result<(U256, U256)> {
-    let lower_sqrt_price_x96 = sqrt_price_x96_at_tick(position_lower_tick);
-    let upper_sqrt_price_x96 = sqrt_price_x96_at_tick(position_upper_tick);
+    let lower_sqrt_price_x96 = sqrt_price_x96_at_tick(position_lower_tick).with_context(|| {
+        format!("Could not convert positions's lower tick {position_lower_tick} to sqrt price x96")
+    })?;
+    let upper_sqrt_price_x96 = sqrt_price_x96_at_tick(position_upper_tick).with_context(|| {
+        format!("Could not convert positions's upper tick {position_upper_tick} to sqrt price x96")
+    })?;
 
-    if current_pool_tick < position_lower_tick {
-        // Position is above the current price → holds only token0
-        let numerator = position_liquidity * (upper_sqrt_price_x96 - lower_sqrt_price_x96);
-        let denominator = lower_sqrt_price_x96 * upper_sqrt_price_x96;
+    let position_liquidity: u128 = position_liquidity.try_into()?;
+    let current_pool_sqrt_price_x96 = current_pool_sqrt_price_x96.to::<U160>();
 
-        Ok(((numerator << 96) / denominator, U256::ZERO))
-    } else if current_pool_tick >= position_upper_tick {
-        // Position is below the current price → holds only token1
-        Ok((
+    Ok(if current_pool_tick < position_lower_tick {
+        (
+            get_amount_0_delta(
+                lower_sqrt_price_x96,
+                upper_sqrt_price_x96,
+                position_liquidity,
+                false,
+            )?,
             U256::ZERO,
-            (position_liquidity * (upper_sqrt_price_x96 - lower_sqrt_price_x96)) >> 96,
-        ))
+        )
+    } else if current_pool_tick < position_upper_tick {
+        (
+            get_amount_0_delta(
+                current_pool_sqrt_price_x96,
+                upper_sqrt_price_x96,
+                position_liquidity,
+                false,
+            )?,
+            get_amount_1_delta(
+                lower_sqrt_price_x96,
+                current_pool_sqrt_price_x96,
+                position_liquidity,
+                false,
+            )?,
+        )
     } else {
-        // Position spans the current tick → holds both token0 and token1
-
-        let token0_numerator =
-            position_liquidity * (upper_sqrt_price_x96 - current_pool_sqrt_price_x96);
-        let token0_denominator = current_pool_sqrt_price_x96 * upper_sqrt_price_x96;
-
-        Ok((
-            (token0_numerator << 96) / token0_denominator,
-            (position_liquidity * (current_pool_sqrt_price_x96 - lower_sqrt_price_x96)) >> 96,
-        ))
-    }
+        (
+            U256::ZERO,
+            get_amount_1_delta(
+                lower_sqrt_price_x96,
+                upper_sqrt_price_x96,
+                position_liquidity,
+                false,
+            )?,
+        )
+    })
 }
 
 #[cfg(test)]
@@ -133,7 +154,7 @@ mod test {
         )
         .unwrap();
 
-        assert_eq!(tvls.0, "3459949831303634080".parse().unwrap());
+        assert_eq!(tvls.0, "3459949831134217999".parse().unwrap());
         assert_eq!(tvls.1, "21625878601".parse().unwrap());
     }
 
@@ -163,7 +184,37 @@ mod test {
         )
         .unwrap();
 
-        assert_eq!(tvls.0, "471298621139370624".parse().unwrap());
+        assert_eq!(tvls.0, "471298621140292789".parse().unwrap());
         assert_eq!(tvls.1, U256::ZERO);
+    }
+
+    #[test]
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_velodrome_scenario_1() {
+        let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
+            -276450,
+            -276200,
+            "1964799596295725".parse().unwrap(),
+            -276241,
+            "79558028405896336695394".parse().unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(tvls.0, "3999536714982757194".parse().unwrap());
+        assert_eq!(tvls.1, "20516560".parse().unwrap());
+    }
+
+    #[test]
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_velodrome_scenario_2() {
+        let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
+            -350,
+            450,
+            "5490830573527641821989".parse().unwrap(),
+            89,
+            "79582188516856151623212808063".parse().unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(tvls.0, "97731867953783642865".parse().unwrap());
+        assert_eq!(tvls.1, "119784340989815051628".parse().unwrap());
     }
 }

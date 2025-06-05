@@ -84,5 +84,5 @@ pub fn get_chain_http_provider(
     Ok(ProviderBuilder::new()
         .disable_recommended_fillers()
         .filler(ChainIdFiller::new(Some(chain_id as u64)))
-        .on_client(client))
+        .connect_client(client))
 }
