@@ -29,41 +29,8 @@ type Collateral {
   tvl: BigInt!
   mintedDebt: BigInt!
   stabilityPoolDebt: BigInt!
-  troves(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Trove_orderBy
-    orderDirection: OrderDirection
-    where: Trove_filter
-  ): [Trove!]!
-  stabilityPoolPositions(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: StabilityPoolPosition_orderBy
-    orderDirection: OrderDirection
-    where: StabilityPoolPosition_filter
-  ): [StabilityPoolPosition!]!
-  tvlChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: CollateralChange_orderBy
-    orderDirection: OrderDirection
-    where: CollateralChange_filter
-  ): [CollateralChange!]!
-  mintedDebtChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: MintedDebtChange_orderBy
-    orderDirection: OrderDirection
-    where: MintedDebtChange_filter
-  ): [MintedDebtChange!]!
-  stabilityPoolDebtChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: StabilityPoolDebtChange_orderBy
-    orderDirection: OrderDirection
-    where: StabilityPoolDebtChange_filter
-  ): [StabilityPoolDebtChange!]!
+  stabilityPool: Bytes!
+  troveManager: Bytes!
 }
 
 type CollateralChange {
@@ -71,7 +38,8 @@ type CollateralChange {
   timestamp: BigInt!
   blockNumber: BigInt!
   collateral: Collateral!
-  trove: Trove!
+  troveId: Bytes!
+  owner: Bytes!
   delta: BigInt!
 }
 
@@ -123,27 +91,26 @@ input CollateralChange_filter {
   collateral_not_ends_with: String
   collateral_not_ends_with_nocase: String
   collateral_: Collateral_filter
-  trove: String
-  trove_not: String
-  trove_gt: String
-  trove_lt: String
-  trove_gte: String
-  trove_lte: String
-  trove_in: [String!]
-  trove_not_in: [String!]
-  trove_contains: String
-  trove_contains_nocase: String
-  trove_not_contains: String
-  trove_not_contains_nocase: String
-  trove_starts_with: String
-  trove_starts_with_nocase: String
-  trove_not_starts_with: String
-  trove_not_starts_with_nocase: String
-  trove_ends_with: String
-  trove_ends_with_nocase: String
-  trove_not_ends_with: String
-  trove_not_ends_with_nocase: String
-  trove_: Trove_filter
+  troveId: Bytes
+  troveId_not: Bytes
+  troveId_gt: Bytes
+  troveId_lt: Bytes
+  troveId_gte: Bytes
+  troveId_lte: Bytes
+  troveId_in: [Bytes!]
+  troveId_not_in: [Bytes!]
+  troveId_contains: Bytes
+  troveId_not_contains: Bytes
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
   delta: BigInt
   delta_not: BigInt
   delta_gt: BigInt
@@ -173,25 +140,16 @@ enum CollateralChange_orderBy {
   collateral__tvl
   collateral__mintedDebt
   collateral__stabilityPoolDebt
-  trove
-  trove__id
-  trove__owner
-  trove__interestRate
-  trove__tvl
-  trove__mintedDebt
+  collateral__stabilityPool
+  collateral__troveManager
+  troveId
+  owner
   delta
 }
 
 type CollateralRegistry {
   id: Bytes!
   collateralsAmount: Int!
-  collaterals(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Collateral_orderBy
-    orderDirection: OrderDirection
-    where: Collateral_filter
-  ): [Collateral!]!
 }
 
 input CollateralRegistry_filter {
@@ -213,7 +171,6 @@ input CollateralRegistry_filter {
   collateralsAmount_lte: Int
   collateralsAmount_in: [Int!]
   collateralsAmount_not_in: [Int!]
-  collaterals_: Collateral_filter
   """
   Filter for the block changed event.
   """
@@ -225,7 +182,6 @@ input CollateralRegistry_filter {
 enum CollateralRegistry_orderBy {
   id
   collateralsAmount
-  collaterals
 }
 
 input Collateral_filter {
@@ -340,11 +296,26 @@ input Collateral_filter {
   stabilityPoolDebt_lte: BigInt
   stabilityPoolDebt_in: [BigInt!]
   stabilityPoolDebt_not_in: [BigInt!]
-  troves_: Trove_filter
-  stabilityPoolPositions_: StabilityPoolPosition_filter
-  tvlChanges_: CollateralChange_filter
-  mintedDebtChanges_: MintedDebtChange_filter
-  stabilityPoolDebtChanges_: StabilityPoolDebtChange_filter
+  stabilityPool: Bytes
+  stabilityPool_not: Bytes
+  stabilityPool_gt: Bytes
+  stabilityPool_lt: Bytes
+  stabilityPool_gte: Bytes
+  stabilityPool_lte: Bytes
+  stabilityPool_in: [Bytes!]
+  stabilityPool_not_in: [Bytes!]
+  stabilityPool_contains: Bytes
+  stabilityPool_not_contains: Bytes
+  troveManager: Bytes
+  troveManager_not: Bytes
+  troveManager_gt: Bytes
+  troveManager_lt: Bytes
+  troveManager_gte: Bytes
+  troveManager_lte: Bytes
+  troveManager_in: [Bytes!]
+  troveManager_not_in: [Bytes!]
+  troveManager_contains: Bytes
+  troveManager_not_contains: Bytes
   """
   Filter for the block changed event.
   """
@@ -365,11 +336,8 @@ enum Collateral_orderBy {
   tvl
   mintedDebt
   stabilityPoolDebt
-  troves
-  stabilityPoolPositions
-  tvlChanges
-  mintedDebtChanges
-  stabilityPoolDebtChanges
+  stabilityPool
+  troveManager
 }
 
 """
@@ -383,7 +351,8 @@ type MintedDebtChange {
   timestamp: BigInt!
   blockNumber: BigInt!
   collateral: Collateral!
-  trove: Trove!
+  troveId: Bytes!
+  owner: Bytes!
   delta: BigInt!
 }
 
@@ -435,27 +404,26 @@ input MintedDebtChange_filter {
   collateral_not_ends_with: String
   collateral_not_ends_with_nocase: String
   collateral_: Collateral_filter
-  trove: String
-  trove_not: String
-  trove_gt: String
-  trove_lt: String
-  trove_gte: String
-  trove_lte: String
-  trove_in: [String!]
-  trove_not_in: [String!]
-  trove_contains: String
-  trove_contains_nocase: String
-  trove_not_contains: String
-  trove_not_contains_nocase: String
-  trove_starts_with: String
-  trove_starts_with_nocase: String
-  trove_not_starts_with: String
-  trove_not_starts_with_nocase: String
-  trove_ends_with: String
-  trove_ends_with_nocase: String
-  trove_not_ends_with: String
-  trove_not_ends_with_nocase: String
-  trove_: Trove_filter
+  troveId: Bytes
+  troveId_not: Bytes
+  troveId_gt: Bytes
+  troveId_lt: Bytes
+  troveId_gte: Bytes
+  troveId_lte: Bytes
+  troveId_in: [Bytes!]
+  troveId_not_in: [Bytes!]
+  troveId_contains: Bytes
+  troveId_not_contains: Bytes
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
   delta: BigInt
   delta_not: BigInt
   delta_gt: BigInt
@@ -485,12 +453,10 @@ enum MintedDebtChange_orderBy {
   collateral__tvl
   collateral__mintedDebt
   collateral__stabilityPoolDebt
-  trove
-  trove__id
-  trove__owner
-  trove__interestRate
-  trove__tvl
-  trove__mintedDebt
+  collateral__stabilityPool
+  collateral__troveManager
+  troveId
+  owner
   delta
 }
 
@@ -722,7 +688,8 @@ type StabilityPoolDebtChange {
   timestamp: BigInt!
   blockNumber: BigInt!
   collateral: Collateral!
-  position: StabilityPoolPosition!
+  positionId: Bytes!
+  owner: Bytes!
   delta: BigInt!
 }
 
@@ -774,27 +741,26 @@ input StabilityPoolDebtChange_filter {
   collateral_not_ends_with: String
   collateral_not_ends_with_nocase: String
   collateral_: Collateral_filter
-  position: String
-  position_not: String
-  position_gt: String
-  position_lt: String
-  position_gte: String
-  position_lte: String
-  position_in: [String!]
-  position_not_in: [String!]
-  position_contains: String
-  position_contains_nocase: String
-  position_not_contains: String
-  position_not_contains_nocase: String
-  position_starts_with: String
-  position_starts_with_nocase: String
-  position_not_starts_with: String
-  position_not_starts_with_nocase: String
-  position_ends_with: String
-  position_ends_with_nocase: String
-  position_not_ends_with: String
-  position_not_ends_with_nocase: String
-  position_: StabilityPoolPosition_filter
+  positionId: Bytes
+  positionId_not: Bytes
+  positionId_gt: Bytes
+  positionId_lt: Bytes
+  positionId_gte: Bytes
+  positionId_lte: Bytes
+  positionId_in: [Bytes!]
+  positionId_not_in: [Bytes!]
+  positionId_contains: Bytes
+  positionId_not_contains: Bytes
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
   delta: BigInt
   delta_not: BigInt
   delta_gt: BigInt
@@ -824,10 +790,10 @@ enum StabilityPoolDebtChange_orderBy {
   collateral__tvl
   collateral__mintedDebt
   collateral__stabilityPoolDebt
-  position
-  position__id
-  position__owner
-  position__tvl
+  collateral__stabilityPool
+  collateral__troveManager
+  positionId
+  owner
   delta
 }
 
@@ -907,223 +873,10 @@ enum StabilityPoolPosition_orderBy {
   collateral__tvl
   collateral__mintedDebt
   collateral__stabilityPoolDebt
+  collateral__stabilityPool
+  collateral__troveManager
   owner
   tvl
-}
-
-type Subscription {
-  collateralRegistry(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): CollateralRegistry
-  collateralRegistries(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: CollateralRegistry_orderBy
-    orderDirection: OrderDirection
-    where: CollateralRegistry_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [CollateralRegistry!]!
-  collateral(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): Collateral
-  collaterals(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Collateral_orderBy
-    orderDirection: OrderDirection
-    where: Collateral_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [Collateral!]!
-  trove(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): Trove
-  troves(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: Trove_orderBy
-    orderDirection: OrderDirection
-    where: Trove_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [Trove!]!
-  stabilityPoolPosition(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): StabilityPoolPosition
-  stabilityPoolPositions(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: StabilityPoolPosition_orderBy
-    orderDirection: OrderDirection
-    where: StabilityPoolPosition_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [StabilityPoolPosition!]!
-  troveTransfer(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): TroveTransfer
-  troveTransfers(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: TroveTransfer_orderBy
-    orderDirection: OrderDirection
-    where: TroveTransfer_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [TroveTransfer!]!
-  collateralChange(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): CollateralChange
-  collateralChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: CollateralChange_orderBy
-    orderDirection: OrderDirection
-    where: CollateralChange_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [CollateralChange!]!
-  mintedDebtChange(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): MintedDebtChange
-  mintedDebtChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: MintedDebtChange_orderBy
-    orderDirection: OrderDirection
-    where: MintedDebtChange_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [MintedDebtChange!]!
-  stabilityPoolDebtChange(
-    id: ID!
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): StabilityPoolDebtChange
-  stabilityPoolDebtChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: StabilityPoolDebtChange_orderBy
-    orderDirection: OrderDirection
-    where: StabilityPoolDebtChange_filter
-    """
-    The block at which the query should be executed. Can either be a `{ hash: Bytes }` value containing a block hash, a `{ number: Int }` containing the block number, or a `{ number_gte: Int }` containing the minimum block number. In the case of `number_gte`, the query will be executed on the latest block only if the subgraph has progressed to or past the minimum block number. Defaults to the latest block when omitted.
-    """
-    block: Block_height
-    """
-    Set to `allow` to receive data even if the subgraph has skipped over errors while syncing.
-    """
-    subgraphError: _SubgraphErrorPolicy_! = deny
-  ): [StabilityPoolDebtChange!]!
-  """
-  Access to subgraph metadata
-  """
-  _meta(block: Block_height): _Meta_
 }
 
 """
@@ -1134,32 +887,19 @@ scalar Timestamp
 
 type Trove {
   id: Bytes!
+  tokenId: Bytes!
   owner: Bytes!
   collateral: Collateral!
-  interestRate: BigInt!
   tvl: BigInt!
   mintedDebt: BigInt!
-  tvlChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: CollateralChange_orderBy
-    orderDirection: OrderDirection
-    where: CollateralChange_filter
-  ): [CollateralChange!]!
-  mintedDebtChanges(
-    skip: Int = 0
-    first: Int = 100
-    orderBy: MintedDebtChange_orderBy
-    orderDirection: OrderDirection
-    where: MintedDebtChange_filter
-  ): [MintedDebtChange!]!
 }
 
 type TroveTransfer {
   id: Bytes!
   timestamp: BigInt!
   blockNumber: BigInt!
-  trove: Trove!
+  collateral: Collateral!
+  troveId: Bytes!
   from: Bytes!
   to: Bytes!
 }
@@ -1191,27 +931,37 @@ input TroveTransfer_filter {
   blockNumber_lte: BigInt
   blockNumber_in: [BigInt!]
   blockNumber_not_in: [BigInt!]
-  trove: String
-  trove_not: String
-  trove_gt: String
-  trove_lt: String
-  trove_gte: String
-  trove_lte: String
-  trove_in: [String!]
-  trove_not_in: [String!]
-  trove_contains: String
-  trove_contains_nocase: String
-  trove_not_contains: String
-  trove_not_contains_nocase: String
-  trove_starts_with: String
-  trove_starts_with_nocase: String
-  trove_not_starts_with: String
-  trove_not_starts_with_nocase: String
-  trove_ends_with: String
-  trove_ends_with_nocase: String
-  trove_not_ends_with: String
-  trove_not_ends_with_nocase: String
-  trove_: Trove_filter
+  collateral: String
+  collateral_not: String
+  collateral_gt: String
+  collateral_lt: String
+  collateral_gte: String
+  collateral_lte: String
+  collateral_in: [String!]
+  collateral_not_in: [String!]
+  collateral_contains: String
+  collateral_contains_nocase: String
+  collateral_not_contains: String
+  collateral_not_contains_nocase: String
+  collateral_starts_with: String
+  collateral_starts_with_nocase: String
+  collateral_not_starts_with: String
+  collateral_not_starts_with_nocase: String
+  collateral_ends_with: String
+  collateral_ends_with_nocase: String
+  collateral_not_ends_with: String
+  collateral_not_ends_with_nocase: String
+  collateral_: Collateral_filter
+  troveId: Bytes
+  troveId_not: Bytes
+  troveId_gt: Bytes
+  troveId_lt: Bytes
+  troveId_gte: Bytes
+  troveId_lte: Bytes
+  troveId_in: [Bytes!]
+  troveId_not_in: [Bytes!]
+  troveId_contains: Bytes
+  troveId_not_contains: Bytes
   from: Bytes
   from_not: Bytes
   from_gt: Bytes
@@ -1244,12 +994,18 @@ enum TroveTransfer_orderBy {
   id
   timestamp
   blockNumber
-  trove
-  trove__id
-  trove__owner
-  trove__interestRate
-  trove__tvl
-  trove__mintedDebt
+  collateral
+  collateral__id
+  collateral__name
+  collateral__symbol
+  collateral__decimals
+  collateral__index
+  collateral__tvl
+  collateral__mintedDebt
+  collateral__stabilityPoolDebt
+  collateral__stabilityPool
+  collateral__troveManager
+  troveId
   from
   to
 }
@@ -1265,6 +1021,16 @@ input Trove_filter {
   id_not_in: [Bytes!]
   id_contains: Bytes
   id_not_contains: Bytes
+  tokenId: Bytes
+  tokenId_not: Bytes
+  tokenId_gt: Bytes
+  tokenId_lt: Bytes
+  tokenId_gte: Bytes
+  tokenId_lte: Bytes
+  tokenId_in: [Bytes!]
+  tokenId_not_in: [Bytes!]
+  tokenId_contains: Bytes
+  tokenId_not_contains: Bytes
   owner: Bytes
   owner_not: Bytes
   owner_gt: Bytes
@@ -1296,14 +1062,6 @@ input Trove_filter {
   collateral_not_ends_with: String
   collateral_not_ends_with_nocase: String
   collateral_: Collateral_filter
-  interestRate: BigInt
-  interestRate_not: BigInt
-  interestRate_gt: BigInt
-  interestRate_lt: BigInt
-  interestRate_gte: BigInt
-  interestRate_lte: BigInt
-  interestRate_in: [BigInt!]
-  interestRate_not_in: [BigInt!]
   tvl: BigInt
   tvl_not: BigInt
   tvl_gt: BigInt
@@ -1320,8 +1078,6 @@ input Trove_filter {
   mintedDebt_lte: BigInt
   mintedDebt_in: [BigInt!]
   mintedDebt_not_in: [BigInt!]
-  tvlChanges_: CollateralChange_filter
-  mintedDebtChanges_: MintedDebtChange_filter
   """
   Filter for the block changed event.
   """
@@ -1332,6 +1088,7 @@ input Trove_filter {
 
 enum Trove_orderBy {
   id
+  tokenId
   owner
   collateral
   collateral__id
@@ -1342,11 +1099,10 @@ enum Trove_orderBy {
   collateral__tvl
   collateral__mintedDebt
   collateral__stabilityPoolDebt
-  interestRate
+  collateral__stabilityPool
+  collateral__troveManager
   tvl
   mintedDebt
-  tvlChanges
-  mintedDebtChanges
 }
 
 type _Block_ {

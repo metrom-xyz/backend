@@ -36,25 +36,13 @@ struct MintedDebtTrove {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct MintedDebtChangeTrove {
-    id: SerdeBytes,
-    owner: SerdeAddress,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(schema = "liquity-v2-subgraph", graphql_type = "MintedDebtChange")]
 struct MintedDebtChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
     delta: SerdeI256,
-    trove: MintedDebtChangeTrove,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "Trove")]
-struct WrappedTroveId {
-    id: SerdeBytes,
+    trove_id: SerdeBytes,
+    owner: SerdeAddress,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -62,7 +50,7 @@ struct WrappedTroveId {
 struct TroveTransfer {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    trove: WrappedTroveId,
+    trove_id: SerdeBytes,
     to: SerdeAddress,
 }
 
@@ -75,13 +63,6 @@ struct StabilityPoolPosition {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "liquity-v2-subgraph", graphql_type = "StabilityPoolPosition")]
-struct StabilityPoolDebtChangePosition {
-    id: SerdeBytes,
-    owner: SerdeAddress,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "liquity-v2-subgraph",
     graphql_type = "StabilityPoolDebtChange"
@@ -89,7 +70,8 @@ struct StabilityPoolDebtChangePosition {
 struct StabilityPoolDebtChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    position: StabilityPoolDebtChangePosition,
+    position_id: SerdeBytes,
+    owner: SerdeAddress,
     delta: SerdeI256,
 }
 
@@ -152,7 +134,7 @@ struct MintedDebtChangesInRangeByCollateralQuery {
         first: $page_size,
         where: {
             id_gt: $last_trove_transfer_id,
-            trove_: { collateral: $collateral },
+            collateral: $collateral,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -397,8 +379,8 @@ impl LiquityV2SubgraphClient {
                     update: Update {
                         timestamp: u256_to_naive_date_time(minted_debt_change.timestamp.0)?,
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
-                            position_id: minted_debt_change.trove.id.0,
-                            owner: minted_debt_change.trove.owner.0,
+                            position_id: minted_debt_change.trove_id.0,
+                            owner: minted_debt_change.owner.0,
                             delta: minted_debt_change.delta.0,
                         },
                     },
@@ -411,7 +393,7 @@ impl LiquityV2SubgraphClient {
                     update: Update {
                         timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)?,
                         event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
-                            position_id: trove_transfer.trove.id.0,
+                            position_id: trove_transfer.trove_id.0,
                             to: trove_transfer.to.0,
                         },
                     },
@@ -523,8 +505,8 @@ impl LiquityV2SubgraphClient {
                     update: Update {
                         timestamp: u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)?,
                         event: LiquityV2StabilityPoolUpdateEvent {
-                            position_id: stability_pool_debt_change.position.id.0,
-                            owner: stability_pool_debt_change.position.owner.0,
+                            position_id: stability_pool_debt_change.position_id.0,
+                            owner: stability_pool_debt_change.owner.0,
                             delta: stability_pool_debt_change.delta.0,
                         },
                     },
