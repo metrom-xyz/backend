@@ -660,7 +660,7 @@ checksum = "dcfed56ad506cb2c684a14971b8861fdc3baaaae314b9e5f9bb532cbe3ba7a4f"
 
 [[package]]
 name = "api"
-version = "1.41.1"
+version = "1.42.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -3653,7 +3653,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "resolver-server"
-version = "1.20.0"
+version = "1.21.0"
 dependencies = [
  "alloy",
  "anyhow",
