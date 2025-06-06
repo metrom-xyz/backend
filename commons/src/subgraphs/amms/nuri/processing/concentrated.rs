@@ -89,7 +89,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
 
         let mut last_liquidity_transfer_id = Bytes::new();
         let mut last_liquidity_change_id = Bytes::new();
-        let mut last_tick_change_id = Bytes::new();
+        let mut last_swap_change_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
@@ -103,7 +103,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                         pool: pool_id.encode_hex_with_prefix(),
                         last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                         last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
-                        last_tick_change_id: Some(last_tick_change_id.clone().into()),
+                        last_swap_change_id: Some(last_swap_change_id.clone().into()),
                     },
                 ))
                 .in_current_span()
@@ -115,13 +115,13 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
             if let Some(last) = response.concentrated_liquidity_transfers.last() {
                 last_liquidity_transfer_id = last.id.0.clone();
             }
-            if let Some(last) = response.tick_moving_swaps.last() {
-                last_tick_change_id = last.id.0.clone();
+            if let Some(last) = response.swap_changes.last() {
+                last_swap_change_id = last.id.0.clone();
             }
 
             let should_break = response.concentrated_liquidity_changes.len() < page_size
                 && response.concentrated_liquidity_transfers.len() < page_size
-                && response.tick_moving_swaps.len() < page_size;
+                && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.concentrated_liquidity_changes.into_iter() {
                 updates.push(SortableUpdate {
@@ -153,14 +153,15 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                 });
             }
 
-            for tick_moving_swap in response.tick_moving_swaps.into_iter() {
+            for swap_change in response.swap_changes.into_iter() {
                 updates.push(SortableUpdate {
-                    id: tick_moving_swap.id.0,
+                    id: swap_change.id.0,
                     update: Update {
-                        timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::TickChange(
-                            tick_moving_swap.new_tick,
-                        ),
+                        timestamp: u256_to_naive_date_time(swap_change.timestamp.0)?,
+                        event: ConcentratedAmmPoolUpdateEvent::SwapChange {
+                            tick: swap_change.tick,
+                            sqrt_price_x96: swap_change.sqrt_price_x96.0,
+                        },
                     },
                 });
             }

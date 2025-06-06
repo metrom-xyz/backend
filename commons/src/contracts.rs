@@ -60,5 +60,5 @@ sol! {
     }
 }
 
-pub type MetromClient = Metrom::MetromInstance<(), Arc<MetromProvider>>;
-pub type Multicall3Client = Multicall3::Multicall3Instance<(), Arc<MetromProvider>>;
+pub type MetromClient = Metrom::MetromInstance<Arc<MetromProvider>>;
+pub type Multicall3Client = Multicall3::Multicall3Instance<Arc<MetromProvider>>;

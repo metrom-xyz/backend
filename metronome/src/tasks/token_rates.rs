@@ -64,8 +64,7 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
         .aggregate3(current_rate_calls)
         .call()
         .await
-        .context("Could not fetch current rates using multicall")?
-        .returnData;
+        .context("Could not fetch current rates using multicall")?;
 
     let mut current_rates = vec![];
     for raw_current_rate in raw_current_rates.into_iter() {
@@ -73,9 +72,8 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
         // overall signature the return value is of the same shape, so we can just use one
         // of the 2 to decode everything here
         let current_rate =
-            minimumRewardTokenRateCall::abi_decode_returns(&raw_current_rate.returnData, true)
-                .context("Could not ABI-decode rates response")?
-                .minimumRate;
+            minimumRewardTokenRateCall::abi_decode_returns(&raw_current_rate.returnData)
+                .context("Could not ABI-decode rates response")?;
 
         current_rates.push(current_rate);
     }

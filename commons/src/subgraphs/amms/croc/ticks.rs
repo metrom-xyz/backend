@@ -9,7 +9,7 @@ use crate::{
             ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState,
             LiquidityInRange, Tick, TicksAmmSubgraphClient,
         },
-        croc_amm_subgraph_schema as schema, SerdeF64, SerdeI256, SerdeU256,
+        croc_amm_subgraph_schema as schema, SerdeI256, SerdeU256,
     },
     types::amm_pool_id::AmmPoolId,
 };
@@ -31,7 +31,7 @@ pub struct SubgraphTick {
 #[cynic(schema = "croc-amm-subgraph", graphql_type = "Pool")]
 struct PoolStateAtBlock {
     tick: i32,
-    price: SerdeF64,
+    sqrt_price_x96: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -127,7 +127,7 @@ impl TicksAmmSubgraphClient for CrocSubgraphClient {
 
         Ok(ConcentratedLiquidityPoolState {
             tick: state.tick,
-            price: state.price.0,
+            sqrt_price_x96: state.sqrt_price_x96.0,
         })
     }
 

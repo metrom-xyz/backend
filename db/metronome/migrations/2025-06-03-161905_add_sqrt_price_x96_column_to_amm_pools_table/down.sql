@@ -1,0 +1,1 @@
+ALTER TABLE amm_pools DROP COLUMN sqrt_price_x96;

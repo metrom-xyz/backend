@@ -99,9 +99,9 @@ pub async fn validate(
 
     let target = match kind {
         CampaignKind::AmmPoolLiquidity => {
-            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data, true) {
+            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data) {
                 AmmPoolId::Address(res.pool_id)
-            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode(&indexed_campaign.data, true) {
+            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode(&indexed_campaign.data) {
                 AmmPoolId::B256(res.pool_id)
             } else {
                 tracing::error!("Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid", indexed_campaign.data);
@@ -188,7 +188,7 @@ async fn validate_liquity_v2_campaign(
     resolver_client: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> anyhow::Result<IndexedLiquityV2Target> {
-    let data = LiquityV2Data::abi_decode_params(&indexed_campaign.data, true)
+    let data = LiquityV2Data::abi_decode_params(&indexed_campaign.data)
         .context("Could not decode data")?;
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();

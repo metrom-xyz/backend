@@ -35,7 +35,7 @@ use super::commons::{
     InitialConcentratedPositionsVariables, InitialFullRangePosition,
     InitialFullRangePositionsQuery, InitialFullRangePositionsVariables, InitialMixedPositionsQuery,
     InitialMixedPositionsVariables, MixedPoolEventsInRangeQuery, MixedPoolEventsInRangeVariables,
-    TickMovingSwap,
+    SwapChange,
 };
 
 impl From<InitialConcentratedPosition> for ConcentratedAmmPoolLiquidityPosition {
@@ -83,13 +83,16 @@ impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEv
     }
 }
 
-impl TryFrom<TickMovingSwap> for Update<ConcentratedAmmPoolUpdateEvent> {
+impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
     type Error = anyhow::Error;
 
-    fn try_from(value: TickMovingSwap) -> anyhow::Result<Self> {
+    fn try_from(value: SwapChange) -> anyhow::Result<Self> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::TickChange(value.new_tick),
+            event: ConcentratedAmmPoolUpdateEvent::SwapChange {
+                tick: value.tick,
+                sqrt_price_x96: value.sqrt_price_x96.0,
+            },
         })
     }
 }
@@ -191,17 +194,17 @@ impl NuriSubgraphClient {
         pool_id: AmmPoolId,
         liquidity_transfers_first_page: Vec<ConcentratedLiquidityTransfer>,
         liquidity_changes_first_page: Vec<ConcentratedLiquidityChange>,
-        tick_changes_first_page: Vec<TickMovingSwap>,
+        swap_changes_first_page: Vec<SwapChange>,
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         let should_break = liquidity_transfers_first_page.len() < page_size
             && liquidity_changes_first_page.len() < page_size
-            && tick_changes_first_page.len() < page_size;
+            && swap_changes_first_page.len() < page_size;
 
         let mut last_liquidity_transfer_id =
             liquidity_transfers_first_page.last().unwrap().id.0.clone();
         let mut last_liquidity_change_id =
             liquidity_changes_first_page.last().unwrap().id.0.clone();
-        let mut last_tick_change_id = tick_changes_first_page.last().unwrap().id.0.clone();
+        let mut last_swap_change_id = swap_changes_first_page.last().unwrap().id.0.clone();
 
         let mut updates: Vec<SortableUpdate<Update<ConcentratedAmmPoolUpdateEvent>>> = vec![];
         for update in liquidity_transfers_first_page.into_iter() {
@@ -216,7 +219,7 @@ impl NuriSubgraphClient {
                 update: update.try_into()?,
             });
         }
-        for update in tick_changes_first_page.into_iter() {
+        for update in swap_changes_first_page.into_iter() {
             updates.push(SortableUpdate {
                 id: update.id.0.clone(),
                 update: update.try_into()?,
@@ -235,7 +238,7 @@ impl NuriSubgraphClient {
             let ConcentratedPoolEventsInRangeQuery {
                 concentrated_liquidity_transfers,
                 concentrated_liquidity_changes,
-                tick_moving_swaps,
+                swap_changes,
             } = self
                 .client
                 .query(ConcentratedPoolEventsInRangeQuery::build(
@@ -246,7 +249,7 @@ impl NuriSubgraphClient {
                         pool: pool_id.encode_hex_with_prefix(),
                         last_liquidity_transfer_id: Some(last_liquidity_transfer_id.into()),
                         last_liquidity_change_id: Some(last_liquidity_change_id.into()),
-                        last_tick_change_id: Some(last_tick_change_id.into()),
+                        last_swap_change_id: Some(last_swap_change_id.into()),
                     },
                 ))
                 .in_current_span()
@@ -267,15 +270,15 @@ impl NuriSubgraphClient {
             } else {
                 concentrated_liquidity_changes.last().unwrap().id.0.clone()
             };
-            last_tick_change_id = if tick_moving_swaps.len() < page_size {
+            last_swap_change_id = if swap_changes.len() < page_size {
                 Bytes::new()
             } else {
-                tick_moving_swaps.last().unwrap().id.0.clone()
+                swap_changes.last().unwrap().id.0.clone()
             };
 
             let should_break = concentrated_liquidity_transfers.len() < page_size
                 && concentrated_liquidity_changes.len() < page_size
-                && tick_moving_swaps.len() < page_size;
+                && swap_changes.len() < page_size;
 
             for update in concentrated_liquidity_transfers.into_iter() {
                 updates.push(SortableUpdate {
@@ -289,7 +292,7 @@ impl NuriSubgraphClient {
                     update: update.try_into()?,
                 });
             }
-            for update in tick_moving_swaps.into_iter() {
+            for update in swap_changes.into_iter() {
                 updates.push(SortableUpdate {
                     id: update.id.0.clone(),
                     update: update.try_into()?,
@@ -539,7 +542,7 @@ impl MixedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                     pool_id,
                     response.concentrated_liquidity_transfers,
                     response.concentrated_liquidity_changes,
-                    response.tick_moving_swaps,
+                    response.swap_changes,
                 )
                 .await?,
             ))

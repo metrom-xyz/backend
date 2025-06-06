@@ -21,8 +21,10 @@ pub enum ConcentratedAmmPoolUpdateEvent {
         position_id: Bytes,
         to: Address,
     },
-    TickChange(i32),
-    PriceChange(f64),
+    SwapChange {
+        tick: i32,
+        sqrt_price_x96: U256,
+    },
     AlmLiquidityChange {
         strategy_id: Bytes,
         owner: Address,

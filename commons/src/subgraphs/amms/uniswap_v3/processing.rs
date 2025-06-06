@@ -6,8 +6,8 @@ use tracing::Instrument;
 use crate::{
     subgraphs::{
         amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
-        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeF64, SerdeI256,
-        SerdeU256, SortableUpdate,
+        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
+        SortableUpdate,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -98,19 +98,12 @@ struct LiquidityTransfer {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "TickChange")]
-struct TickChange {
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "SwapChange")]
+struct SwapChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    new_tick: i32,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "PriceChange")]
-struct PriceChange {
-    id: SerdeBytes,
-    timestamp: SerdeU256,
-    new_price: SerdeF64,
+    tick: i32,
+    sqrt_price_x96: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -121,8 +114,7 @@ struct PoolEventsInRangeVariables {
     pool: String,
     last_liquidity_change_id: Option<SerdeBytes>,
     last_liquidity_transfer_id: Option<SerdeBytes>,
-    last_tick_change_id: Option<SerdeBytes>,
-    last_price_change_id: Option<SerdeBytes>,
+    last_swap_change_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -165,23 +157,13 @@ struct PoolEventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_tick_change_id,
+            id_gt: $last_swap_change_id,
             pool: $pool,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    tick_changes: Vec<TickChange>,
-    #[arguments(
-        first: $page_size,
-        where: {
-            id_gt: $last_price_change_id,
-            pool: $pool,
-            timestamp_gt: $from,
-            timestamp_lte: $to
-        }
-    )]
-    price_changes: Vec<PriceChange>,
+    swap_changes: Vec<SwapChange>,
 }
 
 #[async_trait::async_trait]
@@ -252,8 +234,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
 
         let mut last_liquidity_transfer_id = Bytes::new();
         let mut last_liquidity_change_id = Bytes::new();
-        let mut last_tick_change_id = Bytes::new();
-        let mut last_price_change_id = Bytes::new();
+        let mut last_swap_change_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
@@ -266,8 +247,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                     pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
-                    last_tick_change_id: Some(last_tick_change_id.clone().into()),
-                    last_price_change_id: Some(last_price_change_id.clone().into()),
+                    last_swap_change_id: Some(last_swap_change_id.clone().into()),
                 }))
                 .in_current_span()
                 .await?;
@@ -278,17 +258,13 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
             if let Some(last) = response.liquidity_transfers.last() {
                 last_liquidity_transfer_id = last.id.0.clone();
             }
-            if let Some(last) = response.tick_changes.last() {
-                last_tick_change_id = last.id.0.clone();
-            }
-            if let Some(last) = response.price_changes.last() {
-                last_price_change_id = last.id.0.clone();
+            if let Some(last) = response.swap_changes.last() {
+                last_swap_change_id = last.id.0.clone();
             }
 
             let should_break = response.liquidity_changes.len() < page_size
                 && response.liquidity_transfers.len() < page_size
-                && response.tick_changes.len() < page_size
-                && response.price_changes.len() < page_size;
+                && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(SortableUpdate {
@@ -320,24 +296,15 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                 });
             }
 
-            for tick_change in response.tick_changes.into_iter() {
+            for tick_change in response.swap_changes.into_iter() {
                 updates.push(SortableUpdate {
                     id: tick_change.id.0,
                     update: Update {
                         timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::TickChange(tick_change.new_tick),
-                    },
-                });
-            }
-
-            for price_change in response.price_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: price_change.id.0,
-                    update: Update {
-                        timestamp: u256_to_naive_date_time(price_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::PriceChange(
-                            price_change.new_price.0,
-                        ),
+                        event: ConcentratedAmmPoolUpdateEvent::SwapChange {
+                            tick: tick_change.tick,
+                            sqrt_price_x96: tick_change.sqrt_price_x96.0,
+                        },
                     },
                 });
             }
@@ -414,25 +381,20 @@ mod test {
                                 }
                             },
                         ],
-                        "tickChanges": [
+                        "swapChanges": [
                             {
                                 "id": "0x02",
                                 "timestamp": "1728016367",
-                                "newTick": 276224
+                                "tick": 276224,
+                                "sqrtPriceX96": "10000000000"
                             },
                             {
                                 "id": "0x08",
                                 "timestamp": "1728016367",
-                                "newTick": 73263
+                                "tick": 73263,
+                                "sqrtPriceX96": "10000000000"
                             }
-                        ],
-                        "priceChanges": [
-                            {
-                                "id": "0x09",
-                                "timestamp": "1728016367",
-                                "newPrice": "1.1"
-                            }
-                        ],
+                        ]
                     }
                 }
             )))
@@ -456,7 +418,7 @@ mod test {
         .await
         .unwrap();
 
-        assert_eq!(updates.len(), 6);
+        assert_eq!(updates.len(), 5);
 
         let mut updates = updates.into_iter();
         assert!(matches!(
@@ -466,7 +428,7 @@ mod test {
         ));
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 276224
+            ConcentratedAmmPoolUpdateEvent::SwapChange { tick, .. } if tick == 276224
         ));
         assert!(matches!(
             updates.next().unwrap().event,
@@ -480,11 +442,7 @@ mod test {
         ));
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 73263
-        ));
-        assert!(matches!(
-            updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::PriceChange(new_price) if new_price == 1.1
+            ConcentratedAmmPoolUpdateEvent::SwapChange { tick, .. } if tick == 73263
         ));
     }
 }

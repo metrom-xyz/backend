@@ -75,11 +75,12 @@ struct LiquidityChange {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "croc-amm-subgraph", graphql_type = "TickChange")]
-struct TickChange {
+#[cynic(schema = "croc-amm-subgraph", graphql_type = "SwapChange")]
+struct SwapChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    new_tick: i32,
+    tick: i32,
+    sqrt_price_x96: SerdeU256,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -90,7 +91,7 @@ struct PoolEventsInRangeVariables {
     pool: String,
     concentrated_delta_not: Option<SerdeU256>,
     last_liquidity_change_id: Option<SerdeBytes>,
-    last_tick_change_id: Option<SerdeBytes>,
+    last_swap_change_id: Option<SerdeBytes>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -114,13 +115,13 @@ struct PoolEventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
-            id_gt: $last_tick_change_id,
+            id_gt: $last_swap_change_id,
             pool: $pool,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
     )]
-    tick_changes: Vec<TickChange>,
+    swap_changes: Vec<SwapChange>,
 }
 
 #[async_trait::async_trait]
@@ -190,7 +191,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
 
         let mut last_liquidity_change_id = Bytes::new();
-        let mut last_tick_change_id = Bytes::new();
+        let mut last_swap_change_id = Bytes::new();
 
         let mut updates = vec![];
         loop {
@@ -203,7 +204,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                     pool: pool_id.encode_hex_with_prefix(),
                     concentrated_delta_not: Some(U256::ZERO.into()),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
-                    last_tick_change_id: Some(last_tick_change_id.clone().into()),
+                    last_swap_change_id: Some(last_swap_change_id.clone().into()),
                 }))
                 .in_current_span()
                 .await?;
@@ -211,12 +212,12 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
             if let Some(last) = response.liquidity_changes.last() {
                 last_liquidity_change_id = last.id.0.clone();
             }
-            if let Some(last) = response.tick_changes.last() {
-                last_tick_change_id = last.id.0.clone();
+            if let Some(last) = response.swap_changes.last() {
+                last_swap_change_id = last.id.0.clone();
             }
 
             let should_break = response.liquidity_changes.len() < page_size
-                && response.tick_changes.len() < page_size;
+                && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
                 updates.push(Update {
@@ -232,10 +233,13 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for CrocSubgraphClient {
                 });
             }
 
-            for tick_moving_swap in response.tick_changes.into_iter() {
+            for swap_change in response.swap_changes.into_iter() {
                 updates.push(Update {
-                    timestamp: u256_to_naive_date_time(tick_moving_swap.timestamp.0)?,
-                    event: ConcentratedAmmPoolUpdateEvent::TickChange(tick_moving_swap.new_tick),
+                    timestamp: u256_to_naive_date_time(swap_change.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::SwapChange {
+                        tick: swap_change.tick,
+                        sqrt_price_x96: swap_change.sqrt_price_x96.0,
+                    },
                 });
             }
 
@@ -295,16 +299,18 @@ mod test {
                                 }
                             },
                         ],
-                        "tickChanges": [
+                        "swapChanges": [
                             {
                                 "id": "0x02",
                                 "timestamp": "2",
-                                "newTick": 276224
+                                "tick": 276224,
+                                "sqrtPriceX96": "276224",
                             },
                             {
                                 "id": "0x08",
                                 "timestamp": "8",
-                                "newTick": 73263
+                                "tick": 73263,
+                                "sqrtPriceX96": "1000000"
                             }
                         ]
                     }
@@ -340,7 +346,7 @@ mod test {
         ));
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 276224
+            ConcentratedAmmPoolUpdateEvent::SwapChange { tick, .. } if tick == 276224
         ));
         assert!(matches!(
             updates.next().unwrap().event,
@@ -349,7 +355,7 @@ mod test {
         ));
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::TickChange(new_tick) if new_tick == 73263
+            ConcentratedAmmPoolUpdateEvent::SwapChange { tick, .. } if tick == 73263
         ));
     }
 }

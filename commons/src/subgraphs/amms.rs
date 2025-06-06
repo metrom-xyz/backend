@@ -99,7 +99,7 @@ pub trait MixedLiquidityProcessingAmmSubgraphClient:
 
 pub struct ConcentratedLiquidityPoolState {
     pub tick: i32,
-    pub price: f64,
+    pub sqrt_price_x96: U256,
 }
 
 pub struct ActiveTick {

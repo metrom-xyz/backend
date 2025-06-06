@@ -103,8 +103,7 @@ impl TokensResolver {
             .aggregate3(calls)
             .call()
             .await
-            .context("An error occurred while multicalling")?
-            .returnData;
+            .context("An error occurred while multicalling")?;
 
         let mut unresolved_addresses = unresolved_addresses.into_iter();
         let mut to_cache = HashMap::new();
@@ -171,9 +170,8 @@ fn resolve_decimals(result: &Multicall3::Result) -> anyhow::Result<i32> {
         anyhow::bail!("The multicall failed");
     }
 
-    Erc20::decimalsCall::abi_decode_returns(&result.returnData, false)
+    Erc20::decimalsCall::abi_decode_returns(&result.returnData)
         .context("Could not decode return value")?
-        ._0
         .try_into()
         .context("Could not convert decimals from U256 to i32")
 }
@@ -184,15 +182,13 @@ fn resolve_symbol(
 ) -> anyhow::Result<String> {
     if string_result.success {
         Ok(
-            Erc20::symbolCall::abi_decode_returns(&string_result.returnData, true)
-                .context("Could not decode return value")?
-                ._0,
+            Erc20::symbolCall::abi_decode_returns(&string_result.returnData)
+                .context("Could not decode return value")?,
         )
     } else if bytes32_result.success {
         Ok(str::from_utf8(
-            &Erc20Bytes32::symbolCall::abi_decode_returns(&bytes32_result.returnData, true)
+            &Erc20Bytes32::symbolCall::abi_decode_returns(&bytes32_result.returnData)
                 .context("Could not decode return value")?
-                ._0
                 .0,
         )
         .context("Could not convert symbol from bytes 32 to string")?
@@ -208,15 +204,13 @@ fn resolve_name(
 ) -> anyhow::Result<String> {
     if string_result.success {
         Ok(
-            Erc20::nameCall::abi_decode_returns(&string_result.returnData, true)
-                .context("Could not decode return value")?
-                ._0,
+            Erc20::nameCall::abi_decode_returns(&string_result.returnData)
+                .context("Could not decode return value")?,
         )
     } else if bytes32_result.success {
         Ok(str::from_utf8(
-            &Erc20Bytes32::nameCall::abi_decode_returns(&bytes32_result.returnData, true)
+            &Erc20Bytes32::nameCall::abi_decode_returns(&bytes32_result.returnData)
                 .context("Could not decode return value")?
-                ._0
                 .0,
         )
         .context("Could not convert name from bytes 32 to string")?

@@ -37,7 +37,7 @@ use super::commons::{
     InitialFullRangePositionsVariables, InitialMixedPositionsQuery, InitialMixedPositionsVariables,
     InitialStandaloneConcentratedPosition, InitialStandaloneConcentratedPositionsQuery,
     InitialStandaloneConcentratedPositionsVariables, MixedPoolEventsInRangeQuery,
-    MixedPoolEventsInRangeVariables, TickChange,
+    MixedPoolEventsInRangeVariables, SwapChange,
 };
 
 impl From<InitialStandaloneConcentratedPosition> for ConcentratedAmmPoolLiquidityPosition {
@@ -126,13 +126,16 @@ impl TryFrom<AlmStrategyLiquidityChange> for Update<ConcentratedAmmPoolUpdateEve
     }
 }
 
-impl TryFrom<TickChange> for Update<ConcentratedAmmPoolUpdateEvent> {
+impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
     type Error = anyhow::Error;
 
-    fn try_from(value: TickChange) -> anyhow::Result<Self> {
+    fn try_from(value: SwapChange) -> anyhow::Result<Self> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::TickChange(value.tick),
+            event: ConcentratedAmmPoolUpdateEvent::SwapChange {
+                tick: value.tick,
+                sqrt_price_x96: value.sqrt_price_x96.0,
+            },
         })
     }
 }
@@ -276,13 +279,13 @@ impl VelodromeSubgraphClient {
         liquidity_changes_first_page: Vec<ConcentratedLiquidityChange>,
         alm_strategy_liquidity_transfers_first_page: Vec<AlmStrategyLiquidityTransfer>,
         alm_strategy_liquidity_changes_first_page: Vec<AlmStrategyLiquidityChange>,
-        tick_changes_first_page: Vec<TickChange>,
+        swap_changes_first_page: Vec<SwapChange>,
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         let should_break = liquidity_transfers_first_page.len() < page_size
             && liquidity_changes_first_page.len() < page_size
             && alm_strategy_liquidity_transfers_first_page.len() < page_size
             && alm_strategy_liquidity_changes_first_page.len() < page_size
-            && tick_changes_first_page.len() < page_size;
+            && swap_changes_first_page.len() < page_size;
 
         let mut last_liquidity_transfer_id =
             liquidity_transfers_first_page.last().unwrap().id.0.clone();
@@ -301,7 +304,7 @@ impl VelodromeSubgraphClient {
             .id
             .0
             .clone();
-        let mut last_tick_change_id = tick_changes_first_page.last().unwrap().id.0.clone();
+        let mut last_swap_change_id = swap_changes_first_page.last().unwrap().id.0.clone();
 
         let mut updates: Vec<SortableUpdate<Update<ConcentratedAmmPoolUpdateEvent>>> = vec![];
         for update in liquidity_transfers_first_page.into_iter() {
@@ -316,7 +319,7 @@ impl VelodromeSubgraphClient {
                 update: update.try_into()?,
             });
         }
-        for update in tick_changes_first_page.into_iter() {
+        for update in swap_changes_first_page.into_iter() {
             updates.push(SortableUpdate {
                 id: update.id.0.clone(),
                 update: update.try_into()?,
@@ -337,7 +340,7 @@ impl VelodromeSubgraphClient {
                 concentrated_liquidity_changes,
                 alm_strategy_liquidity_transfers,
                 alm_strategy_liquidity_changes,
-                tick_changes,
+                swap_changes,
             } = self
                 .client
                 .query(ConcentratedPoolEventsInRangeQuery::build(
@@ -354,7 +357,7 @@ impl VelodromeSubgraphClient {
                         last_alm_strategy_liquidity_change_id: Some(
                             last_alm_strategy_liquidity_change_id.into(),
                         ),
-                        last_tick_change_id: Some(last_tick_change_id.into()),
+                        last_swap_change_id: Some(last_swap_change_id.into()),
                     },
                 ))
                 .in_current_span()
@@ -392,17 +395,17 @@ impl VelodromeSubgraphClient {
                 } else {
                     alm_strategy_liquidity_changes.last().unwrap().id.0.clone()
                 };
-            last_tick_change_id = if tick_changes.len() < page_size {
+            last_swap_change_id = if swap_changes.len() < page_size {
                 Bytes::new()
             } else {
-                tick_changes.last().unwrap().id.0.clone()
+                swap_changes.last().unwrap().id.0.clone()
             };
 
             let should_break = concentrated_liquidity_transfers.len() < page_size
                 && concentrated_liquidity_changes.len() < page_size
                 && alm_strategy_liquidity_transfers.len() < page_size
                 && alm_strategy_liquidity_changes.len() < page_size
-                && tick_changes.len() < page_size;
+                && swap_changes.len() < page_size;
 
             for update in concentrated_liquidity_transfers.into_iter() {
                 updates.push(SortableUpdate {
@@ -428,7 +431,7 @@ impl VelodromeSubgraphClient {
                     update: update.try_into()?,
                 });
             }
-            for update in tick_changes.into_iter() {
+            for update in swap_changes.into_iter() {
                 updates.push(SortableUpdate {
                     id: update.id.0.clone(),
                     update: update.try_into()?,
@@ -680,7 +683,7 @@ impl MixedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClient {
                     response.concentrated_liquidity_changes,
                     response.alm_strategy_liquidity_transfers,
                     response.alm_strategy_liquidity_changes,
-                    response.tick_changes,
+                    response.swap_changes,
                 )
                 .await?,
             ))
