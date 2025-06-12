@@ -3653,7 +3653,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.32.2"
+version = "1.32.3"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "resolver-server"
-version = "1.21.1"
+version = "1.21.2"
 dependencies = [
  "alloy",
  "anyhow",
