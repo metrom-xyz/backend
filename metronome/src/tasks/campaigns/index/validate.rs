@@ -111,7 +111,8 @@ pub async fn validate(
             let resolved_pool = unwrap_or_mark_as_invalid!(
                 resolver_client.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
                 indexed_campaign,
-                "Could not resolve pool for campaign with id {}, marking the campaign as invalid: {:?}",
+                "Could not resolve pool with id {} for campaign with id {}, marking the campaign as invalid: {:?}",
+                pool_id,
                 indexed_campaign.id
             );
 
