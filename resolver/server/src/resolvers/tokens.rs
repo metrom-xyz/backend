@@ -170,7 +170,7 @@ fn resolve_decimals(result: &Multicall3::Result) -> anyhow::Result<i32> {
         anyhow::bail!("The multicall failed");
     }
 
-    Erc20::decimalsCall::abi_decode_returns(&result.returnData)
+    Erc20::decimalsCall::abi_decode_returns_validate(&result.returnData)
         .context("Could not decode return value")?
         .try_into()
         .context("Could not convert decimals from U256 to i32")
@@ -182,12 +182,12 @@ fn resolve_symbol(
 ) -> anyhow::Result<String> {
     if string_result.success {
         Ok(
-            Erc20::symbolCall::abi_decode_returns(&string_result.returnData)
+            Erc20::symbolCall::abi_decode_returns_validate(&string_result.returnData)
                 .context("Could not decode return value")?,
         )
     } else if bytes32_result.success {
         Ok(str::from_utf8(
-            &Erc20Bytes32::symbolCall::abi_decode_returns(&bytes32_result.returnData)
+            &Erc20Bytes32::symbolCall::abi_decode_returns_validate(&bytes32_result.returnData)
                 .context("Could not decode return value")?
                 .0,
         )
@@ -204,12 +204,12 @@ fn resolve_name(
 ) -> anyhow::Result<String> {
     if string_result.success {
         Ok(
-            Erc20::nameCall::abi_decode_returns(&string_result.returnData)
+            Erc20::nameCall::abi_decode_returns_validate(&string_result.returnData)
                 .context("Could not decode return value")?,
         )
     } else if bytes32_result.success {
         Ok(str::from_utf8(
-            &Erc20Bytes32::nameCall::abi_decode_returns(&bytes32_result.returnData)
+            &Erc20Bytes32::nameCall::abi_decode_returns_validate(&bytes32_result.returnData)
                 .context("Could not decode return value")?
                 .0,
         )

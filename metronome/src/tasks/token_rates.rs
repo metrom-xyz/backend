@@ -72,7 +72,7 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
         // overall signature the return value is of the same shape, so we can just use one
         // of the 2 to decode everything here
         let current_rate =
-            minimumRewardTokenRateCall::abi_decode_returns(&raw_current_rate.returnData)
+            minimumRewardTokenRateCall::abi_decode_returns_validate(&raw_current_rate.returnData)
                 .context("Could not ABI-decode rates response")?;
 
         current_rates.push(current_rate);

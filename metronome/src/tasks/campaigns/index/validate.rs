@@ -99,9 +99,9 @@ pub async fn validate(
 
     let target = match kind {
         CampaignKind::AmmPoolLiquidity => {
-            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_params(&indexed_campaign.data) {
+            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data) {
                 AmmPoolId::Address(res.pool_id)
-            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode(&indexed_campaign.data) {
+            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data) {
                 AmmPoolId::B256(res.pool_id)
             } else {
                 tracing::error!("Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid", indexed_campaign.data);
@@ -189,7 +189,7 @@ async fn validate_liquity_v2_campaign(
     resolver_client: Arc<ResolverClient>,
     indexed_campaign: &IndexedSubgraphCampaign,
 ) -> anyhow::Result<IndexedLiquityV2Target> {
-    let data = LiquityV2Data::abi_decode_params(&indexed_campaign.data)
+    let data = LiquityV2Data::abi_decode_params_validate(&indexed_campaign.data)
         .context("Could not decode data")?;
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
@@ -219,4 +219,29 @@ async fn validate_liquity_v2_campaign(
         brand,
         collateral_address: data.collateral,
     })
+}
+
+#[cfg(test)]
+mod test {
+    use alloy::{hex::FromHex, primitives::Bytes};
+
+    use super::*;
+
+    #[test]
+    pub fn test_decode_pool_id_from_abi_data() {
+        let data =
+            Bytes::from_hex("0x6e19ab36dcf5dfd9c7db735f8669ef201c3f035d11259c46f8cd04376bf98113")
+                .unwrap();
+
+        assert!(AddressAmmPoolLiquidityData::abi_decode_params_validate(&data).is_err());
+        assert_eq!(
+            Bytes32AmmPoolLiquidityData::abi_decode_params_validate(&data)
+                .unwrap()
+                .pool_id
+                .0,
+            B256::from_hex("0x6e19ab36dcf5dfd9c7db735f8669ef201c3f035d11259c46f8cd04376bf98113")
+                .unwrap()
+                .0
+        );
+    }
 }
