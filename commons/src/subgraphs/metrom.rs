@@ -155,9 +155,19 @@ struct WhitelistedRewardToken {
     minimum_rate: SerdeU256,
 }
 
+#[derive(QueryVariables, Debug)]
+struct WhitelistedRewardTokensVariables {
+    minimum_rate_gt: Option<SerdeU256>,
+}
+
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Query")]
+#[cynic(
+    schema = "metrom-subgraph",
+    graphql_type = "Query",
+    variables = "WhitelistedRewardTokensVariables"
+)]
 struct WhitelistedRewardTokensQuery {
+    #[arguments(where: { minimumRate_gt: $minimum_rate_gt })]
     whitelisted_reward_tokens: Vec<WhitelistedRewardToken>,
 }
 
@@ -170,9 +180,15 @@ struct WhitelistedFeeToken {
     minimum_rate: SerdeU256,
 }
 
+#[derive(QueryVariables, Debug)]
+struct WhitelistedFeeTokensVariables {
+    minimum_rate_gt: Option<SerdeU256>,
+}
+
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Query")]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Query", variables = WhitelistedFeeTokensVariables)]
 struct WhitelistedFeeTokensQuery {
+    #[arguments(where: { minimumRate_gt: $minimum_rate_gt })]
     whitelisted_fee_tokens: Vec<WhitelistedFeeToken>,
 }
 
@@ -575,7 +591,11 @@ impl MetromSubgraphClient {
     ) -> anyhow::Result<Vec<SubgraphWhitelistedToken>> {
         let response = self
             .client
-            .query(WhitelistedRewardTokensQuery::build(()))
+            .query(WhitelistedRewardTokensQuery::build(
+                WhitelistedRewardTokensVariables {
+                    minimum_rate_gt: Some(U256::ZERO.into()),
+                },
+            ))
             .await?
             .whitelisted_reward_tokens;
 
@@ -595,7 +615,11 @@ impl MetromSubgraphClient {
     ) -> anyhow::Result<Vec<SubgraphWhitelistedToken>> {
         let response = self
             .client
-            .query(WhitelistedFeeTokensQuery::build(()))
+            .query(WhitelistedFeeTokensQuery::build(
+                WhitelistedFeeTokensVariables {
+                    minimum_rate_gt: Some(U256::ZERO.into()),
+                },
+            ))
             .await?
             .whitelisted_fee_tokens;
 
