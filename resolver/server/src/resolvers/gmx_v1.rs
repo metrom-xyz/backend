@@ -120,7 +120,7 @@ impl GmxV1Resolver {
                     decimals: partial_collateral.decimals,
                     symbol: partial_collateral.symbol,
                     name: partial_collateral.name,
-                    tvl: partial_collateral.tvl.into(),
+                    tvl: partial_collateral.tvl,
                     usd_tvl: humanized_tvl * resolved_price,
                     usd_price: resolved_price,
                 };
