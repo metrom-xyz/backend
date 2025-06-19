@@ -186,3 +186,11 @@ pub struct LiquityV2CollateralWithAddress {
     pub minted_debt: f64,
     pub stability_pool_debt: f64,
 }
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GmxV1CollateralWithAddress {
+    pub address: UtoipaAddress,
+    pub tvl: UtoipaU256,
+    pub usd_tvl: f64,
+}

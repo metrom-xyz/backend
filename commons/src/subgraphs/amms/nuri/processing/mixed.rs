@@ -15,9 +15,8 @@ use crate::{
     types::{
         amm_pool_id::AmmPoolId,
         positions::{
-            ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
-            FullRangeAmmPoolLiquidityPosition, FullRangeAmmPoolLiquidityPositions,
-            MixedAmmPoolLiquidityPositions,
+            BaseWeightedPosition, BaseWeightedPositions, ConcentratedAmmPoolLiquidityPosition,
+            ConcentratedAmmPoolLiquidityPositions, MixedAmmPoolLiquidityPositions,
         },
         updates::{
             ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent,
@@ -46,7 +45,7 @@ impl From<InitialConcentratedPosition> for ConcentratedAmmPoolLiquidityPosition 
             liquidity: value.liquidity.0,
             lower_tick: value.lower_tick,
             upper_tick: value.upper_tick,
-            alm_strategy_id: None,
+            tokenized_vault_id: None,
         }
     }
 }
@@ -77,7 +76,7 @@ impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEv
                 lower_tick: value.position.lower_tick,
                 upper_tick: value.position.upper_tick,
                 delta: value.delta.0,
-                alm_strategy_id: None,
+                tokenized_vault_id: None,
             },
         })
     }
@@ -97,11 +96,13 @@ impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
     }
 }
 
-impl From<InitialFullRangePosition> for FullRangeAmmPoolLiquidityPosition {
+impl From<InitialFullRangePosition> for BaseWeightedPosition {
     fn from(value: InitialFullRangePosition) -> Self {
         Self {
+            id: value.owner.0 .0.into(),
             owner: value.owner.0,
-            liquidity: value.liquidity.0,
+            weight: value.liquidity.0,
+            tokenized_vault_id: None,
         }
     }
 }
@@ -316,8 +317,8 @@ impl NuriSubgraphClient {
         block_number: i64,
         pool_id: AmmPoolId,
         first_page: Vec<InitialFullRangePosition>,
-    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
-        let mut positions: Vec<FullRangeAmmPoolLiquidityPosition> =
+    ) -> anyhow::Result<BaseWeightedPositions> {
+        let mut positions: Vec<BaseWeightedPosition> =
             first_page.into_iter().map(|pos| pos.into()).collect();
 
         if positions.len() < self.page_size {

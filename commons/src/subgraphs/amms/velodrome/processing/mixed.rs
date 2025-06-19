@@ -15,9 +15,9 @@ use crate::{
     types::{
         amm_pool_id::AmmPoolId,
         positions::{
-            AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
-            ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPosition,
-            FullRangeAmmPoolLiquidityPositions, MixedAmmPoolLiquidityPositions,
+            BaseWeightedPosition, BaseWeightedPositions, ConcentratedAmmPoolLiquidityPosition,
+            ConcentratedAmmPoolLiquidityPositions, MixedAmmPoolLiquidityPositions,
+            TokenizedVaultPosition,
         },
         updates::{
             ConcentratedAmmPoolUpdateEvent, FullRangeAmmPoolUpdateEvent,
@@ -48,17 +48,17 @@ impl From<InitialStandaloneConcentratedPosition> for ConcentratedAmmPoolLiquidit
             liquidity: value.liquidity.0,
             lower_tick: value.lower_tick,
             upper_tick: value.upper_tick,
-            alm_strategy_id: value.alm_strategy.map(|strat| strat.id.0),
+            tokenized_vault_id: value.alm_strategy.map(|strat| strat.id.0),
         }
     }
 }
 
-impl From<InitialAlmStrategyPosition> for AlmStrategyPosition {
+impl From<InitialAlmStrategyPosition> for TokenizedVaultPosition {
     fn from(value: InitialAlmStrategyPosition) -> Self {
         Self {
             owner: value.owner.0,
-            liquidity: value.liquidity.0,
-            strategy_id: value.strategy.id.0,
+            shares: value.liquidity.0,
+            vault_id: value.strategy.id.0,
         }
     }
 }
@@ -89,7 +89,7 @@ impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEv
                 lower_tick: value.position.lower_tick,
                 upper_tick: value.position.upper_tick,
                 delta: value.delta.0,
-                alm_strategy_id: value.position.alm_strategy.map(|strat| strat.id.0),
+                tokenized_vault_id: value.position.alm_strategy.map(|strat| strat.id.0),
             },
         })
     }
@@ -101,11 +101,11 @@ impl TryFrom<AlmStrategyLiquidityTransfer> for Update<ConcentratedAmmPoolUpdateE
     fn try_from(value: AlmStrategyLiquidityTransfer) -> anyhow::Result<Self> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::AlmLiquidityTransfer {
-                strategy_id: value.strategy.id.0,
+            event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
                 owner: value.from.0,
                 to: value.to.0,
                 amount: value.amount.0,
+                vault_id: value.strategy.id.0,
             },
         })
     }
@@ -117,8 +117,8 @@ impl TryFrom<AlmStrategyLiquidityChange> for Update<ConcentratedAmmPoolUpdateEve
     fn try_from(value: AlmStrategyLiquidityChange) -> anyhow::Result<Self> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange {
-                strategy_id: value.strategy.id.0,
+            event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
+                vault_id: value.strategy.id.0,
                 owner: value.position.owner.0,
                 delta: value.delta.0,
             },
@@ -140,11 +140,13 @@ impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
     }
 }
 
-impl From<InitialFullRangePosition> for FullRangeAmmPoolLiquidityPosition {
+impl From<InitialFullRangePosition> for BaseWeightedPosition {
     fn from(value: InitialFullRangePosition) -> Self {
         Self {
+            id: value.owner.0 .0.into(),
             owner: value.owner.0,
-            liquidity: value.liquidity.0,
+            weight: value.liquidity.0,
+            tokenized_vault_id: None,
         }
     }
 }
@@ -194,7 +196,7 @@ impl VelodromeSubgraphClient {
         let mut last_id = first_page.last().unwrap().id.0.clone();
 
         for initial_position in first_page.into_iter() {
-            positions.insert_concentrated(initial_position.into());
+            positions.insert_base(initial_position.into());
         }
 
         if first_page_len < self.page_size {
@@ -224,7 +226,7 @@ impl VelodromeSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_concentrated(initial_position.into());
+                positions.insert_base(initial_position.into());
             }
 
             if last_id.is_empty() {
@@ -257,7 +259,7 @@ impl VelodromeSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_alm_strategy_position(initial_position.into())?;
+                positions.insert_tokenized_vault(initial_position.into())?;
             }
 
             if last_id.is_empty() {
@@ -455,8 +457,8 @@ impl VelodromeSubgraphClient {
         block_number: i64,
         pool_id: AmmPoolId,
         first_page: Vec<InitialFullRangePosition>,
-    ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions> {
-        let mut positions: Vec<FullRangeAmmPoolLiquidityPosition> =
+    ) -> anyhow::Result<BaseWeightedPositions> {
+        let mut positions: Vec<BaseWeightedPosition> =
             first_page.into_iter().map(|pos| pos.into()).collect();
 
         if positions.len() < self.page_size {

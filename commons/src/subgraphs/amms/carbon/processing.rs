@@ -197,7 +197,7 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
                         lower_tick: strategy.order0.lower_tick,
                         upper_tick: strategy.order0.upper_tick,
                         liquidity: strategy.order0.liquidity.0,
-                        alm_strategy_id: None,
+                        tokenized_vault_id: None,
                     });
                 }
 
@@ -208,7 +208,7 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
                         lower_tick: strategy.order1.lower_tick,
                         upper_tick: strategy.order1.upper_tick,
                         liquidity: strategy.order1.liquidity.0,
-                        alm_strategy_id: None,
+                        tokenized_vault_id: None,
                     });
                 }
             }

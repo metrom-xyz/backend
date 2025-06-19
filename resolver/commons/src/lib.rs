@@ -1,4 +1,4 @@
-use alloy::primitives::Address;
+use alloy::primitives::{Address, U256};
 use metrom_commons::{
     subgraphs::SerdeU256,
     types::{amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType},
@@ -56,4 +56,15 @@ pub struct LiquityV2Collateral {
     pub usd_price: f64,
     pub minted_debt: f64,
     pub stability_pool_debt: f64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GmxV1Collateral {
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub tvl: U256,
+    pub usd_tvl: f64,
+    pub usd_price: f64,
 }

@@ -18,7 +18,7 @@ use crate::{
         amm_pool_id::AmmPoolId,
         amm_pool_liquidity_type::AmmPoolLiquidityType,
         positions::{
-            ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions,
+            BaseWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
             MixedAmmPoolLiquidityPositions,
         },
         updates::{
@@ -63,7 +63,7 @@ define_campaigns_processing_amm_subgraph_client_trait!(
 
 define_campaigns_processing_amm_subgraph_client_trait!(
     FullRangeLiquidityProcessingAmmSubgraphClient,
-    FullRangeAmmPoolLiquidityPositions,
+    BaseWeightedPositions,
     Vec<Update<FullRangeAmmPoolUpdateEvent>>,
     []
 );

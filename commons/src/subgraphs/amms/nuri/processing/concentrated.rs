@@ -60,7 +60,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                     liquidity: initial_position.liquidity.0,
                     lower_tick: initial_position.lower_tick,
                     upper_tick: initial_position.upper_tick,
-                    alm_strategy_id: None,
+                    tokenized_vault_id: None,
                 });
             }
 
@@ -134,7 +134,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                             lower_tick: liquidity_change.position.lower_tick,
                             upper_tick: liquidity_change.position.upper_tick,
                             delta: liquidity_change.delta.0,
-                            alm_strategy_id: None,
+                            tokenized_vault_id: None,
                         },
                     },
                 });

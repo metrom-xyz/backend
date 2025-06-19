@@ -12,6 +12,7 @@ use metrom_commons::{
             FullRangeLiquidityProcessingAmmSubgraphClient,
             MixedLiquidityProcessingAmmSubgraphClient,
         },
+        gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
     },
     types::amm::Amm,
@@ -27,6 +28,7 @@ pub struct ProtocolsSubgraphRegistry {
     carbon_liquidities: HashMap<String, Box<dyn CarbonLiquidityProcessingAmmSubgraphClient>>,
     mixed_liquidities: HashMap<String, Box<dyn MixedLiquidityProcessingAmmSubgraphClient>>,
     liquity_v2s: HashMap<String, LiquityV2SubgraphClient>,
+    gmx_v1s: HashMap<String, GmxV1SubgraphClient>,
 }
 
 impl ProtocolsSubgraphRegistry {
@@ -135,6 +137,21 @@ impl ProtocolsSubgraphRegistry {
         Ok(())
     }
 
+    pub fn add_gmx_v1(&mut self, brand: String, url: String) -> anyhow::Result<()> {
+        self.gmx_v1s.insert(
+            brand.clone(),
+            GmxV1SubgraphClient::new(
+                brand,
+                url,
+                SUBGRAPH_TIMEOUT,
+                SUBGRAPH_MAX_RPS,
+                SUBGRAPH_PAGE_SIZE,
+            )?,
+        );
+
+        Ok(())
+    }
+
     pub fn try_get_concentrated_liquidity(
         &self,
         dex: &String,
@@ -183,5 +200,11 @@ impl ProtocolsSubgraphRegistry {
         self.liquity_v2s
             .get(&brand)
             .with_context(|| format!("No Liquity v2 brand {brand} in the registry"))
+    }
+
+    pub fn try_get_gmx_v1(&self, brand: String) -> anyhow::Result<&GmxV1SubgraphClient> {
+        self.gmx_v1s
+            .get(&brand)
+            .with_context(|| format!("No GMX v1 brand {} in the registry", brand))
     }
 }

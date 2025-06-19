@@ -17,7 +17,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
 
 // reexport this stuff
-pub use metrom_resolver_commons::{AmmPool, LiquityV2Collateral, Token, TokenWithAddress};
+pub use metrom_resolver_commons::{
+    AmmPool, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
+};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +53,22 @@ pub struct AmmPoolWithTvl {
     pub fee: Option<f64>,
 }
 
+trait Selector: Serialize {
+    fn is_empty(&self) -> bool;
+}
+
+impl<K: Serialize, V: Serialize> Selector for HashMap<K, V> {
+    fn is_empty(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl<T: Serialize> Selector for HashSet<T> {
+    fn is_empty(&self) -> bool {
+        self.is_empty()
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum ResolveError {
     #[error("An error occurred while serializing the query string")]
@@ -78,10 +96,10 @@ impl ResolverClient {
         })
     }
 
-    async fn resolve_multiple<I: Serialize + Clone, O: DeserializeOwned, Q: Serialize>(
+    async fn resolve_multiple<S: Selector, O: DeserializeOwned, Q: Serialize>(
         &self,
         resource: &str,
-        selector: HashMap<i32, I>,
+        selector: S,
         query: Option<Q>,
     ) -> Result<HashMap<i32, O>, ResolveError> {
         if selector.is_empty() {
@@ -391,6 +409,102 @@ impl ResolverClient {
         }
 
         self.resolve_multiple("liquity-v2/collaterals", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_all_gmx_v1_collaterals_in_chain(
+        &self,
+        chain_id: i32,
+        brands: HashSet<String>,
+    ) -> Result<HashMap<String, HashMap<Address, GmxV1Collateral>>, ResolveError> {
+        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
+        for brand in brands.into_iter() {
+            selector.insert(brand, HashSet::new());
+        }
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, GmxV1Collateral>>, ()>(
+            "gmx-v1/collaterals",
+            chain_id,
+            selector,
+            None::<()>,
+        )
+        .await
+    }
+
+    pub async fn resolve_all_gmx_v1_collaterals_in_chain_for_brand(
+        &self,
+        chain_id: i32,
+        brand: String,
+    ) -> Result<HashMap<Address, GmxV1Collateral>, ResolveError> {
+        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
+        selector.insert(brand.clone(), HashSet::new());
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, GmxV1Collateral>>, ()>(
+            "gmx-v1/collaterals",
+            chain_id,
+            selector,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_gmx_v1_collaterals_in_chain_for_brand(
+        &self,
+        chain_id: i32,
+        brand: String,
+        collaterals: HashSet<Address>,
+    ) -> Result<HashMap<Address, GmxV1Collateral>, ResolveError> {
+        let mut brands: HashMap<String, HashSet<Address>> = HashMap::new();
+        brands.insert(brand.clone(), collaterals);
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, GmxV1Collateral>>, ()>(
+            "gmx-v1/collaterals",
+            chain_id,
+            brands,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_all_gmx_v1_collaterals(
+        &self,
+        brands_by_chain: HashMap<i32, HashSet<String>>,
+    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, GmxV1Collateral>>>, ResolveError>
+    {
+        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_id, brands) in brands_by_chain.into_iter() {
+            for brand in brands.into_iter() {
+                selector
+                    .entry(chain_id)
+                    .or_default()
+                    .insert(brand, HashSet::new());
+            }
+        }
+
+        self.resolve_multiple("gmx-v1/collaterals", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_gmx_v1_collaterals(
+        &self,
+        brands_by_chain: HashMap<i32, HashMap<String, HashSet<Address>>>,
+    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, GmxV1Collateral>>>, ResolveError>
+    {
+        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_id, brands) in brands_by_chain.into_iter() {
+            for (brand, collaterals) in brands.into_iter() {
+                selector
+                    .entry(chain_id)
+                    .or_default()
+                    .insert(brand, collaterals);
+            }
+        }
+
+        self.resolve_multiple("gmx-v1/collaterals", selector, None::<()>)
             .await
     }
 

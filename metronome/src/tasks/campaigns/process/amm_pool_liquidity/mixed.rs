@@ -66,7 +66,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             MixedAmmPoolLiquidityPositions::Concentrated(positions)
         } else {
             MixedAmmPoolLiquidityPositions::FullRange(
-                db.get_campaign_full_range_amm_pool_liquidity_positions(chain_id, campaign.id)
+                db.get_campaign_base_weighted_positions(chain_id, campaign.id)
                     .in_current_span()
                     .await?,
             )

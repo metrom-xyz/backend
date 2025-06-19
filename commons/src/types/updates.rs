@@ -15,7 +15,7 @@ pub enum ConcentratedAmmPoolUpdateEvent {
         lower_tick: i32,
         upper_tick: i32,
         delta: I256,
-        alm_strategy_id: Option<Bytes>,
+        tokenized_vault_id: Option<Bytes>,
     },
     LiquidityTransfer {
         position_id: Bytes,
@@ -25,13 +25,13 @@ pub enum ConcentratedAmmPoolUpdateEvent {
         tick: i32,
         sqrt_price_x96: U256,
     },
-    AlmLiquidityChange {
-        strategy_id: Bytes,
+    TokenizedVaultLiquidityChange {
+        vault_id: Bytes,
         owner: Address,
         delta: I256,
     },
-    AlmLiquidityTransfer {
-        strategy_id: Bytes,
+    TokenizedVaultLiquidityTransfer {
+        vault_id: Bytes,
         owner: Address,
         to: Address,
         amount: U256,
@@ -99,4 +99,25 @@ pub struct LiquityV2StabilityPoolUpdateEvent {
     pub position_id: Bytes,
     pub owner: Address,
     pub delta: I256,
+}
+
+#[derive(Debug)]
+pub enum GmxV1UpdateEvent {
+    LiquidityChange {
+        position_id: Bytes,
+        owner: Address,
+        delta: I256,
+        tokenized_vault_id: Option<Bytes>,
+    },
+    TokenizedVaultLiquidityChange {
+        vault_id: Bytes,
+        owner: Address,
+        delta: I256,
+    },
+    TokenizedVaultLiquidityTransfer {
+        vault_id: Bytes,
+        owner: Address,
+        to: Address,
+        amount: U256,
+    },
 }

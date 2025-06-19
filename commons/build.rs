@@ -31,6 +31,10 @@ fn main() {
         .from_sdl_file("subgraphs/liquity-v2.graphql")
         .unwrap();
 
+    cynic_codegen::register_schema("gmx-v1-subgraph")
+        .from_sdl_file("subgraphs/gmx-v1.graphql")
+        .unwrap();
+
     cynic_codegen::register_schema("blocks-subgraph")
         .from_sdl_file("subgraphs/blocks.graphql")
         .unwrap();

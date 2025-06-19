@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::FullRangeLiquidityProcessingAmmSubgraphClient,
-    types::positions::FullRangeAmmPoolLiquidityPositions,
+    types::positions::BaseWeightedPositions,
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -31,7 +31,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn FullRangeLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_full_range_amm_pool_liquidity_positions(chain_id, campaign.id)
+        db.get_campaign_base_weighted_positions(chain_id, campaign.id)
             .in_current_span()
             .await?
     } else {
@@ -68,7 +68,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     amm_subgraph_client: &dyn FullRangeLiquidityProcessingAmmSubgraphClient,
-    positions: FullRangeAmmPoolLiquidityPositions,
+    positions: BaseWeightedPositions,
 ) -> anyhow::Result<()> {
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
 
@@ -125,7 +125,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
             distributables: finalized_updates_bundle.campaign.distributables,
         },
         finalized_updates_bundle.distributions,
-        UpdatedPositions::FullRangeAmmPoolLiquidity(finalized_updates_bundle.positions),
+        UpdatedPositions::BaseWeighted(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

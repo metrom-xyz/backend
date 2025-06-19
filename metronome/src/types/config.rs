@@ -69,6 +69,7 @@ pub struct ChainConfig {
     pub transactions_manager: TransactionsManagerConfig,
     pub dexes: HashMap<String, DexConfig>,
     pub liquity_v2s: HashMap<String, String>,
+    pub gmx_v1s: HashMap<String, String>,
     pub rates_updater: RatesUpdaterConfig,
 }
 

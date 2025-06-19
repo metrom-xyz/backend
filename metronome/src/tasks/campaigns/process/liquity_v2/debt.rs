@@ -1,15 +1,12 @@
 use std::sync::Arc;
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    constants::U256_1_000_000,
-    types::{
-        liquity_v2::LiquityV2Target,
-        positions::{LiquityV2DebtPosition, LiquityV2DebtPositions},
-        updates::{LiquityV2MintedDebtUpdateEvent, Update},
-    },
+use metrom_commons::types::{
+    liquity_v2::LiquityV2Target,
+    positions::{BaseWeightedPosition, BaseWeightedPositions},
+    updates::{LiquityV2MintedDebtUpdateEvent, Update},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -17,26 +14,19 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
-    tasks::campaigns::process::distributor::DistributablePositions,
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
 use super::super::{
     distribution_period::{process_distribution_period, DistributionPeriod},
-    distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi},
+    distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle},
     updates_processor::UpdatesProcessor,
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-impl DistributablePosition<LiquityV2Target> for LiquityV2DebtPosition {
-    type Id = Bytes;
-
-    fn id(&self) -> Self::Id {
-        self.id.clone()
-    }
-
+impl DistributablePosition<LiquityV2Target> for BaseWeightedPosition {
     fn owner(&self) -> Address {
         self.owner
     }
@@ -45,43 +35,27 @@ impl DistributablePosition<LiquityV2Target> for LiquityV2DebtPosition {
         &self,
         _: &ProcessableTargetedCampaign<LiquityV2Target>,
     ) -> anyhow::Result<U256> {
-        Ok(self.debt)
+        Ok(self.weight)
     }
 }
 
-impl DistributablePositions<LiquityV2Target> for LiquityV2DebtPositions {
-    type Position = LiquityV2DebtPosition;
-
-    fn resolved(&mut self) -> Vec<&Self::Position> {
-        self.as_ref_vec()
-    }
-}
-
-struct Processor(pub Distributor<LiquityV2Target, LiquityV2DebtPositions>);
+struct Processor(pub Distributor<LiquityV2Target, BaseWeightedPosition>);
 
 impl Processor {
     pub async fn new(
         campaign: ProcessableTargetedCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
-        positions: LiquityV2DebtPositions,
+        positions: BaseWeightedPositions,
     ) -> Self {
         Self(
-            Distributor::new(
-                campaign,
-                distribution_period,
-                positions,
-                ProcessedKpi {
-                    distributable_percentage: U256_1_000_000,
-                    measurement: None,
-                },
-            )
-            .in_current_span()
-            .await,
+            Distributor::new(campaign, distribution_period, positions, None)
+                .in_current_span()
+                .await,
         )
     }
 }
 
-impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPositions, LiquityV2MintedDebtUpdateEvent>
+impl UpdatesProcessor<LiquityV2Target, BaseWeightedPosition, LiquityV2MintedDebtUpdateEvent>
     for Processor
 {
     fn process_update(
@@ -98,16 +72,16 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPositions, LiquityV2MintedDe
                 owner,
                 delta,
             } => {
-                match positions.by_id(&position_id) {
+                match positions.base_position_by_id(&position_id) {
                     Some(position) => {
                         let absolute_delta: U256 = delta.abs().try_into()?;
                         if delta.is_negative() {
-                            position.debt = position
-                                .debt
+                            position.weight = position
+                                .weight
                                 .checked_sub(absolute_delta)
                                 .context("Negative delta")?;
                         } else {
-                            position.debt += absolute_delta;
+                            position.weight += absolute_delta;
                         }
                     }
                     None => {
@@ -115,16 +89,17 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPositions, LiquityV2MintedDe
                             .try_into()
                             .context("Negative delta for new position")?;
 
-                        positions.insert(LiquityV2DebtPosition {
+                        positions.insert_base(BaseWeightedPosition {
                             id: position_id,
                             owner,
-                            debt: resolved_delta,
+                            weight: resolved_delta,
+                            tokenized_vault_id: None,
                         });
                     }
                 };
             }
             LiquityV2MintedDebtUpdateEvent::TroveTransfer { position_id, to } => {
-                if let Some(position) = positions.by_id(&position_id) {
+                if let Some(position) = positions.base_position_by_id(&position_id) {
                     position.owner = to;
                 }
             }
@@ -135,7 +110,7 @@ impl UpdatesProcessor<LiquityV2Target, LiquityV2DebtPositions, LiquityV2MintedDe
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, LiquityV2DebtPositions>> {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, BaseWeightedPosition>> {
         let finalized_bundle = self.0.finalize()?;
 
         Ok(FinalizedDistributionsBundle {
@@ -160,7 +135,7 @@ pub async fn process_liquity_v2_debt_campaign(
         protocols_sugbraph_registry.try_get_liquity_v2(campaign.target.brand.clone())?;
 
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_liquity_v2_debt_positions(chain_id, campaign.id)
+        db.get_campaign_base_weighted_positions(chain_id, campaign.id)
             .in_current_span()
             .await?
     } else {
@@ -223,7 +198,7 @@ pub async fn process_liquity_v2_debt_campaign(
             distributables: finalized_updates_bundle.campaign.distributables,
         },
         finalized_updates_bundle.distributions,
-        UpdatedPositions::LiquityV2Debt(finalized_updates_bundle.positions),
+        UpdatedPositions::BaseWeighted(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

@@ -6,10 +6,7 @@ pub mod tvl_measurements;
 
 use metrom_commons::{
     db::DbConnectError,
-    types::positions::{
-        ConcentratedAmmPoolLiquidityPositions, FullRangeAmmPoolLiquidityPositions,
-        LiquityV2DebtPositions,
-    },
+    types::positions::{BaseWeightedPositions, ConcentratedAmmPoolLiquidityPositions},
 };
 use tracing::Instrument;
 
@@ -36,9 +33,7 @@ use metrom_commons::types::{
 #[derive(Debug)]
 pub enum UpdatedPositions {
     ConcentratedAmmPoolLiquidity(ConcentratedAmmPoolLiquidityPositions),
-    FullRangeAmmPoolLiquidity(FullRangeAmmPoolLiquidityPositions),
-    LiquityV2Debt(LiquityV2DebtPositions),
-    LiquityV2StabilityPool(LiquityV2DebtPositions),
+    BaseWeighted(BaseWeightedPositions),
 }
 
 pub struct Db(deadpool_postgres::Pool);
@@ -86,17 +81,11 @@ mockall::mock! {
             campaign_id: B256,
         ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions>;
 
-        pub async fn get_campaign_full_range_amm_pool_liquidity_positions(
+        pub async fn get_campaign_base_weighted_positions(
             &self,
             chain_id: i32,
             campaign_id: B256,
-        ) -> anyhow::Result<FullRangeAmmPoolLiquidityPositions>;
-
-        pub async fn get_campaign_liquity_v2_debt_positions(
-            &self,
-            chain_id: i32,
-            campaign_id: B256,
-        ) -> anyhow::Result<LiquityV2DebtPositions>;
+        ) -> anyhow::Result<BaseWeightedPositions>;
 
         // transactions related
 

@@ -1,5 +1,6 @@
 pub mod amms;
 pub mod blocks;
+pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
 
@@ -46,6 +47,9 @@ pub mod blocks_subgraph_schema {}
 
 #[cynic::schema("metrom-subgraph")]
 pub mod metrom_subgraph_schema {}
+
+#[cynic::schema("gmx-v1-subgraph")]
+pub mod gmx_v1_subgraph_schema {}
 
 macro_rules! impl_serde_type {
     (name: $name:ident, inner_type: $type:ty, ser: $ser:expr, de: $de:expr, derives: $( $derive:ident ),*) => {
@@ -188,3 +192,4 @@ impl_subgraph_scalars!(velodrome_amm_subgraph_schema);
 impl_subgraph_scalars!(liquity_v2_subgraph_schema);
 impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);
+impl_subgraph_scalars!(gmx_v1_subgraph_schema);
