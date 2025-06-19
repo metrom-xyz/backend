@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     gmx_v1::GmxV1Target,
-    positions::{BaseWeightedPosition, BaseWeightedPositions},
-    updates::{GmxV1SizeChangeEvent, Update},
+    positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
+    updates::{GmxV1UpdateEvent, Update},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -24,18 +24,10 @@ use crate::{
 
 use super::{
     distribution_period::DistributionPeriod,
-    distributor::{
-        DistributablePosition, DistributablePositions, Distributor, FinalizedDistributionsBundle,
-    },
+    distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle},
 };
 
 impl DistributablePosition<GmxV1Target> for BaseWeightedPosition {
-    type Id = Address;
-
-    fn id(&self) -> Self::Id {
-        self.owner
-    }
-
     fn owner(&self) -> Address {
         self.owner
     }
@@ -48,16 +40,8 @@ impl DistributablePosition<GmxV1Target> for BaseWeightedPosition {
     }
 }
 
-impl DistributablePositions<GmxV1Target> for BaseWeightedPositions {
-    type Position = BaseWeightedPosition;
-
-    fn resolved(&mut self) -> Vec<&Self::Position> {
-        self.as_ref_vec()
-    }
-}
-
 #[allow(unused)]
-pub struct GmxV1LiquidityUpdatesProcessor(Distributor<GmxV1Target, BaseWeightedPositions>);
+pub struct GmxV1LiquidityUpdatesProcessor(Distributor<GmxV1Target, BaseWeightedPosition>);
 
 impl GmxV1LiquidityUpdatesProcessor {
     pub async fn new(
@@ -79,47 +63,107 @@ impl GmxV1LiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<GmxV1Target, BaseWeightedPositions, GmxV1SizeChangeEvent>
+impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, GmxV1UpdateEvent>
     for GmxV1LiquidityUpdatesProcessor
 {
-    fn process_update(&mut self, update: Update<GmxV1SizeChangeEvent>) -> anyhow::Result<()> {
+    fn process_update(&mut self, update: Update<GmxV1UpdateEvent>) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
         let positions = self.0.positions();
 
-        let event = update.event;
-        let owner_bytes: Bytes = event.owner.0 .0.into();
-
-        match positions.by_id(&owner_bytes) {
-            Some(position) => {
-                let absolute_delta: U256 =
-                    event.delta.abs().try_into().context("Negative delta")?;
-                if event.delta.is_negative() {
-                    position.weight =
-                        position
+        match update.event {
+            GmxV1UpdateEvent::LiquidityChange {
+                position_id,
+                owner,
+                delta,
+                tokenized_vault_id,
+            } => match positions.base_position_by_id(&position_id) {
+                Some(position) => {
+                    let absolute_delta: U256 = delta.abs().try_into()?;
+                    if delta.is_negative() {
+                        position.weight = position
                             .weight
                             .checked_sub(absolute_delta)
                             .with_context(|| {
                                 format!(
-                                    "Tried to burn more than allowed on position owned by {}",
-                                    event.owner
+                                    "Tried to burn more than allowed on position with id {}",
+                                    position.id
                                 )
                             })?;
-                } else {
-                    position.weight += absolute_delta;
+                    } else {
+                        position.weight += absolute_delta;
+                    }
+                }
+                None => {
+                    let resolved_delta: U256 = delta
+                        .try_into()
+                        .context("Negative delta for new position")?;
+
+                    positions.insert_base(BaseWeightedPosition {
+                        id: position_id,
+                        owner,
+                        weight: resolved_delta,
+                        tokenized_vault_id,
+                    });
+                }
+            },
+            GmxV1UpdateEvent::TokenizedVaultLiquidityChange {
+                vault_id,
+                owner,
+                delta,
+            } => {
+                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                        let absolute_delta: U256 = delta.abs().try_into()?;
+                        if delta.is_negative() {
+                            position.shares = position
+                                .shares
+                                .checked_sub(absolute_delta)
+                                .with_context(|| {
+                                    format!(
+                                        "Tried to burn more than allowed on tokenized vault position for owner {}",
+                                        owner
+                                    )
+                                })?;
+                        } else {
+                            position.shares += absolute_delta;
+                        }
+                    } else {
+                        let resolved_delta: U256 = delta.try_into().with_context(|| {
+                            format!("Negative delta for new ALM position for owner {}", owner)
+                        })?;
+
+                        tokenized_vault.insert_position(TokenizedVaultPosition {
+                            owner,
+                            shares: resolved_delta,
+                            vault_id,
+                        });
+                    }
                 }
             }
-            None => {
-                let resolved_delta: U256 = event
-                    .delta
-                    .try_into()
-                    .context("Negative delta for new position")?;
+            GmxV1UpdateEvent::TokenizedVaultLiquidityTransfer {
+                vault_id,
+                owner,
+                to,
+                amount,
+            } => {
+                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                        position.shares -= amount;
+                    } else {
+                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                    }
 
-                positions.insert(BaseWeightedPosition {
-                    id: owner_bytes,
-                    owner: event.owner,
-                    weight: resolved_delta,
-                });
+                    if let Some(position) = tokenized_vault.position_by_owner(&to) {
+                        position.shares += amount;
+                    } else {
+                        tokenized_vault.insert_position(TokenizedVaultPosition {
+                            owner: to,
+                            shares: amount,
+                            vault_id,
+                        });
+                    }
+                }
             }
         }
 
@@ -128,7 +172,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPositions, GmxV1SizeChangeEvent>
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<GmxV1Target, BaseWeightedPositions>> {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<GmxV1Target, BaseWeightedPosition>> {
         self.0.finalize()
     }
 }
@@ -155,7 +199,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
             .resolve_block_at(chain_id, campaign.from)
             .await?;
 
-        let gmx_v1_positions = gmx_v1_subgraph_client
+        let positions = gmx_v1_subgraph_client
             .fetch_positions_at_block(
                 campaign_activation_block.number,
                 campaign.target.collateral_address,
@@ -165,16 +209,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
         campaign.updated_at = Some(campaign.from);
 
-        let mut positions = Vec::with_capacity(gmx_v1_positions.0.len());
-        for (_, gmx_v1_position) in gmx_v1_positions.0.into_iter() {
-            positions.push(BaseWeightedPosition {
-                id: gmx_v1_position.id,
-                owner: gmx_v1_position.owner,
-                weight: gmx_v1_position.weight,
-            })
-        }
-
-        positions.into()
+        positions
     };
 
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;

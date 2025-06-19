@@ -45,7 +45,7 @@ impl From<InitialConcentratedPosition> for ConcentratedAmmPoolLiquidityPosition 
             liquidity: value.liquidity.0,
             lower_tick: value.lower_tick,
             upper_tick: value.upper_tick,
-            alm_strategy_id: None,
+            tokenized_vault_id: None,
         }
     }
 }
@@ -76,7 +76,7 @@ impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEv
                 lower_tick: value.position.lower_tick,
                 upper_tick: value.position.upper_tick,
                 delta: value.delta.0,
-                alm_strategy_id: None,
+                tokenized_vault_id: None,
             },
         })
     }
@@ -102,6 +102,7 @@ impl From<InitialFullRangePosition> for BaseWeightedPosition {
             id: value.owner.0 .0.into(),
             owner: value.owner.0,
             weight: value.liquidity.0,
+            tokenized_vault_id: None,
         }
     }
 }

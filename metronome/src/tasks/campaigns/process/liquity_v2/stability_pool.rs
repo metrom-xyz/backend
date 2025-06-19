@@ -28,7 +28,7 @@ use super::super::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-struct Processor(pub Distributor<LiquityV2Target, BaseWeightedPositions>);
+struct Processor(pub Distributor<LiquityV2Target, BaseWeightedPosition>);
 
 impl Processor {
     pub async fn new(
@@ -44,7 +44,7 @@ impl Processor {
     }
 }
 
-impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2StabilityPoolUpdateEvent>
+impl UpdatesProcessor<LiquityV2Target, BaseWeightedPosition, LiquityV2StabilityPoolUpdateEvent>
     for Processor
 {
     fn process_update(
@@ -61,7 +61,7 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2Stability
 
         let positions = self.0.positions();
 
-        match positions.by_id(&position_id) {
+        match positions.base_position_by_id(&position_id) {
             Some(position) => {
                 let absolute_delta: U256 = delta.abs().try_into()?;
                 if delta.is_negative() {
@@ -84,10 +84,11 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2Stability
                     .try_into()
                     .context("Negative delta for new position")?;
 
-                positions.insert(BaseWeightedPosition {
+                positions.insert_base(BaseWeightedPosition {
                     id: position_id,
                     owner,
                     weight: resolved_delta,
+                    tokenized_vault_id: None,
                 });
             }
         };
@@ -97,7 +98,7 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2Stability
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, BaseWeightedPositions>> {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, BaseWeightedPosition>> {
         self.0.finalize()
     }
 }

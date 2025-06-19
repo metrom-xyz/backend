@@ -205,7 +205,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                     liquidity: initial_position.liquidity.0,
                     lower_tick: initial_position.lower_tick,
                     upper_tick: initial_position.upper_tick,
-                    alm_strategy_id: None,
+                    tokenized_vault_id: None,
                 });
             }
 
@@ -277,7 +277,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                             lower_tick: liquidity_change.position.lower_tick,
                             upper_tick: liquidity_change.position.upper_tick,
                             delta: liquidity_change.delta.0,
-                            alm_strategy_id: None,
+                            tokenized_vault_id: None,
                         },
                     },
                 });
@@ -423,7 +423,7 @@ mod test {
         let mut updates = updates.into_iter();
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, delta: _, alm_strategy_id: _ }
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, .. }
                 if id == "0x01".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(
@@ -437,7 +437,7 @@ mod test {
         ));
         assert!(matches!(
             updates.next().unwrap().event,
-            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, owner: _, lower_tick: _, upper_tick: _, delta: _, alm_strategy_id: _ }
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange { position_id: id, .. }
                 if id == "0x02".parse::<Bytes>().unwrap()
         ));
         assert!(matches!(

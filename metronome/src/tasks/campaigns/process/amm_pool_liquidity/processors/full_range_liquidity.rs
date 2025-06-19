@@ -10,8 +10,7 @@ use crate::{
     tasks::campaigns::process::{
         distribution_period::DistributionPeriod,
         distributor::{
-            DistributablePosition, DistributablePositions, Distributor,
-            FinalizedDistributionsBundle, ProcessedKpi,
+            DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi,
         },
         updates_processor::UpdatesProcessor,
     },
@@ -19,12 +18,6 @@ use crate::{
 };
 
 impl DistributablePosition<ProcessableAmmPool> for BaseWeightedPosition {
-    type Id = Address;
-
-    fn id(&self) -> Self::Id {
-        self.owner
-    }
-
     fn owner(&self) -> Address {
         self.owner
     }
@@ -37,17 +30,9 @@ impl DistributablePosition<ProcessableAmmPool> for BaseWeightedPosition {
     }
 }
 
-impl DistributablePositions<ProcessableAmmPool> for BaseWeightedPositions {
-    type Position = BaseWeightedPosition;
-
-    fn resolved(&mut self) -> Vec<&Self::Position> {
-        self.as_ref_vec()
-    }
-}
-
 #[allow(unused)]
 pub struct FullRangeLiquidityUpdatesProcessor(
-    Distributor<ProcessableAmmPool, BaseWeightedPositions>,
+    Distributor<ProcessableAmmPool, BaseWeightedPosition>,
 );
 
 impl FullRangeLiquidityUpdatesProcessor {
@@ -70,7 +55,7 @@ impl FullRangeLiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPositions, FullRangeAmmPoolUpdateEvent>
+impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPoolUpdateEvent>
     for FullRangeLiquidityUpdatesProcessor
 {
     fn process_update(
@@ -85,7 +70,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPositions, FullRangeAmmPoo
             FullRangeAmmPoolUpdateEvent::LiquidityChange { owner, delta } => {
                 let owner_bytes: Bytes = owner.0.into();
 
-                match positions.by_id(&owner_bytes) {
+                match positions.base_position_by_id(&owner_bytes) {
                     Some(position) => {
                         let absolute_delta: U256 =
                             delta.abs().try_into().context("Negative delta")?;
@@ -107,16 +92,17 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPositions, FullRangeAmmPoo
                             .try_into()
                             .context("Negative delta for new position")?;
 
-                        positions.insert(BaseWeightedPosition {
+                        positions.insert_base(BaseWeightedPosition {
                             id: owner_bytes,
                             owner,
                             weight: resolved_delta,
+                            tokenized_vault_id: None,
                         });
                     }
                 }
             }
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
-                match positions.by_id(&from.0.into()) {
+                match positions.base_position_by_id(&from.0.into()) {
                     None => return Err(anyhow::anyhow!("No source position owned by {from} while processing a liquidity transfer event")),
                     Some(position) => {
                         position.weight -= amount;
@@ -124,12 +110,13 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPositions, FullRangeAmmPoo
                 }
 
                 let to_bytes = to.0.into();
-                match positions.by_id(&to_bytes) {
+                match positions.base_position_by_id(&to_bytes) {
                     Some(position) => position.weight += amount,
-                    None => positions.insert(BaseWeightedPosition {
+                    None => positions.insert_base(BaseWeightedPosition {
                         id: to_bytes,
                         owner: to,
                         weight: amount,
+                        tokenized_vault_id: None,
                     }),
                 };
             }
@@ -140,7 +127,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPositions, FullRangeAmmPoo
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<ProcessableAmmPool, BaseWeightedPositions>>
+    ) -> anyhow::Result<FinalizedDistributionsBundle<ProcessableAmmPool, BaseWeightedPosition>>
     {
         self.0.finalize()
     }
@@ -197,7 +184,7 @@ mod test {
 
         test_full_range_updates_processor_scenario!({
             processor_type: FullRangeLiquidityUpdatesProcessor,
-            position_type: BaseWeightedPositions,
+            position_type: BaseWeightedPosition,
             update_type: FullRangeAmmPoolUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),

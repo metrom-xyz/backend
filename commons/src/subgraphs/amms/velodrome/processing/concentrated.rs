@@ -13,8 +13,8 @@ use crate::{
     types::{
         amm_pool_id::AmmPoolId,
         positions::{
-            AlmStrategyPosition, ConcentratedAmmPoolLiquidityPosition,
-            ConcentratedAmmPoolLiquidityPositions,
+            ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
+            TokenizedVaultPosition,
         },
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
@@ -61,13 +61,13 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_concentrated(ConcentratedAmmPoolLiquidityPosition {
+                positions.insert_base(ConcentratedAmmPoolLiquidityPosition {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
                     lower_tick: initial_position.lower_tick,
                     upper_tick: initial_position.upper_tick,
-                    alm_strategy_id: initial_position.alm_strategy.map(|strat| strat.id.0),
+                    tokenized_vault_id: initial_position.alm_strategy.map(|strat| strat.id.0),
                 });
             }
 
@@ -101,11 +101,11 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
             };
 
             for initial_position in initial_positions.into_iter() {
-                let alm_strategy_id = initial_position.strategy.id.0;
-                positions.insert_alm_strategy_position(AlmStrategyPosition {
+                let tokenized_vault_id = initial_position.strategy.id.0;
+                positions.insert_tokenized_vault(TokenizedVaultPosition {
                     owner: initial_position.owner.0,
-                    liquidity: initial_position.liquidity.0,
-                    strategy_id: alm_strategy_id.clone(),
+                    shares: initial_position.liquidity.0,
+                    vault_id: tokenized_vault_id.clone(),
                 })?;
             }
 
@@ -195,7 +195,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
                             lower_tick: liquidity_change.position.lower_tick,
                             upper_tick: liquidity_change.position.upper_tick,
                             delta: liquidity_change.delta.0,
-                            alm_strategy_id: liquidity_change
+                            tokenized_vault_id: liquidity_change
                                 .position
                                 .alm_strategy
                                 .map(|strat| strat.id.0),
@@ -222,8 +222,8 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
                     id: liquidity_change.id.0,
                     update: Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::AlmLiquidityChange {
-                            strategy_id: liquidity_change.strategy.id.0,
+                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
+                            vault_id: liquidity_change.strategy.id.0,
                             owner: liquidity_change.position.owner.0,
                             delta: liquidity_change.delta.0,
                         },
@@ -236,8 +236,8 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for VelodromeSubgraphClien
                     id: liquidity_transfer.id.0,
                     update: Update {
                         timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::AlmLiquidityTransfer {
-                            strategy_id: liquidity_transfer.strategy.id.0,
+                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
+                            vault_id: liquidity_transfer.strategy.id.0,
                             owner: liquidity_transfer.from.0,
                             to: liquidity_transfer.to.0,
                             amount: liquidity_transfer.amount.0,

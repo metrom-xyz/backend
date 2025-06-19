@@ -4,6 +4,6 @@ CREATE TABLE gmx_v1_targets (
     brand VARCHAR(64) NOT NULL,
     collateral_address BYTEA NOT NULL,
     PRIMARY KEY (chain_id, campaign_id),
-    CONSTRAINT fk_campaign FOREIGN KEY (chain_id, campaign_id) REFERENCES campaigns(chain_id, campaign_id),
-    CONSTRAINT positive_chain_id CHECK(chain_id >= 0),
+    CONSTRAINT fk_campaign FOREIGN KEY (chain_id, campaign_id) REFERENCES campaigns(chain_id, id),
+    CONSTRAINT positive_chain_id CHECK(chain_id >= 0)
 );

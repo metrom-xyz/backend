@@ -192,7 +192,7 @@ mod test {
                 }
             },
             positions: [$($positions:expr),*],
-            alm_strategy_positions: [$($alm_strategy_positions:expr),*],
+            tokenized_vault_positions: [$($tokenized_vault_positions:expr),*],
             points: $points:expr,
             rewards: [
                 $({
@@ -271,8 +271,8 @@ mod test {
 
             #[allow(unused_mut)]
             let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
-            $(positions.insert_concentrated($positions);)*
-            $(positions.insert_alm_strategy_position($alm_strategy_positions).unwrap();)*
+            $(positions.insert_base($positions);)*
+            $(positions.insert_tokenized_vault($tokenized_vault_positions).unwrap();)*
 
             let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(

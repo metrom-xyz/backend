@@ -1,11 +1,14 @@
-use std::{collections::HashMap, fmt::Display, hash::Hash};
+use std::collections::HashMap;
 
 use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     constants::U256_1_000_000,
-    types::merkle_tree::RewardAssignment,
+    types::{
+        merkle_tree::RewardAssignment,
+        positions::{Positions, PositionsExt, TokenizedVaultPositionExt},
+    },
     utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
 
@@ -19,26 +22,16 @@ use crate::{
 
 use super::distribution_period::DistributionPeriod;
 
-pub trait DistributablePosition<G> {
-    type Id: Hash + Eq + Display;
-
-    fn id(&self) -> Self::Id;
-
+pub trait DistributablePosition<T>: TokenizedVaultPositionExt {
     fn owner(&self) -> Address;
 
-    fn active_weight(&self, campaign: &ProcessableTargetedCampaign<G>) -> anyhow::Result<U256>;
-}
-
-pub trait DistributablePositions<G> {
-    type Position: DistributablePosition<G>;
-
-    fn resolved(&mut self) -> Vec<&Self::Position>;
+    fn active_weight(&self, campaign: &ProcessableTargetedCampaign<T>) -> anyhow::Result<U256>;
 }
 
 #[derive(Debug)]
-pub struct FinalizedDistributionsBundle<G, P> {
-    pub campaign: ProcessableTargetedCampaign<G>,
-    pub positions: P,
+pub struct FinalizedDistributionsBundle<T, P: DistributablePosition<T>> {
+    pub campaign: ProcessableTargetedCampaign<T>,
+    pub positions: Positions<P>,
     pub distributions: Distributions,
     pub kpi_measurement: Option<KpiMeasurement>,
 }
@@ -147,19 +140,19 @@ pub struct ProcessedKpi {
 }
 
 #[derive(Debug)]
-pub struct Distributor<G, P: DistributablePositions<G>> {
-    campaign: ProcessableTargetedCampaign<G>,
+pub struct Distributor<T, P: DistributablePosition<T>> {
+    campaign: ProcessableTargetedCampaign<T>,
     kpi_measurement: Option<KpiMeasurement>,
     distribution_period: DistributionPeriod,
     distributables: Distributables,
-    positions: P,
+    positions: Positions<P>,
 }
 
-impl<G, P: DistributablePositions<G>> Distributor<G, P> {
+impl<T, P: DistributablePosition<T>> Distributor<T, P> {
     pub async fn new(
-        campaign: ProcessableTargetedCampaign<G>,
+        campaign: ProcessableTargetedCampaign<T>,
         distribution_period: DistributionPeriod,
-        positions: P,
+        positions: Positions<P>,
         processed_kpi: Option<ProcessedKpi>,
     ) -> Self {
         // get distributables
@@ -211,7 +204,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
         }
     }
 
-    pub fn positions(&mut self) -> &mut P {
+    pub fn positions(&mut self) -> &mut Positions<P> {
         &mut self.positions
     }
 
@@ -292,7 +285,7 @@ impl<G, P: DistributablePositions<G>> Distributor<G, P> {
         Ok(())
     }
 
-    pub fn finalize(mut self) -> anyhow::Result<FinalizedDistributionsBundle<G, P>> {
+    pub fn finalize(mut self) -> anyhow::Result<FinalizedDistributionsBundle<T, P>> {
         self.distribute(self.distribution_period.to)?;
 
         Ok(FinalizedDistributionsBundle {

@@ -155,6 +155,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
                     id: initial_position.owner.0 .0.into(),
                     owner: initial_position.owner.0,
                     weight: initial_position.liquidity.0,
+                    tokenized_vault_id: None,
                 });
             }
 

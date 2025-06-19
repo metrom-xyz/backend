@@ -313,6 +313,7 @@ impl LiquityV2SubgraphClient {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
                     weight: subgraph_position.minted_debt.0,
+                    tokenized_vault_id: None,
                 });
             }
 
@@ -448,6 +449,7 @@ impl LiquityV2SubgraphClient {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
                     weight: subgraph_position.tvl.0,
+                    tokenized_vault_id: None,
                 });
             }
 

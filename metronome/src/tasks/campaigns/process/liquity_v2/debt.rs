@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
@@ -14,7 +14,6 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
-    tasks::campaigns::process::distributor::DistributablePositions,
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
@@ -28,12 +27,6 @@ use super::super::{
 use crate::db::Db;
 
 impl DistributablePosition<LiquityV2Target> for BaseWeightedPosition {
-    type Id = Bytes;
-
-    fn id(&self) -> Self::Id {
-        self.id.clone()
-    }
-
     fn owner(&self) -> Address {
         self.owner
     }
@@ -46,15 +39,7 @@ impl DistributablePosition<LiquityV2Target> for BaseWeightedPosition {
     }
 }
 
-impl DistributablePositions<LiquityV2Target> for BaseWeightedPositions {
-    type Position = BaseWeightedPosition;
-
-    fn resolved(&mut self) -> Vec<&Self::Position> {
-        self.as_ref_vec()
-    }
-}
-
-struct Processor(pub Distributor<LiquityV2Target, BaseWeightedPositions>);
+struct Processor(pub Distributor<LiquityV2Target, BaseWeightedPosition>);
 
 impl Processor {
     pub async fn new(
@@ -70,7 +55,7 @@ impl Processor {
     }
 }
 
-impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2MintedDebtUpdateEvent>
+impl UpdatesProcessor<LiquityV2Target, BaseWeightedPosition, LiquityV2MintedDebtUpdateEvent>
     for Processor
 {
     fn process_update(
@@ -87,7 +72,7 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2MintedDeb
                 owner,
                 delta,
             } => {
-                match positions.by_id(&position_id) {
+                match positions.base_position_by_id(&position_id) {
                     Some(position) => {
                         let absolute_delta: U256 = delta.abs().try_into()?;
                         if delta.is_negative() {
@@ -104,16 +89,17 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2MintedDeb
                             .try_into()
                             .context("Negative delta for new position")?;
 
-                        positions.insert(BaseWeightedPosition {
+                        positions.insert_base(BaseWeightedPosition {
                             id: position_id,
                             owner,
                             weight: resolved_delta,
+                            tokenized_vault_id: None,
                         });
                     }
                 };
             }
             LiquityV2MintedDebtUpdateEvent::TroveTransfer { position_id, to } => {
-                if let Some(position) = positions.by_id(&position_id) {
+                if let Some(position) = positions.base_position_by_id(&position_id) {
                     position.owner = to;
                 }
             }
@@ -124,7 +110,7 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPositions, LiquityV2MintedDeb
 
     fn finalize(
         self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, BaseWeightedPositions>> {
+    ) -> anyhow::Result<FinalizedDistributionsBundle<LiquityV2Target, BaseWeightedPosition>> {
         let finalized_bundle = self.0.finalize()?;
 
         Ok(FinalizedDistributionsBundle {
