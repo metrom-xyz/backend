@@ -41,11 +41,24 @@ pub enum ConcentratedAmmPoolUpdateEvent {
 #[derive(Debug)]
 pub enum FullRangeAmmPoolUpdateEvent {
     LiquidityChange {
+        position_id: Bytes,
         owner: Address,
         delta: I256,
+        tokenized_vault_id: Option<Bytes>,
     },
     LiquidityTransfer {
         from: Address,
+        to: Address,
+        amount: U256,
+    },
+    TokenizedVaultLiquidityChange {
+        vault_id: Bytes,
+        owner: Address,
+        delta: I256,
+    },
+    TokenizedVaultLiquidityTransfer {
+        vault_id: Bytes,
+        owner: Address,
         to: Address,
         amount: U256,
     },
@@ -99,25 +112,4 @@ pub struct LiquityV2StabilityPoolUpdateEvent {
     pub position_id: Bytes,
     pub owner: Address,
     pub delta: I256,
-}
-
-#[derive(Debug)]
-pub enum GmxV1UpdateEvent {
-    LiquidityChange {
-        position_id: Bytes,
-        owner: Address,
-        delta: I256,
-        tokenized_vault_id: Option<Bytes>,
-    },
-    TokenizedVaultLiquidityChange {
-        vault_id: Bytes,
-        owner: Address,
-        delta: I256,
-    },
-    TokenizedVaultLiquidityTransfer {
-        vault_id: Bytes,
-        owner: Address,
-        to: Address,
-        amount: U256,
-    },
 }

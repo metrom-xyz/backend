@@ -173,8 +173,10 @@ impl TryFrom<FullRangeLiquidityChange> for Update<FullRangeAmmPoolUpdateEvent> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
             event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                position_id: value.position.owner.0 .0.into(),
                 owner: value.position.owner.0,
                 delta: value.delta.0,
+                tokenized_vault_id: None,
             },
         })
     }

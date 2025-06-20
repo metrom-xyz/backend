@@ -1,7 +1,7 @@
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Address, U256};
 use anyhow::Context;
 use metrom_commons::types::{
-    positions::{BaseWeightedPosition, BaseWeightedPositions},
+    positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
     updates::{FullRangeAmmPoolUpdateEvent, Update},
 };
 use tracing::Instrument;
@@ -67,40 +67,40 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
         let positions = self.0.positions();
 
         match update.event {
-            FullRangeAmmPoolUpdateEvent::LiquidityChange { owner, delta } => {
-                let owner_bytes: Bytes = owner.0.into();
-
-                match positions.base_position_by_id(&owner_bytes) {
-                    Some(position) => {
-                        let absolute_delta: U256 =
-                            delta.abs().try_into().context("Negative delta")?;
-                        if delta.is_negative() {
-                            position.weight = position
-                                .weight
-                                .checked_sub(absolute_delta)
-                                .with_context(|| {
-                                    format!(
-                                        "Tried to burn more than allowed on position owned by {owner}",
-                                    )
-                                })?;
-                        } else {
-                            position.weight += absolute_delta;
-                        }
-                    }
-                    None => {
-                        let resolved_delta: U256 = delta
-                            .try_into()
-                            .context("Negative delta for new position")?;
-
-                        positions.insert_base(BaseWeightedPosition {
-                            id: owner_bytes,
-                            owner,
-                            weight: resolved_delta,
-                            tokenized_vault_id: None,
-                        });
+            FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                position_id,
+                owner,
+                delta,
+                tokenized_vault_id,
+            } => match positions.base_position_by_id(&position_id) {
+                Some(position) => {
+                    let absolute_delta: U256 = delta.abs().try_into().context("Negative delta")?;
+                    if delta.is_negative() {
+                        position.weight = position
+                            .weight
+                            .checked_sub(absolute_delta)
+                            .with_context(|| {
+                                format!(
+                                    "Tried to burn more than allowed on position owned by {owner}",
+                                )
+                            })?;
+                    } else {
+                        position.weight += absolute_delta;
                     }
                 }
-            }
+                None => {
+                    let resolved_delta: U256 = delta
+                        .try_into()
+                        .context("Negative delta for new position")?;
+
+                    positions.insert_base(BaseWeightedPosition {
+                        id: position_id,
+                        owner,
+                        weight: resolved_delta,
+                        tokenized_vault_id,
+                    });
+                }
+            },
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
                 match positions.base_position_by_id(&from.0.into()) {
                     None => return Err(anyhow::anyhow!("No source position owned by {from} while processing a liquidity transfer event")),
@@ -119,6 +119,64 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                         tokenized_vault_id: None,
                     }),
                 };
+            }
+            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
+                vault_id,
+                owner,
+                delta,
+            } => {
+                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                        let absolute_delta: U256 = delta.abs().try_into()?;
+                        if delta.is_negative() {
+                            position.shares = position
+                                .shares
+                                .checked_sub(absolute_delta)
+                                .with_context(|| {
+                                    format!(
+                                        "Tried to burn more than allowed on tokenized vault position for owner {}",
+                                        owner
+                                    )
+                                })?;
+                        } else {
+                            position.shares += absolute_delta;
+                        }
+                    } else {
+                        let resolved_delta: U256 = delta.try_into().with_context(|| {
+                            format!("Negative delta for new ALM position for owner {}", owner)
+                        })?;
+
+                        tokenized_vault.insert_position(TokenizedVaultPosition {
+                            owner,
+                            shares: resolved_delta,
+                            vault_id,
+                        });
+                    }
+                }
+            }
+            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
+                vault_id,
+                owner,
+                to,
+                amount,
+            } => {
+                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                        position.shares -= amount;
+                    } else {
+                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                    }
+
+                    if let Some(position) = tokenized_vault.position_by_owner(&to) {
+                        position.shares += amount;
+                    } else {
+                        tokenized_vault.insert_position(TokenizedVaultPosition {
+                            owner: to,
+                            shares: amount,
+                            vault_id,
+                        });
+                    }
+                }
             }
         };
 
@@ -209,8 +267,10 @@ mod test {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: owner.0.into(),
                             owner,
                             delta: "5000000000000000000".parse().unwrap(),
+                            tokenized_vault_id: None,
                         }
                 }
             ],
@@ -295,8 +355,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: owner.0.into(),
                     owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -382,8 +444,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -394,8 +458,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -491,8 +557,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -503,8 +571,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -613,8 +683,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -625,8 +697,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -759,8 +833,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -771,8 +847,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -897,8 +975,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -909,8 +989,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1035,8 +1117,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1047,8 +1131,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1166,8 +1252,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1178,8 +1266,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1306,8 +1396,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1318,8 +1410,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1430,8 +1524,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1442,8 +1538,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1554,8 +1652,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1566,8 +1666,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1684,8 +1786,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1696,8 +1800,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1817,8 +1923,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1829,8 +1937,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1977,8 +2087,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -1989,8 +2101,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2159,8 +2273,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2171,8 +2287,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2319,8 +2437,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2331,8 +2451,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2501,8 +2623,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2513,8 +2637,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2658,8 +2784,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2670,8 +2798,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2814,8 +2944,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2826,8 +2958,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2974,8 +3108,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: first_owner.0.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();
@@ -2986,8 +3122,10 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                    position_id: second_owner.0.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
+                    tokenized_vault_id: None,
                 },
             })
             .unwrap();

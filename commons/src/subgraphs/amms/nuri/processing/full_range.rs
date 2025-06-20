@@ -121,8 +121,10 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                     update: Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: liquidity_change.position.owner.0 .0.into(),
                             owner: liquidity_change.position.owner.0,
                             delta: liquidity_change.delta.0,
+                            tokenized_vault_id: None
                         },
                     },
                 });

@@ -16,7 +16,7 @@ use crate::{
     subgraphs::{gmx_v1_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
     types::{
         positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
-        updates::{GmxV1UpdateEvent, Update},
+        updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
@@ -366,7 +366,7 @@ impl GmxV1SubgraphClient {
         from: NaiveDateTime,
         to: NaiveDateTime,
         collateral: Address,
-    ) -> anyhow::Result<Vec<Update<GmxV1UpdateEvent>>> {
+    ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
         if to <= from {
             return Err(anyhow::anyhow!(
                 "Invalid range given: to ({to}) is before or same as from ({from})"
@@ -423,7 +423,7 @@ impl GmxV1SubgraphClient {
                     id: liquidity_change.id.0,
                     update: Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: GmxV1UpdateEvent::LiquidityChange {
+                        event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
                             position_id: liquidity_change.position.id.0,
                             owner: liquidity_change.position.owner.0,
                             delta: liquidity_change.delta.0,
@@ -445,7 +445,7 @@ impl GmxV1SubgraphClient {
                         timestamp: u256_to_naive_date_time(
                             tokenized_vault_position_change.timestamp.0,
                         )?,
-                        event: GmxV1UpdateEvent::TokenizedVaultLiquidityChange {
+                        event: FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
                             vault_id: tokenized_vault_position_change.tokenized_vault.id.0,
                             owner: tokenized_vault_position_change.owner.0,
                             delta: tokenized_vault_position_change.delta.0,
@@ -463,7 +463,7 @@ impl GmxV1SubgraphClient {
                         timestamp: u256_to_naive_date_time(
                             tokenized_vault_position_transfer.timestamp.0,
                         )?,
-                        event: GmxV1UpdateEvent::TokenizedVaultLiquidityTransfer {
+                        event: FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
                             vault_id: tokenized_vault_position_transfer.tokenized_vault.id.0,
                             owner: tokenized_vault_position_transfer.from.0,
                             to: tokenized_vault_position_transfer.to.0,

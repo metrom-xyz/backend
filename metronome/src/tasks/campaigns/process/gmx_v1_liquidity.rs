@@ -6,7 +6,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::{
     gmx_v1::GmxV1Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
-    updates::{GmxV1UpdateEvent, Update},
+    updates::{FullRangeAmmPoolUpdateEvent, Update},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -63,16 +63,19 @@ impl GmxV1LiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, GmxV1UpdateEvent>
+impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateEvent>
     for GmxV1LiquidityUpdatesProcessor
 {
-    fn process_update(&mut self, update: Update<GmxV1UpdateEvent>) -> anyhow::Result<()> {
+    fn process_update(
+        &mut self,
+        update: Update<FullRangeAmmPoolUpdateEvent>,
+    ) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
         let positions = self.0.positions();
 
         match update.event {
-            GmxV1UpdateEvent::LiquidityChange {
+            FullRangeAmmPoolUpdateEvent::LiquidityChange {
                 position_id,
                 owner,
                 delta,
@@ -107,7 +110,26 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, GmxV1UpdateEvent>
                     });
                 }
             },
-            GmxV1UpdateEvent::TokenizedVaultLiquidityChange {
+            FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
+                match positions.base_position_by_id(&from.0.into()) {
+                    None => return Err(anyhow::anyhow!("No source position owned by {from} while processing a liquidity transfer event")),
+                    Some(position) => {
+                        position.weight -= amount;
+                    }
+                }
+
+                let to_bytes = to.0.into();
+                match positions.base_position_by_id(&to_bytes) {
+                    Some(position) => position.weight += amount,
+                    None => positions.insert_base(BaseWeightedPosition {
+                        id: to_bytes,
+                        owner: to,
+                        weight: amount,
+                        tokenized_vault_id: None,
+                    }),
+                };
+            }
+            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
                 vault_id,
                 owner,
                 delta,
@@ -141,7 +163,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, GmxV1UpdateEvent>
                     }
                 }
             }
-            GmxV1UpdateEvent::TokenizedVaultLiquidityTransfer {
+            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
                 vault_id,
                 owner,
                 to,
