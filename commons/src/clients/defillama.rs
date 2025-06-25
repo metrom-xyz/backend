@@ -5,6 +5,7 @@ use std::{
 };
 
 use anyhow::Context;
+use chrono::NaiveDateTime;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use serde::Deserialize;
 
@@ -42,13 +43,7 @@ impl DefiLlamaClient {
         })
     }
 
-    pub async fn fetch_prices(&self, ids: HashSet<String>) -> anyhow::Result<HashMap<String, f64>> {
-        let url = format!(
-            "{}/prices/current/{}",
-            self.base_url,
-            ids.into_iter().collect::<Vec<String>>().join(",")
-        );
-
+    async fn fetch_prices_inner(&self, url: String) -> anyhow::Result<HashMap<String, f64>> {
         self.rate_limiter.until_ready().await;
         Ok(self
             .client
@@ -65,5 +60,28 @@ impl DefiLlamaClient {
                 map.insert(id, wrapped_price.price);
                 map
             }))
+    }
+
+    pub async fn fetch_prices(&self, ids: HashSet<String>) -> anyhow::Result<HashMap<String, f64>> {
+        self.fetch_prices_inner(format!(
+            "{}/prices/current/{}",
+            self.base_url,
+            ids.into_iter().collect::<Vec<String>>().join(",")
+        ))
+        .await
+    }
+
+    pub async fn fetch_historical_prices(
+        &self,
+        timestamp: NaiveDateTime,
+        ids: HashSet<String>,
+    ) -> anyhow::Result<HashMap<String, f64>> {
+        self.fetch_prices_inner(format!(
+            "{}/prices/historical/{}/{}",
+            self.base_url,
+            timestamp.and_utc().timestamp(),
+            ids.into_iter().collect::<Vec<String>>().join(",")
+        ))
+        .await
     }
 }
