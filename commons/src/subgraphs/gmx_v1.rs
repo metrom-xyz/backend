@@ -50,19 +50,13 @@ struct SubgraphTokenizedVaultPosition {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "gmx-v1-subgraph", graphql_type = "Position")]
-struct WrappedPositionOwnerAndTokenizedVault {
-    id: SerdeBytes,
-    owner: SerdeAddress,
-    tokenized_vault: Option<WrappedTokenizedVaultId>,
-}
-
-#[derive(QueryFragment, Debug)]
 #[cynic(schema = "gmx-v1-subgraph", graphql_type = "LiquidityChange")]
 struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
-    position: WrappedPositionOwnerAndTokenizedVault,
+    owner: SerdeAddress,
+    position_id: SerdeBytes,
+    tokenized_vault_id: Option<SerdeBytes>,
     delta: SerdeI256,
 }
 
@@ -76,7 +70,7 @@ struct TokenizedVaultPositionChange {
     owner: SerdeAddress,
     timestamp: SerdeU256,
     delta: SerdeI256,
-    tokenized_vault: WrappedTokenizedVaultId,
+    tokenized_vault_id: SerdeBytes,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -90,7 +84,7 @@ struct TokenizedVaultPositionTransfer {
     from: SerdeAddress,
     to: SerdeAddress,
     amount: SerdeU256,
-    tokenized_vault: WrappedTokenizedVaultId,
+    tokenized_vault_id: SerdeBytes,
 }
 
 // size updates in range by collateral query structs
@@ -424,13 +418,10 @@ impl GmxV1SubgraphClient {
                     update: Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.id.0,
-                            owner: liquidity_change.position.owner.0,
+                            position_id: liquidity_change.position_id.0,
+                            owner: liquidity_change.owner.0,
                             delta: liquidity_change.delta.0,
-                            tokenized_vault_id: liquidity_change
-                                .position
-                                .tokenized_vault
-                                .map(|vault| vault.id.0),
+                            tokenized_vault_id: liquidity_change.tokenized_vault_id.map(|id| id.0),
                         },
                     },
                 });
@@ -446,7 +437,7 @@ impl GmxV1SubgraphClient {
                             tokenized_vault_position_change.timestamp.0,
                         )?,
                         event: FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
-                            vault_id: tokenized_vault_position_change.tokenized_vault.id.0,
+                            vault_id: tokenized_vault_position_change.tokenized_vault_id.0,
                             owner: tokenized_vault_position_change.owner.0,
                             delta: tokenized_vault_position_change.delta.0,
                         },
@@ -464,7 +455,7 @@ impl GmxV1SubgraphClient {
                             tokenized_vault_position_transfer.timestamp.0,
                         )?,
                         event: FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
-                            vault_id: tokenized_vault_position_transfer.tokenized_vault.id.0,
+                            vault_id: tokenized_vault_position_transfer.tokenized_vault_id.0,
                             owner: tokenized_vault_position_transfer.from.0,
                             to: tokenized_vault_position_transfer.to.0,
                             amount: tokenized_vault_position_transfer.amount.0,

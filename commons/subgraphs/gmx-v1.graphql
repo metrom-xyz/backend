@@ -140,7 +140,9 @@ type LiquidityChange {
   id: Bytes!
   timestamp: BigInt!
   collateral: Collateral!
-  position: Position!
+  owner: Bytes!
+  positionId: Bytes!
+  tokenizedVaultId: Bytes
   delta: BigInt!
 }
 
@@ -184,27 +186,36 @@ input LiquidityChange_filter {
   collateral_not_ends_with: String
   collateral_not_ends_with_nocase: String
   collateral_: Collateral_filter
-  position: String
-  position_not: String
-  position_gt: String
-  position_lt: String
-  position_gte: String
-  position_lte: String
-  position_in: [String!]
-  position_not_in: [String!]
-  position_contains: String
-  position_contains_nocase: String
-  position_not_contains: String
-  position_not_contains_nocase: String
-  position_starts_with: String
-  position_starts_with_nocase: String
-  position_not_starts_with: String
-  position_not_starts_with_nocase: String
-  position_ends_with: String
-  position_ends_with_nocase: String
-  position_not_ends_with: String
-  position_not_ends_with_nocase: String
-  position_: Position_filter
+  owner: Bytes
+  owner_not: Bytes
+  owner_gt: Bytes
+  owner_lt: Bytes
+  owner_gte: Bytes
+  owner_lte: Bytes
+  owner_in: [Bytes!]
+  owner_not_in: [Bytes!]
+  owner_contains: Bytes
+  owner_not_contains: Bytes
+  positionId: Bytes
+  positionId_not: Bytes
+  positionId_gt: Bytes
+  positionId_lt: Bytes
+  positionId_gte: Bytes
+  positionId_lte: Bytes
+  positionId_in: [Bytes!]
+  positionId_not_in: [Bytes!]
+  positionId_contains: Bytes
+  positionId_not_contains: Bytes
+  tokenizedVaultId: Bytes
+  tokenizedVaultId_not: Bytes
+  tokenizedVaultId_gt: Bytes
+  tokenizedVaultId_lt: Bytes
+  tokenizedVaultId_gte: Bytes
+  tokenizedVaultId_lte: Bytes
+  tokenizedVaultId_in: [Bytes!]
+  tokenizedVaultId_not_in: [Bytes!]
+  tokenizedVaultId_contains: Bytes
+  tokenizedVaultId_not_contains: Bytes
   delta: BigInt
   delta_not: BigInt
   delta_gt: BigInt
@@ -232,10 +243,9 @@ enum LiquidityChange_orderBy {
   collateral__tvl
   collateral__usdTvl
   collateral__liquidity
-  position
-  position__id
-  position__owner
-  position__liquidity
+  owner
+  positionId
+  tokenizedVaultId
   delta
 }
 
@@ -565,7 +575,7 @@ type TokenizedVaultPositionChange {
   timestamp: BigInt!
   owner: Bytes!
   delta: BigInt!
-  tokenizedVault: TokenizedVault!
+  tokenizedVaultId: Bytes!
   collateral: Collateral!
 }
 
@@ -606,27 +616,16 @@ input TokenizedVaultPositionChange_filter {
   delta_lte: BigInt
   delta_in: [BigInt!]
   delta_not_in: [BigInt!]
-  tokenizedVault: String
-  tokenizedVault_not: String
-  tokenizedVault_gt: String
-  tokenizedVault_lt: String
-  tokenizedVault_gte: String
-  tokenizedVault_lte: String
-  tokenizedVault_in: [String!]
-  tokenizedVault_not_in: [String!]
-  tokenizedVault_contains: String
-  tokenizedVault_contains_nocase: String
-  tokenizedVault_not_contains: String
-  tokenizedVault_not_contains_nocase: String
-  tokenizedVault_starts_with: String
-  tokenizedVault_starts_with_nocase: String
-  tokenizedVault_not_starts_with: String
-  tokenizedVault_not_starts_with_nocase: String
-  tokenizedVault_ends_with: String
-  tokenizedVault_ends_with_nocase: String
-  tokenizedVault_not_ends_with: String
-  tokenizedVault_not_ends_with_nocase: String
-  tokenizedVault_: TokenizedVault_filter
+  tokenizedVaultId: Bytes
+  tokenizedVaultId_not: Bytes
+  tokenizedVaultId_gt: Bytes
+  tokenizedVaultId_lt: Bytes
+  tokenizedVaultId_gte: Bytes
+  tokenizedVaultId_lte: Bytes
+  tokenizedVaultId_in: [Bytes!]
+  tokenizedVaultId_not_in: [Bytes!]
+  tokenizedVaultId_contains: Bytes
+  tokenizedVaultId_not_contains: Bytes
   collateral: String
   collateral_not: String
   collateral_gt: String
@@ -661,9 +660,7 @@ enum TokenizedVaultPositionChange_orderBy {
   timestamp
   owner
   delta
-  tokenizedVault
-  tokenizedVault__id
-  tokenizedVault__shares
+  tokenizedVaultId
   collateral
   collateral__id
   collateral__name
@@ -680,7 +677,7 @@ type TokenizedVaultPositionTransfer {
   from: Bytes!
   to: Bytes!
   amount: BigInt!
-  tokenizedVault: TokenizedVault!
+  tokenizedVaultId: Bytes!
   collateral: Collateral!
 }
 
@@ -731,27 +728,16 @@ input TokenizedVaultPositionTransfer_filter {
   amount_lte: BigInt
   amount_in: [BigInt!]
   amount_not_in: [BigInt!]
-  tokenizedVault: String
-  tokenizedVault_not: String
-  tokenizedVault_gt: String
-  tokenizedVault_lt: String
-  tokenizedVault_gte: String
-  tokenizedVault_lte: String
-  tokenizedVault_in: [String!]
-  tokenizedVault_not_in: [String!]
-  tokenizedVault_contains: String
-  tokenizedVault_contains_nocase: String
-  tokenizedVault_not_contains: String
-  tokenizedVault_not_contains_nocase: String
-  tokenizedVault_starts_with: String
-  tokenizedVault_starts_with_nocase: String
-  tokenizedVault_not_starts_with: String
-  tokenizedVault_not_starts_with_nocase: String
-  tokenizedVault_ends_with: String
-  tokenizedVault_ends_with_nocase: String
-  tokenizedVault_not_ends_with: String
-  tokenizedVault_not_ends_with_nocase: String
-  tokenizedVault_: TokenizedVault_filter
+  tokenizedVaultId: Bytes
+  tokenizedVaultId_not: Bytes
+  tokenizedVaultId_gt: Bytes
+  tokenizedVaultId_lt: Bytes
+  tokenizedVaultId_gte: Bytes
+  tokenizedVaultId_lte: Bytes
+  tokenizedVaultId_in: [Bytes!]
+  tokenizedVaultId_not_in: [Bytes!]
+  tokenizedVaultId_contains: Bytes
+  tokenizedVaultId_not_contains: Bytes
   collateral: String
   collateral_not: String
   collateral_gt: String
@@ -787,9 +773,7 @@ enum TokenizedVaultPositionTransfer_orderBy {
   from
   to
   amount
-  tokenizedVault
-  tokenizedVault__id
-  tokenizedVault__shares
+  tokenizedVaultId
   collateral
   collateral__id
   collateral__name
