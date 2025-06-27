@@ -553,8 +553,7 @@ impl
                     } else {
                         let resolved_delta: U256 = delta.try_into().with_context(|| {
                             format!(
-                                "Negative delta for new tokenized vault position for owner {}",
-                                owner
+                                "Negative delta for new tokenized vault position for owner {owner}"
                             )
                         })?;
 

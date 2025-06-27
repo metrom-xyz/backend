@@ -6,8 +6,8 @@ use std::{
 use alloy::primitives::Address;
 use anyhow::Context;
 use futures::{
-    stream::{FuturesUnordered, StreamExt},
     TryFutureExt,
+    stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
     unwrap_or_api_error,
@@ -237,10 +237,7 @@ async fn process_claims(
         if !resolved_priced_tokens_by_chain
             .get(&chain_id)
             .with_context(|| {
-                format!(
-                    "Could not find resolved reward tokens for chain with id {}",
-                    chain_id,
-                )
+                format!("Could not find resolved reward tokens for chain with id {chain_id}")
             })?
             .contains_key(&claim.token_address)
         {
