@@ -56,7 +56,8 @@ impl Db {
                     liquidity_type: row.try_get("liquidity_type")?,
                     tokens: vec![],
                     fee: row.try_get("fee")?,
-                    usd_tvl: None, // this will have to be filled from other venues
+                    usd_tvl: None,   // this will have to be filled from other venues
+                    liquidity: None, // this will have to be filled from other venues
                 })
                 .tokens
                 .push(TokenWithAddress {

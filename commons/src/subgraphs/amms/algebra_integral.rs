@@ -3,7 +3,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use alloy::primitives::Address;
+use alloy::primitives::{Address, U256};
 use chrono::NaiveDateTime;
 
 use crate::{
@@ -184,6 +184,16 @@ impl PriceableAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
                 .fetch_priceable_pools_containing_tokens(addresses)
                 .await?,
         ))
+    }
+
+    async fn fetch_liquidity_by_addresses(
+        &self,
+        pool_id: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
+        self.0
+            .fetch_liquidity_by_addresses(pool_id, addresses)
+            .await
     }
 }
 

@@ -37,6 +37,7 @@ struct SubgraphPriceableAmmPool {
     token1: SubgraphToken,
     token0_tvl: SerdeU256,
     token1_tvl: SerdeU256,
+    liquidity: SerdeU256,
     price: SerdeF64,
 }
 
@@ -133,6 +134,46 @@ struct PriceableAmmPoolsContainingTokensQuery {
     )]
     #[cynic(rename = "pools")]
     token1_pools: Vec<SubgraphPriceableAmmPool>,
+}
+
+// liquidity by owners query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "Order")]
+pub struct SubgraphLiquidityOrder {
+    pub liquidity: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "Strategy")]
+pub struct SubgraphLiquidityStrategy {
+    pub id: SerdeB256,
+    pub owner: SerdeAddress,
+    pub order0: SubgraphLiquidityOrder,
+    pub order1: SubgraphLiquidityOrder,
+}
+
+#[derive(QueryVariables, Debug)]
+struct LiquidityByOwnersQueryVariables {
+    page_size: Option<i32>,
+    pool: Option<String>,
+    active: Option<bool>,
+    last_id: Option<SerdeB256>,
+    addresses: Option<Vec<SerdeAddress>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "carbon-amm-subgraph",
+    graphql_type = "Query",
+    variables = "LiquidityByOwnersQueryVariables"
+)]
+struct LiquidityByOwnersQuery {
+    #[arguments(
+        first: $page_size,
+        where: { id_gt: $last_id, pool: $pool, active: $active, owner_in: $addresses }
+    )]
+    strategies: Vec<SubgraphLiquidityStrategy>,
 }
 
 #[async_trait::async_trait]
@@ -313,6 +354,56 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
 
         Ok(priceable_pools)
     }
+
+    async fn fetch_liquidity_by_addresses(
+        &self,
+        pool_id: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
+        let mut liquidity = HashMap::new();
+
+        if addresses.is_empty() {
+            return Ok(liquidity);
+        }
+
+        let pool = pool_id.encode_hex_with_prefix();
+        let addresses: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
+
+        let mut last_id = B256::ZERO;
+
+        loop {
+            let strategies = self
+                .client
+                .query(LiquidityByOwnersQuery::build(
+                    LiquidityByOwnersQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        pool: Some(pool.clone()),
+                        active: Some(true),
+                        last_id: Some(last_id.into()),
+                        addresses: Some(addresses.clone()),
+                    },
+                ))
+                .await?
+                .strategies;
+
+            last_id = if strategies.len() < self.page_size {
+                B256::ZERO
+            } else {
+                strategies.last().unwrap().id.0
+            };
+
+            for strategy in strategies.into_iter() {
+                *liquidity.entry(strategy.owner.0).or_default() +=
+                    strategy.order0.liquidity.0 + strategy.order1.liquidity.0;
+            }
+
+            if last_id == B256::ZERO {
+                break;
+            }
+        }
+
+        Ok(liquidity)
+    }
 }
 
 fn convert_subgraph_token(
@@ -338,6 +429,7 @@ fn convert_priceable_amm_pool(
         dex,
         amm: Amm::Carbon,
         liquidity_type: AmmPoolLiquidityType::Concentrated,
+        liquidity: pool.liquidity.0,
         id: AmmPoolId::B256(pool.id.0),
         tokens: vec![
             convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,

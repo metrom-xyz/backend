@@ -1,21 +1,19 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
+use alloy::primitives::Address;
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_commons::{types::amm_pool_id::AmmPoolId, unwrap_or_api_error};
-use serde::Deserialize;
+use metrom_resolver_commons::ResolveAmmPoolsQuery;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResolveQuery {
-    with_usd_tvls: Option<bool>,
-}
-
 pub async fn resolve(
     call_context: Arc<CallContext>,
-    query: ResolveQuery,
+    query: ResolveAmmPoolsQuery,
     body: HashMap<i32, Vec<AmmPoolId>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
@@ -30,6 +28,7 @@ pub async fn resolve(
             addresses.into_iter().collect(),
             &chain_resolvers.prices,
             query.with_usd_tvls.unwrap_or(false),
+            query.with_liquidity.unwrap_or(false),
         ));
     }
 
@@ -60,4 +59,41 @@ pub async fn get_all_with_usd_tvls(
             .await,
         "Could not resolve all pools with USD TVL"
     )))
+}
+
+pub async fn get_liquidities_by_addresses(
+    call_context: Arc<CallContext>,
+    body: HashMap<i32, HashMap<AmmPoolId, Vec<Address>>>,
+) -> Result<impl Reply, Rejection> {
+    let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+    for (chain_id, addresses_by_pool_id) in body.into_iter() {
+        let chain_resolvers = &unwrap_or_api_error!(
+            call_context.get(&chain_id),
+            "Unsupported chain with is {chain_id}"
+        )
+        .resolvers;
+
+        let addresses_by_pool_id: HashMap<AmmPoolId, HashSet<Address>> = addresses_by_pool_id
+            .into_iter()
+            .map(|(pool_id, addresses)| {
+                let deduped_addresses: HashSet<Address> = addresses.into_iter().collect();
+                (pool_id, deduped_addresses)
+            })
+            .collect();
+
+        futures.push(
+            chain_resolvers
+                .amms
+                .resolve_liquidities_by_addresses(addresses_by_pool_id),
+        );
+    }
+
+    let mut liquidities_by_addresses = HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_id, resolved_liquidities_by_addresses) =
+            unwrap_or_api_error!(result, "Could not resolve liquidities by addresses");
+        liquidities_by_addresses.insert(chain_id, resolved_liquidities_by_addresses);
+    }
+
+    Ok(warp::reply::json(&liquidities_by_addresses))
 }

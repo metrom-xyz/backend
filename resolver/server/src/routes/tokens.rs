@@ -6,7 +6,8 @@ use std::{
 use alloy::primitives::Address;
 use futures::{stream::FuturesUnordered, StreamExt};
 use metrom_commons::unwrap_or_api_error;
-use serde::{Deserialize, Serialize};
+use metrom_resolver_commons::ResolveTokensQuery;
+use serde::Serialize;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
@@ -20,15 +21,9 @@ pub struct TokenWithUsdPrice {
     pub usd_price: Option<f64>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Query {
-    with_usd_prices: Option<bool>,
-}
-
 pub async fn resolve(
     call_context: Arc<CallContext>,
-    query: Query,
+    query: ResolveTokensQuery,
     body: HashMap<i32, Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();

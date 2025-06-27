@@ -22,6 +22,7 @@ pub async fn resolve(
             ids.into_iter().collect(),
             &chain_resolvers.prices,
             true,
+            false,
         ));
     }
 

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, U256},
+    primitives::{Address, Bytes, U256},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
@@ -11,7 +11,8 @@ use crate::{
         amms::{
             convert_i32_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
         },
-        croc_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
+        croc_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeBytes, SerdeF64,
+        SerdeU256,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
@@ -38,6 +39,7 @@ struct SubgraphPriceableAmmPool {
     token1: SubgraphToken,
     token0_tvl: SerdeU256,
     token1_tvl: SerdeU256,
+    concentrated_liquidity: SerdeU256,
     price: SerdeF64,
     fee: i32,
 }
@@ -135,6 +137,44 @@ struct PriceableAmmPoolsContainingTokensQuery {
     )]
     #[cynic(rename = "pools")]
     token1_pools: Vec<SubgraphPriceableAmmPool>,
+}
+
+// liquidity by owners query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "croc-amm-subgraph", graphql_type = "Position")]
+pub struct SubgraphLiquidityPosition {
+    pub id: SerdeBytes,
+    pub owner: SerdeAddress,
+    pub concentrated_liquidity: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct LiquidityByOwnersQueryVariables {
+    page_size: Option<i32>,
+    pool: Option<String>,
+    last_id: Option<SerdeBytes>,
+    liquidity_gt: Option<SerdeU256>,
+    addresses: Option<Vec<SerdeAddress>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "croc-amm-subgraph",
+    graphql_type = "Query",
+    variables = "LiquidityByOwnersQueryVariables"
+)]
+struct LiquidityByOwnersQuery {
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_id,
+            pool: $pool,
+            concentratedLiquidity_gt: $liquidity_gt,
+            owner_in: $addresses
+        }
+    )]
+    positions: Vec<SubgraphLiquidityPosition>,
 }
 
 #[async_trait::async_trait]
@@ -324,6 +364,56 @@ impl PriceableAmmSubgraphClient for CrocPricingSubgraphClient {
 
         Ok(priceable_pools)
     }
+
+    async fn fetch_liquidity_by_addresses(
+        &self,
+        pool_id: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
+        let mut liquidity = HashMap::new();
+
+        if addresses.is_empty() {
+            return Ok(liquidity);
+        }
+
+        let pool = pool_id.encode_hex_with_prefix();
+        let addresses: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
+
+        let mut last_id = Bytes::new();
+
+        loop {
+            let positions = self
+                .client
+                .query(LiquidityByOwnersQuery::build(
+                    LiquidityByOwnersQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        pool: Some(pool.clone()),
+                        liquidity_gt: Some(U256::ZERO.into()),
+                        last_id: Some(last_id.into()),
+                        addresses: Some(addresses.clone()),
+                    },
+                ))
+                .await?
+                .positions;
+
+            last_id = if positions.len() < self.page_size {
+                Bytes::new()
+            } else {
+                positions.last().unwrap().id.0.clone()
+            };
+
+            for position in positions.into_iter() {
+                *liquidity.entry(position.owner.0).or_default() +=
+                    position.concentrated_liquidity.0;
+            }
+
+            if last_id.is_empty() {
+                break;
+            }
+        }
+
+        Ok(liquidity)
+    }
 }
 
 fn convert_subgraph_token(
@@ -350,6 +440,7 @@ fn convert_priceable_amm_pool(
         dex,
         amm: Amm::Croc,
         liquidity_type: AmmPoolLiquidityType::Concentrated,
+        liquidity: pool.concentrated_liquidity.0,
         id: AmmPoolId::Address(pool.id.0),
         tokens: vec![
             convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,

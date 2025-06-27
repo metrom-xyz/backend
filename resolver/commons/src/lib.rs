@@ -33,6 +33,8 @@ pub struct AmmPool {
     pub fee: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usd_tvl: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub liquidity: Option<U256>,
 }
 
 impl AmmPool {
@@ -67,4 +69,17 @@ pub struct GmxV1Collateral {
     pub tvl: U256,
     pub usd_tvl: f64,
     pub usd_price: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveTokensQuery {
+    pub with_usd_prices: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveAmmPoolsQuery {
+    pub with_usd_tvls: Option<bool>,
+    pub with_liquidity: Option<bool>,
 }

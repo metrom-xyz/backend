@@ -1,12 +1,13 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use metrom_commons::{
-    subgraphs::{amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient},
+    subgraphs::{amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient, SerdeU256},
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaU256},
 };
 use metrom_resolver_client::{
-    AmmPool as ResolverAmmPool, AmmPoolWithTvl as ResolverAmmPoolWithTvl, ResolverClient,
+    AmmPool as ResolverAmmPool, AmmPoolWithTvl as ResolverAmmPoolWithTvl,
+    AmmPoolWithTvlAndLiquidity as ResolverAmmPoolWithTvlAndLiquidity, ResolverClient,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -126,11 +127,14 @@ pub struct AmmPool {
     pub tokens: Vec<UtoipaAddress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usd_tvl: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fee: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub liquidity: Option<UtoipaU256>,
 }
 
-impl From<ResolverAmmPoolWithTvl> for AmmPool {
-    fn from(pool: ResolverAmmPoolWithTvl) -> Self {
+impl From<ResolverAmmPoolWithTvlAndLiquidity> for AmmPool {
+    fn from(pool: ResolverAmmPoolWithTvlAndLiquidity) -> Self {
         Self {
             dex: pool.dex,
             amm: pool.amm,
@@ -141,6 +145,7 @@ impl From<ResolverAmmPoolWithTvl> for AmmPool {
                 .collect(),
             usd_tvl: Some(pool.usd_tvl),
             fee: pool.fee,
+            liquidity: Some(pool.liquidity.into()),
         }
     }
 }
@@ -157,6 +162,7 @@ impl From<ResolverAmmPool> for AmmPool {
                 .collect(),
             usd_tvl: None,
             fee: pool.fee,
+            liquidity: pool.liquidity.map(|liq| UtoipaU256(SerdeU256(liq))),
         }
     }
 }
