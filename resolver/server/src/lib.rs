@@ -243,10 +243,7 @@ pub async fn start() {
             chain_config.multicall3_address,
         )
         .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize tokens resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
+            panic!("Could not initialize tokens resolver for chain with id {chain_id}: {err:?}")
         });
 
         let amm_resolver = AmmResolver::new(

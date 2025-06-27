@@ -65,16 +65,13 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPosition, LiquityV2StabilityP
             Some(position) => {
                 let absolute_delta: U256 = delta.abs().try_into()?;
                 if delta.is_negative() {
-                    position.weight =
-                        position
-                            .weight
-                            .checked_sub(absolute_delta)
-                            .with_context(|| {
-                                format!(
-                                    "Tried to burn more than allowed on position with id {}",
-                                    position_id
-                                )
-                            })?;
+                    position.weight = position.weight.checked_sub(absolute_delta).with_context(
+                        || {
+                            format!(
+                                "Tried to burn more than allowed on position with id {position_id}"
+                            )
+                        },
+                    )?;
                 } else {
                     position.weight += absolute_delta;
                 }

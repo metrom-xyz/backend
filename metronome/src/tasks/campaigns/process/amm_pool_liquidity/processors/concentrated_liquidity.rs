@@ -544,8 +544,7 @@ impl
                                 .checked_sub(absolute_delta)
                                 .with_context(|| {
                                     format!(
-                                        "Tried to burn more than allowed on tokenized vault position for owner {}",
-                                        owner
+                                        "Tried to burn more than allowed on tokenized vault position for owner {owner}"
                                     )
                                 })?;
                         } else {

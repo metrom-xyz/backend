@@ -205,6 +205,6 @@ impl ProtocolsSubgraphRegistry {
     pub fn try_get_gmx_v1(&self, brand: String) -> anyhow::Result<&GmxV1SubgraphClient> {
         self.gmx_v1s
             .get(&brand)
-            .with_context(|| format!("No GMX v1 brand {} in the registry", brand))
+            .with_context(|| format!("No GMX v1 brand {brand} in the registry"))
     }
 }
