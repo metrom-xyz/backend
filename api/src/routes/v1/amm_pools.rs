@@ -188,7 +188,7 @@ pub async fn get_amm_pool_liquidities_by_addresses(
     query: GetPoolLiquiditiesByAddressesQuery,
 ) -> Result<impl Reply, Rejection> {
     let mut addresses = HashSet::new();
-    for string in query.addresses.split(",").into_iter() {
+    for string in query.addresses.split(",") {
         let address: Address = unwrap_or_api_error!(string.parse(), "Invalid address {string}");
         addresses.insert(address);
     }

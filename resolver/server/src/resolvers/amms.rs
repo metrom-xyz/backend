@@ -393,9 +393,7 @@ impl AmmResolver {
                 unresolved_addresses.iter().map(|(pool_id, addresses)| {
                     client
                         .fetch_liquidity_by_addresses(*pool_id, addresses.clone())
-                        .map_ok(|liquidities_by_addresses| {
-                            (pool_id.clone(), liquidities_by_addresses)
-                        })
+                        .map_ok(|liquidities_by_addresses| (*pool_id, liquidities_by_addresses))
                 })
             })
             .collect();
