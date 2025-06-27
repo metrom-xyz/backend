@@ -179,7 +179,20 @@ pub async fn start() {
         .clone()
         .and(warp::path!("amm-pools" / i32 / AmmPoolId))
         .and_then(routes::v1::amm_pools::get_amm_pool)
-        .with(trace_route_success("/v1/amm-pools/$chainId/$id$"));
+        .with(trace_route_success("/v1/amm-pools/$chainId/$id"));
+
+    let get_amm_pool_liquidities_by_addresses = v1_filter
+        .clone()
+        .and(warp::path!(
+            "amm-pools" / i32 / AmmPoolId / "liquidities-by-addresses"
+        ))
+        .and(warp::query::<
+            routes::v1::amm_pools::GetPoolLiquiditiesByAddressesQuery,
+        >())
+        .and_then(routes::v1::amm_pools::get_amm_pool_liquidities_by_addresses)
+        .with(trace_route_success(
+            "/v1/amm-pools/$chainId/$id/liquidities-by-addresses",
+        ));
 
     let get_campaigns = v1_filter
         .clone()
@@ -302,6 +315,7 @@ pub async fn start() {
             .or(get_campaign)
             .or(get_amm_pools)
             .or(get_amm_pool)
+            .or(get_amm_pool_liquidities_by_addresses)
             .or(get_reward_tokens)
             .or(get_fee_tokens)
             .or(get_activities)

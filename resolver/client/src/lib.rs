@@ -272,8 +272,8 @@ impl ResolverClient {
         &self,
         chain_id: i32,
         pool_id: AmmPoolId,
-    ) -> Result<AmmPoolWithTvl, ResolveError> {
-        self.resolve_single::<_, HashMap<AmmPoolId, AmmPoolWithTvl>, ResolveAmmPoolsQuery>(
+    ) -> Result<AmmPoolWithTvlAndLiquidity, ResolveError> {
+        self.resolve_single::<_, HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>, ResolveAmmPoolsQuery>(
             "amms/pools",
             chain_id,
             vec![pool_id],
@@ -335,11 +335,11 @@ impl ResolverClient {
         .ok_or(ResolveError::Missing)
     }
 
-    pub async fn get_amm_pools_with_usd_tvl(
+    pub async fn get_amm_pools_with_usd_tvl_and_liquidity(
         &self,
         chain_id: i32,
         dex: String,
-    ) -> Result<HashMap<AmmPoolId, AmmPoolWithTvl>, ResolveError> {
+    ) -> Result<HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>, ResolveError> {
         self.client
             .get(format!(
                 "{}/amms/pools-with-usd-tvls/{}/{}",
@@ -348,7 +348,7 @@ impl ResolverClient {
             .send()
             .await
             .map_err(ResolveError::Network)?
-            .json::<HashMap<AmmPoolId, AmmPoolWithTvl>>()
+            .json::<HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>>()
             .await
             .map_err(ResolveError::Deserialize)
     }

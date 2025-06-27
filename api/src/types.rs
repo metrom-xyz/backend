@@ -121,6 +121,39 @@ impl From<(AmmPoolId, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndId {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct AmmPoolWithTvlAndLiquidityAndId {
+    pub id: UtoipaAmmPoolId,
+    pub dex: String,
+    pub amm: Amm,
+    pub liquidity_type: AmmPoolLiquidityType,
+    pub tokens: Vec<UtoipaAddress>,
+    pub usd_tvl: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fee: Option<f64>,
+    pub liquidity: UtoipaU256,
+}
+
+impl From<(AmmPoolId, ResolverAmmPoolWithTvlAndLiquidity)> for AmmPoolWithTvlAndLiquidityAndId {
+    fn from((id, pool): (AmmPoolId, ResolverAmmPoolWithTvlAndLiquidity)) -> Self {
+        Self {
+            id: id.into(),
+            dex: pool.dex,
+            amm: pool.amm,
+            liquidity_type: pool.liquidity_type,
+            tokens: pool
+                .tokens
+                .into_iter()
+                .map(|token| token.address.into())
+                .collect(),
+            usd_tvl: pool.usd_tvl,
+            fee: pool.fee,
+            liquidity: pool.liquidity.into(),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AmmPool {
     pub dex: String,
     pub amm: Amm,

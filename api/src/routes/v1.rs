@@ -18,6 +18,7 @@ pub mod ticks;
     paths(
         amm_pools::get_amm_pools,
         amm_pools::get_amm_pool,
+        amm_pools::get_amm_pool_liquidities_by_addresses,
         campaigns::get_campaigns,
         campaigns::get_campaign,
         reward_tokens::get_reward_tokens,
