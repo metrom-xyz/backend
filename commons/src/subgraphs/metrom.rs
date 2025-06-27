@@ -522,6 +522,11 @@ impl MetromSubgraphClient {
                 .in_current_span()
                 .await?;
 
+            println!(
+                "SUBGRAPH RESPONSE WHILE FETCHING NEW REWARD CAMPAIGNS FROM BLOCK {} to {}: {:?}",
+                from_block, to_block, new_campaigns
+            );
+
             if let Some(last) = new_campaigns.rewards_campaigns.last() {
                 last_rewards_campaigns_id = last.id.0;
             }
