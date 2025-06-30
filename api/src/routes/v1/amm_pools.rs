@@ -14,7 +14,7 @@ use metrom_commons::{
 use metrom_resolver_client::ResolveError;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use warp::{reject::Rejection, Reply};
+use warp::{Reply, reject::Rejection};
 
 use crate::types::{AmmPool, AmmPoolWithTvlAndLiquidityAndId, CallContext, Token};
 
@@ -176,7 +176,7 @@ pub struct GetPoolLiquiditiesByAddressesResponse {
         (
             status = 200,
             description = "The liquidities by addresses in the target pool.",
-            body = AmmPool
+            body = GetPoolLiquiditiesByAddressesResponse
         ),
         (status = 404, description = "The pool could not be resolved or isn't valid.")
     )
