@@ -660,7 +660,7 @@ checksum = "dcfed56ad506cb2c684a14971b8861fdc3baaaae314b9e5f9bb532cbe3ba7a4f"
 
 [[package]]
 name = "api"
-version = "1.43.0"
+version = "1.44.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "resolver-server"
-version = "1.22.0"
+version = "1.23.0"
 dependencies = [
  "alloy",
  "anyhow",
