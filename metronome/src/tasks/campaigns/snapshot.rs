@@ -8,11 +8,11 @@ use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     contracts::{
-        Metrom::{resolvedReimbursementFeeByCampaignCall, DistributeRewardsBundle, RewardAmount},
+        Metrom::{DistributeRewardsBundle, RewardAmount, resolvedReimbursementFeeByCampaignCall},
         Multicall3::Call3,
         Multicall3Client,
     },
-    types::merkle_tree::{reward_assignments_to_leaves, Leaf, MerkleTree, RewardAssignment},
+    types::merkle_tree::{Leaf, MerkleTree, RewardAssignment, reward_assignments_to_leaves},
 };
 use serde::Serialize;
 use tokio::task::JoinSet;
@@ -38,6 +38,7 @@ pub struct SnapshotCampaignsParams {
     pub tx_manager: Arc<TransactionsManager>,
     pub multicall_contract: Arc<Multicall3Client>,
     pub metrom_contract_address: Address,
+    pub reimbursement_fee_enabled: bool,
 }
 
 pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow::Result<()> {
@@ -60,20 +61,29 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow:
         return Ok(());
     }
 
-    let resolved_reimbursement_fees = fetch_resolved_reimbursement_fees(
-        snapshottable_campaigns
-            .iter()
-            .map(|campaign| campaign.id)
-            .collect(),
-        params.metrom_contract_address,
-        params.multicall_contract.clone(),
-    )
-    .await?;
-    let resolved_reimbursement_fees_len = resolved_reimbursement_fees.len();
     let snapshottable_campaigns_len = snapshottable_campaigns.len();
-    if resolved_reimbursement_fees_len != snapshottable_campaigns_len {
-        anyhow::bail!("Inconsistent campaign ids and resolved reimbursement fees array lengths ({snapshottable_campaigns_len} vs {resolved_reimbursement_fees_len}))");
-    }
+    let resolved_reimbursement_fees = if params.reimbursement_fee_enabled {
+        let fees = fetch_resolved_reimbursement_fees(
+            snapshottable_campaigns
+                .iter()
+                .map(|campaign| campaign.id)
+                .collect(),
+            params.metrom_contract_address,
+            params.multicall_contract.clone(),
+        )
+        .await?;
+
+        let fees_len = fees.len();
+        if fees_len != snapshottable_campaigns_len {
+            anyhow::bail!(
+                "Inconsistent campaign ids and resolved reimbursement fees array lengths ({snapshottable_campaigns_len} vs {fees_len}))"
+            );
+        }
+
+        fees
+    } else {
+        vec![U256::ZERO; snapshottable_campaigns_len]
+    };
 
     let mut resolved_reimbursement_fees_iter = resolved_reimbursement_fees.into_iter();
 
@@ -150,21 +160,19 @@ async fn fetch_resolved_reimbursement_fees(
         .aggregate3(calls)
         .call()
         .await
-        .context("Could not fetch resolved fees using multicall")?
-        .returnData;
+        .context("Could not fetch resolved fees using multicall")?;
 
     let mut resolved_fees = vec![];
     for raw_resolved_fee in raw_resolved_fees.into_iter() {
-        let resolved_fee = resolvedReimbursementFeeByCampaignCall::abi_decode_returns(
-            &raw_resolved_fee.returnData,
-            true,
-        )
-        .context("Could not ABI-decode resolved fee response")?
-        .resolvedReimbursementFee;
+        let resolved_fee: U256 =
+            resolvedReimbursementFeeByCampaignCall::abi_decode_returns_validate(
+                &raw_resolved_fee.returnData,
+            )
+            .context("Could not ABI-decode resolved fee response")?
+            .resolved
+            .try_into()?;
 
-        let resolved: U256 = resolved_fee.resolved.try_into()?;
-
-        resolved_fees.push(resolved);
+        resolved_fees.push(resolved_fee);
     }
 
     Ok(resolved_fees)
@@ -245,10 +253,15 @@ async fn snapshot_campaign(
     let mut reimbursement_fees = vec![];
     for assignment in reward_assignments.iter() {
         if assignment.account == Address::ZERO {
-            reimbursement_fees.push(RewardAmount {
-                token: assignment.token_address,
-                amount: assignment.amount * resolved_reimbursement_fee / U256_1_000_000,
-            });
+            let reimbursement_fee_amount =
+                assignment.amount * resolved_reimbursement_fee / U256_1_000_000;
+
+            if !reimbursement_fee_amount.is_zero() {
+                reimbursement_fees.push(RewardAmount {
+                    token: assignment.token_address,
+                    amount: reimbursement_fee_amount,
+                });
+            }
         }
     }
 

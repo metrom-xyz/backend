@@ -7,10 +7,10 @@ use alloy::{
     signers::local::PrivateKeySigner,
 };
 use campaigns::{
-    snapshot_campaigns, update_campaigns, SnapshotCampaignsParams, UpdateCampaignsParams,
+    SnapshotCampaignsParams, UpdateCampaignsParams, snapshot_campaigns, update_campaigns,
 };
-use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
-use measurements::{measure, MeasureParams};
+use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
+use measurements::{MeasureParams, measure};
 use metrom_commons::{
     clients::get_chain_http_provider,
     contracts::{Metrom, Multicall3},
@@ -18,7 +18,7 @@ use metrom_commons::{
 };
 use metrom_resolver_client::ResolverClient;
 use std::{collections::HashMap, sync::Arc};
-use token_rates::{update_token_rates, UpdateTokenRatesParams};
+use token_rates::{UpdateTokenRatesParams, update_token_rates};
 use tokio::sync::Mutex;
 use tracing::Instrument;
 
@@ -78,7 +78,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         .unwrap_or_else(|err| panic!("Could not build chain RPC provider: {err:?}"));
 
     let metrom_contract = Arc::new(Metrom::new(
-        params.config.metrom_contract_address,
+        params.config.metrom_contract.address,
         rpc_provider.clone(),
     ));
 
@@ -146,8 +146,9 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
             db: params.db.clone(),
             data_manager_client: params.data_manager_client.clone(),
             tx_manager: tx_manager.clone(),
-            metrom_contract_address: params.config.metrom_contract_address,
+            metrom_contract_address: params.config.metrom_contract.address,
             multicall_contract: multicall_contract.clone(),
+            reimbursement_fee_enabled: params.config.metrom_contract.reimbursement_fee_enabled,
         }),
         |_, params| {
             async move {
