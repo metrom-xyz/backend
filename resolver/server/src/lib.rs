@@ -21,6 +21,7 @@ use metrom_commons::{
     types::amm::Amm,
     warp::{handle_rejection, trace_route_success},
 };
+use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
 use resolvers::{blocks::BlocksResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver};
 use warp::Filter;
 
@@ -47,12 +48,19 @@ pub async fn start() {
     );
 
     let prices_cache_ttl = Duration::from_secs(config.caching.pricing_cache_duration_seconds);
+    let tvl_cache_ttl = Duration::from_secs(config.caching.tvl_cache_duration_seconds);
+    let liquidity_cache_ttl = Duration::from_secs(config.caching.liquidity_cache_duration_seconds);
     let liquity_v2_collaterals_cache_ttl =
         Duration::from_secs(config.caching.liquity_v2_collaterals_cache_duration_seconds);
     let gmx_v1_collaterals_cache_ttl =
         Duration::from_secs(config.caching.gmx_v1_collaterals_cache_duration_seconds);
     let blocks_at_timestamp_cache_ttl =
         Duration::from_secs(config.caching.blocks_at_timestamp_cache_duration_seconds);
+    let liquidities_by_addresses_cache_ttl = Duration::from_secs(
+        config
+            .caching
+            .liquidities_by_addresses_cache_duration_seconds,
+    );
 
     let defillama_client = Arc::new(
         DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
@@ -235,10 +243,7 @@ pub async fn start() {
             chain_config.multicall3_address,
         )
         .unwrap_or_else(|err| {
-            panic!(
-                "Could not initialize tokens resolver for chain with id {}: {:?}",
-                chain_id, err
-            )
+            panic!("Could not initialize tokens resolver for chain with id {chain_id}: {err:?}")
         });
 
         let amm_resolver = AmmResolver::new(
@@ -248,7 +253,9 @@ pub async fn start() {
             base_token_amm_subgraph_clients.clone(),
             chain_config.base_tokens.keys().copied().collect(),
             prices_cache_ttl,
-            prices_cache_ttl,
+            tvl_cache_ttl,
+            liquidity_cache_ttl,
+            liquidities_by_addresses_cache_ttl,
             chain_config.pricing.minimum_base_token_usd_liquidity,
         );
 
@@ -326,7 +333,7 @@ pub async fn start() {
         .and(warp::post())
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("tokens"))
-        .and(warp::query::<routes::tokens::Query>())
+        .and(warp::query::<ResolveTokensQuery>())
         .and(warp::body::json())
         .and_then(routes::tokens::resolve)
         .with(trace_route_success("/v1/resolvers/tokens"));
@@ -347,7 +354,7 @@ pub async fn start() {
         .and(warp::post())
         .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
         .and(warp::path!("pools"))
-        .and(warp::query::<routes::amms::pools::ResolveQuery>())
+        .and(warp::query::<ResolveAmmPoolsQuery>())
         .and(warp::body::json())
         .and_then(routes::amms::pools::resolve)
         .with(trace_route_success("/v1/resolvers/amms/pools"));
@@ -368,6 +375,17 @@ pub async fn start() {
         .and_then(routes::amms::pools::get_all_with_usd_tvls)
         .with(trace_route_success(
             "/v1/resolvers/amms/pools-with-usd-tvls/$chainId/$dex",
+        ));
+
+    let amm_pools_liquidities_by_addresses_resolver = v1_amm_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("liquidities-by-addresses"))
+        .and(warp::body::json())
+        .and_then(routes::amms::pools::get_liquidities_by_addresses)
+        .with(trace_route_success(
+            "/v1/resolvers/amms/liquidities-by-addresses",
         ));
 
     let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("liquity-v2"));
@@ -416,6 +434,7 @@ pub async fn start() {
             .or(amm_pools_resolver)
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
+            .or(amm_pools_liquidities_by_addresses_resolver)
             .or(liquity_v2_collaterals_resolver)
             .or(gmx_v1_collaterals_resolver)
             .or(latest_safe_blocks_resolver)

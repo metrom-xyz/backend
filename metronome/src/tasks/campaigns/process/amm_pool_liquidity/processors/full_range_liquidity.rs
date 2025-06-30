@@ -134,8 +134,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                                 .checked_sub(absolute_delta)
                                 .with_context(|| {
                                     format!(
-                                        "Tried to burn more than allowed on tokenized vault position for owner {}",
-                                        owner
+                                        "Tried to burn more than allowed on tokenized vault position for owner {owner}"
                                     )
                                 })?;
                         } else {
@@ -143,7 +142,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                         }
                     } else {
                         let resolved_delta: U256 = delta.try_into().with_context(|| {
-                            format!("Negative delta for new ALM position for owner {}", owner)
+                            format!("Negative delta for new ALM position for owner {owner}")
                         })?;
 
                         tokenized_vault.insert_position(TokenizedVaultPosition {

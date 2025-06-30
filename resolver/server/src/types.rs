@@ -29,9 +29,12 @@ pub struct PricingConfig {
 #[derive(Deserialize)]
 pub struct CachingConfig {
     pub pricing_cache_duration_seconds: u64,
+    pub tvl_cache_duration_seconds: u64,
+    pub liquidity_cache_duration_seconds: u64,
     pub liquity_v2_collaterals_cache_duration_seconds: u64,
     pub gmx_v1_collaterals_cache_duration_seconds: u64,
     pub blocks_at_timestamp_cache_duration_seconds: u64,
+    pub liquidities_by_addresses_cache_duration_seconds: u64,
 }
 
 #[derive(Deserialize)]

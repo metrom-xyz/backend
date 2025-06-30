@@ -45,7 +45,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
                 .resolve_block_at(chain_id, last_updated_at)
                 .await
                 .with_context(|| {
-                    format!("Could not resolve block at timestamp {}", last_updated_at)
+                    format!("Could not resolve block at timestamp {last_updated_at}")
                 })?;
 
             let pool_state = amm_subgraph_client

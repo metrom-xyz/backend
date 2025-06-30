@@ -154,6 +154,7 @@ pub struct PriceableAmmPool<T> {
     pub dex: String,
     pub amm: Amm,
     pub liquidity_type: AmmPoolLiquidityType,
+    pub liquidity: U256,
     pub tokens: Vec<T>,
     pub fee: Option<f64>,
 }
@@ -191,6 +192,12 @@ pub trait PriceableAmmSubgraphClient: AmmSubgraphClient {
         &self,
         addresses: Vec<Address>,
     ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
+
+    async fn fetch_liquidity_by_addresses(
+        &self,
+        pool: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>>;
 }
 
 #[derive(Debug, Clone)]
@@ -209,6 +216,12 @@ pub trait BaseTokenAmmSubgraphClient: AmmSubgraphClient {
         base_token_addresses: &[Address],
         ids: Vec<AmmPoolId>,
     ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<TokenWithTvl>>>;
+
+    async fn fetch_liquidity_by_addresses(
+        &self,
+        pool_id: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>>;
 }
 
 fn convert_i32_subgraph_fee(fee: i32, fee_unit: Option<u32>) -> Option<f64> {

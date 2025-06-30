@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, U256},
+    primitives::{Address, Bytes, U256},
 };
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
@@ -11,7 +11,8 @@ use crate::{
         amms::{
             convert_i32_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
         },
-        nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeF64, SerdeU256,
+        nuri_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeBytes, SerdeF64,
+        SerdeU256,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
@@ -39,6 +40,7 @@ struct SubgraphPriceableConcentratedAmmPool {
     token0_tvl: SerdeU256,
     token1_tvl: SerdeU256,
     price: SerdeF64,
+    liquidity: SerdeU256,
     fee: i32,
 }
 
@@ -51,6 +53,7 @@ struct SubgraphPriceableFullRangeAmmPool {
     token0_tvl: SerdeU256,
     token1_tvl: SerdeU256,
     price: SerdeF64,
+    liquidity: SerdeU256,
     fee: i32,
 }
 
@@ -205,6 +208,52 @@ struct PriceableAmmPoolsContainingTokensQuery {
     )]
     #[cynic(rename = "fullRangePools")]
     full_range_token1_pools: Vec<SubgraphPriceableFullRangeAmmPool>,
+}
+
+// liquidity by owners query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-amm-subgraph", graphql_type = "ConcentratedPosition")]
+pub struct SubgraphConcentratedLiquidityPosition {
+    pub id: SerdeBytes,
+    pub owner: SerdeAddress,
+    pub liquidity: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-amm-subgraph", graphql_type = "FullRangePosition")]
+pub struct SubgraphFullRangeLiquidityPosition {
+    pub owner: SerdeAddress,
+    pub liquidity: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct LiquidityByOwnersQueryVariables {
+    page_size: Option<i32>,
+    pool: Option<String>,
+    last_concentrated_id: Option<SerdeBytes>,
+    last_full_range_id: Option<SerdeAddress>,
+    liquidity_gt: Option<SerdeU256>,
+    addresses: Option<Vec<SerdeAddress>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "nuri-amm-subgraph",
+    graphql_type = "Query",
+    variables = "LiquidityByOwnersQueryVariables"
+)]
+struct LiquidityByOwnersQuery {
+    #[arguments(
+        first: $page_size,
+        where: { id_gt: $last_concentrated_id, pool: $pool, liquidity_gt: $liquidity_gt, owner_in: $addresses }
+    )]
+    concentrated_positions: Vec<SubgraphConcentratedLiquidityPosition>,
+    #[arguments(
+        first: $page_size,
+        where: { id_gt: $last_full_range_id, pool: $pool, liquidity_gt: $liquidity_gt, owner_in: $addresses }
+    )]
+    full_range_positions: Vec<SubgraphFullRangeLiquidityPosition>,
 }
 
 #[async_trait::async_trait]
@@ -474,6 +523,66 @@ impl PriceableAmmSubgraphClient for NuriPricingSubgraphClient {
 
         Ok(priceable_pools)
     }
+
+    async fn fetch_liquidity_by_addresses(
+        &self,
+        pool_id: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
+        let mut liquidity = HashMap::new();
+
+        if addresses.is_empty() {
+            return Ok(liquidity);
+        }
+
+        let page_size = self.page_size / 2;
+
+        let pool = pool_id.encode_hex_with_prefix();
+        let addresses: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
+
+        let mut last_concentrated_id = Bytes::new();
+        let mut last_full_range_id = Address::ZERO;
+
+        loop {
+            let response = self
+                .client
+                .query(LiquidityByOwnersQuery::build(
+                    LiquidityByOwnersQueryVariables {
+                        page_size: Some(page_size as i32),
+                        pool: Some(pool.clone()),
+                        liquidity_gt: Some(U256::ZERO.into()),
+                        last_concentrated_id: Some(last_concentrated_id.clone().into()),
+                        last_full_range_id: Some(last_full_range_id.into()),
+                        addresses: Some(addresses.clone()),
+                    },
+                ))
+                .await?;
+
+            if let Some(last) = response.concentrated_positions.last() {
+                last_concentrated_id = last.id.0.clone();
+            }
+            if let Some(last) = response.full_range_positions.last() {
+                last_full_range_id = last.owner.0;
+            }
+
+            let should_break = response.concentrated_positions.len() < page_size
+                && response.full_range_positions.len() < page_size;
+
+            for position in response.concentrated_positions.into_iter() {
+                *liquidity.entry(position.owner.0).or_default() += position.liquidity.0;
+            }
+
+            for position in response.full_range_positions.into_iter() {
+                *liquidity.entry(position.owner.0).or_default() += position.liquidity.0;
+            }
+
+            if should_break {
+                break;
+            }
+        }
+
+        Ok(liquidity)
+    }
 }
 
 fn convert_subgraph_token(
@@ -502,6 +611,7 @@ macro_rules! impl_convert_priceable_amm_pool {
                 dex,
                 amm: Amm::Nuri,
                 liquidity_type: $liquidity_type,
+                liquidity: pool.liquidity.0,
                 id: AmmPoolId::Address(pool.id.0),
                 tokens: vec![
                     convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,

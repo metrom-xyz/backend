@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::Address;
+use alloy::primitives::{Address, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::get_retryable_http_client,
@@ -13,6 +13,7 @@ use metrom_commons::{
         amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType, LightBlock,
     },
 };
+use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use thiserror::Error;
 
@@ -20,18 +21,6 @@ use thiserror::Error;
 pub use metrom_resolver_commons::{
     AmmPool, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
 };
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct ResolveTokensQuery {
-    pub with_usd_prices: bool,
-}
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct ResolveAmmPoolsQuery {
-    pub with_usd_tvls: bool,
-}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +37,18 @@ pub struct AmmPoolWithTvl {
     pub dex: String,
     pub amm: Amm,
     pub liquidity_type: AmmPoolLiquidityType,
+    pub tokens: Vec<TokenWithAddress>,
+    pub usd_tvl: f64,
+    pub fee: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct AmmPoolWithTvlAndLiquidity {
+    pub dex: String,
+    pub amm: Amm,
+    pub liquidity_type: AmmPoolLiquidityType,
+    pub liquidity: U256,
     pub tokens: Vec<TokenWithAddress>,
     pub usd_tvl: f64,
     pub fee: Option<f64>,
@@ -154,7 +155,7 @@ impl ResolverClient {
             "tokens",
             token_addresses_by_chain,
             Some(ResolveTokensQuery {
-                with_usd_prices: true,
+                with_usd_prices: Some(true),
             }),
         )
         .await
@@ -186,7 +187,7 @@ impl ResolverClient {
             chain_id,
             vec![token_address],
             Some(ResolveTokensQuery {
-                with_usd_prices: true,
+                with_usd_prices: Some(true),
             }),
         )
         .await?
@@ -210,7 +211,23 @@ impl ResolverClient {
             "amms/pools",
             pool_ids_by_chain,
             Some(ResolveAmmPoolsQuery {
-                with_usd_tvls: true,
+                with_usd_tvls: Some(true),
+                with_liquidity: Some(false),
+            }),
+        )
+        .await
+    }
+
+    pub async fn resolve_amm_pools_with_tvl_and_liquidity(
+        &self,
+        pool_ids_by_chain: HashMap<i32, HashSet<AmmPoolId>>,
+    ) -> Result<HashMap<i32, HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>>, ResolveError> {
+        self.resolve_multiple(
+            "amms/pools",
+            pool_ids_by_chain,
+            Some(ResolveAmmPoolsQuery {
+                with_usd_tvls: Some(true),
+                with_liquidity: Some(true),
             }),
         )
         .await
@@ -242,7 +259,27 @@ impl ResolverClient {
             chain_id,
             vec![pool_id],
             Some(ResolveAmmPoolsQuery {
-                with_usd_tvls: true,
+                with_usd_tvls: Some(true),
+                with_liquidity: None,
+            }),
+        )
+        .await?
+        .remove(&pool_id)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_amm_pool_with_tvl_and_liquidity(
+        &self,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+    ) -> Result<AmmPoolWithTvlAndLiquidity, ResolveError> {
+        self.resolve_single::<_, HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>, ResolveAmmPoolsQuery>(
+            "amms/pools",
+            chain_id,
+            vec![pool_id],
+            Some(ResolveAmmPoolsQuery {
+                with_usd_tvls: Some(true),
+                with_liquidity: Some(true),
             }),
         )
         .await?
@@ -298,11 +335,11 @@ impl ResolverClient {
         .ok_or(ResolveError::Missing)
     }
 
-    pub async fn get_amm_pools_with_usd_tvl(
+    pub async fn get_amm_pools_with_usd_tvl_and_liquidity(
         &self,
         chain_id: i32,
         dex: String,
-    ) -> Result<HashMap<AmmPoolId, AmmPoolWithTvl>, ResolveError> {
+    ) -> Result<HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>, ResolveError> {
         self.client
             .get(format!(
                 "{}/amms/pools-with-usd-tvls/{}/{}",
@@ -311,9 +348,41 @@ impl ResolverClient {
             .send()
             .await
             .map_err(ResolveError::Network)?
-            .json::<HashMap<AmmPoolId, AmmPoolWithTvl>>()
+            .json::<HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>>()
             .await
             .map_err(ResolveError::Deserialize)
+    }
+
+    pub async fn resolve_amm_pool_liquidities_by_addresses(
+        &self,
+        addresses_by_pool_id_and_chains: HashMap<i32, HashMap<AmmPoolId, HashSet<Address>>>,
+    ) -> Result<HashMap<i32, HashMap<AmmPoolId, HashMap<Address, U256>>>, ResolveError> {
+        self.resolve_multiple(
+            "amms/liquidities-by-addresses",
+            addresses_by_pool_id_and_chains,
+            None::<()>,
+        )
+        .await
+    }
+
+    pub async fn resolve_amm_pool_liquidity_by_addresses(
+        &self,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+        addresses: HashSet<Address>,
+    ) -> Result<HashMap<Address, U256>, ResolveError> {
+        let mut selector = HashMap::new();
+        selector.insert(pool_id, addresses);
+
+        self.resolve_single::<_, HashMap<AmmPoolId, HashMap<Address, U256>>, ()>(
+            "amms/liquidities-by-addresses",
+            chain_id,
+            selector,
+            None,
+        )
+        .await?
+        .remove(&pool_id)
+        .ok_or(ResolveError::Missing)
     }
 
     pub async fn resolve_all_liquity_v2_collaterals_in_chain(

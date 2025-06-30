@@ -37,13 +37,6 @@ pub async fn index_campaigns(
             format!("Could not fetch new campaigns in block range {from_block} to {to_block}")
         })?;
 
-    println!(
-        "FETCHED {} CAMPAIGNS FROM SUBGRAPH IN RANGE {} TO {}",
-        indexed_campaigns.len(),
-        from_block,
-        to_block
-    );
-
     let mut join_set = JoinSet::new();
     for indexed_campaign in indexed_campaigns.into_iter() {
         join_set.spawn(

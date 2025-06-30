@@ -4,9 +4,9 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::Address;
+use alloy::primitives::{Address, U256};
 use anyhow::Context;
-use futures::{stream::FuturesUnordered, StreamExt};
+use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
 use metrom_commons::{
     subgraphs::amms::{BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient},
     types::amm_pool_id::AmmPoolId,
@@ -24,6 +24,8 @@ pub struct AmmResolver {
     db: Arc<Db>,
     all_pools_with_tvl_cache: Cache<String, HashMap<AmmPoolId, AmmPool>>,
     tvl_cache: Cache<AmmPoolId, f64>,
+    liquidity_cache: Cache<AmmPoolId, U256>,
+    liquidities_by_addresses_cache: Cache<AmmPoolId, HashMap<Address, U256>>,
     priceable_amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
     base_token_amm_subgraph_clients: Arc<Vec<Box<dyn BaseTokenAmmSubgraphClient>>>,
     base_token_addresses: Vec<Address>,
@@ -40,6 +42,8 @@ impl AmmResolver {
         base_token_addresses: Vec<Address>,
         all_pools_with_tvl_cache_ttl: Duration,
         tvl_cache_ttl: Duration,
+        liquidity_cache_ttl: Duration,
+        liquidities_by_addresses_cache_ttl: Duration,
         minimum_base_token_usd_liquidity: f64,
     ) -> Self {
         Self {
@@ -49,6 +53,10 @@ impl AmmResolver {
                 .time_to_live(all_pools_with_tvl_cache_ttl)
                 .build(),
             tvl_cache: Cache::builder().time_to_live(tvl_cache_ttl).build(),
+            liquidity_cache: Cache::builder().time_to_live(liquidity_cache_ttl).build(),
+            liquidities_by_addresses_cache: Cache::builder()
+                .time_to_live(liquidities_by_addresses_cache_ttl)
+                .build(),
             priceable_amm_subgraph_clients,
             base_token_amm_subgraph_clients,
             base_token_addresses,
@@ -61,6 +69,7 @@ impl AmmResolver {
         ids: HashSet<AmmPoolId>,
         prices_resolver: &PricesResolver,
         with_tvl: bool,
+        with_liquidity: bool,
     ) -> anyhow::Result<(i32, HashMap<AmmPoolId, AmmPool>)> {
         if ids.is_empty() {
             return Ok((self.chain_id, HashMap::new()));
@@ -81,6 +90,16 @@ impl AmmResolver {
 
                 if let Some(cached_tvl) = self.tvl_cache.get(&id).await {
                     amm_pool.usd_tvl = Some(cached_tvl);
+                } else {
+                    unresolved_ids.push(id);
+                }
+
+                if !with_liquidity {
+                    continue;
+                }
+
+                if let Some(cached_liquidity) = self.liquidity_cache.get(&id).await {
+                    amm_pool.liquidity = Some(cached_liquidity);
                 } else {
                     unresolved_ids.push(id);
                 }
@@ -170,6 +189,8 @@ impl AmmResolver {
                 self.tvl_cache.insert(id, resolved_usd_tvl).await;
             }
 
+            self.liquidity_cache.insert(id, pool.liquidity).await;
+
             let pool = AmmPool {
                 dex: pool.dex,
                 amm: pool.amm,
@@ -186,6 +207,7 @@ impl AmmResolver {
                     .collect(),
                 fee: pool.fee,
                 usd_tvl: resolved_usd_tvl,
+                liquidity: Some(pool.liquidity),
             };
 
             resolved.insert(id, pool.clone());
@@ -220,6 +242,7 @@ impl AmmResolver {
                     .collect(),
                 fee: pool.fee,
                 usd_tvl: resolved_usd_tvl,
+                liquidity: Some(pool.liquidity),
             };
 
             resolved.insert(id, pool.clone());
@@ -307,6 +330,7 @@ impl AmmResolver {
                             .collect(),
                         fee: pool.fee,
                         usd_tvl: Some(usd_tvl),
+                        liquidity: Some(pool.liquidity),
                     },
                 );
             }
@@ -317,5 +341,86 @@ impl AmmResolver {
             .await;
 
         Ok(resolved)
+    }
+
+    // TODO: this is only partially right... to do this properly, we should also fetch the currently
+    // active pool's tick and check if the fetched position's are currently active, and filter out
+    //inactive positions. When this is implemented the name of the function should change too
+    pub async fn resolve_liquidities_by_addresses(
+        &self,
+        addresses_by_pool: HashMap<AmmPoolId, HashSet<Address>>,
+    ) -> anyhow::Result<(i32, HashMap<AmmPoolId, HashMap<Address, U256>>)> {
+        if addresses_by_pool.is_empty() {
+            return Ok((self.chain_id, HashMap::new()));
+        }
+
+        let mut resolved: HashMap<AmmPoolId, HashMap<Address, U256>> = HashMap::new();
+
+        let mut unresolved_addresses: HashMap<AmmPoolId, Vec<Address>> = HashMap::new();
+        for (pool_id, addresses) in addresses_by_pool.into_iter() {
+            if let Some(liquidities_by_addresses) =
+                self.liquidities_by_addresses_cache.get(&pool_id).await
+            {
+                for address in addresses {
+                    if let Some(liquidity) = liquidities_by_addresses.get(&address) {
+                        resolved
+                            .entry(pool_id)
+                            .or_default()
+                            .insert(address, *liquidity);
+                    } else {
+                        unresolved_addresses
+                            .entry(pool_id)
+                            .or_default()
+                            .push(address);
+                    }
+                }
+            } else {
+                unresolved_addresses
+                    .entry(pool_id)
+                    .or_default()
+                    .extend(addresses.into_iter());
+            }
+        }
+
+        if unresolved_addresses.is_empty() {
+            return Ok((self.chain_id, resolved));
+        }
+
+        let mut futures: FuturesUnordered<_> = self
+            .priceable_amm_subgraph_clients
+            .iter()
+            .flat_map(|client| {
+                unresolved_addresses.iter().map(|(pool_id, addresses)| {
+                    client
+                        .fetch_liquidity_by_addresses(*pool_id, addresses.clone())
+                        .map_ok(|liquidities_by_addresses| (*pool_id, liquidities_by_addresses))
+                })
+            })
+            .collect();
+
+        let mut resolved = HashMap::new();
+        while let Some(result) = futures.next().await {
+            let (pool_id, liquidities_by_owner) = result.with_context(|| {
+                format!(
+                    "Could not fetch liquidities by owners from subgraph on chain with id {}",
+                    self.chain_id
+                )
+            })?;
+
+            if let Some(mut map) = self.liquidities_by_addresses_cache.get(&pool_id).await {
+                map.extend(liquidities_by_owner.clone().into_iter());
+                self.liquidities_by_addresses_cache
+                    .insert(pool_id, map)
+                    .await;
+            } else {
+                self.liquidities_by_addresses_cache
+                    .insert(pool_id, liquidities_by_owner.clone())
+                    .await;
+            }
+
+            resolved.insert(pool_id, liquidities_by_owner);
+        }
+
+        Ok((self.chain_id, resolved))
     }
 }

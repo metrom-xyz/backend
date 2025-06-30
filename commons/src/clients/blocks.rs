@@ -252,7 +252,7 @@ async fn fetch_blocks_in_range(
     for i in from_number..to_number {
         futures.push(
             batch
-                .add_call("eth_getBlockByNumber", &(format!("0x{:x}", i), false))
+                .add_call("eth_getBlockByNumber", &(format!("0x{i:x}"), false))
                 .map_err(|err| FetchBlocksInRangeError::AddBlockByNumberToBatch(i, err))?,
         );
     }

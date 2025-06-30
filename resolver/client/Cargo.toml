@@ -1,7 +1,7 @@
 [package]
 name = "metrom-resolver-client"
 version = "0.3.23"
-edition = "2021"
+edition = "2024"
 rust-version.workspace = true
 description = "A client for the Metrom resolver service."
 license = "GPL-3.0-or-later"

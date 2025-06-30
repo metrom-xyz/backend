@@ -31,6 +31,7 @@ pub struct SubgraphToken {
 struct SubgraphPriceableAmmPool {
     id: SerdeAddress,
     tokens: Vec<SubgraphToken>,
+    liquidity: SerdeU256,
     tvls: Vec<SerdeU256>,
 }
 
@@ -55,6 +56,38 @@ struct PriceableAmmPoolsByAddressesQuery {
         where: { id_gt: $last_id, id_in: $addresses }
     )]
     pools: Vec<SubgraphPriceableAmmPool>,
+}
+
+// liquidity by owners query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "curve-amm-subgraph", graphql_type = "Position")]
+pub struct SubgraphLiquidityPosition {
+    pub owner: SerdeAddress,
+    pub liquidity: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct LiquidityByOwnersQueryVariables {
+    page_size: Option<i32>,
+    pool: Option<String>,
+    last_id: Option<SerdeAddress>,
+    liquidity_gt: Option<SerdeU256>,
+    addresses: Option<Vec<SerdeAddress>>,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "curve-amm-subgraph",
+    graphql_type = "Query",
+    variables = "LiquidityByOwnersQueryVariables"
+)]
+struct LiquidityByOwnersQuery {
+    #[arguments(
+        first: $page_size,
+        where: { id_gt: $last_id, pool: $pool, liquidity_gt: $liquidity_gt, owner_in: $addresses }
+    )]
+    positions: Vec<SubgraphLiquidityPosition>,
 }
 
 #[async_trait::async_trait]
@@ -108,6 +141,55 @@ impl BaseTokenAmmSubgraphClient for CurveBaseTokenSubgraphClient {
 
         Ok(pools)
     }
+
+    async fn fetch_liquidity_by_addresses(
+        &self,
+        pool_id: AmmPoolId,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>> {
+        let mut liquidity = HashMap::new();
+
+        if addresses.is_empty() {
+            return Ok(liquidity);
+        }
+
+        let pool = pool_id.encode_hex_with_prefix();
+        let addresses: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
+
+        let mut last_id = Address::ZERO;
+
+        loop {
+            let positions = self
+                .client
+                .query(LiquidityByOwnersQuery::build(
+                    LiquidityByOwnersQueryVariables {
+                        page_size: Some(self.page_size as i32),
+                        pool: Some(pool.clone()),
+                        liquidity_gt: Some(U256::ZERO.into()),
+                        last_id: Some(last_id.into()),
+                        addresses: Some(addresses.clone()),
+                    },
+                ))
+                .await?
+                .positions;
+
+            last_id = if positions.len() < self.page_size {
+                Address::ZERO
+            } else {
+                positions.last().unwrap().owner.0
+            };
+
+            for position in positions.into_iter() {
+                *liquidity.entry(position.owner.0).or_default() += position.liquidity.0;
+            }
+
+            if last_id.is_zero() {
+                break;
+            }
+        }
+
+        Ok(liquidity)
+    }
 }
 
 fn convert_subgraph_token(token: SubgraphToken, tvl: U256) -> anyhow::Result<TokenWithTvl> {
@@ -151,6 +233,7 @@ fn convert_priceable_amm_pool_containing_base_tokens(
         dex,
         amm: Amm::Curve,
         liquidity_type: AmmPoolLiquidityType::FullRange,
+        liquidity: pool.liquidity.0,
         id: AmmPoolId::Address(pool.id.0),
         tokens,
         fee: None,
