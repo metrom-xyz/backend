@@ -4,15 +4,16 @@ use alloy::{
     hex::ToHexExt,
     primitives::{Address, Bytes, U256},
 };
+use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
+        SerdeAddress, SerdeAmmPoolId, SerdeBytes, SerdeF64, SerdeU256,
         amms::{
-            convert_i32_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
+            PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken, convert_i32_subgraph_fee,
         },
-        croc_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeBytes, SerdeF64,
-        SerdeU256,
+        croc_amm_subgraph_schema as schema,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
@@ -142,6 +143,28 @@ struct PriceableAmmPoolsContainingTokensQuery {
 // liquidity by owners query structs
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "croc-amm-subgraph", graphql_type = "Pool")]
+pub struct WrappedPoolTick {
+    pub tick: i32,
+}
+
+#[derive(QueryVariables, Debug)]
+struct PoolTickQueryVariables {
+    pool: cynic::Id,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "croc-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolTickQueryVariables"
+)]
+struct PoolTickQuery {
+    #[arguments(id: $pool)]
+    pool: Option<WrappedPoolTick>,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "croc-amm-subgraph", graphql_type = "Position")]
 pub struct SubgraphLiquidityPosition {
     pub id: SerdeBytes,
@@ -156,6 +179,7 @@ struct LiquidityByOwnersQueryVariables {
     last_id: Option<SerdeBytes>,
     liquidity_gt: Option<SerdeU256>,
     addresses: Option<Vec<SerdeAddress>>,
+    tick: Option<i32>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -171,7 +195,9 @@ struct LiquidityByOwnersQuery {
             id_gt: $last_id,
             pool: $pool,
             concentratedLiquidity_gt: $liquidity_gt,
-            owner_in: $addresses
+            owner_in: $addresses,
+            lowerTick_lte: $tick,
+            upperTick_gte: $tick
         }
     )]
     positions: Vec<SubgraphLiquidityPosition>,
@@ -365,7 +391,7 @@ impl PriceableAmmSubgraphClient for CrocPricingSubgraphClient {
         Ok(priceable_pools)
     }
 
-    async fn fetch_liquidity_by_addresses(
+    async fn fetch_active_liquidity_by_addresses(
         &self,
         pool_id: AmmPoolId,
         addresses: Vec<Address>,
@@ -381,6 +407,16 @@ impl PriceableAmmSubgraphClient for CrocPricingSubgraphClient {
 
         let mut last_id = Bytes::new();
 
+        let tick = self
+            .client
+            .query(PoolTickQuery::build(PoolTickQueryVariables {
+                pool: pool_id.encode_hex_with_prefix().into(),
+            }))
+            .await?
+            .pool
+            .with_context(|| format!("No pool with id {pool_id}"))?
+            .tick;
+
         loop {
             let positions = self
                 .client
@@ -391,6 +427,7 @@ impl PriceableAmmSubgraphClient for CrocPricingSubgraphClient {
                         liquidity_gt: Some(U256::ZERO.into()),
                         last_id: Some(last_id.into()),
                         addresses: Some(addresses.clone()),
+                        tick: Some(tick),
                     },
                 ))
                 .await?

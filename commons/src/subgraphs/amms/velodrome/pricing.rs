@@ -8,11 +8,11 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
+        SerdeAddress, SerdeAmmPoolId, SerdeBytes, SerdeF64, SerdeU256,
         amms::{
-            convert_i32_subgraph_fee, PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken,
+            PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken, convert_i32_subgraph_fee,
         },
-        velodrome_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeBytes,
-        SerdeF64, SerdeU256,
+        velodrome_amm_subgraph_schema as schema,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
@@ -213,6 +213,28 @@ struct PriceableAmmPoolsContainingTokensQuery {
 // liquidity by owners query structs
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "velodrome-amm-subgraph", graphql_type = "ConcentratedPool")]
+pub struct WrappedPoolTick {
+    pub tick: i32,
+}
+
+#[derive(QueryVariables, Debug)]
+struct PoolTickQueryVariables {
+    pool: cynic::Id,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "velodrome-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolTickQueryVariables"
+)]
+struct PoolTickQuery {
+    #[arguments(id: $pool)]
+    concentrated_pool: Option<WrappedPoolTick>,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "velodrome-amm-subgraph",
     graphql_type = "ConcentratedPosition"
@@ -238,6 +260,7 @@ struct LiquidityByOwnersQueryVariables {
     last_full_range_id: Option<SerdeAddress>,
     liquidity_gt: Option<SerdeU256>,
     addresses: Option<Vec<SerdeAddress>>,
+    tick: Option<i32>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -249,7 +272,14 @@ struct LiquidityByOwnersQueryVariables {
 struct LiquidityByOwnersQuery {
     #[arguments(
         first: $page_size,
-        where: { id_gt: $last_concentrated_id, pool: $pool, liquidity_gt: $liquidity_gt, owner_in: $addresses }
+        where: {
+            id_gt: $last_concentrated_id,
+            pool: $pool,
+            liquidity_gt: $liquidity_gt,
+            owner_in: $addresses,
+            lowerTick_lte: $tick,
+            upperTick_gte: $tick
+        }
     )]
     concentrated_positions: Vec<SubgraphConcentratedLiquidityPosition>,
     #[arguments(
@@ -527,7 +557,7 @@ impl PriceableAmmSubgraphClient for VelodromePricingSubgraphClient {
         Ok(priceable_pools)
     }
 
-    async fn fetch_liquidity_by_addresses(
+    async fn fetch_active_liquidity_by_addresses(
         &self,
         pool_id: AmmPoolId,
         addresses: Vec<Address>,
@@ -546,6 +576,15 @@ impl PriceableAmmSubgraphClient for VelodromePricingSubgraphClient {
         let mut last_concentrated_id = Bytes::new();
         let mut last_full_range_id = Address::ZERO;
 
+        let tick = self
+            .client
+            .query(PoolTickQuery::build(PoolTickQueryVariables {
+                pool: pool_id.encode_hex_with_prefix().into(),
+            }))
+            .await?
+            .concentrated_pool
+            .map(|pool| pool.tick);
+
         loop {
             let response = self
                 .client
@@ -557,6 +596,7 @@ impl PriceableAmmSubgraphClient for VelodromePricingSubgraphClient {
                         last_concentrated_id: Some(last_concentrated_id.clone().into()),
                         last_full_range_id: Some(last_full_range_id.into()),
                         addresses: Some(addresses.clone()),
+                        tick: tick.clone(),
                     },
                 ))
                 .await?;
