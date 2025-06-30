@@ -596,7 +596,7 @@ impl PriceableAmmSubgraphClient for VelodromePricingSubgraphClient {
                         last_concentrated_id: Some(last_concentrated_id.clone().into()),
                         last_full_range_id: Some(last_full_range_id.into()),
                         addresses: Some(addresses.clone()),
-                        tick: tick.clone(),
+                        tick,
                     },
                 ))
                 .await?;

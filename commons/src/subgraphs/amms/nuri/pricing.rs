@@ -593,7 +593,7 @@ impl PriceableAmmSubgraphClient for NuriPricingSubgraphClient {
                         last_concentrated_id: Some(last_concentrated_id.clone().into()),
                         last_full_range_id: Some(last_full_range_id.into()),
                         addresses: Some(addresses.clone()),
-                        tick: tick.clone(),
+                        tick,
                     },
                 ))
                 .await?;
