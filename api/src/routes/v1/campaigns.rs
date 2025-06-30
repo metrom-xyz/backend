@@ -3,10 +3,10 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{utils::format_units, Address, B256, U256};
+use alloy::primitives::{Address, B256, U256, utils::format_units};
 use anyhow::Context;
 use chrono::Utc;
-use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     api_error,
     constants::U256_1_000_000,
@@ -251,8 +251,12 @@ pub async fn get_campaign(
     );
 
     if response.campaigns.len() != 1 {
-        return Err(
-            api_error!("Inconsistent number of processed campaigns: {}, expected 1 while getting campaign with id {} in chain with id {}", response.campaigns.len(), id, chain_id));
+        return Err(api_error!(
+            "Inconsistent number of processed campaigns: {}, expected 1 while getting campaign with id {} in chain with id {}",
+            response.campaigns.len(),
+            id,
+            chain_id
+        ));
     }
 
     Ok(warp::reply::json(&CampaignResponse {
@@ -725,7 +729,12 @@ fn process_apr(
                 resolved_gmx_v1_collaterals,
                 resolved_liquidities_by_addresses_by_pool_id,
             )
-            .context("Could not process USD TVL")?;
+            .with_context(|| {
+                format!(
+                    "Could not process USD TVL for campaign with id {} in chain with id {}",
+                    campaign.id, campaign.chain_id
+                )
+            })?;
 
             if usd_tvl == 0.0 {
                 Some(MAX_APR)
