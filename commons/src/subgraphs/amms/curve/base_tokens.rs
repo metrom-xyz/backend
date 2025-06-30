@@ -6,8 +6,9 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
+        SerdeAddress, SerdeAmmPoolId, SerdeU256,
         amms::{BaseTokenAmmSubgraphClient, PriceableAmmPool, TokenWithTvl},
-        curve_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeU256,
+        curve_amm_subgraph_schema as schema,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,
@@ -142,7 +143,7 @@ impl BaseTokenAmmSubgraphClient for CurveBaseTokenSubgraphClient {
         Ok(pools)
     }
 
-    async fn fetch_liquidity_by_addresses(
+    async fn fetch_active_liquidity_by_addresses(
         &self,
         pool_id: AmmPoolId,
         addresses: Vec<Address>,

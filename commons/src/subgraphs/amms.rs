@@ -193,7 +193,7 @@ pub trait PriceableAmmSubgraphClient: AmmSubgraphClient {
         addresses: Vec<Address>,
     ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
 
-    async fn fetch_liquidity_by_addresses(
+    async fn fetch_active_liquidity_by_addresses(
         &self,
         pool: AmmPoolId,
         addresses: Vec<Address>,
@@ -217,7 +217,7 @@ pub trait BaseTokenAmmSubgraphClient: AmmSubgraphClient {
         ids: Vec<AmmPoolId>,
     ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<TokenWithTvl>>>;
 
-    async fn fetch_liquidity_by_addresses(
+    async fn fetch_active_liquidity_by_addresses(
         &self,
         pool_id: AmmPoolId,
         addresses: Vec<Address>,

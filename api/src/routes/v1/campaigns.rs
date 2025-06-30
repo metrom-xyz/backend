@@ -808,27 +808,34 @@ fn process_usd_tvl(
                         resolved_amm_pool.liquidity
                     }
                 } else if let Some(ref whitelist) = specification.whitelist {
-                    let mut whitelisted_liquidity = U256::ZERO;
+                    let mut valid_liquidity = U256::ZERO;
                     for address in whitelist {
                         if let Some(Some(liquidity)) = resolved_liquidities_by_addresses_by_pool_id
                             .get(&target.pool_id)
                             .map(|by_pool| by_pool.get(address))
                         {
-                            whitelisted_liquidity += liquidity;
+                            valid_liquidity += liquidity;
                         }
                     }
-                    whitelisted_liquidity
+                    valid_liquidity
                 } else if let Some(ref blacklist) = specification.blacklist {
-                    let mut blacklisted_liquidity = U256::ZERO;
+                    let mut valid_liquidity = resolved_amm_pool.liquidity;
                     for address in blacklist {
                         if let Some(Some(liquidity)) = resolved_liquidities_by_addresses_by_pool_id
                             .get(&target.pool_id)
                             .map(|by_pool| by_pool.get(address))
                         {
-                            blacklisted_liquidity += liquidity;
+                            if let Some(new_valid_liquidity) =
+                                valid_liquidity.checked_sub(*liquidity)
+                            {
+                                valid_liquidity = new_valid_liquidity;
+                            } else {
+                                valid_liquidity = U256::ZERO;
+                                break;
+                            }
                         }
                     }
-                    resolved_amm_pool.liquidity - blacklisted_liquidity
+                    valid_liquidity
                 } else {
                     resolved_amm_pool.liquidity
                 }
@@ -836,9 +843,11 @@ fn process_usd_tvl(
                 resolved_amm_pool.liquidity
             };
 
-            let usd_tvl_multiplier: u64 =
-                (adjusted_liquidity * U256_1_000_000 / resolved_amm_pool.liquidity).try_into()?;
-            let usd_tvl_multiplier = (usd_tvl_multiplier as f64).min(1_000_000.0) / 1_000_000.0;
+            let usd_tvl_multiplier: u64 = (adjusted_liquidity * U256_1_000_000
+                / resolved_amm_pool.liquidity)
+                .min(U256_1_000_000)
+                .try_into()?;
+            let usd_tvl_multiplier = (usd_tvl_multiplier as f64) / 1_000_000.0;
 
             Ok(resolved_amm_pool.usd_tvl * usd_tvl_multiplier)
         }

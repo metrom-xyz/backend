@@ -355,7 +355,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
         Ok(priceable_pools)
     }
 
-    async fn fetch_liquidity_by_addresses(
+    async fn fetch_active_liquidity_by_addresses(
         &self,
         pool_id: AmmPoolId,
         addresses: Vec<Address>,

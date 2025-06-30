@@ -18,10 +18,10 @@ use crate::{
 };
 
 use super::{
-    uniswap_v3::{UniswapV3PricingSubgraphClient, UniswapV3SubgraphClient},
     ActiveTick, ActiveTickAndLiquidityInRange, AmmSubgraphClient, ConcentratedLiquidityPoolState,
     ConcentratedLiquidityProcessingAmmSubgraphClient, PriceableAmmPool, PriceableAmmSubgraphClient,
     PriceableToken, Tick, TicksAmmSubgraphClient,
+    uniswap_v3::{UniswapV3PricingSubgraphClient, UniswapV3SubgraphClient},
 };
 
 pub struct AlgebraIntegralSubgraphClient(UniswapV3SubgraphClient);
@@ -186,13 +186,13 @@ impl PriceableAmmSubgraphClient for AlgebraIntegralPricingSubgraphClient {
         ))
     }
 
-    async fn fetch_liquidity_by_addresses(
+    async fn fetch_active_liquidity_by_addresses(
         &self,
         pool_id: AmmPoolId,
         addresses: Vec<Address>,
     ) -> anyhow::Result<HashMap<Address, U256>> {
         self.0
-            .fetch_liquidity_by_addresses(pool_id, addresses)
+            .fetch_active_liquidity_by_addresses(pool_id, addresses)
             .await
     }
 }
