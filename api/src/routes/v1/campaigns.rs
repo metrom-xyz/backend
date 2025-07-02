@@ -76,10 +76,7 @@ pub enum ProcessedCampaignTargetPayload {
         collateral: UtoipaAddress,
     },
     #[serde(rename_all = "camelCase")]
-    GmxV1Liquidity {
-        brand: String,
-        collateral: UtoipaAddress,
-    },
+    GmxV1Liquidity { brand: String },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -641,7 +638,6 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::GmxV1Liquidity {
                 brand: target.brand.clone(),
-                collateral: target.collateral_address.into(),
             },
         },
     }
@@ -891,14 +887,8 @@ fn process_usd_tvl(
                     target.brand, campaign.chain_id
                 )
             })?
-            .get(&target.collateral_address)
-            .with_context(|| {
-                format!(
-                    "Missing resolved collateral with address {} for brand {} in chain with id {}",
-                    target.collateral_address, target.brand, campaign.chain_id
-                )
-            })?
-            .usd_tvl),
+            .values()
+            .fold(0.0, |acc, collateral| acc + collateral.usd_tvl)),
     }
 }
 

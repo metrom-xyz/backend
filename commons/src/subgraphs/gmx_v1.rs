@@ -3,17 +3,14 @@ use std::{
     time::Duration,
 };
 
-use alloy::{
-    hex::ToHexExt,
-    primitives::{utils::format_units, Address, Bytes, U256},
-};
+use alloy::primitives::{Address, Bytes, U256, utils::format_units};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
 
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{gmx_v1_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
+    subgraphs::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, gmx_v1_subgraph_schema as schema},
     types::{
         positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
         updates::{FullRangeAmmPoolUpdateEvent, Update},
@@ -34,8 +31,7 @@ struct WrappedTokenizedVaultId {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "gmx-v1-subgraph", graphql_type = "Position")]
 struct Position {
-    id: SerdeBytes,
-    owner: SerdeAddress,
+    id: SerdeAddress,
     liquidity: SerdeU256,
     tokenized_vault: Option<WrappedTokenizedVaultId>,
 }
@@ -55,7 +51,6 @@ struct LiquidityChange {
     id: SerdeBytes,
     timestamp: SerdeU256,
     owner: SerdeAddress,
-    position_id: SerdeBytes,
     tokenized_vault_id: Option<SerdeBytes>,
     delta: SerdeI256,
 }
@@ -90,28 +85,26 @@ struct TokenizedVaultPositionTransfer {
 // size updates in range by collateral query structs
 
 #[derive(QueryVariables, Debug)]
-struct EventsInRangeByCollateralVariables {
+struct EventsInRangeVariables {
     from: Option<SerdeU256>,
     to: Option<SerdeU256>,
     page_size: i32,
     last_liquidity_change_id: Option<SerdeBytes>,
     last_tokenized_vault_position_change_id: Option<SerdeBytes>,
     last_tokenized_vault_position_transfer_id: Option<SerdeBytes>,
-    collateral: Option<String>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "gmx-v1-subgraph",
     graphql_type = "Query",
-    variables = "EventsInRangeByCollateralVariables"
+    variables = "EventsInRangeVariables"
 )]
-struct EventsInRangeByCollateralQuery {
+struct EventsInRangeQuery {
     #[arguments(
         first: $page_size,
         where: {
             id_gt: $last_liquidity_change_id,
-            collateral: $collateral,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -121,7 +114,6 @@ struct EventsInRangeByCollateralQuery {
         first: $page_size,
         where: {
             id_gt: $last_tokenized_vault_position_change_id,
-            collateral: $collateral,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -131,7 +123,6 @@ struct EventsInRangeByCollateralQuery {
         first: $page_size,
         where: {
             id_gt: $last_tokenized_vault_position_transfer_id,
-            collateral: $collateral,
             timestamp_gt: $from,
             timestamp_lte: $to
         }
@@ -142,49 +133,47 @@ struct EventsInRangeByCollateralQuery {
 // positions at block by collateral query structs
 
 #[derive(QueryVariables, Debug)]
-struct StandalonePositionsByCollateralVariables {
+struct StandalonePositionsVariables {
     block: i32,
     page_size: i32,
     liquidity_gt: Option<SerdeU256>,
-    last_id: Option<SerdeBytes>,
-    collateral: Option<String>,
+    last_id: Option<SerdeAddress>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "gmx-v1-subgraph",
     graphql_type = "Query",
-    variables = "StandalonePositionsByCollateralVariables"
+    variables = "StandalonePositionsVariables"
 )]
-struct StandalonePositionsByCollateralQuery {
+struct StandalonePositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { id_gt: $last_id, liquidity_gt: $liquidity_gt, collateral: $collateral }
+        where: { id_gt: $last_id, liquidity_gt: $liquidity_gt }
     )]
     positions: Vec<Position>,
 }
 
 #[derive(QueryVariables, Debug)]
-struct TokenizedVaultPositionsByCollateralVariables {
+struct TokenizedVaultPositionsVariables {
     block: i32,
     page_size: i32,
     shares_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
-    collateral: Option<String>,
 }
 
 #[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "gmx-v1-subgraph",
     graphql_type = "Query",
-    variables = "TokenizedVaultPositionsByCollateralVariables"
+    variables = "TokenizedVaultPositionsVariables"
 )]
-struct TokenizedVaultPositionsByCollateralQuery {
+struct TokenizedVaultPositionsQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: { id_gt: $last_id, shares_gt: $shares_gt, collateral: $collateral }
+        where: { id_gt: $last_id, shares_gt: $shares_gt }
     )]
     tokenized_vault_positions: Vec<SubgraphTokenizedVaultPosition>,
 }
@@ -270,22 +259,20 @@ impl GmxV1SubgraphClient {
     pub async fn fetch_positions_at_block(
         &self,
         block_number: i64,
-        collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions> {
-        let mut last_id = Bytes::new();
+        let mut last_id = Address::ZERO;
 
         let mut positions = BaseWeightedPositions::default();
 
         loop {
             let initial_positions = self
                 .client
-                .query(StandalonePositionsByCollateralQuery::build(
-                    StandalonePositionsByCollateralVariables {
+                .query(StandalonePositionsQuery::build(
+                    StandalonePositionsVariables {
                         block: block_number as i32,
                         page_size: self.page_size as i32,
                         liquidity_gt: Some(U256::ZERO.into()),
                         last_id: Some(last_id.into()),
-                        collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
                 .in_current_span()
@@ -293,19 +280,19 @@ impl GmxV1SubgraphClient {
                 .positions;
 
             last_id = if initial_positions.len() < self.page_size {
-                Bytes::new()
+                Address::ZERO
             } else {
                 initial_positions.last().unwrap().id.0.clone()
             };
 
             for initial_position in initial_positions.into_iter() {
                 positions.insert_base(BaseWeightedPosition {
-                    id: initial_position.id.0,
-                    owner: initial_position.owner.0,
+                    id: initial_position.id.0.0.into(),
+                    owner: initial_position.id.0,
                     weight: initial_position.liquidity.0,
                     tokenized_vault_id: initial_position
                         .tokenized_vault
-                        .map(|vault| vault.id.0 .0.into()),
+                        .map(|vault| vault.id.0.0.into()),
                 });
             }
 
@@ -319,13 +306,12 @@ impl GmxV1SubgraphClient {
         loop {
             let initial_positions = self
                 .client
-                .query(TokenizedVaultPositionsByCollateralQuery::build(
-                    TokenizedVaultPositionsByCollateralVariables {
+                .query(TokenizedVaultPositionsQuery::build(
+                    TokenizedVaultPositionsVariables {
                         block: block_number as i32,
                         page_size: self.page_size as i32,
                         shares_gt: Some(U256::ZERO.into()),
                         last_id: Some(last_id.into()),
-                        collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
                 .in_current_span()
@@ -359,7 +345,6 @@ impl GmxV1SubgraphClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        collateral: Address,
     ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
         if to <= from {
             return Err(anyhow::anyhow!(
@@ -380,21 +365,18 @@ impl GmxV1SubgraphClient {
         loop {
             let response = self
                 .client
-                .query(EventsInRangeByCollateralQuery::build(
-                    EventsInRangeByCollateralVariables {
-                        from,
-                        to,
-                        page_size: page_size as i32,
-                        last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
-                        last_tokenized_vault_position_change_id: Some(
-                            last_tokenized_vault_position_change_id.clone().into(),
-                        ),
-                        last_tokenized_vault_position_transfer_id: Some(
-                            last_tokenized_vault_position_transfer_id.clone().into(),
-                        ),
-                        collateral: Some(collateral.encode_hex_with_prefix()),
-                    },
-                ))
+                .query(EventsInRangeQuery::build(EventsInRangeVariables {
+                    from,
+                    to,
+                    page_size: page_size as i32,
+                    last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
+                    last_tokenized_vault_position_change_id: Some(
+                        last_tokenized_vault_position_change_id.clone().into(),
+                    ),
+                    last_tokenized_vault_position_transfer_id: Some(
+                        last_tokenized_vault_position_transfer_id.clone().into(),
+                    ),
+                }))
                 .in_current_span()
                 .await?;
 
@@ -418,7 +400,7 @@ impl GmxV1SubgraphClient {
                     update: Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position_id.0,
+                            position_id: liquidity_change.owner.0.0.into(),
                             owner: liquidity_change.owner.0,
                             delta: liquidity_change.delta.0,
                             tokenized_vault_id: liquidity_change.tokenized_vault_id.map(|id| id.0),

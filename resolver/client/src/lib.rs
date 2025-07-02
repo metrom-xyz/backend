@@ -10,11 +10,11 @@ use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::get_retryable_http_client,
     types::{
-        amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType, LightBlock,
+        LightBlock, amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType,
     },
 };
 use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
 // reexport this stuff
@@ -616,8 +616,8 @@ impl ResolverClient {
 mod test {
     use serde_json::json;
     use wiremock::{
-        matchers::{body_json, method},
         Mock, MockServer, ResponseTemplate,
+        matchers::{body_json, method},
     };
 
     use super::*;

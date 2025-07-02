@@ -1,6 +1,6 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::collections::{HashMap, hash_map::Entry};
 
-use alloy::primitives::{Address, FixedBytes, B256, U256};
+use alloy::primitives::{Address, B256, FixedBytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Transaction;
@@ -12,7 +12,7 @@ use metrom_commons::types::{
         BaseWeightedPositions, ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition,
     },
 };
-use tokio_postgres::{types::Type, Row};
+use tokio_postgres::{Row, types::Type};
 use tracing::Instrument;
 
 use crate::{
@@ -77,7 +77,6 @@ impl Db {
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
                     g.brand AS gv1t_brand,
-                    g.collateral_address AS gv1t_collateral_address,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -184,7 +183,9 @@ impl Db {
                     match entry.into_mut().distributables {
                         ProcessableDistributables::Rewards(ref mut rewards) => rewards.push(reward),
                         ProcessableDistributables::Points(_) => {
-                            anyhow::bail!("Unexpected row with reward returned for points campaign with id {id}");
+                            anyhow::bail!(
+                                "Unexpected row with reward returned for points campaign with id {id}"
+                            );
                         }
                     };
                 }
@@ -577,6 +578,5 @@ fn decode_liquity_v2_target(row: &Row) -> anyhow::Result<LiquityV2Target> {
 fn decode_gmx_v1_target(row: &Row) -> anyhow::Result<GmxV1Target> {
     Ok(GmxV1Target {
         brand: row.try_get("gv1t_brand")?,
-        collateral_address: Address(row.try_get("gv1t_collateral_address")?),
     })
 }

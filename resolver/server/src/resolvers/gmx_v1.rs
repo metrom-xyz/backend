@@ -6,7 +6,7 @@ use std::{
 
 use alloy::primitives::Address;
 use anyhow::Context;
-use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{subgraphs::gmx_v1::GmxV1SubgraphClient, utils::humanize_u256};
 use metrom_resolver_commons::GmxV1Collateral;
 use moka::future::Cache;

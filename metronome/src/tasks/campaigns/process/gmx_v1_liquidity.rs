@@ -112,7 +112,11 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
             },
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
                 match positions.base_position_by_id(&from.0.into()) {
-                    None => return Err(anyhow::anyhow!("No source position owned by {from} while processing a liquidity transfer event")),
+                    None => {
+                        return Err(anyhow::anyhow!(
+                            "No source position owned by {from} while processing a liquidity transfer event"
+                        ));
+                    }
                     Some(position) => {
                         position.weight -= amount;
                     }
@@ -172,7 +176,9 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
                     if let Some(position) = tokenized_vault.position_by_owner(&owner) {
                         position.shares -= amount;
                     } else {
-                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                        return Err(anyhow::anyhow!(
+                            "No source position owned by {owner} while processing a liquidity transfer event"
+                        ));
                     }
 
                     if let Some(position) = tokenized_vault.position_by_owner(&to) {
@@ -221,10 +227,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
             .await?;
 
         let positions = gmx_v1_subgraph_client
-            .fetch_positions_at_block(
-                campaign_activation_block.number,
-                campaign.target.collateral_address,
-            )
+            .fetch_positions_at_block(campaign_activation_block.number)
             .in_current_span()
             .await?;
 
@@ -240,19 +243,13 @@ pub async fn process_gmx_v1_liquidity_campaign(
         return Ok(());
     }
 
-    let campaign_collateral = campaign.target.collateral_address;
-
     let mut updates_processor =
         GmxV1LiquidityUpdatesProcessor::new(campaign, distribution_period, positions)
             .in_current_span()
             .await;
 
     let updates = gmx_v1_subgraph_client
-        .fetch_updates_in_range(
-            distribution_period.from,
-            distribution_period.to,
-            campaign_collateral,
-        )
+        .fetch_updates_in_range(distribution_period.from, distribution_period.to)
         .in_current_span()
         .await?;
 

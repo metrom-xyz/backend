@@ -24,9 +24,8 @@ type Collateral {
   name: String!
   symbol: String!
   decimals: Int!
-  tvl: BigInt!
   usdTvl: BigInt!
-  liquidity: BigInt!
+  tvl: BigInt!
 }
 
 input Collateral_filter {
@@ -88,14 +87,6 @@ input Collateral_filter {
   decimals_lte: Int
   decimals_in: [Int!]
   decimals_not_in: [Int!]
-  tvl: BigInt
-  tvl_not: BigInt
-  tvl_gt: BigInt
-  tvl_lt: BigInt
-  tvl_gte: BigInt
-  tvl_lte: BigInt
-  tvl_in: [BigInt!]
-  tvl_not_in: [BigInt!]
   usdTvl: BigInt
   usdTvl_not: BigInt
   usdTvl_gt: BigInt
@@ -104,14 +95,14 @@ input Collateral_filter {
   usdTvl_lte: BigInt
   usdTvl_in: [BigInt!]
   usdTvl_not_in: [BigInt!]
-  liquidity: BigInt
-  liquidity_not: BigInt
-  liquidity_gt: BigInt
-  liquidity_lt: BigInt
-  liquidity_gte: BigInt
-  liquidity_lte: BigInt
-  liquidity_in: [BigInt!]
-  liquidity_not_in: [BigInt!]
+  tvl: BigInt
+  tvl_not: BigInt
+  tvl_gt: BigInt
+  tvl_lt: BigInt
+  tvl_gte: BigInt
+  tvl_lte: BigInt
+  tvl_in: [BigInt!]
+  tvl_not_in: [BigInt!]
   """
   Filter for the block changed event.
   """
@@ -125,9 +116,8 @@ enum Collateral_orderBy {
   name
   symbol
   decimals
-  tvl
   usdTvl
-  liquidity
+  tvl
 }
 
 """
@@ -139,9 +129,7 @@ scalar Int8
 type LiquidityChange {
   id: Bytes!
   timestamp: BigInt!
-  collateral: Collateral!
   owner: Bytes!
-  positionId: Bytes!
   tokenizedVaultId: Bytes
   delta: BigInt!
 }
@@ -165,27 +153,6 @@ input LiquidityChange_filter {
   timestamp_lte: BigInt
   timestamp_in: [BigInt!]
   timestamp_not_in: [BigInt!]
-  collateral: String
-  collateral_not: String
-  collateral_gt: String
-  collateral_lt: String
-  collateral_gte: String
-  collateral_lte: String
-  collateral_in: [String!]
-  collateral_not_in: [String!]
-  collateral_contains: String
-  collateral_contains_nocase: String
-  collateral_not_contains: String
-  collateral_not_contains_nocase: String
-  collateral_starts_with: String
-  collateral_starts_with_nocase: String
-  collateral_not_starts_with: String
-  collateral_not_starts_with_nocase: String
-  collateral_ends_with: String
-  collateral_ends_with_nocase: String
-  collateral_not_ends_with: String
-  collateral_not_ends_with_nocase: String
-  collateral_: Collateral_filter
   owner: Bytes
   owner_not: Bytes
   owner_gt: Bytes
@@ -196,16 +163,6 @@ input LiquidityChange_filter {
   owner_not_in: [Bytes!]
   owner_contains: Bytes
   owner_not_contains: Bytes
-  positionId: Bytes
-  positionId_not: Bytes
-  positionId_gt: Bytes
-  positionId_lt: Bytes
-  positionId_gte: Bytes
-  positionId_lte: Bytes
-  positionId_in: [Bytes!]
-  positionId_not_in: [Bytes!]
-  positionId_contains: Bytes
-  positionId_not_contains: Bytes
   tokenizedVaultId: Bytes
   tokenizedVaultId_not: Bytes
   tokenizedVaultId_gt: Bytes
@@ -235,16 +192,7 @@ input LiquidityChange_filter {
 enum LiquidityChange_orderBy {
   id
   timestamp
-  collateral
-  collateral__id
-  collateral__name
-  collateral__symbol
-  collateral__decimals
-  collateral__tvl
-  collateral__usdTvl
-  collateral__liquidity
   owner
-  positionId
   tokenizedVaultId
   delta
 }
@@ -259,9 +207,7 @@ enum OrderDirection {
 
 type Position {
   id: Bytes!
-  owner: Bytes!
   liquidity: BigInt!
-  collateral: Collateral!
   tokenizedVault: TokenizedVault
 }
 
@@ -276,16 +222,6 @@ input Position_filter {
   id_not_in: [Bytes!]
   id_contains: Bytes
   id_not_contains: Bytes
-  owner: Bytes
-  owner_not: Bytes
-  owner_gt: Bytes
-  owner_lt: Bytes
-  owner_gte: Bytes
-  owner_lte: Bytes
-  owner_in: [Bytes!]
-  owner_not_in: [Bytes!]
-  owner_contains: Bytes
-  owner_not_contains: Bytes
   liquidity: BigInt
   liquidity_not: BigInt
   liquidity_gt: BigInt
@@ -294,27 +230,6 @@ input Position_filter {
   liquidity_lte: BigInt
   liquidity_in: [BigInt!]
   liquidity_not_in: [BigInt!]
-  collateral: String
-  collateral_not: String
-  collateral_gt: String
-  collateral_lt: String
-  collateral_gte: String
-  collateral_lte: String
-  collateral_in: [String!]
-  collateral_not_in: [String!]
-  collateral_contains: String
-  collateral_contains_nocase: String
-  collateral_not_contains: String
-  collateral_not_contains_nocase: String
-  collateral_starts_with: String
-  collateral_starts_with_nocase: String
-  collateral_not_starts_with: String
-  collateral_not_starts_with_nocase: String
-  collateral_ends_with: String
-  collateral_ends_with_nocase: String
-  collateral_not_ends_with: String
-  collateral_not_ends_with_nocase: String
-  collateral_: Collateral_filter
   tokenizedVault: String
   tokenizedVault_not: String
   tokenizedVault_gt: String
@@ -346,16 +261,7 @@ input Position_filter {
 
 enum Position_orderBy {
   id
-  owner
   liquidity
-  collateral
-  collateral__id
-  collateral__name
-  collateral__symbol
-  collateral__decimals
-  collateral__tvl
-  collateral__usdTvl
-  collateral__liquidity
   tokenizedVault
   tokenizedVault__id
   tokenizedVault__shares
@@ -559,14 +465,12 @@ scalar Timestamp
 type TokenizedVault {
   id: Bytes!
   shares: BigInt!
-  collateral: Collateral!
 }
 
 type TokenizedVaultPosition {
   id: Bytes!
   owner: Bytes!
   shares: BigInt!
-  collateral: Collateral!
   vault: TokenizedVault!
 }
 
@@ -576,7 +480,6 @@ type TokenizedVaultPositionChange {
   owner: Bytes!
   delta: BigInt!
   tokenizedVaultId: Bytes!
-  collateral: Collateral!
 }
 
 input TokenizedVaultPositionChange_filter {
@@ -626,27 +529,6 @@ input TokenizedVaultPositionChange_filter {
   tokenizedVaultId_not_in: [Bytes!]
   tokenizedVaultId_contains: Bytes
   tokenizedVaultId_not_contains: Bytes
-  collateral: String
-  collateral_not: String
-  collateral_gt: String
-  collateral_lt: String
-  collateral_gte: String
-  collateral_lte: String
-  collateral_in: [String!]
-  collateral_not_in: [String!]
-  collateral_contains: String
-  collateral_contains_nocase: String
-  collateral_not_contains: String
-  collateral_not_contains_nocase: String
-  collateral_starts_with: String
-  collateral_starts_with_nocase: String
-  collateral_not_starts_with: String
-  collateral_not_starts_with_nocase: String
-  collateral_ends_with: String
-  collateral_ends_with_nocase: String
-  collateral_not_ends_with: String
-  collateral_not_ends_with_nocase: String
-  collateral_: Collateral_filter
   """
   Filter for the block changed event.
   """
@@ -661,14 +543,6 @@ enum TokenizedVaultPositionChange_orderBy {
   owner
   delta
   tokenizedVaultId
-  collateral
-  collateral__id
-  collateral__name
-  collateral__symbol
-  collateral__decimals
-  collateral__tvl
-  collateral__usdTvl
-  collateral__liquidity
 }
 
 type TokenizedVaultPositionTransfer {
@@ -678,7 +552,6 @@ type TokenizedVaultPositionTransfer {
   to: Bytes!
   amount: BigInt!
   tokenizedVaultId: Bytes!
-  collateral: Collateral!
 }
 
 input TokenizedVaultPositionTransfer_filter {
@@ -738,27 +611,6 @@ input TokenizedVaultPositionTransfer_filter {
   tokenizedVaultId_not_in: [Bytes!]
   tokenizedVaultId_contains: Bytes
   tokenizedVaultId_not_contains: Bytes
-  collateral: String
-  collateral_not: String
-  collateral_gt: String
-  collateral_lt: String
-  collateral_gte: String
-  collateral_lte: String
-  collateral_in: [String!]
-  collateral_not_in: [String!]
-  collateral_contains: String
-  collateral_contains_nocase: String
-  collateral_not_contains: String
-  collateral_not_contains_nocase: String
-  collateral_starts_with: String
-  collateral_starts_with_nocase: String
-  collateral_not_starts_with: String
-  collateral_not_starts_with_nocase: String
-  collateral_ends_with: String
-  collateral_ends_with_nocase: String
-  collateral_not_ends_with: String
-  collateral_not_ends_with_nocase: String
-  collateral_: Collateral_filter
   """
   Filter for the block changed event.
   """
@@ -774,14 +626,6 @@ enum TokenizedVaultPositionTransfer_orderBy {
   to
   amount
   tokenizedVaultId
-  collateral
-  collateral__id
-  collateral__name
-  collateral__symbol
-  collateral__decimals
-  collateral__tvl
-  collateral__usdTvl
-  collateral__liquidity
 }
 
 input TokenizedVaultPosition_filter {
@@ -813,27 +657,6 @@ input TokenizedVaultPosition_filter {
   shares_lte: BigInt
   shares_in: [BigInt!]
   shares_not_in: [BigInt!]
-  collateral: String
-  collateral_not: String
-  collateral_gt: String
-  collateral_lt: String
-  collateral_gte: String
-  collateral_lte: String
-  collateral_in: [String!]
-  collateral_not_in: [String!]
-  collateral_contains: String
-  collateral_contains_nocase: String
-  collateral_not_contains: String
-  collateral_not_contains_nocase: String
-  collateral_starts_with: String
-  collateral_starts_with_nocase: String
-  collateral_not_starts_with: String
-  collateral_not_starts_with_nocase: String
-  collateral_ends_with: String
-  collateral_ends_with_nocase: String
-  collateral_not_ends_with: String
-  collateral_not_ends_with_nocase: String
-  collateral_: Collateral_filter
   vault: String
   vault_not: String
   vault_gt: String
@@ -867,14 +690,6 @@ enum TokenizedVaultPosition_orderBy {
   id
   owner
   shares
-  collateral
-  collateral__id
-  collateral__name
-  collateral__symbol
-  collateral__decimals
-  collateral__tvl
-  collateral__usdTvl
-  collateral__liquidity
   vault
   vault__id
   vault__shares
@@ -899,27 +714,6 @@ input TokenizedVault_filter {
   shares_lte: BigInt
   shares_in: [BigInt!]
   shares_not_in: [BigInt!]
-  collateral: String
-  collateral_not: String
-  collateral_gt: String
-  collateral_lt: String
-  collateral_gte: String
-  collateral_lte: String
-  collateral_in: [String!]
-  collateral_not_in: [String!]
-  collateral_contains: String
-  collateral_contains_nocase: String
-  collateral_not_contains: String
-  collateral_not_contains_nocase: String
-  collateral_starts_with: String
-  collateral_starts_with_nocase: String
-  collateral_not_starts_with: String
-  collateral_not_starts_with_nocase: String
-  collateral_ends_with: String
-  collateral_ends_with_nocase: String
-  collateral_not_ends_with: String
-  collateral_not_ends_with_nocase: String
-  collateral_: Collateral_filter
   """
   Filter for the block changed event.
   """
@@ -931,14 +725,6 @@ input TokenizedVault_filter {
 enum TokenizedVault_orderBy {
   id
   shares
-  collateral
-  collateral__id
-  collateral__name
-  collateral__symbol
-  collateral__decimals
-  collateral__tvl
-  collateral__usdTvl
-  collateral__liquidity
 }
 
 type _Block_ {
