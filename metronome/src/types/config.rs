@@ -44,6 +44,12 @@ pub struct WhitelistedToken {
 }
 
 #[derive(Deserialize)]
+pub struct MetromContractConfig {
+    pub address: Address,
+    pub reimbursement_fee_enabled: bool,
+}
+
+#[derive(Deserialize)]
 pub struct DexConfig {
     pub amm: Amm,
     pub subgraph_url: String,
@@ -64,7 +70,7 @@ pub struct ChainConfig {
     pub update_schedule: String,
     pub snapshot_schedule: String,
     pub rpc_url: String,
-    pub metrom_contract_address: Address,
+    pub metrom_contract: MetromContractConfig,
     pub metrom_subgraph_url: String,
     pub transactions_manager: TransactionsManagerConfig,
     pub dexes: HashMap<String, DexConfig>,

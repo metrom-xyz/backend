@@ -1,10 +1,18 @@
 use std::sync::Arc;
 
-use alloy::primitives::Address;
+use alloy::{
+    primitives::{Address, B256, U256},
+    sol_types::SolCall,
+};
 use anyhow::Context;
 use metrom_commons::{
-    contracts::Metrom::DistributeRewardsBundle,
-    types::merkle_tree::{reward_assignments_to_leaves, Leaf, MerkleTree, RewardAssignment},
+    constants::U256_1_000_000,
+    contracts::{
+        Metrom::{DistributeRewardsBundle, RewardAmount, resolvedReimbursementFeeByCampaignCall},
+        Multicall3::Call3,
+        Multicall3Client,
+    },
+    types::merkle_tree::{Leaf, MerkleTree, RewardAssignment, reward_assignments_to_leaves},
 };
 use serde::Serialize;
 use tokio::task::JoinSet;
@@ -28,6 +36,9 @@ pub struct SnapshotCampaignsParams {
     pub db: Arc<Db>,
     pub data_manager_client: Arc<DataManagerClient>,
     pub tx_manager: Arc<TransactionsManager>,
+    pub multicall_contract: Arc<Multicall3Client>,
+    pub metrom_contract_address: Address,
+    pub reimbursement_fee_enabled: bool,
 }
 
 pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow::Result<()> {
@@ -50,6 +61,32 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow:
         return Ok(());
     }
 
+    let snapshottable_campaigns_len = snapshottable_campaigns.len();
+    let resolved_reimbursement_fees = if params.reimbursement_fee_enabled {
+        let fees = fetch_resolved_reimbursement_fees(
+            snapshottable_campaigns
+                .iter()
+                .map(|campaign| campaign.id)
+                .collect(),
+            params.metrom_contract_address,
+            params.multicall_contract.clone(),
+        )
+        .await?;
+
+        let fees_len = fees.len();
+        if fees_len != snapshottable_campaigns_len {
+            anyhow::bail!(
+                "Inconsistent campaign ids and resolved reimbursement fees array lengths ({snapshottable_campaigns_len} vs {fees_len}))"
+            );
+        }
+
+        fees
+    } else {
+        vec![U256::ZERO; snapshottable_campaigns_len]
+    };
+
+    let mut resolved_reimbursement_fees_iter = resolved_reimbursement_fees.into_iter();
+
     let mut join_set = JoinSet::new();
     for campaign in snapshottable_campaigns.into_iter() {
         join_set.spawn(
@@ -58,6 +95,8 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow:
                 params.db.clone(),
                 params.data_manager_client.clone(),
                 campaign,
+                // safe to unwrap due to the previous length check
+                resolved_reimbursement_fees_iter.next().unwrap(),
             )
             .in_current_span(),
         );
@@ -100,11 +139,51 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow:
     Ok(())
 }
 
+async fn fetch_resolved_reimbursement_fees(
+    campaign_ids: Vec<B256>,
+    metrom_contract_address: Address,
+    multicall3_contract: Arc<Multicall3Client>,
+) -> anyhow::Result<Vec<U256>> {
+    let mut calls = vec![];
+
+    for id in campaign_ids.into_iter() {
+        calls.push(Call3 {
+            target: metrom_contract_address,
+            callData: resolvedReimbursementFeeByCampaignCall::new((id,))
+                .abi_encode()
+                .into(),
+            allowFailure: false,
+        });
+    }
+
+    let raw_resolved_fees = multicall3_contract
+        .aggregate3(calls)
+        .call()
+        .await
+        .context("Could not fetch resolved fees using multicall")?;
+
+    let mut resolved_fees = vec![];
+    for raw_resolved_fee in raw_resolved_fees.into_iter() {
+        let resolved_fee: U256 =
+            resolvedReimbursementFeeByCampaignCall::abi_decode_returns_validate(
+                &raw_resolved_fee.returnData,
+            )
+            .context("Could not ABI-decode resolved fee response")?
+            .resolved
+            .try_into()?;
+
+        resolved_fees.push(resolved_fee);
+    }
+
+    Ok(resolved_fees)
+}
+
 async fn snapshot_campaign(
     chain_id: i32,
     db: Arc<Db>,
     data_manager_client: Arc<DataManagerClient>,
     campaign: SnapshottableCampaign,
+    resolved_reimbursement_fee: U256,
 ) -> anyhow::Result<Option<DistributeRewardsBundle>> {
     let campaign_id = campaign.id;
 
@@ -171,10 +250,26 @@ async fn snapshot_campaign(
             format!("Could not persist snapshot on S3 for campaign with id {campaign_id}")
         })?;
 
+    let mut reimbursement_fees = vec![];
+    for assignment in reward_assignments.iter() {
+        if assignment.account == Address::ZERO {
+            let reimbursement_fee_amount =
+                assignment.amount * resolved_reimbursement_fee / U256_1_000_000;
+
+            if !reimbursement_fee_amount.is_zero() {
+                reimbursement_fees.push(RewardAmount {
+                    token: assignment.token_address,
+                    amount: reimbursement_fee_amount,
+                });
+            }
+        }
+    }
+
     let on_chain_update = DistributeRewardsBundle {
         campaignId: campaign.id,
         root: merkle_tree.root(),
         data: snapshot_data_hash,
+        reimbursementFees: reimbursement_fees,
     };
 
     db.update_snapshot(

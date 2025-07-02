@@ -36,10 +36,22 @@ sol! {
 
     #[sol(rpc)]
     contract Metrom {
+        struct ResolvedFee {
+            uint32 full;
+            uint32 rebate;
+            uint32 resolved;
+        }
+
+        struct RewardAmount {
+            address token;
+            uint256 amount;
+        }
+
         struct DistributeRewardsBundle {
             bytes32 campaignId;
             bytes32 root;
             bytes32 data;
+            RewardAmount[] reimbursementFees;
         }
 
         struct SetMinimumTokenRateBundle {
@@ -50,6 +62,11 @@ sol! {
         function minimumRewardTokenRate(address token) external view returns (uint256 minimumRate);
 
         function minimumFeeTokenRate(address token) external view returns (uint256 minimumRate);
+
+        function resolvedReimbursementFeeByCampaign(bytes32 campaignId)
+            external
+            view
+            returns (ResolvedFee memory resolvedReimbursementFee);
 
         function distributeRewards(DistributeRewardsBundle[] calldata bundles) external;
 
