@@ -1,6 +1,6 @@
 [package]
 name = "metrom-commons"
-version = "1.31.0"
+version = "1.31.1"
 edition = "2024"
 rust-version.workspace = true
 description = "A collection of common utilities for Metrom-related projects."
