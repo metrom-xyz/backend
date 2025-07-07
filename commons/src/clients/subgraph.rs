@@ -26,7 +26,7 @@ pub enum SubgraphQueryError {
     Network(#[source] reqwest::Error),
     #[error("Failed to deserialize response")]
     Deserialize(#[source] reqwest::Error),
-    #[error("Errors in GraphQL response")]
+    #[error("Errors in GraphQL response: {0:?}")]
     Errors(Vec<GraphQlError>),
     #[error("No data in GraphQL response")]
     NoData,
