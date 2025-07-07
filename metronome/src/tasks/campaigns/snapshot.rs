@@ -250,6 +250,8 @@ async fn snapshot_campaign(
             format!("Could not persist snapshot on S3 for campaign with id {campaign_id}")
         })?;
 
+    // TODO: these are currently not used, make them used and find a way to selectively apply
+    // reimbursement fees to our various chains
     let mut reimbursement_fees = vec![];
     for assignment in reward_assignments.iter() {
         if assignment.account == Address::ZERO {
@@ -269,7 +271,7 @@ async fn snapshot_campaign(
         campaignId: campaign.id,
         root: merkle_tree.root(),
         data: snapshot_data_hash,
-        reimbursementFees: reimbursement_fees,
+        // reimbursementFees: reimbursement_fees,
     };
 
     db.update_snapshot(

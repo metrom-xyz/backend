@@ -51,7 +51,6 @@ sol! {
             bytes32 campaignId;
             bytes32 root;
             bytes32 data;
-            RewardAmount[] reimbursementFees;
         }
 
         struct SetMinimumTokenRateBundle {

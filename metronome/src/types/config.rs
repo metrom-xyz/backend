@@ -44,8 +44,16 @@ pub struct WhitelistedToken {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MetromContractVersion {
+    Legacy,
+    WithReimbursementFees,
+}
+
+#[derive(Deserialize)]
 pub struct MetromContractConfig {
     pub address: Address,
+    pub version: MetromContractVersion,
     pub reimbursement_fee_enabled: bool,
 }
 
