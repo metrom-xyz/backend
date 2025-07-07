@@ -40,7 +40,6 @@ alloy::sol! {
 
     struct GmxV1Data {
         bytes32 brand;
-        address collateral;
     }
 }
 
@@ -105,17 +104,27 @@ pub async fn validate(
 
     let target = match kind {
         CampaignKind::AmmPoolLiquidity => {
-            let pool_id = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data) {
+            let pool_id = if let Ok(res) =
+                AddressAmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data)
+            {
                 AmmPoolId::Address(res.pool_id)
-            } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data) {
+            } else if let Ok(res) =
+                Bytes32AmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data)
+            {
                 AmmPoolId::B256(res.pool_id)
             } else {
-                tracing::error!("Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid", indexed_campaign.data);
+                tracing::error!(
+                    "Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid",
+                    indexed_campaign.data
+                );
                 return mark_indexed_campaign_invalid(indexed_campaign);
             };
 
             let resolved_pool = unwrap_or_mark_as_invalid!(
-                resolver_client.resolve_amm_pool_without_tvl(chain_id, pool_id).in_current_span().await,
+                resolver_client
+                    .resolve_amm_pool_without_tvl(chain_id, pool_id)
+                    .in_current_span()
+                    .await,
                 indexed_campaign,
                 "Could not resolve pool with id {} for campaign with id {}, marking the campaign as invalid: {:?}",
                 pool_id,
@@ -139,19 +148,27 @@ pub async fn validate(
             })
         }
         CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
+            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign)
+                .in_current_span()
+                .await,
             indexed_campaign,
             "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
         )),
-        CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
-            indexed_campaign,
-            "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
-            indexed_campaign.id
-        )),
+        CampaignKind::LiquityV2StabilityPool => {
+            IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
+                validate_liquity_v2_campaign(chain_id, resolver_client, &indexed_campaign)
+                    .in_current_span()
+                    .await,
+                indexed_campaign,
+                "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
+                indexed_campaign.id
+            ))
+        }
         CampaignKind::GmxV1Liquidity => IndexedTarget::GmxV1Liquidity(unwrap_or_mark_as_invalid!(
-            validate_gmx_v1_campaign(chain_id, resolver_client, &indexed_campaign).in_current_span().await,
+            validate_gmx_v1_campaign(chain_id, resolver_client, &indexed_campaign)
+                .in_current_span()
+                .await,
             indexed_campaign,
             "Could not resolve GMX v1 liquidity campaign with id {}, marking the campaign as invalid: {:?}",
             indexed_campaign.id
@@ -243,31 +260,16 @@ async fn validate_gmx_v1_campaign(
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
 
-    if data.collateral == Address::ZERO {
-        anyhow::bail!(
-            "Zero address collateral for campaign with id {}",
-            indexed_campaign.id
-        )
-    }
-
-    let mut collaterals = HashSet::new();
-    collaterals.insert(data.collateral);
+    let mut brands = HashSet::new();
+    brands.insert(brand.clone());
 
     resolver_client
-        .resolve_gmx_v1_collaterals_in_chain_for_brand(chain_id, brand.clone(), collaterals)
+        .resolve_all_gmx_v1_collaterals_in_chain(chain_id, brands)
         .in_current_span()
         .await
-        .with_context(|| {
-            format!(
-                "Could not resolve collateral for address {}",
-                data.collateral
-            )
-        })?;
+        .with_context(|| format!("Could not resolve GMX v1 brand {brand}"))?;
 
-    Ok(IndexedGmxV1Target {
-        brand,
-        collateral_address: data.collateral,
-    })
+    Ok(IndexedGmxV1Target { brand })
 }
 
 #[cfg(test)]

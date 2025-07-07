@@ -1,6 +1,6 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::collections::{HashMap, hash_map::Entry};
 
-use alloy::primitives::{Address, FixedBytes, B256, U256};
+use alloy::primitives::{Address, B256, FixedBytes, U256};
 use anyhow::Context;
 use chrono::Utc;
 use metrom_commons::types::{
@@ -12,8 +12,8 @@ use metrom_commons::types::{
 };
 use serde::{Deserialize, Serialize};
 use tokio_postgres::{
-    types::{ToSql, Type},
     Row,
+    types::{ToSql, Type},
 };
 use utoipa::ToSchema;
 
@@ -119,7 +119,6 @@ impl Db {
                 l.brand AS lv2t_brand,
                 l.collateral_address AS lv2t_collateral_address,
                 g.brand AS gv1t_brand,
-                g.collateral_address AS gv1t_collateral_address,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -206,7 +205,6 @@ impl Db {
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
                     g.brand AS gv1t_brand,
-                    g.collateral_address AS gv1t_collateral_address,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -256,7 +254,6 @@ impl Db {
                         l.brand AS lv2t_brand,
                         l.collateral_address AS lv2t_collateral_address,
                         g.brand AS gv1t_brand,
-                        g.collateral_address AS gv1t_collateral_address,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -374,7 +371,9 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                 })?;
                 match entry.into_mut().distributables {
                     CampaignDistributables::Rewards(ref mut rewards) => rewards.push(reward),
-                    CampaignDistributables::Points(_) => anyhow::bail!("A reward was found for points campaign with id {id}: this is an inconsistent state")
+                    CampaignDistributables::Points(_) => anyhow::bail!(
+                        "A reward was found for points campaign with id {id}: this is an inconsistent state"
+                    ),
                 };
             }
         };
@@ -393,6 +392,5 @@ fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres
 fn decode_gmx_v1_target(row: &Row) -> Result<GmxV1Target, tokio_postgres::error::Error> {
     Ok(GmxV1Target {
         brand: row.try_get("gv1t_brand")?,
-        collateral_address: Address(row.try_get("gv1t_collateral_address")?),
     })
 }

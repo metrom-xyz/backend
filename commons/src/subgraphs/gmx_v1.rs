@@ -3,10 +3,7 @@ use std::{
     time::Duration,
 };
 
-use alloy::{
-    hex::ToHexExt,
-    primitives::{Address, Bytes, U256, utils::format_units},
-};
+use alloy::primitives::{Address, Bytes, U256, utils::format_units};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
@@ -85,7 +82,7 @@ struct TokenizedVaultPositionTransfer {
     tokenized_vault_id: SerdeBytes,
 }
 
-// size updates in range by collateral query structs
+// size updates in range query structs
 
 #[derive(QueryVariables, Debug)]
 struct EventsInRangeVariables {
@@ -95,7 +92,6 @@ struct EventsInRangeVariables {
     last_liquidity_change_id: Option<SerdeBytes>,
     last_tokenized_vault_position_change_id: Option<SerdeBytes>,
     last_tokenized_vault_position_transfer_id: Option<SerdeBytes>,
-    collateral: Option<String>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -134,7 +130,7 @@ struct EventsInRangeQuery {
     tokenized_vault_position_transfers: Vec<TokenizedVaultPositionTransfer>,
 }
 
-// positions at block by collateral query structs
+// positions at block query structs
 
 #[derive(QueryVariables, Debug)]
 struct StandalonePositionsVariables {
@@ -142,7 +138,6 @@ struct StandalonePositionsVariables {
     page_size: i32,
     tvl_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
-    collateral: Option<String>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -166,7 +161,6 @@ struct TokenizedVaultPositionsVariables {
     page_size: i32,
     shares_gt: Option<SerdeU256>,
     last_id: Option<SerdeBytes>,
-    collateral: Option<String>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -265,7 +259,6 @@ impl GmxV1SubgraphClient {
     pub async fn fetch_positions_at_block(
         &self,
         block_number: i64,
-        collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions> {
         let mut last_id = Address::ZERO;
 
@@ -280,7 +273,6 @@ impl GmxV1SubgraphClient {
                         page_size: self.page_size as i32,
                         tvl_gt: Some(U256::ZERO.into()),
                         last_id: Some(SerdeBytes(last_id.0.into())),
-                        collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
                 .in_current_span()
@@ -320,7 +312,6 @@ impl GmxV1SubgraphClient {
                         page_size: self.page_size as i32,
                         shares_gt: Some(U256::ZERO.into()),
                         last_id: Some(last_id.into()),
-                        collateral: Some(collateral.encode_hex_with_prefix()),
                     },
                 ))
                 .in_current_span()
@@ -354,7 +345,6 @@ impl GmxV1SubgraphClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
-        collateral: Address,
     ) -> anyhow::Result<Vec<Update<FullRangeAmmPoolUpdateEvent>>> {
         if to <= from {
             return Err(anyhow::anyhow!(
@@ -386,7 +376,6 @@ impl GmxV1SubgraphClient {
                     last_tokenized_vault_position_transfer_id: Some(
                         last_tokenized_vault_position_transfer_id.clone().into(),
                     ),
-                    collateral: Some(collateral.encode_hex_with_prefix()),
                 }))
                 .in_current_span()
                 .await?;

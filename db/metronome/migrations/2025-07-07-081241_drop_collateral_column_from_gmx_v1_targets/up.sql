@@ -1,0 +1,1 @@
+ALTER TABLE gmx_v1_targets DROP COLUMN collateral_address;

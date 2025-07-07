@@ -1,4 +1,4 @@
-use alloy::primitives::{Address, FixedBytes, B256, U256};
+use alloy::primitives::{Address, B256, FixedBytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
@@ -36,7 +36,6 @@ pub struct IndexedLiquityV2Target {
 
 pub struct IndexedGmxV1Target {
     pub brand: String,
-    pub collateral_address: Address,
 }
 
 pub enum IndexedTarget {
@@ -105,7 +104,6 @@ struct InsertLiquityV2TargetsParams {
 struct InsertGmxV1TargetsParams {
     pub campaign_ids: Vec<B256>,
     pub brands: Vec<String>,
-    pub collateral_addresses: Vec<FixedBytes<20>>,
 }
 
 struct InsertRewardsParams {
@@ -192,7 +190,6 @@ impl Db {
                 gmx_v1_targets: InsertGmxV1TargetsParams {
                     campaign_ids: vec![],
                     brands: vec![],
-                    collateral_addresses: vec![],
                 },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
@@ -241,9 +238,6 @@ impl Db {
                         IndexedTarget::GmxV1Liquidity(target) => {
                             acc.gmx_v1_targets.campaign_ids.push(bundle.campaign.id);
                             acc.gmx_v1_targets.brands.push(target.brand);
-                            acc.gmx_v1_targets
-                                .collateral_addresses
-                                .push(target.collateral_address.0);
                         }
                     }
                 }
@@ -387,16 +381,15 @@ impl Db {
             if !params.gmx_v1_targets.campaign_ids.is_empty() {
                 transaction
                     .execute(
-                        "INSERT INTO gmx_v1_targets(chain_id, campaign_id, brand, collateral_address)
-                        SELECT $1, campaign_id, brand, collateral_address
-                        FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[])
-                        AS t(campaign_id, brand, collateral_address)
+                        "INSERT INTO gmx_v1_targets(chain_id, campaign_id, brand)
+                        SELECT $1, campaign_id, brand
+                        FROM UNNEST($2::BYTEA[], $3::VARCHAR[])
+                        AS t(campaign_id, brand)
                         ON CONFLICT DO NOTHING",
                         &[
                             &chain_id,
                             &params.gmx_v1_targets.campaign_ids,
                             &params.gmx_v1_targets.brands,
-                            &params.gmx_v1_targets.collateral_addresses,
                         ],
                     )
                     .in_current_span()
