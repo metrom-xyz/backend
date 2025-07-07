@@ -82,7 +82,7 @@ struct TokenizedVaultPositionTransfer {
     tokenized_vault_id: SerdeBytes,
 }
 
-// size updates in range query structs
+// updates in range query structs
 
 #[derive(QueryVariables, Debug)]
 struct EventsInRangeVariables {
@@ -296,7 +296,7 @@ impl GmxV1SubgraphClient {
                 });
             }
 
-            if last_id.is_empty() {
+            if last_id.is_zero() {
                 break;
             }
         }
