@@ -56,6 +56,16 @@ struct LiquidityChange {
 }
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "gmx-v1-subgraph", graphql_type = "LiquidityTransfer")]
+struct LiquidityTransfer {
+    id: SerdeBytes,
+    timestamp: SerdeU256,
+    from: SerdeAddress,
+    to: SerdeAddress,
+    scaled_usd_value: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(
     schema = "gmx-v1-subgraph",
     graphql_type = "TokenizedVaultPositionChange"
@@ -90,6 +100,7 @@ struct EventsInRangeVariables {
     to: Option<SerdeU256>,
     page_size: i32,
     last_liquidity_change_id: Option<SerdeBytes>,
+    last_liquidity_transfer_id: Option<SerdeBytes>,
     last_tokenized_vault_position_change_id: Option<SerdeBytes>,
     last_tokenized_vault_position_transfer_id: Option<SerdeBytes>,
 }
@@ -110,6 +121,15 @@ struct EventsInRangeQuery {
         }
     )]
     liquidity_changes: Vec<LiquidityChange>,
+    #[arguments(
+        first: $page_size,
+        where: {
+            id_gt: $last_liquidity_transfer_id,
+            timestamp_gt: $from,
+            timestamp_lte: $to
+        }
+    )]
+    liquidity_transfers: Vec<LiquidityTransfer>,
     #[arguments(
         first: $page_size,
         where: {
@@ -358,6 +378,7 @@ impl GmxV1SubgraphClient {
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
 
         let mut last_liquidity_change_id = Bytes::new();
+        let mut last_liquidity_transfer_id = Bytes::new();
         let mut last_tokenized_vault_position_change_id = Bytes::new();
         let mut last_tokenized_vault_position_transfer_id = Bytes::new();
 
@@ -370,6 +391,7 @@ impl GmxV1SubgraphClient {
                     to,
                     page_size: page_size as i32,
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
+                    last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
                     last_tokenized_vault_position_change_id: Some(
                         last_tokenized_vault_position_change_id.clone().into(),
                     ),
@@ -383,6 +405,9 @@ impl GmxV1SubgraphClient {
             if let Some(last) = response.liquidity_changes.last() {
                 last_liquidity_change_id = last.id.0.clone();
             }
+            if let Some(last) = response.liquidity_transfers.last() {
+                last_liquidity_transfer_id = last.id.0.clone();
+            }
             if let Some(last) = response.tokenized_vault_position_changes.last() {
                 last_tokenized_vault_position_change_id = last.id.0.clone();
             }
@@ -391,6 +416,7 @@ impl GmxV1SubgraphClient {
             }
 
             let should_break = response.liquidity_changes.len() < page_size
+                && response.liquidity_transfers.len() < page_size
                 && response.tokenized_vault_position_changes.len() < page_size
                 && response.tokenized_vault_position_transfers.len() < page_size;
 
@@ -404,6 +430,20 @@ impl GmxV1SubgraphClient {
                             owner: liquidity_change.owner.0,
                             delta: liquidity_change.scaled_usd_value_delta.0,
                             tokenized_vault_id: liquidity_change.tokenized_vault_id.map(|id| id.0),
+                        },
+                    },
+                });
+            }
+
+            for liquidity_transfer in response.liquidity_transfers.into_iter() {
+                updates.push(SortableUpdate {
+                    id: liquidity_transfer.id.0,
+                    update: Update {
+                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                        event: FullRangeAmmPoolUpdateEvent::LiquidityTransfer {
+                            from: liquidity_transfer.from.0,
+                            to: liquidity_transfer.to.0,
+                            amount: liquidity_transfer.scaled_usd_value.0,
                         },
                     },
                 });
