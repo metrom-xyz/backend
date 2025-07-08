@@ -1,6 +1,6 @@
 [package]
 name = "metrom-resolver-commons"
-version = "0.2.28"
+version = "0.2.29"
 edition = "2024"
 rust-version.workspace = true
 description = "A collection of common utilities for the Metrom resolver service."
@@ -8,7 +8,7 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 alloy = { version = "1.0.9", features = ["std"] }
-metrom-commons = { path = "../../commons", version = "1.32.2" }
+metrom-commons = { path = "../../commons", version = "1.33.0    " }
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.138"
 tokio = { version = "1.43.0", features = ["macros", "rt-multi-thread"] }
