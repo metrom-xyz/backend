@@ -1,6 +1,6 @@
 [package]
 name = "resolver-server"
-version = "1.24.2"
+version = "1.24.3"
 edition = "2024"
 rust-version.workspace = true
 
