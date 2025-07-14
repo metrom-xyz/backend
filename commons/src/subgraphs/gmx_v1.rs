@@ -372,7 +372,7 @@ impl GmxV1SubgraphClient {
             ));
         }
 
-        let page_size = self.page_size / 3;
+        let page_size = self.page_size / 4;
 
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
