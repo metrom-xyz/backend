@@ -5,7 +5,7 @@ use std::{
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{utils::format_units, Address, Bytes, U256},
+    primitives::{Address, Bytes, U256, utils::format_units},
 };
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
@@ -14,7 +14,7 @@ use tracing::Instrument;
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{
-        liquity_v2_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
+        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, liquity_v2_subgraph_schema as schema,
     },
     types::{
         positions::{BaseWeightedPosition, BaseWeightedPositions},
@@ -375,9 +375,9 @@ impl LiquityV2SubgraphClient {
                 minted_debt_changes.len() < page_size && trove_transfers.len() < page_size;
 
             for minted_debt_change in minted_debt_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: minted_debt_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    minted_debt_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(minted_debt_change.timestamp.0)?,
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: minted_debt_change.trove_id.0,
@@ -385,20 +385,20 @@ impl LiquityV2SubgraphClient {
                             delta: minted_debt_change.delta.0,
                         },
                     },
-                });
+                )?);
             }
 
             for trove_transfer in trove_transfers.into_iter() {
-                updates.push(SortableUpdate {
-                    id: trove_transfer.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    trove_transfer.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)?,
                         event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
                             position_id: trove_transfer.trove_id.0,
                             to: trove_transfer.to.0,
                         },
                     },
-                });
+                )?);
             }
 
             if should_break {
@@ -406,7 +406,7 @@ impl LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id.clone());
+        updates.sort_by_key(|update| update.id);
 
         Ok(updates
             .into_iter()
@@ -502,9 +502,9 @@ impl LiquityV2SubgraphClient {
             };
 
             for stability_pool_debt_change in stability_pool_debt_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: stability_pool_debt_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    stability_pool_debt_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)?,
                         event: LiquityV2StabilityPoolUpdateEvent {
                             position_id: stability_pool_debt_change.position_id.0,
@@ -512,7 +512,7 @@ impl LiquityV2SubgraphClient {
                             delta: stability_pool_debt_change.delta.0,
                         },
                     },
-                });
+                )?);
             }
 
             if last_id.is_empty() {
@@ -520,7 +520,7 @@ impl LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id.clone());
+        updates.sort_by_key(|update| update.id);
 
         Ok(updates
             .into_iter()
@@ -593,5 +593,155 @@ impl LiquityV2SubgraphClient {
         }
 
         Ok(collaterals)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use std::time::Duration;
+
+    use alloy::primitives::{Address, I256};
+    use chrono::Utc;
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_minted_debt_updates_sorting() {
+        let mock_server = MockServer::start().await;
+
+        // in the following response we don't care about the transaction timestamp,
+        // since the ordering is exclusively done by event id
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!(
+                {
+                    "data": {
+                        "mintedDebtChanges": [
+                            {
+                                "id": "0x00923f75000000000c",
+                                "timestamp": "1751865705",
+                                "delta": "25036217168471512889383",
+                                "troveId": "0x4200000000000000000000000000000000000006ca2426672fdbd34b4d99fe0f4fb73848bfdf53238414368d590141c860638d31",
+                                "owner": "0x832fdd7d994ebac6fd3c3e99046d7da59a302973"
+                            },
+                            {
+                                "id": "0x009486db0000000003",
+                                "timestamp": "1752164405",
+                                "delta": "-25036217168471512889383",
+                                "troveId": "0x4200000000000000000000000000000000000006ca2426672fdbd34b4d99fe0f4fb73848bfdf53238414368d590141c860638d31",
+                                "owner": "0x832fdd7d994ebac6fd3c3e99046d7da59a302973"
+                            },
+                        ],
+                        "troveTransfers": []
+                    }
+                }
+            )))
+            .up_to_n_times(1)
+            .mount(&mock_server)
+            .await;
+
+        let updates = LiquityV2SubgraphClient::new(
+            "foo".into(),
+            mock_server.uri(),
+            Duration::from_secs(2),
+            5,
+            100,
+        )
+        .unwrap()
+        .fetch_minted_debt_updates_in_range(
+            Utc::now().naive_utc(),
+            Utc::now().naive_utc(),
+            Address::ZERO,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(updates.len(), 2);
+
+        let mut updates = updates.into_iter();
+        assert!(matches!(
+            updates.next().unwrap().event,
+            LiquityV2MintedDebtUpdateEvent::DebtChange { position_id, owner, delta }
+                if position_id == "0x4200000000000000000000000000000000000006ca2426672fdbd34b4d99fe0f4fb73848bfdf53238414368d590141c860638d31".parse::<Bytes>().unwrap() &&
+                    owner == "0x832fdd7d994ebac6fd3c3e99046d7da59a302973".parse::<Address>().unwrap() &&
+                    delta == "25036217168471512889383".parse::<I256>().unwrap()
+
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            LiquityV2MintedDebtUpdateEvent::DebtChange { position_id, owner, delta }
+                if position_id == "0x4200000000000000000000000000000000000006ca2426672fdbd34b4d99fe0f4fb73848bfdf53238414368d590141c860638d31".parse::<Bytes>().unwrap() &&
+                    owner == "0x832fdd7d994ebac6fd3c3e99046d7da59a302973".parse::<Address>().unwrap() &&
+                    delta == "-25036217168471512889383".parse::<I256>().unwrap()
+
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_minted_debt_updates_sorting_unsorted_ids() {
+        let mock_server = MockServer::start().await;
+
+        // in the following response we don't care about the transaction timestamp,
+        // since the ordering is exclusively done by event id
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!(
+                {
+                    "data": {
+                        "mintedDebtChanges": [
+                            {
+                                "id": "0x00866cfb0000000003",
+                                "timestamp": "1750316149",
+                                "delta": "-523986349615168311392",
+                                "troveId": "0x42000000000000000000000000000000000000060c9f696099b5098cbed0719e8a377050aa3444d0675fdf07ac4892a1cd694047",
+                                "owner": "0xa7f74ae7c467764b63574369377d1b34b193a8ed"
+                            },
+                            {
+                                "id": "0x710a9e000000000c",
+                                "timestamp": "1747513275",
+                                "delta": "500000000000000000000",
+                                "troveId": "0x42000000000000000000000000000000000000060c9f696099b5098cbed0719e8a377050aa3444d0675fdf07ac4892a1cd694047",
+                                "owner": "0xa7f74ae7c467764b63574369377d1b34b193a8ed"
+                            },
+                        ],
+                        "troveTransfers": []
+                    }
+                }
+            )))
+            .up_to_n_times(1)
+            .mount(&mock_server)
+            .await;
+
+        let updates = LiquityV2SubgraphClient::new(
+            "foo".into(),
+            mock_server.uri(),
+            Duration::from_secs(2),
+            5,
+            100,
+        )
+        .unwrap()
+        .fetch_minted_debt_updates_in_range(
+            Utc::now().naive_utc(),
+            Utc::now().naive_utc(),
+            Address::ZERO,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(updates.len(), 2);
+
+        let mut updates = updates.into_iter();
+        assert!(matches!(
+            updates.next().unwrap().event,
+            LiquityV2MintedDebtUpdateEvent::DebtChange { delta, .. }
+                if delta == "500000000000000000000".parse::<I256>().unwrap()
+
+        ));
+        assert!(matches!(
+            updates.next().unwrap().event,
+            LiquityV2MintedDebtUpdateEvent::DebtChange { delta, .. }
+                if delta == "-523986349615168311392".parse::<I256>().unwrap()
+
+        ));
     }
 }

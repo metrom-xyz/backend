@@ -8,14 +8,26 @@ use std::str::FromStr;
 
 use alloy::{
     hex::{FromHex, ToHexExt},
-    primitives::{Address, Bytes, B256, I256, U256},
+    primitives::{Address, B256, Bytes, I256, U256},
 };
+use anyhow::Context;
 
 use crate::types::amm_pool_id::AmmPoolId;
 
+#[derive(Debug)]
 struct SortableUpdate<U> {
-    pub id: Bytes,
+    pub id: U256,
     pub update: U,
+}
+
+impl<U> SortableUpdate<U> {
+    pub fn new(subgraph_id: Bytes, update: U) -> anyhow::Result<Self> {
+        Ok(Self {
+            id: U256::try_from_be_slice(&subgraph_id.0)
+                .with_context(|| format!("Could not convert bytes {subgraph_id} to U256"))?,
+            update,
+        })
+    }
 }
 
 #[cynic::schema("uniswap-v3-amm-subgraph")]

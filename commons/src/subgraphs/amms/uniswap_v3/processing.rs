@@ -5,9 +5,9 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::{
+        SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, SortableUpdate,
         amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
-        uniswap_v3_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
-        SortableUpdate,
+        uniswap_v3_amm_subgraph_schema as schema,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -267,9 +267,9 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                 && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: liquidity_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    liquidity_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                             position_id: liquidity_change.position.id.0,
@@ -280,33 +280,33 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
                             tokenized_vault_id: None,
                         },
                     },
-                });
+                )?);
             }
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate {
-                    id: liquidity_transfer.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    liquidity_transfer.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                         event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
                             position_id: liquidity_transfer.position.id.0,
                             to: liquidity_transfer.to.0,
                         },
                     },
-                });
+                )?);
             }
 
             for tick_change in response.swap_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: tick_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    tick_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
                         event: ConcentratedAmmPoolUpdateEvent::SwapChange {
                             tick: tick_change.tick,
                             sqrt_price_x96: tick_change.sqrt_price_x96.0,
                         },
                     },
-                });
+                )?);
             }
 
             if should_break {
@@ -314,7 +314,7 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
             }
         }
 
-        updates.sort_by_key(|update| update.id.clone());
+        updates.sort_by_key(|update| update.id);
 
         Ok(updates
             .into_iter()
@@ -330,7 +330,7 @@ mod test {
     use alloy::primitives::Address;
     use chrono::Utc;
     use serde_json::json;
-    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     use super::*;
 

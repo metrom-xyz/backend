@@ -5,8 +5,8 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::{
-        amms::CarbonLiquidityProcessingAmmSubgraphClient, carbon_amm_subgraph_schema as schema,
         SerdeAddress, SerdeBytes, SerdeU256, SortableUpdate,
+        amms::CarbonLiquidityProcessingAmmSubgraphClient, carbon_amm_subgraph_schema as schema,
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -277,9 +277,9 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
                 && response.tick_changes.len() < page_size;
 
             for strategy_change in response.strategy_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: strategy_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    strategy_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(strategy_change.timestamp.0)?,
                         event: CarbonAmmPoolUpdateEvent::StrategyChange {
                             id: strategy_change.strategy_id.0,
@@ -298,42 +298,42 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
                             },
                         },
                     },
-                });
+                )?);
             }
 
             for strategy_transfer in response.strategy_transfers.into_iter() {
-                updates.push(SortableUpdate {
-                    id: strategy_transfer.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    strategy_transfer.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(strategy_transfer.timestamp.0)?,
                         event: CarbonAmmPoolUpdateEvent::StrategyTransfer {
                             id: strategy_transfer.strategy_id.0,
                             to: strategy_transfer.to.0,
                         },
                     },
-                });
+                )?);
             }
 
             for strategy_delete in response.strategy_deletes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: strategy_delete.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    strategy_delete.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(strategy_delete.timestamp.0)?,
                         event: CarbonAmmPoolUpdateEvent::StrategyDelete(
                             strategy_delete.strategy_id.0,
                         ),
                     },
-                });
+                )?);
             }
 
             for tick_change in response.tick_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: tick_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    tick_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
                         event: CarbonAmmPoolUpdateEvent::TickChange(tick_change.new_tick),
                     },
-                });
+                )?);
             }
 
             if should_break {
@@ -341,7 +341,7 @@ impl CarbonLiquidityProcessingAmmSubgraphClient for CarbonSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id.clone());
+        updates.sort_by_key(|update| update.id);
 
         Ok(updates
             .into_iter()

@@ -421,9 +421,9 @@ impl GmxV1SubgraphClient {
                 && response.tokenized_vault_position_transfers.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: liquidity_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    liquidity_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
                             position_id: liquidity_change.owner.0.0.into(),
@@ -432,13 +432,13 @@ impl GmxV1SubgraphClient {
                             tokenized_vault_id: liquidity_change.tokenized_vault_id.map(|id| id.0),
                         },
                     },
-                });
+                )?);
             }
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate {
-                    id: liquidity_transfer.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    liquidity_transfer.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityTransfer {
                             from: liquidity_transfer.from.0,
@@ -446,15 +446,15 @@ impl GmxV1SubgraphClient {
                             amount: liquidity_transfer.scaled_usd_value.0,
                         },
                     },
-                });
+                )?);
             }
 
             for tokenized_vault_position_change in
                 response.tokenized_vault_position_changes.into_iter()
             {
-                updates.push(SortableUpdate {
-                    id: tokenized_vault_position_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    tokenized_vault_position_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(
                             tokenized_vault_position_change.timestamp.0,
                         )?,
@@ -464,15 +464,15 @@ impl GmxV1SubgraphClient {
                             delta: tokenized_vault_position_change.delta.0,
                         },
                     },
-                });
+                )?);
             }
 
             for tokenized_vault_position_transfer in
                 response.tokenized_vault_position_transfers.into_iter()
             {
-                updates.push(SortableUpdate {
-                    id: tokenized_vault_position_transfer.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    tokenized_vault_position_transfer.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(
                             tokenized_vault_position_transfer.timestamp.0,
                         )?,
@@ -483,7 +483,7 @@ impl GmxV1SubgraphClient {
                             amount: tokenized_vault_position_transfer.amount.0,
                         },
                     },
-                });
+                )?);
             }
 
             if should_break {
@@ -491,7 +491,7 @@ impl GmxV1SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id.clone());
+        updates.sort_by_key(|update| update.id);
 
         Ok(updates
             .into_iter()

@@ -5,8 +5,8 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::{
-        amms::{nuri::NuriSubgraphClient, FullRangeLiquidityProcessingAmmSubgraphClient},
         SerdeU256, SortableUpdate,
+        amms::{FullRangeLiquidityProcessingAmmSubgraphClient, nuri::NuriSubgraphClient},
     },
     types::{
         amm_pool_id::AmmPoolId,
@@ -55,7 +55,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
 
             for initial_position in initial_positions.into_iter() {
                 positions.push(BaseWeightedPosition {
-                    id: initial_position.owner.0 .0.into(),
+                    id: initial_position.owner.0.0.into(),
                     owner: initial_position.owner.0,
                     weight: initial_position.liquidity.0,
                     tokenized_vault_id: None,
@@ -116,24 +116,24 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                 && response.full_range_liquidity_transfers.len() < page_size;
 
             for liquidity_change in response.full_range_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate {
-                    id: liquidity_change.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    liquidity_change.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.owner.0 .0.into(),
+                            position_id: liquidity_change.position.owner.0.0.into(),
                             owner: liquidity_change.position.owner.0,
                             delta: liquidity_change.delta.0,
-                            tokenized_vault_id: None
+                            tokenized_vault_id: None,
                         },
                     },
-                });
+                )?);
             }
 
             for liquidity_transfer in response.full_range_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate {
-                    id: liquidity_transfer.id.0,
-                    update: Update {
+                updates.push(SortableUpdate::new(
+                    liquidity_transfer.id.0,
+                    Update {
                         timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityTransfer {
                             from: liquidity_transfer.from.0,
@@ -141,7 +141,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
                             amount: liquidity_transfer.amount.0,
                         },
                     },
-                });
+                )?);
             }
 
             if should_break {
@@ -149,7 +149,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for NuriSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id.clone());
+        updates.sort_by_key(|update| update.id);
 
         Ok(updates
             .into_iter()
