@@ -59,7 +59,7 @@ impl ConcentratedAmmPoolLiquidityPosition {
     ) -> anyhow::Result<Option<(U256, U256)>> {
         // TODO: might implement this for Carbon too?
         Ok(match amm {
-            Amm::AlgebraIntegral | Amm::UniswapV3 => Some(
+            Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 => Some(
                 uniswap_v3_concentrated_liquidity_token_tvls(self.lower_tick, self.upper_tick, self.liquidity, current_pool_tick, current_pool_sqrt_price_x96)
                     .context("Could not get concentrated position's token TVLs using the Uniswap v3 algorithm")?
             ),
@@ -154,9 +154,11 @@ mod test {
             shares: U256::ZERO,
             vault_id: Bytes::from_str("0x012345").unwrap(),
         };
-        assert!(positions
-            .insert_tokenized_vault(tokenized_vault_position.clone())
-            .is_err());
+        assert!(
+            positions
+                .insert_tokenized_vault(tokenized_vault_position.clone())
+                .is_err()
+        );
 
         tokenized_vault_position.vault_id = tokenized_vault_id.clone();
         positions

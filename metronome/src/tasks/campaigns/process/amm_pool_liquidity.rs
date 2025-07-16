@@ -43,7 +43,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     protocols_subgraphs_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     match campaign.target.amm {
-        Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc => {
+        Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 => {
             let amm_subgraph_client = protocols_subgraphs_registry
                 .try_get_concentrated_liquidity(&campaign.target.dex)?;
             process_concentrated_amm_pool_liquidity_campaign(

@@ -15,6 +15,7 @@ pub enum Amm {
     Carbon,
     Nuri,
     Velodrome,
+    PancakeV3,
 }
 
 #[derive(Error, Debug)]
@@ -35,6 +36,7 @@ impl FromStr for Amm {
             "carbon" => Ok(Self::Carbon),
             "nuri" => Ok(Self::Nuri),
             "velodrome" => Ok(Self::Velodrome),
+            "pancake-v3" => Ok(Self::PancakeV3),
             _ => Err(AmmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -50,6 +52,7 @@ impl Display for Amm {
             Amm::Carbon => write!(f, "carbon"),
             Amm::Nuri => write!(f, "nuri"),
             Amm::Velodrome => write!(f, "velodrome"),
+            Amm::PancakeV3 => write!(f, "pancake-v3"),
         }
     }
 }

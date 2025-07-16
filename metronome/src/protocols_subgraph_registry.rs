@@ -4,13 +4,7 @@ use anyhow::Context;
 use metrom_commons::{
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient,
-            croc::CrocSubgraphClient, curve::CurveSubgraphClient, nuri::NuriSubgraphClient,
-            uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient,
-            CarbonLiquidityProcessingAmmSubgraphClient,
-            ConcentratedLiquidityProcessingAmmSubgraphClient,
-            FullRangeLiquidityProcessingAmmSubgraphClient,
-            MixedLiquidityProcessingAmmSubgraphClient,
+            algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient, croc::CrocSubgraphClient, curve::CurveSubgraphClient, nuri::NuriSubgraphClient, pancake_v3::PancakeV3SubgraphClient, uniswap_v3::UniswapV3SubgraphClient, velodrome::VelodromeSubgraphClient, CarbonLiquidityProcessingAmmSubgraphClient, ConcentratedLiquidityProcessingAmmSubgraphClient, FullRangeLiquidityProcessingAmmSubgraphClient, MixedLiquidityProcessingAmmSubgraphClient
         },
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
@@ -109,6 +103,18 @@ impl ProtocolsSubgraphRegistry {
                 self.mixed_liquidities.insert(
                     dex.clone(),
                     Box::new(VelodromeSubgraphClient::new(
+                        dex,
+                        url,
+                        SUBGRAPH_TIMEOUT,
+                        SUBGRAPH_MAX_RPS,
+                        SUBGRAPH_PAGE_SIZE,
+                    )?),
+                );
+            }
+            Amm::PancakeV3 => {
+                self.concentrated_liquidities.insert(
+                    dex.clone(),
+                    Box::new(PancakeV3SubgraphClient::new(
                         dex,
                         url,
                         SUBGRAPH_TIMEOUT,

@@ -9,11 +9,7 @@ use metrom_commons::{
     clients::defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL},
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralPricingSubgraphClient,
-            carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient,
-            curve::CurveBaseTokenSubgraphClient, nuri::NuriPricingSubgraphClient,
-            uniswap_v3::UniswapV3PricingSubgraphClient, velodrome::VelodromePricingSubgraphClient,
-            BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient,
+            algebra_integral::AlgebraIntegralPricingSubgraphClient, carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient, curve::CurveBaseTokenSubgraphClient, nuri::NuriPricingSubgraphClient, pancake_v3::PancakeV3PricingSubgraphClient, uniswap_v3::UniswapV3PricingSubgraphClient, velodrome::VelodromePricingSubgraphClient, BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient
         },
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
@@ -200,6 +196,25 @@ pub async fn start() {
                             .unwrap_or_else(|err| {
                                 panic!(
                                     "Could not get Velodrome subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
+                                )
+                            }),
+                        ));
+                    }
+                    Amm::PancakeV3 => {
+                        priceable_amm_subgraph_clients.push(Box::new(
+                            PancakeV3PricingSubgraphClient::new(
+                                dex.clone(),
+                                amm_config.subgraph_url,
+                                amm_config.supports_get_all_pools_with_tvl,
+                                amm_config.pool_id_algorithm,
+                                amm_config.fee_unit,
+                                SUBGRAPH_TIMEOUT,
+                                SUBGRAPH_MAX_RPS,
+                                SUBGRAPH_PAGE_SIZE
+                            )
+                            .unwrap_or_else(|err| {
+                                panic!(
+                                    "Could not get Pancake v3 subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
                                 )
                             }),
                         ));
