@@ -9,9 +9,10 @@ use alloy::primitives::{Address, B256};
 use metrom_commons::{
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralSubgraphClient, carbon::CarbonSubgraphClient,
-            croc::CrocSubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
-            velodrome::VelodromeSubgraphClient, TicksAmmSubgraphClient,
+            TicksAmmSubgraphClient, algebra_integral::AlgebraIntegralSubgraphClient,
+            carbon::CarbonSubgraphClient, croc::CrocSubgraphClient,
+            pancake_v3::PancakeV3SubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
+            velodrome::VelodromeSubgraphClient,
         },
         metrom::MetromSubgraphClient,
     },
@@ -111,6 +112,16 @@ pub async fn start() {
                             SUBGRAPH_PAGE_SIZE,
                         )
                         .expect("Could not instantiate Velodrome subgraph client"),
+                    ),
+                    Amm::PancakeV3 => Box::new(
+                        PancakeV3SubgraphClient::new(
+                            brand,
+                            dex.subgraph_url,
+                            SUBGRAPH_TIMEOUT,
+                            SUBGRAPH_MAX_RPS,
+                            SUBGRAPH_PAGE_SIZE,
+                        )
+                        .expect("Could not instantiate Pancake v3 subgraph client"),
                     ),
                     amm => {
                         panic!("AMM {amm} is not supported");
