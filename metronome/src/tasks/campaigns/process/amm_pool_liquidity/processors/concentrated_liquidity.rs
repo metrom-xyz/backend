@@ -501,9 +501,12 @@ impl
                     }
                 }
                 None => {
-                    let resolved_delta: U256 = delta
-                        .try_into()
-                        .context("Negative delta for new position")?;
+                    let resolved_delta: U256 = delta.try_into().with_context(|| {
+                        format!(
+                            "Negative delta for new position with id {} for owner {}",
+                            position_id, owner
+                        )
+                    })?;
 
                     positions.insert_base(ConcentratedAmmPoolLiquidityPosition {
                         id: position_id,
@@ -575,7 +578,9 @@ impl
                     if let Some(position) = tokenized_vault.position_by_owner(&owner) {
                         position.shares -= amount;
                     } else {
-                        return Err(anyhow::anyhow!("No source position owned by {owner} while processing a liquidity transfer event"));
+                        return Err(anyhow::anyhow!(
+                            "No source position owned by {owner} while processing a liquidity transfer event"
+                        ));
                     }
 
                     if let Some(position) = tokenized_vault.position_by_owner(&to) {
@@ -1517,8 +1522,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound()
+     {
         let reward_token = Address::random();
 
         let first_owner = Address::random();
@@ -1608,8 +1613,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound()
+     {
         let reward_token = Address::random();
 
         let first_owner = Address::random();
@@ -1704,8 +1709,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound()
+     {
         let reward_token = Address::random();
 
         let first_owner = Address::random();
@@ -1800,8 +1805,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound()
+     {
         let reward_token = Address::random();
 
         let first_owner = Address::random();
@@ -1896,8 +1901,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_no_measurements_multiple_rewards(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_no_measurements_multiple_rewards()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 
@@ -2007,8 +2012,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_multiple_rewards(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_multiple_rewards()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 
@@ -2128,8 +2133,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_no_measurements_multiple_rewards(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_no_measurements_multiple_rewards()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 
@@ -2239,8 +2244,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_with_measurements_multiple_review(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_with_measurements_multiple_review()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 
@@ -2360,8 +2365,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound_multiple_rewards(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound_multiple_rewards()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 
@@ -2463,8 +2468,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound_multiple_rewards(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound_multiple_rewards()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 
@@ -2566,8 +2571,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound_multiple_rewards(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound_multiple_rewards()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 
@@ -2679,8 +2684,8 @@ mod test {
     }
 
     #[tokio::test]
-    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound_multiple_rewards(
-    ) {
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound_multiple_rewards()
+     {
         let first_reward_token = Address::random();
         let second_reward_token = Address::random();
 

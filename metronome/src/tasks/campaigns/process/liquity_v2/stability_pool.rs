@@ -77,9 +77,12 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPosition, LiquityV2StabilityP
                 }
             }
             None => {
-                let resolved_delta: U256 = delta
-                    .try_into()
-                    .context("Negative delta for new position")?;
+                let resolved_delta: U256 = delta.try_into().with_context(|| {
+                    format!(
+                        "Negative delta for new position with id {} for owner {}",
+                        position_id, owner
+                    )
+                })?;
 
                 positions.insert_base(BaseWeightedPosition {
                     id: position_id,
