@@ -2,7 +2,7 @@ use std::{collections::HashSet, time::Duration};
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, Bytes, B256, U256},
+    primitives::{Address, B256, Bytes, U256},
 };
 use anyhow::Context;
 use chrono::NaiveDateTime;
@@ -11,7 +11,7 @@ use tracing::Instrument;
 
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{metrom_subgraph_schema as schema, SerdeAddress, SerdeB256, SerdeBytes, SerdeU256},
+    subgraphs::{SerdeAddress, SerdeB256, SerdeBytes, SerdeU256, metrom_subgraph_schema as schema},
     types::LightBlock,
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };

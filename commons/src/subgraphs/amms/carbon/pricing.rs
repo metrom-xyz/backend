@@ -8,9 +8,9 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
     subgraphs::{
+        SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeF64, SerdeU256,
         amms::{PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken},
-        carbon_amm_subgraph_schema as schema, SerdeAddress, SerdeAmmPoolId, SerdeB256, SerdeF64,
-        SerdeU256,
+        carbon_amm_subgraph_schema as schema,
     },
     types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
     utils::humanize_u256,

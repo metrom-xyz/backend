@@ -1,9 +1,9 @@
 use alloy::primitives::{
+    Bytes, I256, U160, U256,
     aliases::I24,
     bytes::{BufMut, BytesMut},
     ruint::FromUintError,
     utils::format_units,
-    Bytes, I256, U160, U256,
 };
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, TimeDelta};
@@ -141,6 +141,8 @@ pub fn uniswap_v3_concentrated_liquidity_token_tvls(
 
 #[cfg(test)]
 mod test {
+    use crate::constants::U256_Q32;
+
     use super::*;
 
     #[test]
@@ -216,5 +218,21 @@ mod test {
 
         assert_eq!(tvls.0, "97731867953783642865".parse().unwrap());
         assert_eq!(tvls.1, "119784340989815051628".parse().unwrap());
+    }
+
+    #[test]
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_ambient() {
+        let current_pool_price_x64: U256 = "18447220528609".parse().unwrap();
+        let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
+            -276328,
+            -276320,
+            "4962832269101056".parse().unwrap(),
+            -276324,
+            current_pool_price_x64 * U256_Q32,
+        )
+        .unwrap();
+
+        assert_eq!(tvls.0, "870796653158133952".parse().unwrap());
+        assert_eq!(tvls.1, "1114041".parse().unwrap());
     }
 }

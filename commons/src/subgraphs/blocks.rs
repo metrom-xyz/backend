@@ -7,7 +7,7 @@ use tracing::Instrument;
 
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{blocks_subgraph_schema as schema, SerdeU256},
+    subgraphs::{SerdeU256, blocks_subgraph_schema as schema},
     types::LightBlock,
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };

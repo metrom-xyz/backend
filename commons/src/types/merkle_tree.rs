@@ -1,8 +1,8 @@
 use alloy::{
-    primitives::{keccak256, Address, Bytes, B256, U256},
+    primitives::{Address, B256, Bytes, U256, keccak256},
     sol_types::{
-        sol_data::{Address as SolAddress, Uint as SolUint},
         SolType,
+        sol_data::{Address as SolAddress, Uint as SolUint},
     },
 };
 use postgres_types::{FromSql, ToSql};

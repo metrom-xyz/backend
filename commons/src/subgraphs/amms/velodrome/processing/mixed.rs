@@ -412,19 +412,34 @@ impl VelodromeSubgraphClient {
                 && swap_changes.len() < page_size;
 
             for update in concentrated_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+                updates.push(SortableUpdate::new(
+                    update.id.0.clone(),
+                    update.try_into()?,
+                )?);
             }
             for update in concentrated_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+                updates.push(SortableUpdate::new(
+                    update.id.0.clone(),
+                    update.try_into()?,
+                )?);
             }
             for update in alm_strategy_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+                updates.push(SortableUpdate::new(
+                    update.id.0.clone(),
+                    update.try_into()?,
+                )?);
             }
             for update in alm_strategy_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+                updates.push(SortableUpdate::new(
+                    update.id.0.clone(),
+                    update.try_into()?,
+                )?);
             }
             for update in swap_changes.into_iter() {
-                updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+                updates.push(SortableUpdate::new(
+                    update.id.0.clone(),
+                    update.try_into()?,
+                )?);
             }
 
             if should_break {
@@ -507,10 +522,16 @@ impl VelodromeSubgraphClient {
 
         let mut updates: Vec<SortableUpdate<Update<FullRangeAmmPoolUpdateEvent>>> = vec![];
         for update in liquidity_transfers_first_page.into_iter() {
-            updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+            updates.push(SortableUpdate::new(
+                update.id.0.clone(),
+                update.try_into()?,
+            )?);
         }
         for update in liquidity_changes_first_page.into_iter() {
-            updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+            updates.push(SortableUpdate::new(
+                update.id.0.clone(),
+                update.try_into()?,
+            )?);
         }
 
         if should_break {
@@ -556,10 +577,16 @@ impl VelodromeSubgraphClient {
                 && full_range_liquidity_changes.len() < page_size;
 
             for update in full_range_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+                updates.push(SortableUpdate::new(
+                    update.id.0.clone(),
+                    update.try_into()?,
+                )?);
             }
             for update in full_range_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(update.id.0.clone(), update.try_into()?)?);
+                updates.push(SortableUpdate::new(
+                    update.id.0.clone(),
+                    update.try_into()?,
+                )?);
             }
 
             if should_break {

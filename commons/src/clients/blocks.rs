@@ -10,7 +10,7 @@ use alloy::{
     transports::{RpcError, TransportErrorKind},
 };
 use chrono::{DateTime, NaiveDateTime};
-use futures::{stream::FuturesUnordered, StreamExt};
+use futures::{StreamExt, stream::FuturesUnordered};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use thiserror::Error;
 
@@ -34,9 +34,7 @@ pub enum FetchLatestSafeBlockError {
 pub enum FetchBlockAtError {
     #[error(transparent)]
     CalculateAverageBlockTime(#[from] CalculateAverageBlockTimeError),
-    #[error(
-        "The given timestamp ({0}) is in the future compared to the latest safe block's ({1})"
-    )]
+    #[error("The given timestamp ({0}) is in the future compared to the latest safe block's ({1})")]
     InTheFuture(u64, u64),
     #[error(transparent)]
     FetchRange(#[from] FetchBlocksInRangeError),

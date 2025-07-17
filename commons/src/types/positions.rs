@@ -125,7 +125,10 @@ impl<P: TokenizedVaultPositionExt> Positions<P> {
         if let Some(tokenized_vault) = self.tokenized_vaults.get_mut(&position.vault_id) {
             tokenized_vault.insert_position(position);
         } else {
-            anyhow::bail!("Tried to add a tokenized vault position for a non-registered tokenized vault with id {}", position.vault_id)
+            anyhow::bail!(
+                "Tried to add a tokenized vault position for a non-registered tokenized vault with id {}",
+                position.vault_id
+            )
         }
 
         Ok(())

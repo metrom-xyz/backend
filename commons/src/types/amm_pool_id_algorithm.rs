@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
 use alloy::{
-    primitives::{aliases::U24, keccak256, Address, B256},
+    primitives::{Address, B256, aliases::U24, keccak256},
     sol_types::{
-        sol_data::{Address as SolAddress, Uint as SolUint},
         SolType,
+        sol_data::{Address as SolAddress, Uint as SolUint},
     },
 };
 use serde::Deserialize;

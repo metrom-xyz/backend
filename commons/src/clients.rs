@@ -6,17 +6,17 @@ use std::time::Duration;
 
 use alloy::{
     providers::{
-        fillers::{ChainIdFiller, FillProvider, JoinFill},
         Identity, ProviderBuilder, RootProvider,
+        fillers::{ChainIdFiller, FillProvider, JoinFill},
     },
     rpc::client::RpcClient,
     transports::{
-        layers::{RateLimitRetryPolicy, RetryBackoffLayer, RetryPolicy},
         TransportError,
+        layers::{RateLimitRetryPolicy, RetryBackoffLayer, RetryPolicy},
     },
 };
 use reqwest_middleware::ClientBuilder;
-use reqwest_retry::{policies::ExponentialBackoff, RetryTransientMiddleware};
+use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 
 pub const RETRY_POLICY_MIN_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(1);
 pub const RETRY_POLICY_MAX_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(2);

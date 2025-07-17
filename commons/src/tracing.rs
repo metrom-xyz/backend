@@ -1,8 +1,8 @@
 use thiserror::Error;
 use tracing::subscriber::SetGlobalDefaultError;
 use tracing_subscriber::{
-    filter::{FromEnvError, LevelFilter},
     EnvFilter, FmtSubscriber,
+    filter::{FromEnvError, LevelFilter},
 };
 
 #[derive(Error, Debug)]

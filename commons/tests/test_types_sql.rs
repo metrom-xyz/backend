@@ -1,5 +1,5 @@
 use alloy::{
-    primitives::{Address, TxKind, B256, U256},
+    primitives::{Address, B256, TxKind, U256},
     rpc::types::TransactionRequest,
 };
 use metrom_commons::types::{

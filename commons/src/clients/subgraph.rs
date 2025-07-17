@@ -4,7 +4,7 @@ use backoff::{ExponentialBackoff, ExponentialBackoffBuilder};
 use cynic::{GraphQlError, GraphQlResponse, Operation, QueryFragment, QueryVariables};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use reqwest::IntoUrl;
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
 use super::{

@@ -1,8 +1,8 @@
 use alloy::primitives::{Address, B256, I256, U256};
 use serde::{Deserialize, Serialize};
 use utoipa::{
-    openapi::{schema::SchemaType, Object, RefOr, Schema, Type},
     PartialSchema, ToSchema,
+    openapi::{Object, RefOr, Schema, Type, schema::SchemaType},
 };
 
 use crate::{

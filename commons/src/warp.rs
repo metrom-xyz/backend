@@ -29,7 +29,7 @@ macro_rules! unwrap_or_api_error {
 }
 
 pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_>) + Clone> {
-    use tracing::field::{display, Empty};
+    use tracing::field::{Empty, display};
     warp::log::custom(move |info: warp::log::Info| {
         if !info.status().is_success() {
             return;

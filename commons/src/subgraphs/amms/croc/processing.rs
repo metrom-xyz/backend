@@ -5,15 +5,15 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::{
-        amms::ConcentratedLiquidityProcessingAmmSubgraphClient, croc_amm_subgraph_schema as schema,
         SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
+        amms::ConcentratedLiquidityProcessingAmmSubgraphClient, croc_amm_subgraph_schema as schema,
     },
     types::{
         amm_pool_id::AmmPoolId,
         positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
         updates::{ConcentratedAmmPoolUpdateEvent, Update},
     },
-    utils::{naive_date_time_to_u256, u256_to_naive_date_time, MAX_TICK, MIN_TICK},
+    utils::{MAX_TICK, MIN_TICK, naive_date_time_to_u256, u256_to_naive_date_time},
 };
 
 use super::CrocSubgraphClient;
@@ -261,7 +261,7 @@ mod test {
     use alloy::primitives::Address;
     use chrono::Utc;
     use serde_json::json;
-    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     use super::*;
 

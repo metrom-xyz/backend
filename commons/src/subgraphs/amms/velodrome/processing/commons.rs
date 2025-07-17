@@ -1,7 +1,7 @@
 use cynic::{QueryFragment, QueryVariables};
 
 use crate::subgraphs::{
-    velodrome_amm_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256,
+    SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, velodrome_amm_subgraph_schema as schema,
 };
 
 // concentrated

@@ -5,11 +5,12 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::{
+        SerdeI256, SerdeU256,
         amms::{
             ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState,
             LiquidityInRange, Tick, TicksAmmSubgraphClient,
         },
-        croc_amm_subgraph_schema as schema, SerdeI256, SerdeU256,
+        croc_amm_subgraph_schema as schema,
     },
     types::amm_pool_id::AmmPoolId,
 };

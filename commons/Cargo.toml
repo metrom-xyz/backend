@@ -7,7 +7,7 @@ description = "A collection of common utilities for Metrom-related projects."
 license = "GPL-3.0-or-later"
 
 [dependencies]
-alloy = { version = "1.0.9", features = [
+alloy = { version = "1.0.22", features = [
     "rpc",
     "rpc-client",
     "rpc-types",
@@ -19,29 +19,29 @@ alloy = { version = "1.0.9", features = [
     "contract",
     "postgres",
 ] }
-anyhow = "1.0.97"
-async-trait = "0.1.85"
+anyhow = "1.0.98"
+async-trait = "0.1.88"
 backoff = { version = "0.4.0", features = ["tokio"] }
-chrono = { version = "0.4.39", features = ["serde"] }
+chrono = { version = "0.4.41", features = ["serde"] }
 cron = "0.15.0"
-cynic = "3.9.1"
+cynic = "3.11.0"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
-governor = "0.8.0"
+governor = "0.10.0"
 mockall = "0.13.1"
-native-tls = "0.2.13"
-num_enum = "0.7.3"
-postgres-native-tls = "0.5.0"
-postgres-types = { version = "0.2.8", features = ["derive"] }
-reqwest = { version = "0.12.8", features = ["json"] }
-reqwest-middleware = { version = "0.4.0", features = ["json"] }
+native-tls = "0.2.14"
+num_enum = "0.7.4"
+postgres-native-tls = "0.5.1"
+postgres-types = { version = "0.2.9", features = ["derive"] }
+reqwest = { version = "0.12.22", features = ["json"] }
+reqwest-middleware = { version = "0.4.2", features = ["json"] }
 reqwest-retry = "0.7.0"
-serde = { version = "1.0.217", features = ["derive"] }
-serde_json = "1.0.138"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
 serde_yaml = "0.9.34"
-thiserror = "2.0.11"
-tokio = "1.43.0"
-tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
+thiserror = "2.0.12"
+tokio = "1.46.1"
+tokio-postgres = { version = "0.7.13", features = ["with-serde_json-1"] }
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.19", features = [
     "fmt",
@@ -50,13 +50,13 @@ tracing-subscriber = { version = "0.3.19", features = [
 ] }
 uniswap-v3-sdk = "5.0.0"
 url = "2.5.4"
-utoipa = "5.3.1"
+utoipa = "5.4.0"
 warp = "0.3.7"
 
 [build-dependencies]
-cynic-codegen = "3.9.1"
+cynic-codegen = "3.11.0"
 
 [dev-dependencies]
-testcontainers = "0.23.1"
-testcontainers-modules = { version = "0.11.6", features = ["postgres"] }
-wiremock = "0.6.2"
+testcontainers = "0.24.0"
+testcontainers-modules = { version = "0.12.1", features = ["postgres"] }
+wiremock = "0.6.4"

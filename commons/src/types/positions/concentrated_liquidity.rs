@@ -2,7 +2,7 @@ use alloy::primitives::{Address, Bytes, U256};
 use anyhow::Context;
 
 use crate::{
-    constants::U256_1_000_000,
+    constants::{U256_1_000_000, U256_Q32},
     types::{
         amm::Amm,
         positions::{Positions, TokenizedVaultPosition, TokenizedVaultPositionExt},
@@ -55,15 +55,20 @@ impl ConcentratedAmmPoolLiquidityPosition {
         &self,
         amm: Amm,
         current_pool_tick: i32,
-        current_pool_sqrt_price_x96: U256,
+        current_pool_sqrt_price_x: U256,
     ) -> anyhow::Result<Option<(U256, U256)>> {
         // TODO: might implement this for Carbon too?
         Ok(match amm {
             Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 => Some(
-                uniswap_v3_concentrated_liquidity_token_tvls(self.lower_tick, self.upper_tick, self.liquidity, current_pool_tick, current_pool_sqrt_price_x96)
+                uniswap_v3_concentrated_liquidity_token_tvls(self.lower_tick, self.upper_tick, self.liquidity, current_pool_tick, current_pool_sqrt_price_x)
                     .context("Could not get concentrated position's token TVLs using the Uniswap v3 algorithm")?
             ),
-            Amm::Nuri | Amm::Carbon | Amm::Croc | Amm::Curve | Amm::Velodrome => None
+            Amm::Croc => {
+                // Croc works with Q64.64 values, while the function expects Q64.96 values, so we do some scaling here
+                Some(uniswap_v3_concentrated_liquidity_token_tvls(self.lower_tick, self.upper_tick, self.liquidity, current_pool_tick, current_pool_sqrt_price_x * U256_Q32)
+                    .context("Could not get concentrated position's token TVLs using the Uniswap v3 algorithm for Croc")?)
+            },
+            Amm::Nuri | Amm::Carbon | Amm::Curve | Amm::Velodrome => None
         })
     }
 }
