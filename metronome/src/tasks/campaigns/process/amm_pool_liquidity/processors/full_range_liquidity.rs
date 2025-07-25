@@ -91,8 +91,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                 None => {
                     let resolved_delta: U256 = delta.try_into().with_context(|| {
                         format!(
-                            "Negative delta for new position with id {} for owner {}",
-                            position_id, owner
+                            "Negative delta for new position with id {position_id} for owner {owner}",
                         )
                     })?;
 

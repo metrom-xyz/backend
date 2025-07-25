@@ -40,7 +40,7 @@ pub struct AmmPool {
 impl AmmPool {
     pub fn supports_weighting(&self) -> bool {
         match self.amm {
-            Amm::AlgebraIntegral | Amm::UniswapV3 => true,
+            Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 => true,
             Amm::Velodrome => self.liquidity_type == AmmPoolLiquidityType::Concentrated,
             _ => false,
         }
