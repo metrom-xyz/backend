@@ -30,7 +30,7 @@ impl Db {
                     date_trunc('hour', \"from\") + INTERVAL '1 hour' AS interval_end,
                     AVG(percentage) AS percentage
                 FROM kpi_measurements
-                WHERE chain_id = $1
+                WHERE chain_type = $1
                     AND chain_id = $2
                     AND campaign_id = $3 AND \"from\" >= $4 AND \"to\" <= $5
                 GROUP BY interval_start, interval_end

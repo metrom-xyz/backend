@@ -83,7 +83,7 @@ pub struct Response {
 
 /// Gets user activities.
 ///
-/// Given a chain id and an user address, gets all the user activities on Metrom in the
+/// Given a chain type, chain id and an user address, gets all the user activities on Metrom in the
 /// target chain, in the target time interval.
 #[utoipa::path(
     get,

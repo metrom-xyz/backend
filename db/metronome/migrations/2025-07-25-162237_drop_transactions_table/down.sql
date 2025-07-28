@@ -1,4 +1,5 @@
 CREATE TABLE transactions (
+    chain_type VARCHAR(32) NOT NULL,
     chain_id INTEGER NOT NULL,
     hash BYTEA NOT NULL,
     nonce INTEGER NOT NULL,

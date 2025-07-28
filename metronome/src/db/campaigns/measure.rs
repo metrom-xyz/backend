@@ -34,7 +34,7 @@ impl Db {
                     JOIN specifications s ON c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                 WHERE c.chain_type = $1
-                    ANDc.chain_id = $2
+                    AND c.chain_id = $2
                     AND c.valid = TRUE
                     AND po.amount IS NULL
                     AND c.from <= $3

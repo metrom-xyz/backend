@@ -322,7 +322,7 @@ impl Db {
 
         transaction
             .execute(
-                "UPDATE campaigns SET updated_at = $1 WHERE chain_id = $2 AND chain_id = $3 AND id = $4",
+                "UPDATE campaigns SET updated_at = $1 WHERE chain_type = $2 AND chain_id = $3 AND id = $4",
                 &[&updated_at, &chain_type, &chain_id, &updated_campaign.id],
             )
             .in_current_span()
