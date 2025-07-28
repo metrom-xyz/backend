@@ -1,12 +1,15 @@
 use std::{collections::HashMap, net::IpAddr};
 
-use alloy::primitives::Address;
-use metrom_commons::types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm};
+use anyhow::Context;
+use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_commons::types::{
+    address::Address, amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm, chain_type::ChainType,
+};
+use metrom_resolver_commons::ByChainTypeAndId;
 use serde::Deserialize;
 
 use crate::resolvers::{
-    amms::AmmResolver, blocks::BlocksResolver, gmx_v1::GmxV1Resolver,
-    liquity_v2::LiquityV2Resolver, prices::PricesResolver, tokens::TokensResolver,
+    amms::AmmResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
 };
 
 #[derive(Deserialize)]
@@ -33,22 +36,7 @@ pub struct CachingConfig {
     pub liquidity_cache_duration_seconds: u64,
     pub liquity_v2_collaterals_cache_duration_seconds: u64,
     pub gmx_v1_collaterals_cache_duration_seconds: u64,
-    pub blocks_at_timestamp_cache_duration_seconds: u64,
     pub liquidities_by_addresses_cache_duration_seconds: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-#[serde(tag = "type")]
-pub enum BlocksResolverConfig {
-    Rpc {
-        latest_safe_block_offset: u64,
-        max_batch_call_size: u64,
-    },
-    Subgraph {
-        subgraph_url: String,
-        latest_safe_block_offset: u64,
-    },
 }
 
 #[derive(Deserialize)]
@@ -62,10 +50,9 @@ pub struct AmmConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
+    pub r#type: ChainType,
     pub pricing: PricingConfig,
-    pub rpc_url: String,
-    pub multicall3_address: Address,
-    pub blocks_resolver: BlocksResolverConfig,
+    pub chain_adapter_url: String,
     pub dexes: HashMap<String, Vec<AmmConfig>>,
     pub liquity_v2s: HashMap<String, String>,
     pub gmx_v1s: HashMap<String, String>,
@@ -81,16 +68,37 @@ pub struct Config {
 }
 
 pub struct Resolvers {
-    pub tokens: TokensResolver,
     pub prices: PricesResolver,
     pub amms: AmmResolver,
     pub liquity_v2s: LiquityV2Resolver,
     pub gmx_v1s: GmxV1Resolver,
-    pub blocks: BlocksResolver,
 }
 
 pub struct ChainCallContext {
+    pub chain_adapter_client: ChainAdapterClient,
     pub resolvers: Resolvers,
 }
 
-pub type CallContext = HashMap<i32, ChainCallContext>;
+pub struct CallContext(ByChainTypeAndId<ChainCallContext>);
+
+impl CallContext {
+    pub fn new(context: ByChainTypeAndId<ChainCallContext>) -> Self {
+        Self(context)
+    }
+
+    pub fn by_chain_type_and_id(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> anyhow::Result<&ChainCallContext> {
+        self.0
+            .get(&chain_type)
+            .with_context(|| format!("No call context available for chain type {chain_type}"))?
+            .get(&chain_id)
+            .with_context(|| {
+                format!(
+                    "No call context available for chain type {chain_type} and chain id {chain_id}"
+                )
+            })
+    }
+}

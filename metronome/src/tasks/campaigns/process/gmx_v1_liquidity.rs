@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
+    address::Address,
+    chain_type::ChainType,
     gmx_v1::GmxV1Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
     updates::{FullRangeAmmPoolUpdateEvent, Update},
@@ -111,7 +113,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
                 }
             },
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
-                match positions.base_position_by_id(&from.0.into()) {
+                match positions.base_position_by_id(&from.into()) {
                     None => {
                         return Err(anyhow::anyhow!(
                             "No source position owned by {from} while processing a liquidity transfer event"
@@ -122,7 +124,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
                     }
                 }
 
-                let to_bytes = to.0.into();
+                let to_bytes = to.into();
                 match positions.base_position_by_id(&to_bytes) {
                     Some(position) => position.weight += amount,
                     None => positions.insert_base(BaseWeightedPosition {
@@ -205,6 +207,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
 }
 
 pub async fn process_gmx_v1_liquidity_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -216,14 +219,14 @@ pub async fn process_gmx_v1_liquidity_campaign(
         protocols_subgraph_registry.try_get_gmx_v1(campaign.target.brand.clone())?;
 
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_base_weighted_positions(chain_id, campaign.id)
+        db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?
     } else {
         tracing::info!("Activating campaign with id {}", campaign.id);
 
         let campaign_activation_block = resolver_client
-            .resolve_block_at(chain_id, campaign.from)
+            .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
         let positions = gmx_v1_subgraph_client
@@ -260,6 +263,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     let finalized_updates_bundle = updates_processor.finalize()?;
 
     db.save_processed_campaign(
+        chain_type,
         chain_id,
         ProcessableCampaign {
             id: finalized_updates_bundle.campaign.id,

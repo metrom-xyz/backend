@@ -5,30 +5,36 @@ mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
-    clients::defillama::{DefiLlamaClient, DEFILLAMA_COINS_API_URL},
+    clients::defillama::{DEFILLAMA_COINS_API_URL, DefiLlamaClient},
     subgraphs::{
         amms::{
-            algebra_integral::AlgebraIntegralPricingSubgraphClient, carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient, curve::CurveBaseTokenSubgraphClient, nuri::NuriPricingSubgraphClient, pancake_v3::PancakeV3PricingSubgraphClient, uniswap_v3::UniswapV3PricingSubgraphClient, velodrome::VelodromePricingSubgraphClient, BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient
+            BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient,
+            algebra_integral::AlgebraIntegralPricingSubgraphClient,
+            carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient,
+            curve::CurveBaseTokenSubgraphClient, nuri::NuriPricingSubgraphClient,
+            pancake_v3::PancakeV3PricingSubgraphClient, uniswap_v3::UniswapV3PricingSubgraphClient,
+            velodrome::VelodromePricingSubgraphClient,
         },
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
     },
-    types::amm::Amm,
+    types::{amm::Amm, chain_type::ChainType},
     warp::{handle_rejection, trace_route_success},
 };
-use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
-use resolvers::{blocks::BlocksResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver};
+use metrom_resolver_commons::{ByChainTypeAndId, ResolveAmmPoolsQuery, ResolveTokensQuery};
+use resolvers::{gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver};
 use warp::Filter;
 
 use crate::{
     db::Db,
-    resolvers::{amms::AmmResolver, prices::PricesResolver, tokens::TokensResolver},
-    types::{BlocksResolverConfig, ChainCallContext, Config, Resolvers},
+    resolvers::{amms::AmmResolver, prices::PricesResolver},
+    types::{CallContext, ChainCallContext, Config, Resolvers},
 };
 
 const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
-const RPC_MAX_RPS: u32 = 3;
+const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
 const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBGRAPH_MAX_RPS: u32 = 3;
 const SUBGRAPH_PAGE_SIZE: usize = 1000;
@@ -50,8 +56,6 @@ pub async fn start() {
         Duration::from_secs(config.caching.liquity_v2_collaterals_cache_duration_seconds);
     let gmx_v1_collaterals_cache_ttl =
         Duration::from_secs(config.caching.gmx_v1_collaterals_cache_duration_seconds);
-    let blocks_at_timestamp_cache_ttl =
-        Duration::from_secs(config.caching.blocks_at_timestamp_cache_duration_seconds);
     let liquidities_by_addresses_cache_ttl = Duration::from_secs(
         config
             .caching
@@ -63,7 +67,7 @@ pub async fn start() {
             .expect("Could not instantiate DefiLlama client"),
     );
 
-    let mut call_context = HashMap::new();
+    let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
         let mut priceable_amm_subgraph_clients: Vec<Box<dyn PriceableAmmSubgraphClient>> = vec![];
         let mut base_token_amm_subgraph_clients: Vec<Box<dyn BaseTokenAmmSubgraphClient>> = vec![];
@@ -251,17 +255,8 @@ pub async fn start() {
         }
         let gmx_v1_subgraph_clients = Arc::new(gmx_v1_subgraph_clients);
 
-        let token_resolver = TokensResolver::new(
-            chain_id,
-            db.clone(),
-            chain_config.rpc_url.clone(),
-            chain_config.multicall3_address,
-        )
-        .unwrap_or_else(|err| {
-            panic!("Could not initialize tokens resolver for chain with id {chain_id}: {err:?}")
-        });
-
         let amm_resolver = AmmResolver::new(
+            chain_config.r#type,
             chain_id,
             db.clone(),
             priceable_amm_subgraph_clients.clone(),
@@ -294,48 +289,29 @@ pub async fn start() {
             gmx_v1_subgraph_clients,
         );
 
-        let blocks_resolver = match chain_config.blocks_resolver {
-            BlocksResolverConfig::Rpc {
-                latest_safe_block_offset,
-                max_batch_call_size,
-            } => BlocksResolver::new_rpc_based(
-                blocks_at_timestamp_cache_ttl,
-                chain_id,
-                chain_config.rpc_url,
-                latest_safe_block_offset,
-                RPC_MAX_RPS,
-                max_batch_call_size,
-            )
-            .await
-            .expect("Could not instantiate RPC-based blocks resolver"),
-            BlocksResolverConfig::Subgraph {
-                subgraph_url,
-                latest_safe_block_offset,
-            } => BlocksResolver::new_subgraph_based(
-                blocks_at_timestamp_cache_ttl,
-                subgraph_url,
-                latest_safe_block_offset,
-                SUBGRAPH_TIMEOUT,
-                SUBGRAPH_MAX_RPS,
-            )
-            .expect("Could not instantiate subgraph-based blocks resolver"),
-        };
-
-        call_context.insert(
+        call_context.entry(chain_config.r#type).or_default().insert(
             chain_id,
             ChainCallContext {
+                chain_adapter_client: ChainAdapterClient::new(
+                    chain_id,
+                    chain_config.chain_adapter_url,
+                    CHAIN_ADAPTER_TIMEOUT,
+                )
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "Could not build chain adapter client for chain with id {chain_id}: {err:?}"
+                    )
+                }),
                 resolvers: Resolvers {
-                    tokens: token_resolver,
                     prices: prices_resolver,
                     amms: amm_resolver,
                     liquity_v2s: liquity_v2_resolver,
                     gmx_v1s: gmx_v1_resolver,
-                    blocks: blocks_resolver,
                 },
             },
         );
     }
-    let call_context = Arc::new(call_context);
+    let call_context = Arc::new(CallContext::new(call_context));
 
     let global_filter = warp::any().map(move || call_context.clone());
 
@@ -386,7 +362,9 @@ pub async fn start() {
     let amm_pools_with_usd_tvls_resolver = v1_amm_resolvers_filter
         .clone()
         .and(warp::get())
-        .and(warp::path!("pools-with-usd-tvls" / i32 / String))
+        .and(warp::path!(
+            "pools-with-usd-tvls" / ChainType / i32 / String
+        ))
         .and_then(routes::amms::pools::get_all_with_usd_tvls)
         .with(trace_route_success(
             "/v1/resolvers/amms/pools-with-usd-tvls/$chainId/$dex",
@@ -428,19 +406,19 @@ pub async fn start() {
     let latest_safe_blocks_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
-        .and(warp::path!("blocks" / i32 / "latest-safe"))
+        .and(warp::path!("blocks" / ChainType / i32 / "latest-safe"))
         .and_then(routes::blocks::resolve_latest_safe)
         .with(trace_route_success(
-            "/v1/resolvers/blocks/$chainId/latest-safe",
+            "/v1/resolvers/blocks/$chainType/$chainId/latest-safe",
         ));
 
     let blocks_at_timestamp_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
-        .and(warp::path!("blocks" / i32 / i64))
+        .and(warp::path!("blocks" / ChainType / i32 / i64))
         .and_then(routes::blocks::resolve_at)
         .with(trace_route_success(
-            "/v1/resolvers/blocks/{chainId}/{timestamp}",
+            "/v1/resolvers/blocks/$chainType/$chainId/$timestamp",
         ));
 
     warp::serve(

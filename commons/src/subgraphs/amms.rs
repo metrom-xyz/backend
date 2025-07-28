@@ -9,12 +9,14 @@ pub mod velodrome;
 
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, I256, U256};
+use alloy::primitives::{I256, U256};
 use chrono::NaiveDateTime;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     clients::subgraph::SubgraphClient,
     types::{
+        address::Address,
         amm::Amm,
         amm_pool_id::AmmPoolId,
         amm_pool_liquidity_type::AmmPoolLiquidityType,
@@ -103,8 +105,13 @@ pub struct ConcentratedLiquidityPoolState {
     pub sqrt_price_x96: U256,
 }
 
+#[derive(Debug, Serialize, Deserialize, Copy, Clone)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ActiveTick {
+    /// The tick index
     pub idx: i32,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100000"))]
+    /// The active liquidity
     pub liquidity: U256,
 }
 
@@ -114,8 +121,13 @@ pub struct LiquidityInRange {
     pub liquidity: U256,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Tick {
+    /// The tick index
     pub idx: i32,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "-100000"))]
+    /// The liquidity net for the tick
     pub liquidity_net: I256,
 }
 

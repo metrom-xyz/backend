@@ -1,0 +1,1 @@
+DROP TABLE full_range_amm_pool_liquidity_positions;

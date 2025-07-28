@@ -1,34 +1,46 @@
 use std::{collections::HashMap, sync::Arc};
 
-use futures::stream::{FuturesUnordered, StreamExt};
+use futures::{
+    TryFutureExt,
+    stream::{FuturesUnordered, StreamExt},
+};
 use metrom_commons::{types::amm_pool_id::AmmPoolId, unwrap_or_api_error};
+use metrom_resolver_commons::ByChainTypeAndId;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve(
     call_context: Arc<CallContext>,
-    body: HashMap<i32, Vec<AmmPoolId>>,
+    body: ByChainTypeAndId<Vec<AmmPoolId>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_id, ids) in body.into_iter() {
-        let chain_resolvers = &unwrap_or_api_error!(
-            call_context.get(&chain_id),
-            "Unsupported chain with id {chain_id}"
-        )
-        .resolvers;
+    for (chain_type, chains) in body.into_iter() {
+        for (chain_id, ids) in chains.into_iter() {
+            let chain_resolvers = &unwrap_or_api_error!(
+                call_context.by_chain_type_and_id(chain_type, chain_id),
+                "Unsupported chain with type {chain_type} and id {chain_id}"
+            )
+            .resolvers;
 
-        futures.push(chain_resolvers.amms.resolve_pools(
-            ids.into_iter().collect(),
-            &chain_resolvers.prices,
-            true,
-            false,
-        ));
+            futures.push(
+                chain_resolvers
+                    .amms
+                    .resolve_pools(
+                        ids.into_iter().collect(),
+                        &chain_resolvers.prices,
+                        true,
+                        false,
+                    )
+                    .map_ok(move |tvls| (chain_type, chain_id, tvls)),
+            );
+        }
     }
 
-    let mut tvls: HashMap<i32, HashMap<AmmPoolId, f64>> = HashMap::new();
+    let mut tvls: ByChainTypeAndId<HashMap<AmmPoolId, f64>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_id, resolved_pools) = unwrap_or_api_error!(result, "Could not resolve pools");
+        let (chain_type, chain_id, resolved_pools) =
+            unwrap_or_api_error!(result, "Could not resolve pools");
 
         let mut resolved_tvls = HashMap::new();
         for (address, pool) in resolved_pools.into_iter() {
@@ -37,7 +49,11 @@ pub async fn resolve(
             }
         }
 
-        tvls.insert(chain_id, resolved_tvls);
+        tvls.entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .extend(resolved_tvls.into_iter());
     }
 
     Ok(warp::reply::json(&tvls))

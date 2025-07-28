@@ -16,3 +16,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: resolver
+  chain-adapters-pg:
+    image: postgres:latest
+    ports:
+      - 55435:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: chain-adapters

@@ -1,5 +1,4 @@
 pub mod pools;
-pub mod tokens;
 
 use metrom_commons::db::DbConnectError;
 pub struct Db(deadpool_postgres::Pool);

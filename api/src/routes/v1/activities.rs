@@ -1,72 +1,9 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::sync::Arc;
 
-use alloy::primitives::Address;
-use chrono::DateTime;
-use metrom_commons::{
-    api_error,
-    subgraphs::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
-    unwrap_or_api_error,
-    utoipa::{UtoipaAddress, UtoipaB256, UtoipaU256},
-};
-use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
-use warp::{reject::Rejection, Reply};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
+use warp::{Reply, reject::Rejection};
 
-use crate::types::{CallContext, Token};
-
-const MAX_TIME_RANGE_SECONDS: i32 = 60 * 60 * 24 * 7; // 1 week
-
-#[derive(Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-#[into_params(parameter_in = Query)]
-pub struct Query {
-    /// From when to fetch the activities (UNIX epoch timestamp).
-    pub from: i32,
-    /// Until when to fetch the activities (UNIX epoch timestamp).
-    pub to: i32,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Transaction {
-    pub hash: UtoipaB256,
-    pub timestamp: i32,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaimReward {
-    pub token: UtoipaAddress,
-    pub amount: UtoipaU256,
-    pub receiver: UtoipaAddress,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-#[serde(tag = "type")]
-pub enum ActivitiesPayload {
-    #[serde(rename_all = "camelCase")]
-    ClaimReward(ClaimReward),
-    #[serde(rename_all = "camelCase")]
-    CreateCampaign { id: UtoipaB256 },
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Activity {
-    pub transaction: Transaction,
-    pub payload: ActivitiesPayload,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Response {
-    pub resolved_tokens: HashMap<UtoipaAddress, Token>,
-    pub activities: Vec<Activity>,
-}
+use crate::{routes::v2, types::CallContext};
 
 /// Gets user activities.
 ///
@@ -79,150 +16,24 @@ pub struct Response {
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
         ("user" = String, Path, description = "The address of the targeted user."),
-        Query
+        v2::activities::Query
     ),
     responses(
         (
             status = 200,
             description = "A full list of activities the targeted user has performed on Metrom in the searched time interval.",
-            body = Response
+            body = v2::activities::Response
         )
     ),
+)]
+#[deprecated(
+    note = "This endpoint will only work for EVM chains: use the v2 endpoint to explicitly specify the chain type."
 )]
 pub async fn get_activities(
     call_context: Arc<CallContext>,
     chain_id: i32,
     user: Address,
-    query: Query,
+    query: v2::activities::Query,
 ) -> Result<impl Reply, Rejection> {
-    if query.to <= query.from {
-        return Err(api_error!(
-            "Invalid range: to ({}) comes before or is the same as from ({})",
-            query.to,
-            query.from
-        ));
-    }
-
-    let range = query.to - query.from;
-    if range > MAX_TIME_RANGE_SECONDS {
-        return Err(api_error!(
-            "The provided time range is {range} seconds, but {MAX_TIME_RANGE_SECONDS} is the maximum allowed"
-        ));
-    }
-
-    let subgraph_client = call_context
-        .chain_context
-        .iter()
-        .find(|(chain_context_chain_id, _)| **chain_context_chain_id == chain_id)
-        .ok_or(api_error!(
-            "No Metrom subgraph client for chain with id {chain_id}"
-        ))?
-        .1
-        .metrom_subgraph_client
-        .clone();
-
-    let from = DateTime::from_timestamp(query.from as i64, 0)
-        .ok_or(api_error!("Could not convert {} to timestamp", query.from))?
-        .naive_utc();
-    let to = DateTime::from_timestamp(query.to as i64, 0)
-        .ok_or(api_error!("Could not convert {} to timestamp", query.to))?
-        .naive_utc();
-
-    let mut raw_activities = unwrap_or_api_error!(
-        subgraph_client.fetch_activities(user, from, to).await,
-        "Could not fetch activities from the subgraph in chain with id {chain_id} for user {user}"
-    );
-
-    if raw_activities.is_empty() {
-        return Ok(warp::reply::json(&Response {
-            resolved_tokens: HashMap::new(),
-            activities: vec![],
-        }));
-    }
-
-    let token_addresses_by_chain = raw_activities.iter().fold(
-        HashMap::new(),
-        |mut acc: HashMap<i32, HashSet<Address>>, raw_activities| {
-            if let SubgraphActivitiesPayload::ClaimReward(claim_reward) = &raw_activities.payload {
-                acc.entry(chain_id)
-                    .or_default()
-                    .insert(claim_reward.token_address);
-            }
-            acc
-        },
-    );
-
-    let mut resolved_tokens_by_chain = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_unpriced_tokens(token_addresses_by_chain)
-            .await,
-        "Could not resolve unpriced tokens in chain with id {chain_id}"
-    );
-
-    if resolved_tokens_by_chain.is_empty() {
-        return Ok(warp::reply::json(&Response {
-            resolved_tokens: HashMap::new(),
-            activities: vec![],
-        }));
-    }
-
-    let resolved_tokens_in_chain = resolved_tokens_by_chain
-        .remove(&chain_id)
-        .ok_or(api_error!(
-            "Could not find any resolved token in chain with id {chain_id}"
-        ))?;
-
-    // sort activities by timestamp + log index desc
-    // (this info is encoded in the activities's id)
-    raw_activities.sort_by(|a, b| b.id.cmp(&a.id));
-
-    let mut activities = vec![];
-    for raw_activities in raw_activities.into_iter() {
-        activities.push(Activity {
-            transaction: Transaction {
-                hash: raw_activities.transaction.hash.into(),
-                timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as i32,
-            },
-            payload: match raw_activities.payload {
-                SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
-                    if !resolved_tokens_in_chain.contains_key(&claim_reward.token_address) {
-                        return Err(api_error!(
-                            "Could not find resolved unpriced tokens in chain with id {} with address {}",
-                            chain_id,
-                            claim_reward.token_address
-                        ));
-                    }
-
-                    ActivitiesPayload::ClaimReward(ClaimReward {
-                        token: claim_reward.token_address.into(),
-                        amount: claim_reward.amount.into(),
-                        receiver: claim_reward.receiver.into(),
-                    })
-                }
-                SubgraphActivitiesPayload::CreateCampaign(campaign_id) => {
-                    ActivitiesPayload::CreateCampaign {
-                        id: campaign_id.into(),
-                    }
-                }
-            },
-        })
-    }
-
-    Ok(warp::reply::json(&Response {
-        resolved_tokens: resolved_tokens_in_chain
-            .into_iter()
-            .map(|(address, token)| {
-                (
-                    UtoipaAddress(address),
-                    Token {
-                        decimals: token.decimals,
-                        symbol: token.symbol,
-                        name: token.name,
-                    },
-                )
-            })
-            .collect(),
-        activities,
-    }))
+    v2::activities::get_activities(call_context, ChainType::Evm, chain_id, user, query).await
 }

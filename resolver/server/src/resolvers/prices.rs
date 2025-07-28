@@ -4,11 +4,11 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::Address;
 use anyhow::Context;
-use futures::{stream::FuturesUnordered, StreamExt};
+use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
     clients::defillama::DefiLlamaClient, subgraphs::amms::PriceableAmmSubgraphClient,
+    types::address::Address,
 };
 use moka::future::Cache;
 
@@ -84,11 +84,11 @@ impl PricesResolver {
     pub async fn resolve(
         &self,
         addresses: HashSet<Address>,
-    ) -> anyhow::Result<(i32, HashMap<Address, f64>)> {
+    ) -> anyhow::Result<HashMap<Address, f64>> {
         let mut resolved = HashMap::new();
 
         if addresses.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let mut unresolved_addresses = vec![];
@@ -101,7 +101,7 @@ impl PricesResolver {
         }
 
         if unresolved_addresses.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let base_token_usd_prices = self
@@ -124,7 +124,7 @@ impl PricesResolver {
             .collect();
 
         if unresolved_addresses.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let base_token_addresses: Vec<Address> = self.base_tokens.keys().copied().collect();
@@ -163,7 +163,7 @@ impl PricesResolver {
             }
         }
 
-        Ok((self.chain_id, resolved))
+        Ok(resolved)
     }
 }
 
@@ -171,8 +171,8 @@ impl PricesResolver {
 mod test {
     use serde_json::json;
     use wiremock::{
-        matchers::{method, path},
         Mock, ResponseTemplate,
+        matchers::{method, path},
     };
 
     use super::*;

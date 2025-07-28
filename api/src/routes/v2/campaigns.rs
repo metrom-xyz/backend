@@ -1,0 +1,994 @@
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+use alloy::primitives::{B256, U256, utils::format_units};
+use anyhow::Context;
+use chrono::Utc;
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use metrom_commons::{
+    constants::U256_1_000_000,
+    types::{
+        address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, specification::KpiGoal,
+    },
+    unwrap_or_api_error,
+};
+use metrom_resolver_client::{
+    AmmPoolWithTvlAndLiquidity, ByChainTypeAndId, GmxV1Collateral, LiquityV2Collateral,
+    PricedToken, Token,
+};
+use serde::{Deserialize, Serialize};
+use tokio::try_join;
+use utoipa::{IntoParams, ToSchema};
+use warp::{Rejection, Reply};
+
+use crate::{
+    constants::{F64_100, MAX_APR, SECONDS_IN_YEAR},
+    db::campaigns::{
+        Campaign, CampaignDistributables, CampaignStatus, CampaignTarget,
+        SpecificationWithKpiMeasurement,
+    },
+    types::{AmmPool, CallContext},
+};
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetCampaignsQuery {
+    /// Optionally filters the campaigns by their status.
+    #[param(inline)]
+    pub status: Option<CampaignStatus>,
+    /// Optionally filters the campaigns by their owner.
+    pub owner: Option<Address>,
+    /// Optionally filters the campaigns by the chain type where they live in.
+    pub chain_type: Option<ChainType>,
+    /// Optionally filters the campaigns by the chain where they live in.
+    pub chain_id: Option<i32>,
+    /// Optionally filters the campaigns by their targeted dex.
+    pub dex: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedReward {
+    /// The reward token
+    pub token: Address,
+    #[schema(value_type = String, example = "10000000")]
+    /// The reward total amount
+    pub amount: U256,
+    #[schema(value_type = String, example = "50000000")]
+    /// The reward remaining amount
+    pub remaining: U256,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProcessedCampaignTarget {
+    #[serde(rename_all = "camelCase")]
+    AmmPoolLiquidity {
+        /// The id of the targeted pool
+        pool_id: AmmPoolId,
+    },
+    #[serde(rename_all = "camelCase")]
+    LiquityV2Debt {
+        /// The targeted Liquity v2 brand
+        brand: String,
+        /// The targeted Liquity v2 collateral token address
+        collateral: Address,
+    },
+    #[serde(rename_all = "camelCase")]
+    LiquityV2StabilityPool {
+        /// The targeted Liquity v2 brand
+        brand: String,
+        /// The targeted Liquity v2 collateral token address
+        collateral: Address,
+    },
+    #[serde(rename_all = "camelCase")]
+    GmxV1Liquidity {
+        /// The targeted GMX v1 brand
+        brand: String,
+    },
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "type")]
+#[serde(rename_all = "kebab-case")]
+pub enum ProcessedCampaignDistributables {
+    #[serde(rename_all = "camelCase")]
+    Tokens {
+        /// The list of rewards
+        list: Vec<ProcessedReward>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Points {
+        #[schema(value_type = String, example = "10000000")]
+        /// The points amount
+        amount: U256,
+    },
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedCampaign {
+    /// The chain type
+    chain_type: ChainType,
+    /// The chain id
+    chain_id: i32,
+    #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
+    /// The campaign id
+    id: B256,
+    /// Start timestamp
+    from: i32,
+    /// End timestamp
+    to: i32,
+    /// Creation timestamp
+    created_at: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Last snapshot timestamp
+    snapshotted_at: Option<i32>,
+    /// The campaign's target
+    target: ProcessedCampaignTarget,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The campaign's specification
+    specification: Option<SpecificationWithKpiMeasurement>,
+    /// The campaign's distributables (rewards or points)
+    distributables: ProcessedCampaignDistributables,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The campaign's APR
+    apr: Option<f64>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignsResponse {
+    /// The resolved tokens
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, Token>>>)]
+    pub resolved_tokens: ByChainTypeAndId<HashMap<Address, Token>>,
+    /// The resolved priced tokens
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, PricedToken>>>)]
+    pub resolved_priced_tokens: ByChainTypeAndId<HashMap<Address, PricedToken>>,
+    /// The resolved AMM pools
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, AmmPool>>>)]
+    pub resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
+    /// The campaigns
+    pub campaigns: Vec<ProcessedCampaign>,
+}
+
+/// Gets Metrom campaigns.
+///
+/// Gets all the valid campaigns that have been created in Metrom. Supports optional filtering.
+#[utoipa::path(
+    get,
+    path = "/campaigns",
+    tag = "Campaigns",
+    params(GetCampaignsQuery),
+    responses(
+        (status = 200, description = "A list of Metrom campaigns respecting the given filtering rules.", body = CampaignsResponse)
+    )
+)]
+pub async fn get_campaigns(
+    call_context: Arc<CallContext>,
+    query: GetCampaignsQuery,
+) -> Result<impl Reply, Rejection> {
+    Ok(warp::reply::json(&unwrap_or_api_error!(
+        get_campaigns_internal(call_context, query).await,
+        "Could not get campaigns"
+    )))
+}
+
+pub async fn get_campaigns_internal(
+    call_context: Arc<CallContext>,
+    query: GetCampaignsQuery,
+) -> anyhow::Result<CampaignsResponse> {
+    let campaigns = if let Some(owner) = query.owner {
+        let mut futures = FuturesUnordered::<_>::new();
+        for (chain_type, chains) in call_context.chain_context.iter() {
+            for (chain_id, chain_context) in chains.iter() {
+                if query.chain_type.is_some_and(|param| param != *chain_type) {
+                    continue;
+                }
+
+                if query.chain_id.is_some_and(|param| param != *chain_id) {
+                    continue;
+                }
+
+                futures.push(
+                    chain_context
+                        .metrom_subgraph_client
+                        .fetch_campaign_ids_by_owner(owner)
+                        .map_ok(|ids| ids.into_iter().map(|id| (*chain_type, *chain_id, id))),
+                );
+            }
+        }
+
+        let mut tuples = vec![];
+        while let Some(result) = futures.next().await {
+            tuples.extend(result.context("Could not fetch campaign ids")?);
+        }
+
+        if tuples.is_empty() {
+            vec![]
+        } else {
+                call_context
+                    .db
+                    .get_campaigns_by_chain_type_chain_id_and_id(tuples)
+                    .await.context("Could not get campaigns by chain type, id, and campaign id tuples")?
+        }
+    } else {
+            call_context
+                .db
+                .get_campaigns(query.chain_type, query.chain_id, query.dex, query.status)
+                .await.context(
+                    "Could not read campaigns from the database"
+                )?
+    };
+
+    if campaigns.is_empty() {
+        Ok(CampaignsResponse {
+            resolved_tokens: HashMap::new(),
+            resolved_priced_tokens: HashMap::new(),
+            resolved_amm_pools: HashMap::new(),
+            campaigns: vec![],
+        })
+    } else {
+        process_campaigns(campaigns, call_context.clone()).await
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignResponse {
+    /// The resolved tokens
+    #[schema(value_type = ByChainTypeAndId<HashMap<String, Token>>)]
+    pub resolved_tokens: ByChainTypeAndId<HashMap<Address, Token>>,
+    /// The resolved priced tokens
+    #[schema(value_type = ByChainTypeAndId<HashMap<String, PricedToken>>)]
+    pub resolved_priced_tokens: ByChainTypeAndId<HashMap<Address, PricedToken>>,
+    /// The resolved AMM pools
+    #[schema(value_type = ByChainTypeAndId<HashMap<String, AmmPool>>)]
+    pub resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
+    /// The campaign
+    pub campaign: ProcessedCampaign,
+}
+
+/// Gets a single Metrom campaign by chain type, chain id and id.
+///
+/// Gets the Metrom campaign that lives on the given chain and has the given id, if any.
+#[utoipa::path(
+    get,
+    path = "/campaigns/{chainType}/{chainId}/{id}",
+    tag = "Campaigns",
+    params(
+        ("chainType" = ChainType, Path, description = "The type of the chain where the campaign lives on."),
+        ("chainId" = i32, Path, description = "The id of the chain where the campaign lives on."),
+        ("id" = String, Path, description = "The id of the campaign.")
+    ),
+    responses(
+        (status = 200, description = "The campaign that lives on the given chain and has the given id.", body = CampaignResponse)
+    )
+)]
+pub async fn get_campaign(
+    call_context: Arc<CallContext>,
+    chain_type: ChainType,
+    chain_id: i32,
+    id: B256,
+) -> Result<impl Reply, Rejection> {
+    Ok(warp::reply::json(&unwrap_or_api_error!(
+        get_campaign_internal(call_context, chain_type, chain_id, id).await,
+        "Could not get campaign"
+    )))
+}
+
+pub async fn get_campaign_internal(call_context: Arc<CallContext>,
+    chain_type: ChainType,
+    chain_id: i32,
+    id: B256) -> anyhow::Result<CampaignResponse> {
+    let campaign = 
+        call_context
+            .db
+            .get_campaign_by_id(chain_type, chain_id, id)
+            .await.with_context(|| format!(
+        "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
+    ))?;
+
+    let mut response = 
+        process_campaigns(vec![campaign], call_context.clone()).await.with_context(|| format!(
+        "Could not process campaign with id {id} in chain with type {chain_type} and id {chain_id}"
+    ))?;
+
+    if response.campaigns.len() != 1 {
+        anyhow::bail!("Inconsistent number of processed campaigns: {}, expected 1 while getting campaign with id {} in chain with type {} and id {}",
+            response.campaigns.len(),
+            id,
+            chain_type,
+            chain_id);
+    }
+
+    Ok(CampaignResponse {
+        resolved_tokens: response.resolved_tokens,
+        resolved_priced_tokens: response.resolved_priced_tokens,
+        resolved_amm_pools: response.resolved_amm_pools,
+        campaign: response.campaigns.pop().unwrap(),
+    })
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct AmmPoolWithRange {
+    pool_id: AmmPoolId,
+    dex: String,
+    from: i32,
+    to: i32,
+}
+
+pub async fn process_campaigns(
+    campaigns: Vec<Campaign>,
+    call_context: Arc<CallContext>,
+) -> anyhow::Result<CampaignsResponse> {
+    struct ResolverSelectors {
+        token_addresses: ByChainTypeAndId<HashSet<Address>>,
+        priced_token_addresses: ByChainTypeAndId<HashSet<Address>>,
+        pool_ids_without_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
+        pool_ids_with_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
+        pools_with_range_goal: ByChainTypeAndId<HashSet<AmmPoolWithRange>>,
+        liquity_v2_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
+        gmx_v1_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
+        liquidities_by_addresses_by_pool_id: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<Address>>>,
+    }
+
+    let selectors = campaigns.iter().fold(
+        ResolverSelectors {
+            token_addresses: HashMap::new(),
+            priced_token_addresses: HashMap::new(),
+            pool_ids_without_tvl: HashMap::new(),
+            pool_ids_with_tvl: HashMap::new(),
+            pools_with_range_goal: HashMap::new(),
+            liquity_v2_collaterals_brands: HashMap::new(),
+            gmx_v1_collaterals_brands: HashMap::new(),
+            liquidities_by_addresses_by_pool_id: HashMap::new(),
+        },
+        |mut acc: ResolverSelectors, campaign| {
+            let campaign_ended = campaign.ended();
+
+            if let CampaignDistributables::Rewards(ref rewards) = campaign.distributables {
+                for reward in rewards.iter() {
+                    acc.priced_token_addresses
+                        .entry(campaign.chain_type)
+                        .or_default()
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(reward.address);
+                }
+            }
+
+            match campaign.target {
+                CampaignTarget::AmmPoolLiquidity(ref target) => {
+                    if campaign_ended {
+                        acc.pool_ids_without_tvl
+                            .entry(campaign.chain_type)
+                            .or_default()
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(target.pool_id);
+                    } else {
+                        acc.pool_ids_with_tvl
+                            .entry(campaign.chain_type)
+                            .or_default()
+                            .entry(campaign.chain_id)
+                            .or_default()
+                            .insert(target.pool_id);
+
+                        if let Some(price_range) = campaign
+                            .specification
+                            .as_ref()
+                            .and_then(|specification| specification.price_range.as_ref())
+                        {
+                            acc.pools_with_range_goal
+                                .entry(campaign.chain_type)
+                                .or_default()
+                                .entry(campaign.chain_id)
+                                .or_default()
+                                .insert(AmmPoolWithRange {
+                                    pool_id: target.pool_id,
+                                    dex: target.dex.clone(),
+                                    from: price_range.from,
+                                    to: price_range.to,
+                                });
+                        }
+
+                        if let Some(ref specification) = campaign.specification {
+                            if let Some(ref whitelist) = specification.whitelist {
+                                acc.liquidities_by_addresses_by_pool_id
+                                    .entry(campaign.chain_type)
+                                    .or_default()
+                                    .entry(campaign.chain_id)
+                                    .or_default()
+                                    .entry(target.pool_id)
+                                    .or_default()
+                                    .extend(whitelist.iter().cloned());
+                            }
+
+                            if let Some(ref blacklist) = specification.blacklist {
+                                acc.liquidities_by_addresses_by_pool_id
+                                    .entry(campaign.chain_type)
+                                    .or_default()
+                                    .entry(campaign.chain_id)
+                                    .or_default()
+                                    .entry(target.pool_id)
+                                    .or_default()
+                                    .extend(blacklist.iter().cloned());
+                            }
+                        }
+                    }
+                }
+                CampaignTarget::LiquityV2Debt(ref target)
+                | CampaignTarget::LiquityV2StabilityPool(ref target) => {
+                    acc.liquity_v2_collaterals_brands
+                        .entry(campaign.chain_type)
+                        .or_default()
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(target.brand.clone());
+                }
+                CampaignTarget::GmxV1Liquidity(ref target) => {
+                    acc.gmx_v1_collaterals_brands
+                        .entry(campaign.chain_type)
+                        .or_default()
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .insert(target.brand.clone());
+                }
+            };
+
+            acc
+        },
+    );
+
+    let (
+        resolved_tokens,
+        mut resolved_priced_tokens,
+        resolved_amm_pools_without_tvl,
+        mut resolved_amm_pools_with_tvl_and_liquidity,
+        mut resolved_liquidity_in_range,
+        mut resolved_all_liquity_v2_collaterals,
+        mut resolved_all_gmx_v1_collaterals,
+        mut resolved_liquidities_by_addresses_by_pool_id,
+    ) = try_join!(
+        call_context
+            .resolver
+            .resolve_unpriced_tokens(selectors.token_addresses)
+            .map_err(|err| anyhow::anyhow!("Could not resolve unpriced tokens: {err:?}")),
+        call_context
+            .resolver
+            .resolve_priced_tokens(selectors.priced_token_addresses)
+            .map_err(|err| anyhow::anyhow!("Could not resolve priced tokens: {err:?}")),
+        call_context
+            .resolver
+            .resolve_amm_pools_without_tvl(selectors.pool_ids_without_tvl)
+            .map_err(|err| anyhow::anyhow!("Could not resolve AMM pools without TVL: {err:?}")),
+        call_context
+            .resolver
+            .resolve_amm_pools_with_tvl_and_liquidity(selectors.pool_ids_with_tvl)
+            .map_err(|err| anyhow::anyhow!("Could not resolve AMM pools with TVL: {err:?}")),
+        resolve_liquidity_in_range(call_context.clone(), selectors.pools_with_range_goal).map_err(
+            |err| anyhow::anyhow!("Could not resolve active tick and liquidity in range: {err:?}")
+        ),
+        call_context
+            .resolver
+            .resolve_all_liquity_v2_collaterals(selectors.liquity_v2_collaterals_brands)
+            .map_err(|err| anyhow::anyhow!("Could not resolve Liquity v2 collaterals: {err:?}")),
+        call_context
+            .resolver
+            .resolve_all_gmx_v1_collaterals(selectors.gmx_v1_collaterals_brands)
+            .map_err(|err| anyhow::anyhow!("Could not resolve GMX v1 collaterals: {err:?}")),
+        call_context
+            .resolver
+            .resolve_amm_pool_liquidities_by_addresses(
+                selectors.liquidities_by_addresses_by_pool_id
+            )
+            .map_err(|err| anyhow::anyhow!("Could not resolve liquidities by addresses: {err:?}"))
+    )?;
+
+    let mut processed_campaigns = vec![];
+    for campaign in campaigns.into_iter() {
+        let chain_type = campaign.chain_type;
+        let chain_id = campaign.chain_id;
+        processed_campaigns.push(process_campaign(
+            campaign,
+            resolved_priced_tokens
+                .entry(chain_type)
+                .or_default()
+                .entry(chain_id)
+                .or_default(),
+            resolved_amm_pools_with_tvl_and_liquidity
+                .entry(chain_type)
+                .or_default()
+                .entry(chain_id)
+                .or_default(),
+            resolved_liquidity_in_range
+                .entry(chain_type)
+                .or_default()
+                .entry(chain_id)
+                .or_default(),
+            resolved_all_liquity_v2_collaterals
+                .entry(chain_type)
+                .or_default()
+                .entry(chain_id)
+                .or_default(),
+            resolved_all_gmx_v1_collaterals
+                .entry(chain_type)
+                .or_default()
+                .entry(chain_id)
+                .or_default(),
+            resolved_liquidities_by_addresses_by_pool_id
+                .entry(chain_type)
+                .or_default()
+                .entry(chain_id)
+                .or_default(),
+        )?);
+    }
+
+    let mut final_resolved_priced_tokens = resolved_priced_tokens;
+
+    for (chain_type, chains) in resolved_all_liquity_v2_collaterals.into_iter() {
+        let by_chain_type = final_resolved_priced_tokens.entry(chain_type).or_default();
+        for (chain_id, tokens) in chains.into_iter() {
+            let by_chain_id = by_chain_type.entry(chain_id).or_default();
+            for (_, collaterals) in tokens.into_iter() {
+                for (address, collateral) in collaterals.into_iter() {
+                    by_chain_id.insert(
+                        address,
+                        PricedToken {
+                            decimals: collateral.decimals,
+                            symbol: collateral.symbol,
+                            name: collateral.name,
+                            usd_price: collateral.usd_price,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    for (chain_type, chains) in resolved_all_gmx_v1_collaterals.into_iter() {
+        let by_chain_type = final_resolved_priced_tokens.entry(chain_type).or_default();
+        for (chain_id, tokens) in chains.into_iter() {
+            let by_chain_id = by_chain_type.entry(chain_id).or_default();
+            for (_, collaterals) in tokens.into_iter() {
+                for (address, collateral) in collaterals.into_iter() {
+                    by_chain_id.insert(
+                        address,
+                        PricedToken {
+                            decimals: collateral.decimals,
+                            symbol: collateral.symbol,
+                            name: collateral.name,
+                            usd_price: collateral.usd_price,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    let mut final_resolved_tokens = resolved_tokens;
+    let mut final_resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>> =
+        HashMap::new();
+
+    for (chain_type, chains) in resolved_amm_pools_without_tvl.into_iter() {
+        let pools_by_chain_type = final_resolved_amm_pools.entry(chain_type).or_default();
+        let tokens_by_chain_type = final_resolved_tokens.entry(chain_type).or_default();
+        for (chain_id, pools) in chains.into_iter() {
+            let pools_by_chain_id = pools_by_chain_type.entry(chain_id).or_default();
+            let tokens_by_chain_id = tokens_by_chain_type.entry(chain_id).or_default();
+            for (pool_id, pool) in pools.into_iter() {
+                for token in pool.tokens.clone().into_iter() {
+                    tokens_by_chain_id.insert(
+                        token.address,
+                        Token {
+                            decimals: token.decimals,
+                            name: token.name,
+                            symbol: token.symbol,
+                        },
+                    );
+                }
+                pools_by_chain_id.insert(pool_id, pool.into());
+            }
+        }
+    }
+
+    for (chain_type, chains) in resolved_amm_pools_with_tvl_and_liquidity.into_iter() {
+        let pools_by_chain_type = final_resolved_amm_pools.entry(chain_type).or_default();
+        let tokens_by_chain_type = final_resolved_tokens.entry(chain_type).or_default();
+        for (chain_id, pools) in chains.into_iter() {
+            let pools_by_chain_id = pools_by_chain_type.entry(chain_id).or_default();
+            let tokens_by_chain_id = tokens_by_chain_type.entry(chain_id).or_default();
+            for (pool_id, pool) in pools.into_iter() {
+                for token in pool.tokens.clone().into_iter() {
+                    tokens_by_chain_id.insert(
+                        token.address,
+                        Token {
+                            decimals: token.decimals,
+                            name: token.name,
+                            symbol: token.symbol,
+                        },
+                    );
+                }
+                pools_by_chain_id.insert(pool_id, pool.into());
+            }
+        }
+    }
+
+    Ok(CampaignsResponse {
+        resolved_tokens: final_resolved_tokens,
+        resolved_priced_tokens: final_resolved_priced_tokens,
+        resolved_amm_pools: final_resolved_amm_pools,
+        campaigns: processed_campaigns,
+    })
+}
+
+fn process_campaign(
+    campaign: Campaign,
+    resolved_priced_tokens: &HashMap<Address, PricedToken>,
+    resolved_amm_pools_with_tvl_and_liquidity: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
+    resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
+    resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+    resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
+    resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
+) -> anyhow::Result<ProcessedCampaign> {
+    let (distributables, snapshotted_at) = process_distributables(&campaign)?;
+    let apr = if campaign.ended() {
+        None
+    } else {
+        process_apr(
+            &campaign,
+            resolved_priced_tokens,
+            resolved_amm_pools_with_tvl_and_liquidity,
+            resolved_liquidities_in_range,
+            resolved_liquity_v2_collaterals,
+            resolved_gmx_v1_collaterals,
+            resolved_liquidities_by_addresses_by_pool_id,
+        )?
+    };
+
+    Ok(ProcessedCampaign {
+        chain_type: campaign.chain_type,
+        chain_id: campaign.chain_id,
+        id: campaign.id,
+        from: campaign.from,
+        to: campaign.to,
+        created_at: campaign.created_at,
+        snapshotted_at,
+        target: process_target(&campaign),
+        specification: campaign.specification,
+        distributables,
+        apr,
+    })
+}
+
+fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
+    match campaign.target {
+        CampaignTarget::AmmPoolLiquidity(ref target) => ProcessedCampaignTarget::AmmPoolLiquidity {
+            pool_id: target.pool_id,
+        },
+        CampaignTarget::LiquityV2Debt(ref target) => ProcessedCampaignTarget::LiquityV2Debt {
+            brand: target.brand.clone(),
+            collateral: target.collateral_address,
+        },
+        CampaignTarget::LiquityV2StabilityPool(ref target) => {
+            ProcessedCampaignTarget::LiquityV2StabilityPool {
+                brand: target.brand.clone(),
+                collateral: target.collateral_address,
+            }
+        }
+        CampaignTarget::GmxV1Liquidity(ref target) => ProcessedCampaignTarget::GmxV1Liquidity {
+            brand: target.brand.clone(),
+        },
+    }
+}
+
+fn process_distributables(
+    campaign: &Campaign,
+) -> anyhow::Result<(ProcessedCampaignDistributables, Option<i32>)> {
+    let full_duration = campaign.to - campaign.from;
+    let full_duration: U256 = full_duration
+        .try_into()
+        .context("Could not convert full duration")?;
+    let now = Utc::now().timestamp() as i32;
+    let remaining_duration: U256 = if now < campaign.from {
+        campaign.to - campaign.from
+    } else if campaign.from <= now && now < campaign.to {
+        campaign.to - now
+    } else {
+        0
+    }
+    .try_into()
+    .context("Could not convert remaining duration")?;
+
+    match campaign.distributables {
+        CampaignDistributables::Rewards(ref rewards) => {
+            let mut processed_rewards = vec![];
+            for reward in rewards.iter() {
+                processed_rewards.push(ProcessedReward {
+                    token: reward.address,
+                    amount: reward.amount,
+                    remaining: (reward.amount * remaining_duration / full_duration),
+                });
+            }
+
+            Ok((
+                ProcessedCampaignDistributables::Tokens {
+                    list: processed_rewards,
+                },
+                campaign.snapshotted_at,
+            ))
+        }
+        CampaignDistributables::Points(ref points) => Ok((
+            ProcessedCampaignDistributables::Points { amount: *points },
+            campaign.updated_at,
+        )),
+    }
+}
+
+fn process_apr(
+    campaign: &Campaign,
+    resolved_priced_tokens: &HashMap<Address, PricedToken>,
+    resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
+    resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
+    resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+    resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
+    resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
+) -> anyhow::Result<Option<f64>> {
+    let apr = match campaign.distributables {
+        CampaignDistributables::Rewards(ref rewards) => {
+            let mut rewards_usd_value = 0.0;
+            for reward in rewards.iter() {
+                let resolved_reward =
+                    resolved_priced_tokens
+                        .get(&reward.address)
+                        .with_context(|| {
+                            format!(
+                                "Missing resolved reward in chain with id {} with address {}",
+                                campaign.chain_id, reward.address
+                            )
+                        })?;
+
+                let humanized_amount: f64 =
+                    format_units(reward.amount, resolved_reward.decimals as u8)?.parse()?;
+
+                rewards_usd_value += humanized_amount * resolved_reward.usd_price;
+            }
+
+            let usd_tvl = process_usd_tvl(
+                campaign,
+                resolved_amm_pools,
+                resolved_liquidities_in_range,
+                resolved_liquity_v2_collaterals,
+                resolved_gmx_v1_collaterals,
+                resolved_liquidities_by_addresses_by_pool_id,
+            )
+            .with_context(|| {
+                format!(
+                    "Could not process USD TVL for campaign with id {} in chain with id {}",
+                    campaign.id, campaign.chain_id
+                )
+            })?;
+
+            if usd_tvl == 0.0 {
+                Some(MAX_APR)
+            } else {
+                if let Some(specification) = &campaign.specification {
+                    if let Some(kpi) = &specification.kpi {
+                        match kpi.goal {
+                            KpiGoal::RangePoolTvl {
+                                lower_usd_target,
+                                upper_usd_target,
+                            } => {
+                                let total_range = upper_usd_target - lower_usd_target;
+                                let reached_range = usd_tvl - lower_usd_target;
+                                let goal_reached_percentage = reached_range / total_range;
+                                let minimum_payout_percentage =
+                                    kpi.minimum_payout_percentage.unwrap_or(0.0);
+                                let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+                                let kpi_reached_percentage =
+                                    kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+                                let distributable_percentage =
+                                    minimum_payout_percentage + kpi_reached_percentage;
+                                rewards_usd_value *= distributable_percentage;
+                            }
+                        }
+                    }
+                }
+
+                let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
+
+                let full_duration: f64 = (campaign.to - campaign.from).into();
+                let year_multiplier = SECONDS_IN_YEAR / full_duration;
+
+                Some(rewards_tvl_ratio * year_multiplier * F64_100)
+            }
+        }
+        CampaignDistributables::Points(_) => None,
+    };
+
+    Ok(apr)
+}
+
+fn process_usd_tvl(
+    campaign: &Campaign,
+    resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
+    resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
+    resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
+    resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
+    resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
+) -> anyhow::Result<f64> {
+    match campaign.target {
+        CampaignTarget::AmmPoolLiquidity(ref target) => {
+            let resolved_amm_pool = resolved_amm_pools.get(&target.pool_id).with_context(|| {
+                format!(
+                    "Missing resolved pool in chain with id {} with pool id {}",
+                    campaign.chain_id, target.pool_id
+                )
+            })?;
+
+            let adjusted_liquidity = if let Some(ref specification) = campaign.specification {
+                if let Some(ref price_range) = specification.price_range {
+                    if let Some(range_liquidity) =
+                        resolved_liquidities_in_range.get(&AmmPoolWithRange {
+                            pool_id: target.pool_id,
+                            dex: target.dex.clone(),
+                            from: price_range.from,
+                            to: price_range.to,
+                        })
+                    {
+                        *range_liquidity
+                    } else {
+                        resolved_amm_pool.liquidity
+                    }
+                } else if let Some(ref whitelist) = specification.whitelist {
+                    let mut valid_liquidity = U256::ZERO;
+                    for address in whitelist {
+                        if let Some(Some(liquidity)) = resolved_liquidities_by_addresses_by_pool_id
+                            .get(&target.pool_id)
+                            .map(|by_pool| by_pool.get(address))
+                        {
+                            valid_liquidity += liquidity;
+                        }
+                    }
+                    valid_liquidity
+                } else if let Some(ref blacklist) = specification.blacklist {
+                    let mut valid_liquidity = resolved_amm_pool.liquidity;
+                    for address in blacklist {
+                        if let Some(Some(liquidity)) = resolved_liquidities_by_addresses_by_pool_id
+                            .get(&target.pool_id)
+                            .map(|by_pool| by_pool.get(address))
+                        {
+                            if let Some(new_valid_liquidity) =
+                                valid_liquidity.checked_sub(*liquidity)
+                            {
+                                valid_liquidity = new_valid_liquidity;
+                            } else {
+                                valid_liquidity = U256::ZERO;
+                                break;
+                            }
+                        }
+                    }
+                    valid_liquidity
+                } else {
+                    resolved_amm_pool.liquidity
+                }
+            } else {
+                resolved_amm_pool.liquidity
+            };
+
+            let usd_tvl_multiplier: u64 = (adjusted_liquidity * U256_1_000_000
+                / resolved_amm_pool.liquidity)
+                .min(U256_1_000_000)
+                .try_into()?;
+            let usd_tvl_multiplier = (usd_tvl_multiplier as f64) / 1_000_000.0;
+
+            Ok(resolved_amm_pool.usd_tvl * usd_tvl_multiplier)
+        }
+        CampaignTarget::LiquityV2Debt(ref target) => Ok(resolved_liquity_v2_collaterals
+            .get(&target.brand)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collaterals for brand {} in chain with id {}",
+                    target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.collateral_address)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collateral with address {} for brand {} in chain with id {}",
+                    target.collateral_address, target.brand, campaign.chain_id
+                )
+            })?
+            .minted_debt),
+        CampaignTarget::LiquityV2StabilityPool(ref target) => Ok(resolved_liquity_v2_collaterals
+            .get(&target.brand)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collaterals for brand {} in chain with id {}",
+                    target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.collateral_address)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collateral with address {} for brand {} in chain with id {}",
+                    target.collateral_address, target.brand, campaign.chain_id
+                )
+            })?
+            .stability_pool_debt),
+        CampaignTarget::GmxV1Liquidity(ref target) => Ok(resolved_gmx_v1_collaterals
+            .get(&target.brand)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collaterals for brand {} in chain with id {}",
+                    target.brand, campaign.chain_id
+                )
+            })?
+            .iter()
+            .fold(0.0, |acc, (_, collateral)| acc + collateral.usd_tvl)),
+    }
+}
+
+async fn resolve_liquidity_in_range(
+    call_context: Arc<CallContext>,
+    filter: ByChainTypeAndId<HashSet<AmmPoolWithRange>>,
+) -> anyhow::Result<ByChainTypeAndId<HashMap<AmmPoolWithRange, U256>>> {
+    let mut futures = FuturesUnordered::new();
+
+    for (chain_type, chains) in filter.into_iter() {
+        for (chain_id, chains) in chains.into_iter() {
+            let chain_context = call_context
+                .chain_context_by_type_and_id(chain_type, chain_id)
+                .with_context(|| {
+                    format!("Unsupported chain with type {chain_type} and id {chain_id}")
+                })?;
+
+            for amm_pool_with_range in chains {
+                futures.push(
+                    chain_context
+                        .ticks_amm_subgraph_clients
+                        .get(&amm_pool_with_range.dex)
+                        .with_context(|| format!("Unsupported dex {}", amm_pool_with_range.dex))?
+                        .fetch_active_tick_and_liquidity_in_range(
+                            amm_pool_with_range.pool_id,
+                            amm_pool_with_range.from,
+                            amm_pool_with_range.to,
+                        )
+                        .map_ok(move |response| {
+                            (
+                                chain_type,
+                                chain_id,
+                                amm_pool_with_range.dex.clone(),
+                                amm_pool_with_range.pool_id,
+                                response,
+                            )
+                        }),
+                );
+            }
+        }
+    }
+
+    let mut out: ByChainTypeAndId<HashMap<AmmPoolWithRange, U256>> = HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_type, chain_id, dex, pool_id, liquidity_in_range) = result?;
+        out.entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .insert(
+                AmmPoolWithRange {
+                    pool_id,
+                    dex,
+                    from: liquidity_in_range.liquidity_in_range.from,
+                    to: liquidity_in_range.liquidity_in_range.to,
+                },
+                liquidity_in_range.liquidity_in_range.liquidity,
+            );
+    }
+
+    Ok(out)
+}

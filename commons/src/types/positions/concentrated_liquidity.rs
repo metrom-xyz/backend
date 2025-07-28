@@ -1,9 +1,10 @@
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 
 use crate::{
     constants::{U256_1_000_000, U256_Q32},
     types::{
+        address::Address,
         amm::Amm,
         positions::{Positions, TokenizedVaultPosition, TokenizedVaultPositionExt},
     },
@@ -35,7 +36,7 @@ impl TokenizedVaultPositionExt for ConcentratedAmmPoolLiquidityPosition {
         tokenized_vault_position: &TokenizedVaultPosition,
         weight_contribution: U256,
     ) -> Self {
-        let owner_bytes: Bytes = tokenized_vault_position.owner.0.into();
+        let owner_bytes: Bytes = tokenized_vault_position.owner.into();
 
         Self {
             id: [tokenized_vault_position.vault_id.clone(), owner_bytes]
@@ -194,8 +195,10 @@ mod test {
     fn test_resolved_positions() {
         let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
 
-        let first_tokenized_vault_owner = address!("0x0000000000000000000000000000000000000001");
-        let second_tokenized_vault_owner = address!("0x0000000000000000000000000000000000000002");
+        let first_tokenized_vault_owner =
+            address!("0x0000000000000000000000000000000000000001").into();
+        let second_tokenized_vault_owner =
+            address!("0x0000000000000000000000000000000000000002").into();
         let tokenized_vault_id = Bytes::from_str("0x01234501").unwrap();
 
         let standalone_position = ConcentratedAmmPoolLiquidityPosition {
@@ -239,7 +242,7 @@ mod test {
         assert_eq!(resolved_positions.len(), 3);
         assert_eq!(resolved_positions.get(0).unwrap(), &&standalone_position);
 
-        let first_tokenized_vault_owner_bytes: Bytes = first_tokenized_vault_owner.0.into();
+        let first_tokenized_vault_owner_bytes: Bytes = first_tokenized_vault_owner.into();
         let expected_first_owner_position = ConcentratedAmmPoolLiquidityPosition {
             id: Bytes::from(
                 [
@@ -255,7 +258,7 @@ mod test {
             tokenized_vault_id: None,
         };
 
-        let second_tokenized_vault_owner_bytes: Bytes = second_tokenized_vault_owner.0.into();
+        let second_tokenized_vault_owner_bytes: Bytes = second_tokenized_vault_owner.into();
         let expected_second_owner_position = ConcentratedAmmPoolLiquidityPosition {
             id: Bytes::from(
                 [

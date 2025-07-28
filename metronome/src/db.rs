@@ -1,7 +1,6 @@
 pub mod campaigns;
 pub mod indexing;
 pub mod positions;
-pub mod transactions;
 pub mod tvl_measurements;
 
 use metrom_commons::{
@@ -11,12 +10,8 @@ use metrom_commons::{
 use tracing::Instrument;
 
 #[cfg(test)]
-use crate::types::{
-    campaigns::{
-        Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign,
-        SnapshottableCampaign,
-    },
-    transactions::{Transaction, UpdatedTransaction},
+use crate::types::campaigns::{
+    Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign, SnapshottableCampaign,
 };
 #[cfg(test)]
 use alloy::primitives::B256;
@@ -27,6 +22,7 @@ use indexing::IndexingBundle;
 #[cfg(test)]
 use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
+    chain_type::ChainType,
     merkle_tree::{MerkleTree, RewardAssignment},
 };
 
@@ -63,11 +59,13 @@ mockall::mock! {
 
         pub async fn get_checkpoint_block_number(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
         ) -> anyhow::Result<Option<i64>>;
 
         pub async fn advance_indexing(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             checkpoint_block: i64,
             indexing_bundles: Vec<IndexingBundle>,
@@ -77,45 +75,23 @@ mockall::mock! {
 
         pub async fn get_campaign_concentrated_amm_pool_liquidity_positions(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             campaign_id: B256,
         ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions>;
 
         pub async fn get_campaign_base_weighted_positions(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             campaign_id: B256,
         ) -> anyhow::Result<BaseWeightedPositions>;
-
-        // transactions related
-
-        pub async fn get_transactions_sorted_by_nonce_asc(
-            &self,
-            chain_id: i32,
-        ) -> anyhow::Result<Vec<Transaction>>;
-
-        pub async fn insert_transaction(
-            &self,
-            chain_id: i32,
-            tx: Transaction,
-        ) -> anyhow::Result<()>;
-
-        pub async fn get_max_transactions_nonce(
-            &self,
-            chain_id: i32,
-        ) -> anyhow::Result<Option<i32>>;
-
-        pub async fn update_transactions(
-            &self,
-            chain_id: i32,
-            deletable_transaction_hashes: Vec<B256>,
-            updated_transaction: Option<UpdatedTransaction>,
-        ) -> anyhow::Result<()>;
 
         // tvl measurements
 
         pub async fn insert_amm_pool_tvl_measurements(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             measured_at: NaiveDateTime,
             measurements: Vec<(AmmPoolId, f64)>,
@@ -123,6 +99,7 @@ mockall::mock! {
 
         pub async fn get_average_amm_pool_tvl_in_range(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             pool_id: AmmPoolId,
             from: NaiveDateTime,
@@ -133,12 +110,14 @@ mockall::mock! {
 
         pub async fn get_processable_campaigns(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             update_time: &NaiveDateTime,
         ) -> anyhow::Result<Vec<ProcessableCampaign>>;
 
         pub async fn save_processed_campaign(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             updated_campaign: ProcessableCampaign,
             updated_distributions: Distributions,
@@ -150,6 +129,7 @@ mockall::mock! {
 
         pub async fn get_measurable_campaigns(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             measurement_time: NaiveDateTime,
         ) -> anyhow::Result<Vec<MeasurableCampaign>>;
@@ -158,17 +138,20 @@ mockall::mock! {
 
         pub async fn get_snapshottable_campaigns(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
         ) -> anyhow::Result<Vec<SnapshottableCampaign>>;
 
         pub async fn get_campaign_reward_assignments(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             campaign_id: B256,
         ) -> anyhow::Result<Vec<RewardAssignment>>;
 
         pub async fn update_snapshot(
             &self,
+            chain_type: ChainType,
             chain_id: i32,
             snapshot_time: NaiveDateTime,
             updated_campaign: SnapshottableCampaign,

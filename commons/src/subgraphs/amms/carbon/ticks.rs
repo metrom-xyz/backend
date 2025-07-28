@@ -128,7 +128,7 @@ impl TicksAmmSubgraphClient for CarbonSubgraphClient {
         Ok(ConcentratedLiquidityPoolState {
             tick: state.tick,
             // TODO: we can do this because Carbon pools don't care about
-            // sqrt price X96, but it's not super clean...
+            // sqrt price X96 for now, but it's not super clean...
             sqrt_price_x96: U256::ZERO,
         })
     }

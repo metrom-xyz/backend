@@ -5,7 +5,6 @@ pub mod protocols_subgraph_registry;
 pub mod s3;
 pub mod specification;
 pub mod tasks;
-pub mod tx_manager;
 pub mod types;
 
 use std::sync::Arc;
@@ -13,7 +12,7 @@ use std::sync::Arc;
 use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_resolver_client::ResolverClient;
 use tasks::StartTasksParams;
-use tracing::{error_span, Instrument};
+use tracing::{Instrument, error_span};
 
 use crate::{constants::RESOLVER_TIMEOUT, types::config::Config};
 

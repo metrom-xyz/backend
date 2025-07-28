@@ -4,12 +4,12 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
-use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     subgraphs::amms::{BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient},
-    types::amm_pool_id::AmmPoolId,
+    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
 };
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use moka::future::Cache;
@@ -20,6 +20,7 @@ use crate::{
 };
 
 pub struct AmmResolver {
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     all_pools_with_tvl_cache: Cache<String, HashMap<AmmPoolId, AmmPool>>,
@@ -35,6 +36,7 @@ pub struct AmmResolver {
 impl AmmResolver {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
+        chain_type: ChainType,
         chain_id: i32,
         db: Arc<Db>,
         priceable_amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
@@ -47,6 +49,7 @@ impl AmmResolver {
         minimum_base_token_usd_liquidity: f64,
     ) -> Self {
         Self {
+            chain_type,
             chain_id,
             db,
             all_pools_with_tvl_cache: Cache::builder()
@@ -70,14 +73,14 @@ impl AmmResolver {
         prices_resolver: &PricesResolver,
         with_tvl: bool,
         with_liquidity: bool,
-    ) -> anyhow::Result<(i32, HashMap<AmmPoolId, AmmPool>)> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
         if ids.is_empty() {
-            return Ok((self.chain_id, HashMap::new()));
+            return Ok(HashMap::new());
         }
 
         let mut resolved = self
             .db
-            .read_amm_pools(self.chain_id, &ids)
+            .read_amm_pools(self.chain_type, self.chain_id, &ids)
             .await
             .context("Could not read AMM pools from the database")?;
 
@@ -109,7 +112,7 @@ impl AmmResolver {
         }
 
         if unresolved_ids.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let mut priceable_futures: FuturesUnordered<_> = self
@@ -249,13 +252,17 @@ impl AmmResolver {
             to_cache.insert(id, pool);
         }
 
-        if let Err(err) = self.db.write_amm_pools(self.chain_id, to_cache).await {
+        if let Err(err) = self
+            .db
+            .write_amm_pools(self.chain_type, self.chain_id, to_cache)
+            .await
+        {
             tracing::error!(
                 "An error occurred while writing the resolved AMM pools to the database: {err:?}"
             )
         }
 
-        Ok((self.chain_id, resolved))
+        Ok(resolved)
     }
 
     pub async fn resolve_all_pools_with_usd_tvl(
@@ -349,9 +356,9 @@ impl AmmResolver {
     pub async fn resolve_liquidities_by_addresses(
         &self,
         addresses_by_pool: HashMap<AmmPoolId, HashSet<Address>>,
-    ) -> anyhow::Result<(i32, HashMap<AmmPoolId, HashMap<Address, U256>>)> {
+    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<Address, U256>>> {
         if addresses_by_pool.is_empty() {
-            return Ok((self.chain_id, HashMap::new()));
+            return Ok(HashMap::new());
         }
 
         let mut resolved: HashMap<AmmPoolId, HashMap<Address, U256>> = HashMap::new();
@@ -383,7 +390,7 @@ impl AmmResolver {
         }
 
         if unresolved_addresses.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let mut futures: FuturesUnordered<_> = self
@@ -421,6 +428,6 @@ impl AmmResolver {
             resolved.insert(pool_id, liquidities_by_owner);
         }
 
-        Ok((self.chain_id, resolved))
+        Ok(resolved)
     }
 }

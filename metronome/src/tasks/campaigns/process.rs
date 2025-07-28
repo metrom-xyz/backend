@@ -15,6 +15,7 @@ use liquity_v2::{
     debt::process_liquity_v2_debt_campaign,
     stability_pool::process_liquity_v2_stability_pool_campaign,
 };
+use metrom_commons::types::chain_type::ChainType;
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
 use tracing::Instrument;
@@ -28,6 +29,7 @@ use crate::{
 use crate::db::Db;
 
 pub async fn process_campaigns(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -35,7 +37,7 @@ pub async fn process_campaigns(
     protocols_sugbraph_registry: Arc<ProtocolsSubgraphRegistry>,
 ) -> anyhow::Result<()> {
     let processable_campaigns = db
-        .get_processable_campaigns(chain_id, &to_timestamp)
+        .get_processable_campaigns(chain_type, chain_id, &to_timestamp)
         .in_current_span()
         .await?;
 
@@ -53,6 +55,7 @@ pub async fn process_campaigns(
     for campaign in processable_campaigns.into_iter() {
         join_set.spawn(
             process_campaign(
+                chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
@@ -83,6 +86,7 @@ pub async fn process_campaigns(
 }
 
 pub async fn process_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -92,6 +96,7 @@ pub async fn process_campaign(
 ) -> anyhow::Result<()> {
     match campaign.target {
         ProcessableTarget::AmmPoolLiquidity(amm_pool) => process_amm_pool_liquidity_campaign(
+            chain_type,
             chain_id,
             db.clone(),
             to_timestamp,
@@ -116,6 +121,7 @@ pub async fn process_campaign(
             )
         }),
         ProcessableTarget::LiquityV2Debt(target) => process_liquity_v2_debt_campaign(
+            chain_type,
             chain_id,
             db.clone(),
             to_timestamp,
@@ -141,6 +147,7 @@ pub async fn process_campaign(
         }),
         ProcessableTarget::LiquityV2StabilityPool(target) => {
             process_liquity_v2_stability_pool_campaign(
+                chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
@@ -166,6 +173,7 @@ pub async fn process_campaign(
             })
         }
         ProcessableTarget::GmxV1Liquidity(target) => process_gmx_v1_liquidity_campaign(
+            chain_type,
             chain_id,
             db.clone(),
             to_timestamp,

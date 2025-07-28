@@ -3,12 +3,13 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 
 use crate::{
     clients::subgraph::SubgraphClientError,
     types::{
+        address::Address,
         amm::Amm,
         amm_pool_id::AmmPoolId,
         amm_pool_id_algorithm::AmmPoolIdAlgorithm,

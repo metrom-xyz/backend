@@ -11,18 +11,21 @@ use alloy::{
 use anyhow::Context;
 use chrono::Utc;
 use futures::FutureExt;
-use metrom_commons::{
-    contracts::{
-        Metrom::{DistributeRewardsBundle, SetMinimumTokenRateBundle},
-        MetromClient,
-    },
-    cron_scheduler::{CronScheduler, StartTaskError, TaskError},
-    types::tx::Tx,
-};
-use tokio::{sync::Mutex, task::JoinHandle};
+use metrom_chain_adapter_commons::{DistributeRewardsBundle, SetMinimumTokenRateBundle};
+use metrom_commons::cron_scheduler::CronScheduler;
+use tokio::sync::Mutex;
 use tracing::Instrument;
 
-use crate::types::transactions::{Transaction, UpdatedTransaction};
+use crate::types::{
+    contracts::{
+        Metrom::{
+            DistributeRewardsBundle as ContractDistributeRewardsBundle,
+            SetMinimumTokenRateBundle as ContractSetMinimumTokenRateBundle,
+        },
+        MetromClient,
+    },
+    transactions::{Transaction, Tx, UpdatedTransaction},
+};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -32,7 +35,7 @@ pub struct TransactionsManager {
     chain_id: i32,
     db: Arc<Db>,
     updater_wallet: EthereumWallet,
-    metrom_contract: Arc<MetromClient>,
+    metrom: Arc<MetromClient>,
     force_legacy: bool,
     max_campaign_updates_per_transaction: usize,
     min_resubmission_time_seconds: i64,
@@ -45,7 +48,7 @@ impl TransactionsManager {
         chain_id: i32,
         db: Arc<Db>,
         updater_wallet: EthereumWallet,
-        metrom_contract: Arc<MetromClient>,
+        metrom: Arc<MetromClient>,
         force_legacy: bool,
         max_campaign_updates_per_transaction: usize,
         min_resubmission_time_seconds: i64,
@@ -56,7 +59,7 @@ impl TransactionsManager {
             chain_id,
             db,
             updater_wallet,
-            metrom_contract,
+            metrom,
             force_legacy,
             max_campaign_updates_per_transaction,
             min_resubmission_time_seconds,
@@ -64,10 +67,7 @@ impl TransactionsManager {
         }
     }
 
-    pub fn start_background_checker(
-        self: Arc<Self>,
-        schedule: String,
-    ) -> Result<JoinHandle<Result<(), TaskError>>, StartTaskError> {
+    pub async fn start_background_checker(self: Arc<Self>, schedule: String) {
         CronScheduler::start(schedule, (), move |_, _| {
             let this = self.clone();
             async move {
@@ -78,10 +78,14 @@ impl TransactionsManager {
             .in_current_span()
             .boxed()
         })
+        .expect("Could not start transactions refresh task")
+        .await
+        .expect("The refresh task stopped")
+        .expect("The refresh task stopped");
     }
 
     async fn refresh_transactions(&self) -> anyhow::Result<()> {
-        let provider = self.metrom_contract.provider();
+        let provider = self.metrom.provider();
 
         let current_block_number = provider.get_block_number().in_current_span().await?;
 
@@ -271,7 +275,7 @@ impl TransactionsManager {
     async fn send_transactions(&self, transactions: Vec<TransactionRequest>) -> anyhow::Result<()> {
         let _lock = self.state_lock.lock().in_current_span().await;
 
-        let provider = self.metrom_contract.provider();
+        let provider = self.metrom.provider();
 
         let mut nonce = if let Some(nonce) = self
             .db
@@ -368,18 +372,18 @@ impl TransactionsManager {
         &self,
         updates: Vec<DistributeRewardsBundle>,
     ) -> anyhow::Result<()> {
-        self.send_transactions(
-            updates
-                .chunks(self.max_campaign_updates_per_transaction)
-                .map(|chunk| {
-                    self.metrom_contract
-                        .distributeRewards(chunk.to_vec())
-                        .into_transaction_request()
-                })
-                .collect(),
-        )
-        .in_current_span()
-        .await
+        let mut transactions = vec![];
+        for chunk in updates.chunks(self.max_campaign_updates_per_transaction) {
+            transactions.push(
+                self.metrom
+                    .distributeRewards(
+                        map_distribute_rewards_bundles(chunk.to_vec())
+                            .context("Could not map reward distribution update bundles")?,
+                    )
+                    .into_transaction_request(),
+            );
+        }
+        self.send_transactions(transactions).in_current_span().await
     }
 
     pub async fn update_token_rates(
@@ -387,27 +391,61 @@ impl TransactionsManager {
         reward_token_updates: Vec<SetMinimumTokenRateBundle>,
         fee_token_updates: Vec<SetMinimumTokenRateBundle>,
     ) -> anyhow::Result<()> {
-        self.send_transactions(vec![self
-            .metrom_contract
-            .setMinimumTokenRates(reward_token_updates, fee_token_updates)
-            .into_transaction_request()])
-            .in_current_span()
-            .await
+        self.send_transactions(vec![
+            self.metrom
+                .setMinimumTokenRates(
+                    map_set_minimum_token_rates_bundles(reward_token_updates)
+                        .context("Could not map reward token rate update bundles")?,
+                    map_set_minimum_token_rates_bundles(fee_token_updates)
+                        .context("Could not map fee token rate update bundles")?,
+                )
+                .into_transaction_request(),
+        ])
+        .in_current_span()
+        .await
     }
+}
+
+fn map_set_minimum_token_rates_bundles(
+    bundles: Vec<SetMinimumTokenRateBundle>,
+) -> anyhow::Result<Vec<ContractSetMinimumTokenRateBundle>> {
+    let mut out = vec![];
+    for bundle in bundles.into_iter() {
+        out.push(ContractSetMinimumTokenRateBundle {
+            token: bundle
+                .token_address
+                .as_b160()
+                .context("Expected an EVM address, but didn't get one")?,
+            minimumRate: bundle.minimum_rate,
+        });
+    }
+    Ok(out)
+}
+
+fn map_distribute_rewards_bundles(
+    bundles: Vec<DistributeRewardsBundle>,
+) -> anyhow::Result<Vec<ContractDistributeRewardsBundle>> {
+    let mut out = vec![];
+    for bundle in bundles.into_iter() {
+        out.push(ContractDistributeRewardsBundle {
+            campaignId: bundle.campaign_id,
+            data: bundle.data,
+            root: bundle.root,
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
 mod test {
     use alloy::{
-        primitives::{Address, TxKind, B256},
+        primitives::{Address, B256, TxKind},
         rpc::types::{Block, FeeHistory, Header},
         signers::local::PrivateKeySigner,
     };
-    use metrom_commons::{
-        clients::{get_chain_http_provider, MetromProvider},
-        contracts::Metrom,
-    };
     use wiremock::MockServer;
+
+    use crate::types::contracts::{Metrom, RpcProvider, get_chain_http_provider};
 
     use super::*;
 
@@ -420,8 +458,8 @@ mod test {
         use serde::Serialize;
         use serde_json::json;
         use wiremock::{
-            matchers::{body_partial_json, method, path},
             Mock, MockServer, ResponseTemplate,
+            matchers::{body_partial_json, method, path},
         };
 
         pub async fn mock_success<'a, J: Serialize>(
@@ -499,7 +537,7 @@ mod test {
         }
     }
 
-    fn get_provider_and_signer(mock_server: &MockServer) -> (Arc<MetromProvider>, EthereumWallet) {
+    fn get_provider_and_signer(mock_server: &MockServer) -> (Arc<RpcProvider>, EthereumWallet) {
         (
             get_chain_http_provider(1, mock_server.uri())
                 .map(Arc::new)
@@ -513,7 +551,7 @@ mod test {
         let mut db: Db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider.clone());
+        let metrom = Metrom::new(Address::random(), provider.clone());
 
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0x1").await;
 
@@ -525,7 +563,7 @@ mod test {
             1,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             0,
@@ -540,7 +578,7 @@ mod test {
         let db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
 
         jrpc::mock_failure(&mock_server, "eth_blockNumber", "Test purposes").await;
 
@@ -548,7 +586,7 @@ mod test {
             1,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             0,
@@ -563,7 +601,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
         jrpc::mock_failure(&mock_server, "eth_getTransactionReceipt", "Test purposes").await;
@@ -590,7 +628,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             0,
@@ -605,7 +643,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
         jrpc::mock_success(&mock_server, "eth_blockNumber", "0xa").await;
@@ -655,7 +693,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             0,
@@ -670,7 +708,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let min_confirmations = 10;
         let chain_id = 1i32;
 
@@ -703,7 +741,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             0,
@@ -718,7 +756,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let min_confirmations = 10;
         let chain_id = 1i32;
 
@@ -761,7 +799,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             0,
@@ -776,7 +814,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
         // get block number (it will return 1)
@@ -857,7 +895,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             true,
             1,
             0,
@@ -872,7 +910,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
         // get block number (it will return 1)
@@ -959,7 +997,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             0,
@@ -974,7 +1012,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
         // get block number (it will return 0)
@@ -1003,7 +1041,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             100000,
@@ -1018,7 +1056,7 @@ mod test {
         let mut db = Db::default();
         let mock_server = MockServer::start().await;
         let (provider, updater_wallet) = get_provider_and_signer(&mock_server);
-        let metrom_contract = Metrom::new(Address::random(), provider);
+        let metrom = Metrom::new(Address::random(), provider);
         let chain_id = 1i32;
 
         // mock the estimate gas call
@@ -1073,9 +1111,9 @@ mod test {
             })
             .return_once(move |_, _| Ok(()));
 
-        let transaction_request = metrom_contract
+        let transaction_request = metrom
             .setMinimumTokenRates(
-                vec![SetMinimumTokenRateBundle {
+                vec![ContractSetMinimumTokenRateBundle {
                     token: Address::ZERO,
                     minimumRate: "10000".parse().unwrap(),
                 }],
@@ -1087,7 +1125,7 @@ mod test {
             chain_id,
             Arc::new(db),
             updater_wallet,
-            Arc::new(metrom_contract),
+            Arc::new(metrom),
             false,
             1,
             100000,

@@ -1,10 +1,9 @@
 use std::collections::HashSet;
 
-use alloy::primitives::Address;
 use anyhow::Context;
 use metrom_commons::{
     constants::U32_1_000_000,
-    types::specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
+    types::{address::Address, specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting}},
 };
 
 use crate::constants::{MAX_BLACKLIST_LENGTH, MAX_RANGE_TICKS_AMOUNT, MAX_WHITELIST_LENGTH};

@@ -1,11 +1,13 @@
 use std::collections::{HashMap, hash_map::Entry};
 
-use alloy::primitives::{Address, B256, FixedBytes, U256};
+use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::Utc;
 use metrom_commons::types::{
+    address::Address,
     amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
+    chain_type::ChainType,
     gmx_v1::GmxV1Target,
     liquity_v2::LiquityV2Target,
     specification::{KpiGoal, PriceRange, Weighting},
@@ -77,6 +79,7 @@ pub enum CampaignTarget {
 }
 
 pub struct Campaign {
+    pub chain_type: ChainType,
     pub chain_id: i32,
     pub id: B256,
     pub from: i32,
@@ -98,6 +101,7 @@ impl Campaign {
 impl Db {
     pub async fn get_campaigns(
         &self,
+        chain_type: Option<ChainType>,
         chain_id: Option<i32>,
         dex: Option<String>,
         status: Option<CampaignStatus>,
@@ -106,6 +110,7 @@ impl Db {
         // don't want to compute that when fetching multiple campaigns
         let mut query: String = "
             SELECT 
+                c.chain_type,
                 c.chain_id,
                 c.id,
                 EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
@@ -125,22 +130,33 @@ impl Db {
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
-                LEFT JOIN amm_pools p ON p.chain_id = c.chain_id
+                LEFT JOIN amm_pools p ON p.chain_type = c.chain_type
+                    AND p.chain_id = c.chain_id
                     AND c.id = p.campaign_id
-                LEFT JOIN liquity_v2_targets l ON c.chain_id = l.chain_id
+                LEFT JOIN liquity_v2_targets l ON c.chain_type = l.chain_type
+                    AND c.chain_id = l.chain_id
                     AND c.id = l.campaign_id
-                LEFT JOIN gmx_v1_targets g ON c.chain_id = g.chain_id
+                LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
+                    AND c.chain_id = g.chain_id
                     AND c.id = g.campaign_id
-                LEFT JOIN rewards r ON r.chain_id = c.chain_id
+                LEFT JOIN rewards r ON r.chain_type = c.chain_type
+                    AND r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
-                LEFT JOIN points po ON po.chain_id = c.chain_id
+                LEFT JOIN points po ON po.chain_type = c.chain_type
+                    AND po.chain_id = c.chain_id
                     AND c.id = po.campaign_id
-                LEFT JOIN specifications s ON c.chain_id = s.chain_id
+                LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                    AND c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
             WHERE c.valid = TRUE"
             .into();
 
         let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
+
+        if let Some(chain_type) = chain_type.as_ref() {
+            params.push((chain_type, Type::VARCHAR));
+            query.push_str(&format!(" AND c.chain_type = ${}", params.len()));
+        }
 
         if let Some(chain_id) = chain_id.as_ref() {
             params.push((chain_id, Type::INT4));
@@ -170,15 +186,16 @@ impl Db {
         campaigns_from_rows(rows)
     }
 
-    pub async fn get_campaigns_by_chain_id_and_id(
+    pub async fn get_campaigns_by_chain_type_chain_id_and_id(
         &self,
-        chain_id_and_ids: Vec<(i32, B256)>,
+        chain_type_chain_id_and_ids: Vec<(ChainType, i32, B256)>,
     ) -> anyhow::Result<Vec<Campaign>> {
-        let (chain_ids, campaign_ids) = chain_id_and_ids.into_iter().fold(
-            (vec![], vec![]),
-            |mut acc, (chain_id, campaign_id)| {
-                acc.0.push(chain_id);
-                acc.1.push(campaign_id);
+        let (chain_types, chain_ids, campaign_ids) = chain_type_chain_id_and_ids.into_iter().fold(
+            (vec![], vec![], vec![]),
+            |mut acc, (chain_type, chain_id, campaign_id)| {
+                acc.0.push(chain_type);
+                acc.1.push(chain_id);
+                acc.2.push(campaign_id);
 
                 acc
             },
@@ -192,6 +209,7 @@ impl Db {
                 // in the following query we explicitly pick null as the kpi measurements as we
                 // don't want to compute that when fetching multiple campaigns
                 "SELECT 
+                    c.chain_type,
                     c.chain_id,
                     c.id,
                     EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
@@ -211,15 +229,30 @@ impl Db {
                     s.body AS specification,
                     NULL::DOUBLE PRECISION AS kpi_measurement
                 FROM campaigns c
-                    LEFT JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
-                    LEFT JOIN liquity_v2_targets l ON l.chain_id = c.chain_id AND c.id = l.campaign_id
-                    LEFT JOIN gmx_v1_targets g ON c.chain_id = g.chain_id AND c.id = g.campaign_id
-                    LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
-                    LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
-                    LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
+                    LEFT JOIN amm_pools p ON p.chain_type = c.chain_type
+                        AND p.chain_id = c.chain_id
+                        AND c.id = p.campaign_id
+                    LEFT JOIN liquity_v2_targets l ON l.chain_type = c.chain_type
+                        AND l.chain_id = c.chain_id
+                        AND c.id = l.campaign_id
+                    LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
+                        AND c.chain_id = g.chain_id
+                        AND c.id = g.campaign_id
+                    LEFT JOIN rewards r ON r.chain_type = c.chain_type
+                        AND r.chain_id = c.chain_id
+                        AND c.id = r.campaign_id
+                    LEFT JOIN points po ON po.chain_type = c.chain_type
+                        AND po.chain_id = c.chain_id
+                        AND c.id = po.campaign_id
+                    LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                        AND c.chain_id = s.chain_id
+                        AND c.id = s.campaign_id
                 WHERE c.valid = TRUE
-                    AND (c.chain_id, c.id) IN (SELECT UNNEST($1::INTEGER[]), UNNEST($2::BYTEA[]))",
+                    AND (c.chain_type, c.chain_id, c.id) IN (
+                        SELECT UNNEST($1::VARCHAR[]), UNNEST($2::INTEGER[]), UNNEST($3::BYTEA[])
+                    )",
                 &[
+                    (&chain_types, Type::VARCHAR_ARRAY),
                     (&chain_ids, Type::INT4_ARRAY),
                     (&campaign_ids, Type::BYTEA_ARRAY),
                 ],
@@ -229,18 +262,24 @@ impl Db {
         campaigns_from_rows(rows)
     }
 
-    pub async fn get_campaign_by_id(&self, chain_id: i32, id: B256) -> anyhow::Result<Campaign> {
+    pub async fn get_campaign_by_id(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        id: B256,
+    ) -> anyhow::Result<Campaign> {
         let rows = self
-                .0
-                .get()
-                .await?
-                .query_typed(
-                    "WITH average_kpi_measurement AS (
+            .0
+            .get()
+            .await?
+            .query_typed(
+                "WITH average_kpi_measurement AS (
                         SELECT AVG(LEAST(percentage, 1)) AS percentage
                         FROM kpi_measurements
                         WHERE chain_id = $1 AND campaign_id = $2
                     )
                     SELECT 
+                        c.chain_type,
                         c.chain_id,
                         c.id,
                         EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
@@ -260,46 +299,63 @@ impl Db {
                         s.body AS specification,
                         a.percentage AS kpi_measurement
                     FROM campaigns c
-                        LEFT JOIN amm_pools p ON p.chain_id = c.chain_id AND c.id = p.campaign_id
-                        LEFT JOIN liquity_v2_targets l ON c.chain_id = l.chain_id AND c.id = l.campaign_id
-                        LEFT JOIN gmx_v1_targets g ON c.chain_id = g.chain_id AND c.id = g.campaign_id
-                        LEFT JOIN rewards r ON r.chain_id = c.chain_id AND c.id = r.campaign_id
-                        LEFT JOIN points po ON po.chain_id = c.chain_id AND c.id = po.campaign_id
+                        LEFT JOIN amm_pools p ON p.chain_type = c.chain_type
+                            AND p.chain_id = c.chain_id
+                            AND c.id = p.campaign_id
+                        LEFT JOIN liquity_v2_targets l ON c.chain_type = l.chain_type
+                            AND c.chain_id = l.chain_id
+                            AND c.id = l.campaign_id
+                        LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
+                            AND c.chain_id = g.chain_id
+                            AND c.id = g.campaign_id
+                        LEFT JOIN rewards r ON r.chain_type = c.chain_type
+                            AND r.chain_id = c.chain_id
+                            AND c.id = r.campaign_id
+                        LEFT JOIN points po ON po.chain_type = c.chain_type
+                            AND po.chain_id = c.chain_id
+                            AND c.id = po.campaign_id
                         JOIN average_kpi_measurement a ON TRUE
-                        LEFT JOIN specifications s ON c.chain_id = s.chain_id AND c.id = s.campaign_id
+                        LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                            AND c.chain_id = s.chain_id
+                            AND c.id = s.campaign_id
                     WHERE c.valid = TRUE 
-                        AND c.chain_id = $1
-                        AND c.id = $2",
-                    &[(&chain_id, Type::INT4), (&id, Type::BYTEA)],
-                )
-                .await?;
+                        AND c.chain_type = $1
+                        AND c.chain_id = $2
+                        AND c.id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&id, Type::BYTEA),
+                ],
+            )
+            .await?;
 
         campaigns_from_rows(rows)?
             .into_iter()
             .next()
-            .with_context(|| format!("Campaign with id {id} in chain with id {chain_id} not found"))
+            .with_context(|| format!("Campaign with id {id} in chain with type {chain_type} and id {chain_id} not found"))
     }
 }
 
 pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
-    let mut campaigns = HashMap::new();
+    let mut campaigns: HashMap<(ChainType, i32, B256), Campaign> = HashMap::new();
     for row in rows.into_iter() {
+        let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
         let id = row.try_get("id")?;
 
         let points: Option<U256> = row.try_get("points")?;
 
-        let reward =
-            if let Some(address) = row.try_get::<_, Option<FixedBytes<20>>>("reward_address")? {
-                Some(Reward {
-                    address: Address(address),
-                    amount: row.try_get("reward_amount")?,
-                })
-            } else {
-                None
-            };
+        let reward = if let Some(address) = row.try_get::<_, Option<Address>>("reward_address")? {
+            Some(Reward {
+                address,
+                amount: row.try_get("reward_amount")?,
+            })
+        } else {
+            None
+        };
 
-        match campaigns.entry((chain_id, id)) {
+        match campaigns.entry((chain_type, chain_id, id)) {
             Entry::Vacant(entry) => {
                 let specification: Option<metrom_commons::types::specification::Specification> =
                     row.try_get("specification")?;
@@ -332,6 +388,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                 };
 
                 entry.insert(Campaign {
+                    chain_type,
                     chain_id,
                     id,
                     from: row.try_get("from")?,
@@ -385,7 +442,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
 fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres::error::Error> {
     Ok(LiquityV2Target {
         brand: row.try_get("lv2t_brand")?,
-        collateral_address: Address(row.try_get("lv2t_collateral_address")?),
+        collateral_address: row.try_get("lv2t_collateral_address")?,
     })
 }
 

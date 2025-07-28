@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::primitives::Address;
-use metrom_commons::types::amm::Amm;
+use metrom_commons::types::{address::Address, amm::Amm, chain_type::ChainType};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -23,16 +22,6 @@ pub struct S3Config {
     pub endpoint: String,
     pub region: String,
     pub bucket: String,
-}
-
-#[derive(Deserialize)]
-pub struct TransactionsManagerConfig {
-    pub force_legacy: Option<bool>,
-    pub refresh_schedule: String,
-    pub min_resubmission_time_seconds: i64,
-    pub max_campaign_updates_per_transaction: usize,
-    pub min_confirmations: u64,
-    pub updater_private_key: String,
 }
 
 #[derive(Deserialize)]
@@ -73,14 +62,13 @@ pub struct RatesUpdaterConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
+    pub r#type: ChainType,
     pub name: String,
     pub measurements_schedule: String,
     pub update_schedule: String,
     pub snapshot_schedule: String,
-    pub rpc_url: String,
-    pub metrom_contract: MetromContractConfig,
     pub metrom_subgraph_url: String,
-    pub transactions_manager: TransactionsManagerConfig,
+    pub chain_adapter_url: String,
     pub dexes: HashMap<String, DexConfig>,
     pub liquity_v2s: HashMap<String, String>,
     pub gmx_v1s: HashMap<String, String>,

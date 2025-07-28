@@ -327,10 +327,11 @@ impl ConcentratedLiquidityProcessingAmmSubgraphClient for UniswapV3SubgraphClien
 mod test {
     use std::time::Duration;
 
-    use alloy::primitives::Address;
     use chrono::Utc;
     use serde_json::json;
     use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+
+    use crate::types::address::Address;
 
     use super::*;
 
@@ -411,7 +412,7 @@ mod test {
         )
         .unwrap()
         .fetch_pool_updates_in_range(
-            AmmPoolId::Address(Address::ZERO),
+            Address::ZERO.into(),
             Utc::now().naive_utc(),
             Utc::now().naive_utc(),
         )

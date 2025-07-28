@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
 use alloy::primitives::{Address, FixedBytes};
-use metrom_resolver_commons::Token;
+use metrom_chain_adapter_commons::Token;
 use tokio_postgres::types::Type;
 
 use super::Db;
 
 impl Db {
+    #[allow(unused)]
     pub async fn read_tokens(
         &self,
         chain_id: i32,
@@ -19,8 +20,9 @@ impl Db {
             .query_typed(
                 "SELECT address, decimals, symbol, name
                 FROM tokens
-                WHERE chain_id = $1
-                    AND address IN (SELECT * FROM UNNEST($2::BYTEA[]))",
+                WHERE chain_type = 'evm'
+                    AND chain_id = $1
+                    AND address = ANY($2::BYTEA[])",
                 &[
                     (&chain_id, Type::INT4),
                     (
@@ -36,9 +38,8 @@ impl Db {
 
         let mut tokens = HashMap::new();
         for row in rows.into_iter() {
-            let address = Address(row.try_get("address")?);
             tokens.insert(
-                address,
+                Address(row.try_get("address")?),
                 Token {
                     decimals: row.try_get("decimals")?,
                     symbol: row.try_get("symbol")?,
@@ -50,6 +51,7 @@ impl Db {
         Ok(tokens)
     }
 
+    #[allow(unused)]
     pub async fn write_tokens(
         &self,
         chain_id: i32,
@@ -76,8 +78,8 @@ impl Db {
             .get()
             .await?
             .execute(
-                "INSERT INTO tokens(chain_id, address, name, symbol, decimals)
-                SELECT * FROM UNNEST($1::INTEGER[], $2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::INTEGER[])
+                "INSERT INTO tokens(chain_type, chain_id, address, name, symbol, decimals)
+                SELECT 'evm', * FROM UNNEST($1::INTEGER[], $2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::INTEGER[])
                 ON CONFLICT DO NOTHING",
                 &[&chain_ids, &addresses, &names, &symbols, &decimals],
             )

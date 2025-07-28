@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
@@ -10,7 +10,10 @@ use crate::{
         amms::{BaseTokenAmmSubgraphClient, PriceableAmmPool, TokenWithTvl},
         curve_amm_subgraph_schema as schema,
     },
-    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
+    types::{
+        address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+    },
     utils::humanize_u256,
 };
 
@@ -235,7 +238,7 @@ fn convert_priceable_amm_pool_containing_base_tokens(
         amm: Amm::Curve,
         liquidity_type: AmmPoolLiquidityType::FullRange,
         liquidity: pool.liquidity.0,
-        id: AmmPoolId::Address(pool.id.0),
+        id: pool.id.0.into(),
         tokens,
         fee: None,
     }))

@@ -3,17 +3,16 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::{Address, Bytes, U256, utils::format_units};
+use alloy::primitives::{Bytes, U256, utils::format_units};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
 
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, gmx_v1_subgraph_schema as schema},
+    subgraphs::{gmx_v1_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
     types::{
-        positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
-        updates::{FullRangeAmmPoolUpdateEvent, Update},
+        address::Address, positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition}, updates::{FullRangeAmmPoolUpdateEvent, Update}
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
@@ -292,7 +291,7 @@ impl GmxV1SubgraphClient {
                         block: block_number as i32,
                         page_size: self.page_size as i32,
                         tvl_gt: Some(U256::ZERO.into()),
-                        last_id: Some(SerdeBytes(last_id.0.into())),
+                        last_id: Some(SerdeBytes(last_id.into())),
                     },
                 ))
                 .in_current_span()
@@ -307,7 +306,7 @@ impl GmxV1SubgraphClient {
 
             for initial_position in initial_positions.into_iter() {
                 positions.insert_base(BaseWeightedPosition {
-                    id: initial_position.id.0.0.into(),
+                    id: initial_position.id.0.into(),
                     owner: initial_position.id.0,
                     weight: initial_position.scaled_usd_value.0,
                     tokenized_vault_id: initial_position
@@ -426,7 +425,7 @@ impl GmxV1SubgraphClient {
                     Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.owner.0.0.into(),
+                            position_id: liquidity_change.owner.0.into(),
                             owner: liquidity_change.owner.0,
                             delta: liquidity_change.scaled_usd_value_delta.0,
                             tokenized_vault_id: liquidity_change.tokenized_vault_id.map(|id| id.0),

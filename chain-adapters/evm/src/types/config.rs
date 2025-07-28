@@ -1,0 +1,44 @@
+use std::{collections::HashMap, net::IpAddr};
+
+use alloy::primitives::Address;
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+pub struct DbConfig {
+    pub connection_string: String,
+    pub ca_certificate_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RpcConfig {
+    pub url: String,
+    pub max_rps: u32,
+    pub max_batch_call_size: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TransactionsManagerConfig {
+    pub force_legacy: Option<bool>,
+    pub refresh_schedule: String,
+    pub min_resubmission_time_seconds: i64,
+    pub max_campaign_updates_per_transaction: usize,
+    pub min_confirmations: u64,
+    pub updater_private_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChainConfig {
+    pub rpc: RpcConfig,
+    pub safe_block_offset: u64,
+    pub transactions_manager: TransactionsManagerConfig,
+    pub multicall3_address: Address,
+    pub metrom_address: Address,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Config {
+    pub host: IpAddr,
+    pub port: u16,
+    pub db: DbConfig,
+    pub chains: HashMap<i32, ChainConfig>,
+}

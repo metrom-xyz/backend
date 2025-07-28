@@ -4,7 +4,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::MixedLiquidityProcessingAmmSubgraphClient,
-    types::positions::MixedAmmPoolLiquidityPositions,
+    types::{chain_type::ChainType, positions::MixedAmmPoolLiquidityPositions},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -21,6 +21,7 @@ use super::{
 
 #[allow(clippy::too_many_arguments)]
 pub async fn process_mixed_amm_pool_liquidity_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -30,7 +31,11 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
         let positions = db
-            .get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
+            .get_campaign_concentrated_amm_pool_liquidity_positions(
+                chain_type,
+                chain_id,
+                campaign.id,
+            )
             .in_current_span()
             .await?;
         if !positions.is_empty() {
@@ -40,7 +45,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 let last_updated_at = campaign.updated_at.unwrap();
 
                 let campaign_last_updated_at_block = resolver_client
-                    .resolve_block_at(chain_id, last_updated_at)
+                    .resolve_block_at(chain_type, chain_id, last_updated_at)
                     .await
                     .with_context(|| {
                         format!("Could not resolve block at timestamp {last_updated_at}")
@@ -66,7 +71,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             MixedAmmPoolLiquidityPositions::Concentrated(positions)
         } else {
             MixedAmmPoolLiquidityPositions::FullRange(
-                db.get_campaign_base_weighted_positions(chain_id, campaign.id)
+                db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
                     .in_current_span()
                     .await?,
             )
@@ -75,7 +80,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         tracing::info!("Activating campaign with id {}", campaign.id);
 
         let campaign_activation_block = resolver_client
-            .resolve_block_at(chain_id, campaign.from)
+            .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
         let positions =
@@ -104,6 +109,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     match positions {
         MixedAmmPoolLiquidityPositions::Concentrated(positions) => {
             process_initialized_concentrated_amm_pool_liquidity_campaign(
+                chain_type,
                 chain_id,
                 db,
                 to_timestamp,
@@ -115,6 +121,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         }
         MixedAmmPoolLiquidityPositions::FullRange(positions) => {
             process_initialized_full_range_amm_pool_liquidity_campaign(
+                chain_type,
                 chain_id,
                 db,
                 to_timestamp,

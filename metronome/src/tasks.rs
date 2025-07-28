@@ -2,20 +2,13 @@ mod campaigns;
 mod measurements;
 mod token_rates;
 
-use alloy::{
-    network::{Ethereum, EthereumWallet, NetworkWallet},
-    signers::local::PrivateKeySigner,
-};
 use campaigns::{
     SnapshotCampaignsParams, UpdateCampaignsParams, snapshot_campaigns, update_campaigns,
 };
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use measurements::{MeasureParams, measure};
-use metrom_commons::{
-    clients::get_chain_http_provider,
-    contracts::{Metrom, Multicall3},
-    cron_scheduler::CronScheduler,
-};
+use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_commons::cron_scheduler::CronScheduler;
 use metrom_resolver_client::ResolverClient;
 use std::{collections::HashMap, sync::Arc};
 use token_rates::{UpdateTokenRatesParams, update_token_rates};
@@ -23,9 +16,8 @@ use tokio::sync::Mutex;
 use tracing::Instrument;
 
 use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
+    constants::{CHAIN_ADAPTER_TIMEOUT, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
-    tx_manager::TransactionsManager,
     types::config::{ChainConfig, DexConfig},
 };
 
@@ -73,32 +65,6 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         params.config.gmx_v1s,
     )?);
 
-    let rpc_provider = get_chain_http_provider(params.chain_id, params.config.rpc_url)
-        .map(Arc::new)
-        .unwrap_or_else(|err| panic!("Could not build chain RPC provider: {err:?}"));
-
-    let metrom_contract = Arc::new(Metrom::new(
-        params.config.metrom_contract.address,
-        rpc_provider.clone(),
-    ));
-
-    let multicall_contract = Arc::new(Multicall3::new(
-        params.config.rates_updater.multicall_address,
-        rpc_provider.clone(),
-    ));
-
-    let updater_wallet = params
-        .config
-        .transactions_manager
-        .updater_private_key
-        .parse::<PrivateKeySigner>()
-        .map(EthereumWallet::new)
-        .expect("Could not build updater signer");
-    tracing::info!(
-        "Submitting update transactions from address {}",
-        NetworkWallet::<Ethereum>::default_signer_address(&updater_wallet)
-    );
-
     let metrom_subgraph_client = MetromSubgraphClient::new(
         params.config.metrom_subgraph_url,
         SUBGRAPH_TIMEOUT,
@@ -108,47 +74,22 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     .map(Arc::new)
     .expect("Could not build Metrom subgraph client");
 
-    let tx_manager = Arc::new(TransactionsManager::new(
+    let chain_adapter_client = ChainAdapterClient::new(
         params.chain_id,
-        params.db.clone(),
-        updater_wallet,
-        metrom_contract.clone(),
-        params
-            .config
-            .transactions_manager
-            .force_legacy
-            .unwrap_or(false),
-        params
-            .config
-            .transactions_manager
-            .max_campaign_updates_per_transaction,
-        params
-            .config
-            .transactions_manager
-            .min_resubmission_time_seconds,
-        params.config.transactions_manager.min_confirmations,
-    ));
-
-    let mut tasks = FuturesUnordered::new();
-
-    tasks.push(
-        tx_manager
-            .clone()
-            .start_background_checker(params.config.transactions_manager.refresh_schedule)
-            .expect("Could not start tx manager background checker")
-            .in_current_span(),
-    );
+        params.config.chain_adapter_url,
+        CHAIN_ADAPTER_TIMEOUT,
+    )
+    .map(Arc::new)
+    .expect("Could not build chain adapter client");
 
     let snapshot_campaigns_task = CronScheduler::new(
         params.config.snapshot_schedule,
         Arc::new(SnapshotCampaignsParams {
+            chain_type: params.config.r#type,
             chain_id: params.chain_id,
             db: params.db.clone(),
             data_manager_client: params.data_manager_client.clone(),
-            tx_manager: tx_manager.clone(),
-            metrom_contract_address: params.config.metrom_contract.address,
-            multicall_contract: multicall_contract.clone(),
-            reimbursement_fee_enabled: params.config.metrom_contract.reimbursement_fee_enabled,
+            chain_adapter_client: chain_adapter_client.clone(),
         }),
         |_, params| {
             async move {
@@ -169,6 +110,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     let update_campaigns_task = CronScheduler::new(
         params.config.update_schedule,
         Arc::new(UpdateCampaignsParams {
+            chain_type: params.config.r#type,
             chain_id: params.chain_id,
             db: params.db.clone(),
             s3: params.s3.clone(),
@@ -195,10 +137,13 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     .map(Arc::new)
     .expect("Could not setup cron-scheduled campaigns update task");
 
+    let mut tasks = FuturesUnordered::new();
+
     tasks.push(
         CronScheduler::start(
             params.config.measurements_schedule,
             MeasureParams {
+                chain_type: params.config.r#type,
                 chain_id: params.chain_id,
                 db: params.db.clone(),
                 resolver: params.resolver_client.clone(),
@@ -236,10 +181,9 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         CronScheduler::start(
             params.config.rates_updater.update_schedule,
             UpdateTokenRatesParams {
+                chain_type: params.config.r#type,
                 chain_id: params.chain_id,
-                multicall_contract,
-                metrom_contract: metrom_contract.clone(),
-                tx_manager: tx_manager.clone(),
+                chain_adapter_client: chain_adapter_client.clone(),
                 reward_tokens: Arc::new(params.config.rates_updater.rewards),
                 fee_tokens: Arc::new(params.config.rates_updater.fees),
                 resolver: params.resolver_client.clone(),

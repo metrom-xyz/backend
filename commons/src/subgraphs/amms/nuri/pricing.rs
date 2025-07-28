@@ -1,9 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::{
-    hex::ToHexExt,
-    primitives::{Address, Bytes, U256},
-};
+use alloy::primitives::{Bytes, U256};
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
@@ -14,7 +11,10 @@ use crate::{
         },
         nuri_amm_subgraph_schema as schema,
     },
-    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
+    types::{
+        address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+    },
     utils::humanize_u256,
 };
 
@@ -337,7 +337,7 @@ impl PriceableAmmSubgraphClient for NuriPricingSubgraphClient {
 
             for pool in concentrated_pools.into_iter() {
                 pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    pool.id.0.into(),
                     convert_concentrated_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
                 );
             }
@@ -434,7 +434,7 @@ impl PriceableAmmSubgraphClient for NuriPricingSubgraphClient {
 
             for pool in concentrated_pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    pool.id.0.into(),
                     convert_concentrated_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
                 );
             }
@@ -444,7 +444,7 @@ impl PriceableAmmSubgraphClient for NuriPricingSubgraphClient {
 
             for pool in full_range_pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    pool.id.0.into(),
                     convert_full_range_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
                 );
             }
@@ -532,7 +532,7 @@ impl PriceableAmmSubgraphClient for NuriPricingSubgraphClient {
             concentrated_pools.extend(concentrated_token1_pools);
             for pool in concentrated_pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    pool.id.0.into(),
                     convert_concentrated_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
                 );
             }
@@ -541,7 +541,7 @@ impl PriceableAmmSubgraphClient for NuriPricingSubgraphClient {
             full_range_pools.extend(full_range_token1_pools);
             for pool in full_range_pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::Address(pool.id.0),
+                    pool.id.0.into(),
                     convert_full_range_priceable_amm_pool(pool, self.dex.clone(), self.fee_unit)?,
                 );
             }
@@ -652,7 +652,7 @@ macro_rules! impl_convert_priceable_amm_pool {
                 amm: Amm::Nuri,
                 liquidity_type: $liquidity_type,
                 liquidity: pool.liquidity.0,
-                id: AmmPoolId::Address(pool.id.0),
+                id: pool.id.0.into(),
                 tokens: vec![
                     convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,
                     // notice the price is inverted here because it represents the amount of token

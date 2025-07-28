@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
+        address::Address,
         amm::Amm,
         positions::{
             ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,

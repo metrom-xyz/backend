@@ -3,10 +3,7 @@ use std::{
     time::Duration,
 };
 
-use alloy::{
-    hex::ToHexExt,
-    primitives::{Address, Bytes, U256, utils::format_units},
-};
+use alloy::primitives::{Bytes, U256, utils::format_units};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
@@ -17,6 +14,7 @@ use crate::{
         SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, liquity_v2_subgraph_schema as schema,
     },
     types::{
+        address::Address,
         positions::{BaseWeightedPosition, BaseWeightedPositions},
         updates::{LiquityV2MintedDebtUpdateEvent, LiquityV2StabilityPoolUpdateEvent, Update},
     },
@@ -600,7 +598,7 @@ impl LiquityV2SubgraphClient {
 mod test {
     use std::time::Duration;
 
-    use alloy::primitives::{Address, I256};
+    use alloy::primitives::I256;
     use chrono::Utc;
     use serde_json::json;
     use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};

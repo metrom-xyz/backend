@@ -1,49 +1,9 @@
 use std::sync::Arc;
 
-use metrom_commons::{
-    api_error,
-    subgraphs::{amms::ActiveTickAndLiquidityInRange, SerdeU256},
-    types::amm_pool_id::AmmPoolId,
-    unwrap_or_api_error,
-    utoipa::{UtoipaAmmPoolId, UtoipaI256, UtoipaU256},
-};
-use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use metrom_commons::types::{amm_pool_id::AmmPoolId, chain_type::ChainType};
 use warp::{Rejection, Reply};
 
-use crate::types::CallContext;
-
-const MAX_SURROUNDING_TICKS_AMOUNT: i32 = 300;
-const MAX_RANGE_TICKS_AMOUNT: i32 = 4000;
-
-#[derive(Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-#[into_params(parameter_in = Query)]
-pub struct InitializedTicksQuery {
-    /// The amount of ticks to fetch surrounding the central "current" tick on both sides.
-    pub surrounding_ticks_amount: i32,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Tick {
-    pub idx: i32,
-    pub liquidity_net: UtoipaI256,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ActiveTick {
-    pub idx: i32,
-    pub liquidity: UtoipaU256,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct InitializedTicksResponse {
-    pub active_tick: ActiveTick,
-    pub ticks: Vec<Tick>,
-}
+use crate::{routes::v2, types::CallContext};
 
 /// Gets initialized ticks in range for a pool.
 ///
@@ -57,103 +17,27 @@ pub struct InitializedTicksResponse {
     tag = "Ticks",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
-        ("poolId" = UtoipaAmmPoolId, Path, description = "The id of the targeted pool. This must be a concentrated liquidity pool."),
-        InitializedTicksQuery
+        ("poolId" = AmmPoolId, Path, description = "The id of the targeted pool. This must be a concentrated liquidity pool."),
+        v2::ticks::InitializedTicksQuery
     ),
     responses(
         (
             status = 200,
             description = "A list of initialized ticks in the range [currentTickIdx - surroundingTicksAmount, currentTickIdx + surroundingTicksAmount] and data regarding the currently active tick of the pool on the target chain.",
-            body = InitializedTicksResponse
+            body = v2::ticks::InitializedTicksResponse
         )
     )
+)]
+#[deprecated(
+    note = "This endpoint will only work for EVM chains: use the v2 endpoint to explicitly specify the chain type."
 )]
 pub async fn get_initialized_ticks(
     call_context: Arc<CallContext>,
     chain_id: i32,
     pool_id: AmmPoolId,
-    query: InitializedTicksQuery,
+    query: v2::ticks::InitializedTicksQuery,
 ) -> Result<impl Reply, Rejection> {
-    if query.surrounding_ticks_amount < 0
-        || query.surrounding_ticks_amount > MAX_SURROUNDING_TICKS_AMOUNT
-    {
-        return Err(api_error!(
-            "Invalid surrounding ticks amount given: {}, the maximum is {}",
-            query.surrounding_ticks_amount,
-            MAX_SURROUNDING_TICKS_AMOUNT
-        ));
-    }
-
-    let pool = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_amm_pool_without_tvl(chain_id, pool_id)
-            .await,
-        "Could not resolve AMM pool {pool_id} without TVL in chain with id {chain_id}"
-    );
-
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context.get(&chain_id),
-        "Unsupported chain with id {chain_id}"
-    );
-
-    let subgraph_client = unwrap_or_api_error!(
-        chain_context.ticks_amm_subgraph_clients.get(&pool.dex),
-        "Unsupported dex {} in chain with id {}",
-        pool.dex,
-        chain_id
-    );
-
-    let active_tick = unwrap_or_api_error!(
-        subgraph_client.fetch_pool_active_tick(pool_id).await,
-        "Could not fetch active tick for pool {pool_id} in chain with id {chain_id}"
-    );
-
-    let range_from = active_tick.idx - query.surrounding_ticks_amount;
-    let range_to = active_tick.idx + query.surrounding_ticks_amount;
-    let initialized_ticks_in_range = unwrap_or_api_error!(
-        subgraph_client
-            .fetch_pool_ticks_in_range(
-                pool_id,
-                range_from,
-                range_to
-            )
-            .await,
-        "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
-    );
-
-    let mut ticks = Vec::with_capacity(initialized_ticks_in_range.len());
-    for initialized_tick_in_range in initialized_ticks_in_range.into_iter() {
-        ticks.push(Tick {
-            idx: initialized_tick_in_range.idx,
-            liquidity_net: initialized_tick_in_range.liquidity_net.into(),
-        });
-    }
-
-    Ok(warp::reply::json(&InitializedTicksResponse {
-        active_tick: ActiveTick {
-            idx: active_tick.idx,
-            liquidity: active_tick.liquidity.into(),
-        },
-        ticks,
-    }))
-}
-
-#[derive(Deserialize, IntoParams)]
-#[serde(rename_all = "camelCase")]
-#[into_params(parameter_in = Query)]
-pub struct LiquidityInRangeQuery {
-    /// The from tick indentifying the range.
-    pub from: i32,
-    /// The to tick indentifying the range.
-    pub to: i32,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct LiquidityInRangeResponse {
-    pub active_tick: ActiveTick,
-    pub liquidity: UtoipaU256,
+    v2::ticks::get_initialized_ticks(call_context, ChainType::Evm, chain_id, pool_id, query).await
 }
 
 /// Gets current and liquidity in a range for a pool.
@@ -166,67 +50,25 @@ pub struct LiquidityInRangeResponse {
     tag = "Ticks",
     params(
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
-        ("poolId" = UtoipaAmmPoolId, Path, description = "The id of the targeted pool. This must be a concentrated liquidity pool."),
-        LiquidityInRangeQuery
+        ("poolId" = AmmPoolId, Path, description = "The id of the targeted pool. This must be a concentrated liquidity pool."),
+        v2::ticks::LiquidityInRangeQuery
     ),
     responses(
         (
             status = 200,
             description = "The currently active liquidity in the pool and the liquidity in the requested range",
-            body = LiquidityInRangeResponse
+            body = v2::ticks::LiquidityInRangeResponse
         )
     )
+)]
+#[deprecated(
+    note = "This endpoint will only work for EVM chains: use the v2 endpoint to explicitly specify the chain type."
 )]
 pub async fn get_liquidity_in_range(
     call_context: Arc<CallContext>,
     chain_id: i32,
     pool_id: AmmPoolId,
-    query: LiquidityInRangeQuery,
+    query: v2::ticks::LiquidityInRangeQuery,
 ) -> Result<impl Reply, Rejection> {
-    let range = query.to - query.from;
-    if range <= 0 || range > MAX_RANGE_TICKS_AMOUNT {
-        return Err(api_error!(
-            "Invalid range given: {range} (the maximum allowed is {MAX_RANGE_TICKS_AMOUNT})"
-        ));
-    }
-
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context.get(&chain_id),
-        "Unsupported chain with id {chain_id}"
-    );
-
-    let pool = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_amm_pool_without_tvl(chain_id, pool_id)
-            .await,
-        "Could not resolve pool {pool_id} in chain with id {chain_id}"
-    );
-
-    let subgraph_client = unwrap_or_api_error!(
-        chain_context.ticks_amm_subgraph_clients.get(&pool.dex),
-        "Unsupported dex {} for pool {} in chain with id {}",
-        pool.dex,
-        pool_id,
-        chain_id
-    );
-
-    let ActiveTickAndLiquidityInRange {active_tick, liquidity_in_range} = unwrap_or_api_error!(
-        subgraph_client
-        .fetch_active_tick_and_liquidity_in_range(pool_id, query.from, query.to)
-        .await,
-        "Could not fetch active tick and liquidity in range {} -> {} for pool {} in chain with id {}",
-        query.from,
-        query.to,
-        pool_id,
-        chain_id
-    );
-
-    Ok(warp::reply::json(&LiquidityInRangeResponse {
-        active_tick: ActiveTick {
-            idx: active_tick.idx,
-            liquidity: UtoipaU256(SerdeU256(active_tick.liquidity)),
-        },
-        liquidity: UtoipaU256(SerdeU256(liquidity_in_range.liquidity)),
-    }))
+    v2::ticks::get_liquidity_in_range(call_context, ChainType::Evm, chain_id, pool_id, query).await
 }

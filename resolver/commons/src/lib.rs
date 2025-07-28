@@ -1,39 +1,59 @@
-use alloy::primitives::{Address, U256};
-use metrom_commons::{
-    subgraphs::SerdeU256,
-    types::{amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType},
+use std::collections::HashMap;
+
+use alloy::primitives::U256;
+use metrom_commons::types::{
+    address::Address, amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType,
+    chain_type::ChainType,
 };
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Token {
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-}
+// reexport this stuff
+pub use metrom_chain_adapter_commons::Token;
+
+pub type ByChainTypeAndId<I> = HashMap<ChainType, HashMap<i32, I>>;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+/// A token metadata with address representation
 pub struct TokenWithAddress {
+    /// The token address
     pub address: Address,
+    #[cfg_attr(feature = "utoipa", schema(example = 18))]
+    /// Number of decimals the token uses
     pub decimals: i32,
+    #[cfg_attr(feature = "utoipa", schema(example = "Foo"))]
+    /// The symbol of the token
     pub symbol: String,
+    #[cfg_attr(feature = "utoipa", schema(example = "Foobar"))]
+    /// The name of the token
     pub name: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AmmPool {
+    #[schema(example = "uniswap-v3")]
+    /// The pool's dex
     pub dex: String,
+    #[schema(example = "uniswap-v3")]
+    /// The pool's AMM
     pub amm: Amm,
+    #[schema(example = "concentrated")]
+    /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
+    /// The pool's tokens
     pub tokens: Vec<TokenWithAddress>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's fee
     pub fee: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's USD TVL
     pub usd_tvl: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = String, example = "100288918")]
+    /// The pool's liquidity
     pub liquidity: Option<U256>,
 }
 
@@ -53,7 +73,7 @@ pub struct LiquityV2Collateral {
     pub decimals: i32,
     pub symbol: String,
     pub name: String,
-    pub tvl: SerdeU256,
+    pub tvl: U256,
     pub usd_tvl: f64,
     pub usd_price: f64,
     pub minted_debt: f64,

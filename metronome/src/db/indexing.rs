@@ -1,10 +1,11 @@
-use alloy::primitives::{Address, B256, FixedBytes, U256};
+use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::metrom::IndexedSubgraphCampaignDistributables,
     types::{
-        amm::Amm, amm_pool_id::AmmPoolId, campaign_kind::CampaignKind, specification::Specification,
+        address::Address, amm::Amm, amm_pool_id::AmmPoolId, campaign_kind::CampaignKind,
+        chain_type::ChainType, specification::Specification,
     },
 };
 use tokio_postgres::types::Type;
@@ -98,7 +99,7 @@ struct InsertAmmPoolsParams {
 struct InsertLiquityV2TargetsParams {
     pub campaign_ids: Vec<B256>,
     pub brands: Vec<String>,
-    pub collateral_addresses: Vec<FixedBytes<20>>,
+    pub collateral_addresses: Vec<Address>,
 }
 
 struct InsertGmxV1TargetsParams {
@@ -108,7 +109,7 @@ struct InsertGmxV1TargetsParams {
 
 struct InsertRewardsParams {
     pub campaign_ids: Vec<B256>,
-    pub token_addresses: Vec<FixedBytes<20>>,
+    pub token_addresses: Vec<Address>,
     pub amounts: Vec<U256>,
 }
 
@@ -135,15 +136,20 @@ struct AdvanceIndexingParams {
 }
 
 impl Db {
-    pub async fn get_checkpoint_block_number(&self, chain_id: i32) -> anyhow::Result<Option<i64>> {
+    pub async fn get_checkpoint_block_number(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> anyhow::Result<Option<i64>> {
         let rows = self
             .0
             .get()
             .in_current_span()
             .await?
             .query_typed(
-                "SELECT block_number FROM checkpoints WHERE chain_id = $1 AND id = $2",
+                "SELECT block_number FROM checkpoints WHERE chain_type = $1 AND chain_id = $2 AND id = $3",
                 &[
+                    (&chain_type, Type::VARCHAR),
                     (&chain_id, Type::INT4),
                     (&CAMPAIGNS_CHECKPOINT_ID, Type::INT4),
                 ],
@@ -160,6 +166,7 @@ impl Db {
 
     pub async fn advance_indexing(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         checkpoint_block: i64,
         indexing_bundles: Vec<IndexingBundle>,
@@ -233,7 +240,7 @@ impl Db {
                             acc.liquity_v2_targets.brands.push(target.brand);
                             acc.liquity_v2_targets
                                 .collateral_addresses
-                                .push(target.collateral_address.0);
+                                .push(target.collateral_address);
                         }
                         IndexedTarget::GmxV1Liquidity(target) => {
                             acc.gmx_v1_targets.campaign_ids.push(bundle.campaign.id);
@@ -246,7 +253,7 @@ impl Db {
                     IndexedDistributables::Rewards(rewards) => {
                         for reward in rewards.into_iter() {
                             acc.rewards.campaign_ids.push(bundle.campaign.id);
-                            acc.rewards.token_addresses.push(reward.token_address.0);
+                            acc.rewards.token_addresses.push(reward.token_address);
                             acc.rewards.amounts.push(reward.amount);
                         }
                     }
@@ -272,6 +279,7 @@ impl Db {
             transaction
                 .execute(
                     "INSERT INTO campaigns(
+                        chain_type,
                         chain_id,
                         id,
                         \"from\",
@@ -282,6 +290,7 @@ impl Db {
                     )
                     SELECT 
                         $1,
+                        $2,
                         id,
                         \"from\",
                         \"to\",
@@ -289,12 +298,12 @@ impl Db {
                         created_at,
                         kind
                     FROM UNNEST(
-                        $2::BYTEA[],
-                        $3::TIMESTAMP[],
+                        $3::BYTEA[],
                         $4::TIMESTAMP[],
-                        $5::BOOLEAN[],
-                        $6::TIMESTAMP[],
-                        $7::INTEGER[]
+                        $5::TIMESTAMP[],
+                        $6::BOOLEAN[],
+                        $7::TIMESTAMP[],
+                        $8::INTEGER[]
                     ) AS t(
                         id,
                         \"from\",
@@ -303,8 +312,9 @@ impl Db {
                         created_at,
                         kind
                     )
-                    ON CONFLICT DO NOTHING",
+                    ON CONFLICT (chain_type, chain_id, id) DO NOTHING",
                     &[
+                        &chain_type,
                         &chain_id,
                         &params.campaigns.ids,
                         &params.campaigns.froms,
@@ -322,6 +332,7 @@ impl Db {
                 transaction
                     .execute(
                         "INSERT INTO amm_pools(
+                            chain_type,
                             chain_id,
                             campaign_id,
                             id,
@@ -330,23 +341,25 @@ impl Db {
                         )
                         SELECT 
                             $1,
+                            $2,
                             campaign_id,
                             id,
                             dex,
                             amm
                         FROM UNNEST(
-                            $2::BYTEA[],
                             $3::BYTEA[],
-                            $4::VARCHAR[],
-                            $5::VARCHAR[]
+                            $4::BYTEA[],
+                            $5::VARCHAR[],
+                            $6::VARCHAR[]
                         ) AS t(
                             campaign_id,
                             id,
                             dex,
                             amm
                         )
-                        ON CONFLICT DO NOTHING",
+                        ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                         &[
+                            &chain_type,
                             &chain_id,
                             &params.amm_pools.campaign_ids,
                             &params.amm_pools.ids,
@@ -362,12 +375,13 @@ impl Db {
             if !params.liquity_v2_targets.campaign_ids.is_empty() {
                 transaction
                     .execute(
-                        "INSERT INTO liquity_v2_targets(chain_id, campaign_id, brand, collateral_address)
-                        SELECT $1, campaign_id, brand, collateral_address
-                        FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::BYTEA[])
+                        "INSERT INTO liquity_v2_targets(chain_type, chain_id, campaign_id, brand, collateral_address)
+                        SELECT $1, $2, campaign_id, brand, collateral_address
+                        FROM UNNEST($3::BYTEA[], $4::VARCHAR[], $5::BYTEA[])
                         AS t(campaign_id, brand, collateral_address)
-                        ON CONFLICT DO NOTHING",
+                        ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                         &[
+                            &chain_type,
                             &chain_id,
                             &params.liquity_v2_targets.campaign_ids,
                             &params.liquity_v2_targets.brands,
@@ -381,12 +395,13 @@ impl Db {
             if !params.gmx_v1_targets.campaign_ids.is_empty() {
                 transaction
                     .execute(
-                        "INSERT INTO gmx_v1_targets(chain_id, campaign_id, brand)
-                        SELECT $1, campaign_id, brand
-                        FROM UNNEST($2::BYTEA[], $3::VARCHAR[])
+                        "INSERT INTO gmx_v1_targets(chain_type, chain_id, campaign_id, brand)
+                        SELECT $1, $2, campaign_id, brand
+                        FROM UNNEST($3::BYTEA[], $4::VARCHAR[])
                         AS t(campaign_id, brand)
-                        ON CONFLICT DO NOTHING",
+                        ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                         &[
+                            &chain_type,
                             &chain_id,
                             &params.gmx_v1_targets.campaign_ids,
                             &params.gmx_v1_targets.brands,
@@ -400,6 +415,7 @@ impl Db {
             transaction
                 .execute(
                     "INSERT INTO rewards(
+                        chain_type,
                         chain_id,
                         campaign_id,
                         token_address,
@@ -407,20 +423,22 @@ impl Db {
                     )
                     SELECT 
                         $1,
+                        $2,
                         campaign_id,
                         token_address,
                         amount
                     FROM UNNEST(
-                        $2::BYTEA[],
                         $3::BYTEA[],
-                        $4::NUMERIC[]
+                        $4::BYTEA[],
+                        $5::NUMERIC[]
                     ) AS t(
                         campaign_id,
                         token_address,
                         amount
                     )
-                    ON CONFLICT DO NOTHING",
+                    ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                     &[
+                        &chain_type,
                         &chain_id,
                         &params.rewards.campaign_ids,
                         &params.rewards.token_addresses,
@@ -433,11 +451,12 @@ impl Db {
 
             transaction
                 .execute(
-                    "INSERT INTO points(chain_id, campaign_id, amount)
-                    SELECT $1, campaign_id, amount
-                    FROM UNNEST($2::BYTEA[], $3::NUMERIC[]) AS t(campaign_id, amount)
-                    ON CONFLICT DO NOTHING",
+                    "INSERT INTO points(chain_type, chain_id, campaign_id, amount)
+                    SELECT $1, $2, campaign_id, amount
+                    FROM UNNEST($3::BYTEA[], $4::NUMERIC[]) AS t(campaign_id, amount)
+                    ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                     &[
+                        &chain_type,
                         &chain_id,
                         &params.points.campaign_ids,
                         &params.points.amounts,
@@ -450,23 +469,26 @@ impl Db {
             transaction
                 .execute(
                     "INSERT INTO specifications(
+                        chain_type,
                         chain_id,
                         campaign_id,
                         body
                     )
                     SELECT
                         $1,
+                        $2,
                         campaign_id,
                         body
                     FROM UNNEST(
-                        $2::BYTEA[],
-                        $3::JSONB[]
+                        $3::BYTEA[],
+                        $4::JSONB[]
                     ) AS t(
                         campaign_id,
                         body
                     )
-                    ON CONFLICT DO NOTHING",
+                    ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                     &[
+                        &chain_type,
                         &chain_id,
                         &params.specifications.campaign_ids,
                         &params.specifications.bodies,
@@ -479,12 +501,17 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO checkpoints (chain_id, id, block_number)
-                VALUES ($1, $2, $3)
-                ON CONFLICT (chain_id, id)
+                "INSERT INTO checkpoints(chain_type, chain_id, id, block_number)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (chain_type, chain_id, id)
                 DO UPDATE
                 SET block_number = EXCLUDED.block_number",
-                &[&chain_id, &CAMPAIGNS_CHECKPOINT_ID, &checkpoint_block],
+                &[
+                    &chain_type,
+                    &chain_id,
+                    &CAMPAIGNS_CHECKPOINT_ID,
+                    &checkpoint_block,
+                ],
             )
             .in_current_span()
             .await

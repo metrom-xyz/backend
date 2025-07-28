@@ -152,7 +152,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
 
             for initial_position in initial_positions.into_iter() {
                 positions.push(BaseWeightedPosition {
-                    id: initial_position.owner.0.0.into(),
+                    id: initial_position.owner.0.into(),
                     owner: initial_position.owner.0,
                     weight: initial_position.liquidity.0,
                     tokenized_vault_id: None,
@@ -216,7 +216,7 @@ impl FullRangeLiquidityProcessingAmmSubgraphClient for CurveSubgraphClient {
                     Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
                         event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.owner.0.0.into(),
+                            position_id: liquidity_change.position.owner.0.into(),
                             owner: liquidity_change.position.owner.0,
                             delta: liquidity_change.delta.0,
                             tokenized_vault_id: None,

@@ -1,21 +1,9 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::sync::Arc;
 
-use metrom_commons::{unwrap_or_api_error, utoipa::UtoipaAddress};
-use serde::Serialize;
-use utoipa::ToSchema;
+use metrom_commons::types::chain_type::ChainType;
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, LiquityV2CollateralWithAddress, Token};
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GetLiquityV2CollateralsResponse {
-    resolved_tokens: HashMap<UtoipaAddress, Token>,
-    collaterals: Vec<LiquityV2CollateralWithAddress>,
-}
+use crate::{routes::v2, types::CallContext};
 
 /// Gets Liquity v2 collaterals.
 ///
@@ -32,54 +20,17 @@ pub struct GetLiquityV2CollateralsResponse {
         (
             status = 200,
             description = "A full list of collaterals for the specified Liquity v2 brand in the target chain.",
-            body = GetLiquityV2CollateralsResponse
+            body = v2::liquity_v2::GetLiquityV2CollateralsResponse
         )
     )
+)]
+#[deprecated(
+    note = "This endpoint will only work for EVM chains: use the v2 endpoint to explicitly specify the chain type."
 )]
 pub async fn get_collaterals(
     call_context: Arc<CallContext>,
     chain_id: i32,
     brand: String,
 ) -> Result<impl Reply, Rejection> {
-    let mut brands = HashSet::new();
-    brands.insert(brand.clone());
-
-    let mut raw_collaterals = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_all_liquity_v2_collaterals_in_chain(chain_id, brands)
-            .await,
-        "Could not resolve Liquity v2 collaterals in chain {chain_id} for brand {brand}"
-    );
-
-    let raw_collaterals = unwrap_or_api_error!(
-        raw_collaterals.remove(&brand),
-        "No resolved collateral for brand {brand} in chain with id {chain_id}"
-    );
-
-    let mut resolved_tokens: HashMap<UtoipaAddress, Token> = HashMap::new();
-    let mut collaterals: Vec<LiquityV2CollateralWithAddress> =
-        Vec::with_capacity(raw_collaterals.len());
-    for (address, collateral) in raw_collaterals.into_iter() {
-        resolved_tokens.insert(
-            address.into(),
-            Token {
-                decimals: collateral.decimals,
-                symbol: collateral.symbol.clone(),
-                name: collateral.name.clone(),
-            },
-        );
-        collaterals.push(LiquityV2CollateralWithAddress {
-            address: address.into(),
-            tvl: collateral.tvl.0.into(),
-            usd_tvl: collateral.usd_tvl,
-            minted_debt: collateral.minted_debt,
-            stability_pool_debt: collateral.stability_pool_debt,
-        });
-    }
-
-    Ok(warp::reply::json(&GetLiquityV2CollateralsResponse {
-        resolved_tokens,
-        collaterals,
-    }))
+    v2::liquity_v2::get_collaterals(call_context, ChainType::Evm, chain_id, brand).await
 }

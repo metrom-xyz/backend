@@ -1,13 +1,17 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
+use alloy::primitives::U256;
+use anyhow::Context;
 use metrom_commons::{
-    subgraphs::{amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient, SerdeU256},
-    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
-    utoipa::{UtoipaAddress, UtoipaAmmPoolId, UtoipaU256},
+    subgraphs::{amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient},
+    types::{
+        address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType,
+    },
 };
 use metrom_resolver_client::{
-    AmmPool as ResolverAmmPool, AmmPoolWithTvl as ResolverAmmPoolWithTvl,
-    AmmPoolWithTvlAndLiquidity as ResolverAmmPoolWithTvlAndLiquidity, ResolverClient,
+    AmmPool as ResolverAmmPool, AmmPoolWithTvl, AmmPoolWithTvlAndLiquidity, ByChainTypeAndId,
+    ResolverClient,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -15,7 +19,6 @@ use utoipa::ToSchema;
 use crate::db::Db;
 
 pub struct ChainContext {
-    pub chain_id: i32,
     pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
     pub ticks_amm_subgraph_clients: Arc<HashMap<String, Box<dyn TicksAmmSubgraphClient>>>,
@@ -24,7 +27,25 @@ pub struct ChainContext {
 pub struct CallContext {
     pub db: Arc<Db>,
     pub resolver: Arc<ResolverClient>,
-    pub chain_context: HashMap<i32, ChainContext>,
+    pub chain_context: ByChainTypeAndId<ChainContext>,
+}
+
+impl CallContext {
+    pub fn chain_context_by_type_and_id(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> anyhow::Result<&ChainContext> {
+        self.chain_context
+            .get(&chain_type)
+            .with_context(|| format!("No call context available for chain type {chain_type}"))?
+            .get(&chain_id)
+            .with_context(|| {
+                format!(
+                    "No call context available for chain type {chain_type} and chain id {chain_id}"
+                )
+            })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +68,7 @@ pub struct ConcentratedLiquidityDex {
 
 #[derive(Debug, Deserialize)]
 pub struct ChainConfig {
+    pub r#type: ChainType,
     pub pools_minimum_usd_tvl: f64,
     pub metrom_subgraph_url: String,
     pub concentrated_liquidity_dexes: HashMap<String, ConcentratedLiquidityDex>,
@@ -62,57 +84,35 @@ pub struct Config {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct Token {
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PricedToken {
-    pub decimals: i32,
-    pub symbol: String,
-    pub name: String,
-    pub usd_price: f64,
-}
-
-impl From<metrom_resolver_client::PricedToken> for PricedToken {
-    fn from(token: metrom_resolver_client::PricedToken) -> Self {
-        Self {
-            decimals: token.decimals,
-            symbol: token.symbol,
-            name: token.name,
-            usd_price: token.usd_price,
-        }
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct AmmPoolWithTvlAndId {
-    pub id: UtoipaAmmPoolId,
+    /// The pool's id
+    pub id: AmmPoolId,
+    #[schema(example = "uniswap-v3")]
+    /// The pool's dex
     pub dex: String,
+    #[schema(example = "uniswap-v3")]
+    /// The pool's AMM
     pub amm: Amm,
+    #[schema(example = "concentrated")]
+    /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
-    pub tokens: Vec<UtoipaAddress>,
+    /// The pool's token addresses
+    pub tokens: Vec<Address>,
+    /// The pool's USD TVL
     pub usd_tvl: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's fee
     pub fee: Option<f64>,
 }
 
-impl From<(AmmPoolId, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndId {
-    fn from((id, pool): (AmmPoolId, ResolverAmmPoolWithTvl)) -> Self {
+impl From<(AmmPoolId, AmmPoolWithTvl)> for AmmPoolWithTvlAndId {
+    fn from((id, pool): (AmmPoolId, AmmPoolWithTvl)) -> Self {
         Self {
-            id: id.into(),
+            id,
             dex: pool.dex,
             amm: pool.amm,
             liquidity_type: pool.liquidity_type,
-            tokens: pool
-                .tokens
-                .into_iter()
-                .map(|token| token.address.into())
-                .collect(),
+            tokens: pool.tokens.into_iter().map(|token| token.address).collect(),
             usd_tvl: pool.usd_tvl,
             fee: pool.fee,
         }
@@ -122,32 +122,40 @@ impl From<(AmmPoolId, ResolverAmmPoolWithTvl)> for AmmPoolWithTvlAndId {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AmmPoolWithTvlAndLiquidityAndId {
-    pub id: UtoipaAmmPoolId,
+    /// The pool's id
+    pub id: AmmPoolId,
+    #[schema(example = "uniswap-v3")]
+    /// The pool's dex
     pub dex: String,
+    #[schema(example = "uniswap-v3")]
+    /// The pool's AMM
     pub amm: Amm,
+    #[schema(example = "concentrated")]
+    /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
-    pub tokens: Vec<UtoipaAddress>,
+    /// The pool's token addresses
+    pub tokens: Vec<Address>,
+    /// The pool's USD TVL
     pub usd_tvl: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's fee
     pub fee: Option<f64>,
-    pub liquidity: UtoipaU256,
+    #[schema(value_type = String, example = "10000000")]
+    /// The pool's liquidity
+    pub liquidity: U256,
 }
 
-impl From<(AmmPoolId, ResolverAmmPoolWithTvlAndLiquidity)> for AmmPoolWithTvlAndLiquidityAndId {
-    fn from((id, pool): (AmmPoolId, ResolverAmmPoolWithTvlAndLiquidity)) -> Self {
+impl From<(AmmPoolId, AmmPoolWithTvlAndLiquidity)> for AmmPoolWithTvlAndLiquidityAndId {
+    fn from((id, pool): (AmmPoolId, AmmPoolWithTvlAndLiquidity)) -> Self {
         Self {
-            id: id.into(),
+            id,
             dex: pool.dex,
             amm: pool.amm,
             liquidity_type: pool.liquidity_type,
-            tokens: pool
-                .tokens
-                .into_iter()
-                .map(|token| token.address.into())
-                .collect(),
+            tokens: pool.tokens.into_iter().map(|token| token.address).collect(),
             usd_tvl: pool.usd_tvl,
             fee: pool.fee,
-            liquidity: pool.liquidity.into(),
+            liquidity: pool.liquidity,
         }
     }
 }
@@ -155,30 +163,37 @@ impl From<(AmmPoolId, ResolverAmmPoolWithTvlAndLiquidity)> for AmmPoolWithTvlAnd
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AmmPool {
+    /// The pool's dex
     pub dex: String,
+    /// The pool's AMM
     pub amm: Amm,
-    pub tokens: Vec<UtoipaAddress>,
+    /// The pool's token addresses
+    pub tokens: Vec<Address>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's USD TVL
     pub usd_tvl: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's fee
     pub fee: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub liquidity: Option<UtoipaU256>,
+    #[schema(value_type = Option<String>, example = "10000000")]
+    /// The pool's liquidity
+    pub liquidity: Option<U256>,
 }
 
-impl From<ResolverAmmPoolWithTvlAndLiquidity> for AmmPool {
-    fn from(pool: ResolverAmmPoolWithTvlAndLiquidity) -> Self {
+impl From<AmmPoolWithTvlAndLiquidity> for AmmPool {
+    fn from(pool: AmmPoolWithTvlAndLiquidity) -> Self {
         Self {
             dex: pool.dex,
             amm: pool.amm,
             tokens: pool
                 .tokens
                 .into_iter()
-                .map(|token| token.address.into())
+                .map(|token| token.address)
                 .collect(),
             usd_tvl: Some(pool.usd_tvl),
             fee: pool.fee,
-            liquidity: Some(pool.liquidity.into()),
+            liquidity: Some(pool.liquidity),
         }
     }
 }
@@ -191,27 +206,11 @@ impl From<ResolverAmmPool> for AmmPool {
             tokens: pool
                 .tokens
                 .into_iter()
-                .map(|token| token.address.into())
+                .map(|token| token.address)
                 .collect(),
             usd_tvl: None,
             fee: pool.fee,
-            liquidity: pool.liquidity.map(|liq| UtoipaU256(SerdeU256(liq))),
-        }
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct LiquityBrandWithDebt {
-    pub brand: String,
-    pub usd_debt: f64,
-}
-
-impl From<(String, f64)> for LiquityBrandWithDebt {
-    fn from((brand, debt): (String, f64)) -> Self {
-        Self {
-            brand,
-            usd_debt: debt,
+            liquidity: pool.liquidity,
         }
     }
 }
@@ -219,17 +218,27 @@ impl From<(String, f64)> for LiquityBrandWithDebt {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LiquityV2CollateralWithAddress {
-    pub address: UtoipaAddress,
-    pub tvl: UtoipaU256,
+    /// The collateral address
+    pub address: Address,
+    #[schema(value_type = String, example = "10000000")]
+    /// The collateral TVL
+    pub tvl: U256,
+    /// The collateral USD TVL
     pub usd_tvl: f64,
+    /// The minted debt
     pub minted_debt: f64,
+    /// The stability pool debt
     pub stability_pool_debt: f64,
 }
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GmxV1CollateralWithAddress {
-    pub address: UtoipaAddress,
-    pub tvl: UtoipaU256,
+    /// The collateral address
+    pub address: Address,
+    #[schema(value_type = String, example = "10000000")]
+    /// The collateral TVL
+    pub tvl: U256,
+    /// The collateral USD TVL
     pub usd_tvl: f64,
 }

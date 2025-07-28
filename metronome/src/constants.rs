@@ -1,12 +1,19 @@
 use std::time::Duration;
 
-use alloy::primitives::{address, Address};
+use alloy::primitives::{address, b256};
+use metrom_commons::types::address::{Address, B256Address};
 
 // misc (units etc)
 
-pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
-    address!("0000000000000000000000000000000000000000"),
-    address!("000000000000000000000000000000000000dead"),
+pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
+    Address::B160(address!("0000000000000000000000000000000000000000")),
+    Address::B160(address!("000000000000000000000000000000000000dead")),
+    Address::B256(B256Address(b256!(
+        "0000000000000000000000000000000000000000000000000000000000000000"
+    ))),
+    Address::B256(B256Address(b256!(
+        "000000000000000000000000000000000000000000000000000000000000dead"
+    ))),
 ];
 
 pub const MAX_WHITELIST_LENGTH: usize = 20;
@@ -23,6 +30,8 @@ pub const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 pub const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const SUBGRAPH_MAX_RPS: u32 = 3;
 pub const SUBGRAPH_PAGE_SIZE: usize = 500;
+
+pub const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
 
 // s3 related
 

@@ -4,7 +4,11 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
-    types::{positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions}, updates::CarbonAmmPoolUpdateEvent},
+    types::{
+        chain_type::ChainType,
+        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
+        updates::CarbonAmmPoolUpdateEvent,
+    },
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -28,6 +32,7 @@ use super::{
 
 #[allow(clippy::too_many_arguments)]
 pub async fn process_concentrated_amm_pool_liquidity_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -42,7 +47,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             let last_updated_at = campaign.updated_at.unwrap();
 
             let campaign_last_updated_at_block = resolver_client
-                .resolve_block_at(chain_id, last_updated_at)
+                .resolve_block_at(chain_type, chain_id, last_updated_at)
                 .await
                 .with_context(|| {
                     format!("Could not resolve block at timestamp {last_updated_at}")
@@ -65,14 +70,14 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
         }
 
-        db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_id, campaign.id)
+        db.get_campaign_concentrated_amm_pool_liquidity_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?
     } else {
         tracing::info!("Activating campaign with id {}", campaign.id);
 
         let campaign_activation_block = resolver_client
-            .resolve_block_at(chain_id, campaign.from)
+            .resolve_block_at(chain_type, chain_id, campaign.from)
             .await
             .with_context(|| format!("Could not resolve block at timestamp {}", campaign.from))?;
 
@@ -107,6 +112,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
 
     let campaign_id = campaign.id;
     process_initialized_concentrated_amm_pool_liquidity_campaign(
+        chain_type,
         chain_id,
         db,
         to_timestamp,
@@ -120,6 +126,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -138,6 +145,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
 
     let processed_kpi = process_kpi(
         db.clone(),
+        chain_type,
         chain_id,
         campaign.target.id,
         distribution_period,
@@ -185,6 +193,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     .context("Could not finalize updates processor")?;
 
     db.save_processed_campaign(
+        chain_type,
         chain_id,
         ProcessableCampaign {
             id: finalized_updates_bundle.campaign.id,
