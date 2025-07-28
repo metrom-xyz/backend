@@ -1,4 +1,4 @@
-name: Resolver Docker
+name: EVM chain adapter Docker
 on:
   push:
     tags:
