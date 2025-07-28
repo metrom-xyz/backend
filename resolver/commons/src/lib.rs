@@ -34,13 +34,13 @@ pub struct TokenWithAddress {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AmmPool {
-    #[schema(example = "uniswap-v3")]
+    #[cfg_attr(feature = "utoipa", schema(example = "uniswap-v3"))]
     /// The pool's dex
     pub dex: String,
-    #[schema(example = "uniswap-v3")]
+    #[cfg_attr(feature = "utoipa", schema(example = "uniswap-v3"))]
     /// The pool's AMM
     pub amm: Amm,
-    #[schema(example = "concentrated")]
+    #[cfg_attr(feature = "utoipa", schema(example = "concentrated"))]
     /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
     /// The pool's tokens
@@ -52,7 +52,7 @@ pub struct AmmPool {
     /// The pool's USD TVL
     pub usd_tvl: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = String, example = "100288918")]
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
     /// The pool's liquidity
     pub liquidity: Option<U256>,
 }

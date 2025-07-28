@@ -66,7 +66,7 @@ pub struct AmmPoolWithTvlAndLiquidity {
     pub amm: Amm,
     /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
-    #[schema(value_type = String, example = "1655626")]
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "1655626"))]
     /// The pool's liquidity
     pub liquidity: U256,
     /// The pool's tokens
