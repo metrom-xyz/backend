@@ -136,5 +136,5 @@ pub async fn get_campaign(
 }
 
 fn unwrap_chain_type_map_evm<I>(mut value: ByChainTypeAndId<I>) -> HashMap<i32, I> {
-    value.remove(&ChainType::Evm).unwrap_or(HashMap::new())
+    value.remove(&ChainType::Evm).unwrap_or_default()
 }

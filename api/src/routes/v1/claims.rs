@@ -77,7 +77,7 @@ pub async fn get_claims(
         resolved_priced_tokens: response
             .resolved_priced_tokens
             .remove(&ChainType::Evm)
-            .unwrap_or(HashMap::new()),
+            .unwrap_or_default(),
         claims: response.claims,
     }))
 }
@@ -118,7 +118,7 @@ pub async fn get_claim_accounts(call_context: Arc<CallContext>) -> Result<impl R
         accounts: response
             .accounts
             .remove(&ChainType::Evm)
-            .unwrap_or(HashMap::new()),
+            .unwrap_or_default(),
     }))
 }
 
@@ -158,7 +158,7 @@ pub async fn get_reimbursements(
         resolved_priced_tokens: response
             .resolved_priced_tokens
             .remove(&ChainType::Evm)
-            .unwrap_or(HashMap::new()),
+            .unwrap_or_default(),
         reimbursements: response.reimbursements,
     }))
 }
