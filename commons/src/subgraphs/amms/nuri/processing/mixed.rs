@@ -99,7 +99,7 @@ impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
 impl From<InitialFullRangePosition> for BaseWeightedPosition {
     fn from(value: InitialFullRangePosition) -> Self {
         Self {
-            id: value.owner.0.0.into(),
+            id: value.owner.0.into(),
             owner: value.owner.0,
             weight: value.liquidity.0,
             tokenized_vault_id: None,
@@ -129,7 +129,7 @@ impl TryFrom<FullRangeLiquidityChange> for Update<FullRangeAmmPoolUpdateEvent> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
             event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                position_id: value.position.owner.0.0.into(),
+                position_id: value.position.owner.0.into(),
                 owner: value.position.owner.0,
                 delta: value.delta.0,
                 tokenized_vault_id: None,
@@ -327,7 +327,7 @@ impl NuriSubgraphClient {
             return Ok(positions.into());
         }
 
-        let mut last_id: Bytes = positions.last().unwrap().owner.0.into();
+        let mut last_id: Bytes = positions.last().unwrap().owner.into();
 
         loop {
             let initial_positions = self

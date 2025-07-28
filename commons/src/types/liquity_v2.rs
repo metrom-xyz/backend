@@ -1,4 +1,4 @@
-use alloy::primitives::Address;
+use crate::types::address::Address;
 
 #[derive(Clone, Debug)]
 pub struct LiquityV2Target {

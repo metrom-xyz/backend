@@ -9,6 +9,7 @@ use crate::{
 };
 
 impl Db {
+    #[allow(unused)]
     pub async fn get_transactions_sorted_by_nonce_asc(
         &self,
         chain_id: i32,
@@ -45,6 +46,7 @@ impl Db {
         Ok(transactions)
     }
 
+    #[allow(unused)]
     pub async fn get_max_transactions_nonce(&self, chain_id: i32) -> anyhow::Result<Option<i32>> {
         let rows = self
             .0
@@ -65,6 +67,7 @@ impl Db {
         })
     }
 
+    #[allow(unused)]
     pub async fn insert_transaction(&self, chain_id: i32, tx: Transaction) -> anyhow::Result<()> {
         self.0
             .get()
@@ -81,6 +84,7 @@ impl Db {
         Ok(())
     }
 
+    #[allow(unused)]
     pub async fn update_transactions(
         &self,
         chain_id: i32,

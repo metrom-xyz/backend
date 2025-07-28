@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use alloy::primitives::{Address, FixedBytes};
 use metrom_commons::types::{
-    amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType,
+    address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+    amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType,
 };
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use tokio_postgres::types::Type;
@@ -12,6 +12,7 @@ use super::Db;
 impl Db {
     pub async fn read_amm_pools(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         ids: &HashSet<AmmPoolId>,
     ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
@@ -32,15 +33,20 @@ impl Db {
                     t.symbol AS token_symbol,
                     t.name AS token_name
                 FROM amm_pools p 
-                    JOIN amm_pool_tokens pt ON
-                        p.chain_id = pt.chain_id
+                    JOIN amm_pool_tokens pt ON p.chain_type = pt.chain_type
+                        AND p.chain_id = pt.chain_id
                         AND p.id = pt.pool_id
-                    JOIN tokens t ON
-                        pt.chain_id = t.chain_id
+                    JOIN tokens t ON pt.chain_type = t.chain_type
+                        AND pt.chain_id = t.chain_id
                         AND pt.token_address = t.address
-                WHERE p.chain_id = $1
-                    AND p.id IN (SELECT UNNEST($2::BYTEA[]))",
-                &[(&chain_id, Type::INT4), (&ids, Type::BYTEA_ARRAY)],
+                WHERE p.chain_type = $1
+                    AND p.chain_id = $2
+                    AND p.id IN (SELECT UNNEST($3::BYTEA[]))",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&ids, Type::BYTEA_ARRAY),
+                ],
             )
             .await?;
 
@@ -61,7 +67,7 @@ impl Db {
                 })
                 .tokens
                 .push(TokenWithAddress {
-                    address: Address(row.try_get("token_address")?),
+                    address: row.try_get("token_address")?,
                     decimals: row.try_get("token_decimals")?,
                     symbol: row.try_get("token_symbol")?,
                     name: row.try_get("token_name")?,
@@ -73,6 +79,7 @@ impl Db {
 
     pub async fn write_amm_pools(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         pools: HashMap<AmmPoolId, AmmPool>,
     ) -> anyhow::Result<(u64, u64)> {
@@ -88,12 +95,12 @@ impl Db {
         #[derive(Default)]
         struct InsertPoolTokensParams {
             pool_ids: Vec<AmmPoolId>,
-            token_addresses: Vec<FixedBytes<20>>,
+            token_addresses: Vec<Address>,
         }
 
         #[derive(Default)]
         struct InsertTokensParams {
-            addresses: Vec<FixedBytes<20>>,
+            addresses: Vec<Address>,
             name: Vec<String>,
             symbols: Vec<String>,
             decimals: Vec<i32>,
@@ -117,9 +124,9 @@ impl Db {
 
                 for token in pool.tokens.iter() {
                     acc.pool_tokens.pool_ids.push(*id);
-                    acc.pool_tokens.token_addresses.push(token.address.0);
+                    acc.pool_tokens.token_addresses.push(token.address);
 
-                    acc.tokens.addresses.push(token.address.0);
+                    acc.tokens.addresses.push(token.address);
                     acc.tokens.name.push(token.name.clone());
                     acc.tokens.symbols.push(token.symbol.clone());
                     acc.tokens.decimals.push(token.decimals);
@@ -132,12 +139,13 @@ impl Db {
 
         let inserted_pools = transaction
             .execute(
-                "INSERT INTO amm_pools(chain_id, id, dex, amm, liquidity_type, fee)
-                SELECT $1, id, dex, amm, liquidity_type, fee
-                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::VARCHAR[], $6::DOUBLE PRECISION[])
+                "INSERT INTO amm_pools(chain_type, chain_id, id, dex, amm, liquidity_type, fee)
+                SELECT $1, $2, id, dex, amm, liquidity_type, fee
+                FROM UNNEST($3::BYTEA[], $4::VARCHAR[], $5::VARCHAR[], $6::VARCHAR[], $7::DOUBLE PRECISION[])
                 AS t(id, dex, amm, liquidity_type, fee)
-                ON CONFLICT DO NOTHING",
+                ON CONFLICT (chain_type, chain_id, id) DO NOTHING",
                 &[
+                    &chain_type,
                     &chain_id,
                     &insert_params.pools.ids,
                     &insert_params.pools.dexes,
@@ -150,12 +158,13 @@ impl Db {
 
         let inserted_tokens = transaction
             .execute(
-                "INSERT INTO tokens(chain_id, address, name, symbol, decimals)
-                SELECT $1, address, name, symbol, decimals
-                FROM UNNEST($2::BYTEA[], $3::VARCHAR[], $4::VARCHAR[], $5::INTEGER[])
+                "INSERT INTO tokens(chain_type, chain_id, address, name, symbol, decimals)
+                SELECT $1, $2, address, name, symbol, decimals
+                FROM UNNEST($3::BYTEA[], $4::VARCHAR[], $5::VARCHAR[], $6::INTEGER[])
                 AS t(address, name, symbol, decimals)
-                ON CONFLICT DO NOTHING",
+                ON CONFLICT (chain_type, chain_id, address) DO NOTHING",
                 &[
+                    &chain_type,
                     &chain_id,
                     &insert_params.tokens.addresses,
                     &insert_params.tokens.name,
@@ -167,12 +176,13 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO amm_pool_tokens(chain_id, pool_id, token_address)
-                SELECT $1, pool_id, token_address
-                FROM UNNEST($2::BYTEA[], $3::BYTEA[])
+                "INSERT INTO amm_pool_tokens(chain_type, chain_id, pool_id, token_address)
+                SELECT $1, $2, pool_id, token_address
+                FROM UNNEST($3::BYTEA[], $4::BYTEA[])
                 AS t(pool_id, token_address)
-                ON CONFLICT DO NOTHING",
+                ON CONFLICT (chain_type, chain_id, pool_id) DO NOTHING",
                 &[
+                    &chain_type,
                     &chain_id,
                     &insert_params.pool_tokens.pool_ids,
                     &insert_params.pool_tokens.token_addresses,

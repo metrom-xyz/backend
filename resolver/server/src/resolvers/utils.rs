@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 
-use alloy::primitives::Address;
 use metrom_commons::{
     subgraphs::amms::{PriceableAmmPool, PriceableToken, TokenWithTvl},
-    types::amm_pool_id::AmmPoolId,
+    types::{address::Address, amm_pool_id::AmmPoolId},
 };
 
 pub fn resolve_priceable_pool_token_prices(

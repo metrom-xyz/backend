@@ -5,52 +5,76 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::get_retryable_http_client,
     types::{
-        amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType, LightBlock,
+        BlockNumberAndTimestamp, address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType,
     },
 };
 use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
 // reexport this stuff
 pub use metrom_resolver_commons::{
-    AmmPool, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
+    AmmPool, ByChainTypeAndId, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PricedToken {
+    /// Number of decimals the token uses
     pub decimals: i32,
+    /// The symbol of the token
     pub symbol: String,
+    /// The name of the token
     pub name: String,
+    /// The USD price of the token
     pub usd_price: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AmmPoolWithTvl {
+    /// The pool's dex
     pub dex: String,
+    /// The pool's AMM
     pub amm: Amm,
+    /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
+    /// The pool's tokens
     pub tokens: Vec<TokenWithAddress>,
+    /// The pool's USD TVL
     pub usd_tvl: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's fee
     pub fee: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AmmPoolWithTvlAndLiquidity {
+    /// The pool's dex
     pub dex: String,
+    /// The pool's AMM
     pub amm: Amm,
+    /// The pool's liquidity type
     pub liquidity_type: AmmPoolLiquidityType,
+    #[schema(value_type = String, example = "1655626")]
+    /// The pool's liquidity
     pub liquidity: U256,
+    /// The pool's tokens
     pub tokens: Vec<TokenWithAddress>,
+    /// The pool's USD TVL
     pub usd_tvl: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The pool's fee
     pub fee: Option<f64>,
 }
 
@@ -102,7 +126,7 @@ impl ResolverClient {
         resource: &str,
         selector: S,
         query: Option<Q>,
-    ) -> Result<HashMap<i32, O>, ResolveError> {
+    ) -> Result<ByChainTypeAndId<O>, ResolveError> {
         if selector.is_empty() {
             return Ok(HashMap::new());
         }
@@ -119,7 +143,7 @@ impl ResolverClient {
             .send()
             .await
             .map_err(ResolveError::Network)?
-            .json::<HashMap<i32, O>>()
+            .json()
             .await
             .map_err(ResolveError::Deserialize)
     }
@@ -127,33 +151,39 @@ impl ResolverClient {
     async fn resolve_single<I: Serialize + Debug + Clone, O: DeserializeOwned, Q: Serialize>(
         &self,
         resource: &str,
+        chain_type: ChainType,
         chain_id: i32,
         selector: I,
         query: Option<Q>,
     ) -> Result<O, ResolveError> {
-        let mut filter = HashMap::new();
-        filter.insert(chain_id, selector);
+        let mut filter: ByChainTypeAndId<I> = HashMap::new();
+        filter
+            .entry(chain_type)
+            .or_default()
+            .insert(chain_id, selector);
         self.resolve_multiple(resource, filter, query)
             .await?
+            .remove(&chain_type)
+            .ok_or(ResolveError::Missing)?
             .remove(&chain_id)
             .ok_or(ResolveError::Missing)
     }
 
     pub async fn resolve_unpriced_tokens(
         &self,
-        token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-    ) -> Result<HashMap<i32, HashMap<Address, Token>>, ResolveError> {
-        self.resolve_multiple("tokens", token_addresses_by_chain, None::<()>)
+        token_addresses: ByChainTypeAndId<HashSet<Address>>,
+    ) -> Result<ByChainTypeAndId<HashMap<Address, Token>>, ResolveError> {
+        self.resolve_multiple("tokens", token_addresses, None::<()>)
             .await
     }
 
     pub async fn resolve_priced_tokens(
         &self,
-        token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-    ) -> Result<HashMap<i32, HashMap<Address, PricedToken>>, ResolveError> {
+        token_addresses: ByChainTypeAndId<HashSet<Address>>,
+    ) -> Result<ByChainTypeAndId<HashMap<Address, PricedToken>>, ResolveError> {
         self.resolve_multiple(
             "tokens",
-            token_addresses_by_chain,
+            token_addresses,
             Some(ResolveTokensQuery {
                 with_usd_prices: Some(true),
             }),
@@ -163,11 +193,13 @@ impl ResolverClient {
 
     pub async fn resolve_unpriced_token(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         token_address: Address,
     ) -> Result<Token, ResolveError> {
         self.resolve_single::<_, HashMap<Address, Token>, _>(
             "tokens",
+            chain_type,
             chain_id,
             vec![token_address],
             None::<()>,
@@ -179,11 +211,13 @@ impl ResolverClient {
 
     pub async fn resolve_priced_token(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         token_address: Address,
     ) -> Result<PricedToken, ResolveError> {
         self.resolve_single::<_, HashMap<Address, PricedToken>, _>(
             "tokens",
+            chain_type,
             chain_id,
             vec![token_address],
             Some(ResolveTokensQuery {
@@ -197,19 +231,19 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pools_without_tvl(
         &self,
-        pool_ids_by_chain: HashMap<i32, HashSet<AmmPoolId>>,
-    ) -> Result<HashMap<i32, HashMap<AmmPoolId, AmmPool>>, ResolveError> {
-        self.resolve_multiple("amms/pools", pool_ids_by_chain, None::<()>)
+        pool_ids: ByChainTypeAndId<HashSet<AmmPoolId>>,
+    ) -> Result<ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>, ResolveError> {
+        self.resolve_multiple("amms/pools", pool_ids, None::<()>)
             .await
     }
 
     pub async fn resolve_amm_pools_with_tvl(
         &self,
-        pool_ids_by_chain: HashMap<i32, HashSet<AmmPoolId>>,
-    ) -> Result<HashMap<i32, HashMap<AmmPoolId, AmmPoolWithTvl>>, ResolveError> {
+        pool_ids: ByChainTypeAndId<HashSet<AmmPoolId>>,
+    ) -> Result<ByChainTypeAndId<HashMap<AmmPoolId, AmmPoolWithTvl>>, ResolveError> {
         self.resolve_multiple(
             "amms/pools",
-            pool_ids_by_chain,
+            pool_ids,
             Some(ResolveAmmPoolsQuery {
                 with_usd_tvls: Some(true),
                 with_liquidity: Some(false),
@@ -220,11 +254,12 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pools_with_tvl_and_liquidity(
         &self,
-        pool_ids_by_chain: HashMap<i32, HashSet<AmmPoolId>>,
-    ) -> Result<HashMap<i32, HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>>, ResolveError> {
+        pool_ids: ByChainTypeAndId<HashSet<AmmPoolId>>,
+    ) -> Result<ByChainTypeAndId<HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>>, ResolveError>
+    {
         self.resolve_multiple(
             "amms/pools",
-            pool_ids_by_chain,
+            pool_ids,
             Some(ResolveAmmPoolsQuery {
                 with_usd_tvls: Some(true),
                 with_liquidity: Some(true),
@@ -235,11 +270,13 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pool_without_tvl(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
     ) -> Result<AmmPool, ResolveError> {
         self.resolve_single::<_, HashMap<AmmPoolId, AmmPool>, ()>(
             "amms/pools",
+            chain_type,
             chain_id,
             vec![pool_id],
             None,
@@ -251,11 +288,13 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pool_with_tvl(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
     ) -> Result<AmmPoolWithTvl, ResolveError> {
         self.resolve_single::<_, HashMap<AmmPoolId, AmmPoolWithTvl>, ResolveAmmPoolsQuery>(
             "amms/pools",
+            chain_type,
             chain_id,
             vec![pool_id],
             Some(ResolveAmmPoolsQuery {
@@ -270,11 +309,13 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pool_with_tvl_and_liquidity(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
     ) -> Result<AmmPoolWithTvlAndLiquidity, ResolveError> {
         self.resolve_single::<_, HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>, ResolveAmmPoolsQuery>(
             "amms/pools",
+            chain_type,
             chain_id,
             vec![pool_id],
             Some(ResolveAmmPoolsQuery {
@@ -289,19 +330,21 @@ impl ResolverClient {
 
     pub async fn resolve_prices(
         &self,
-        token_addresses_by_chain: HashMap<i32, HashSet<Address>>,
-    ) -> Result<HashMap<i32, HashMap<Address, f64>>, ResolveError> {
-        self.resolve_multiple("prices", token_addresses_by_chain, None::<()>)
+        token_addresses: ByChainTypeAndId<HashSet<Address>>,
+    ) -> Result<ByChainTypeAndId<HashMap<Address, f64>>, ResolveError> {
+        self.resolve_multiple("prices", token_addresses, None::<()>)
             .await
     }
 
     pub async fn resolve_price(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         token_address: Address,
     ) -> Result<f64, ResolveError> {
         self.resolve_single::<_, HashMap<Address, f64>, ()>(
             "prices",
+            chain_type,
             chain_id,
             vec![token_address],
             None,
@@ -313,19 +356,21 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pool_tvls(
         &self,
-        pool_ids_by_chain: HashMap<i32, HashSet<AmmPoolId>>,
-    ) -> Result<HashMap<i32, HashMap<AmmPoolId, f64>>, ResolveError> {
-        self.resolve_multiple("amms/tvls", pool_ids_by_chain, None::<()>)
+        pool_ids: ByChainTypeAndId<HashSet<AmmPoolId>>,
+    ) -> Result<ByChainTypeAndId<HashMap<AmmPoolId, f64>>, ResolveError> {
+        self.resolve_multiple("amms/tvls", pool_ids, None::<()>)
             .await
     }
 
     pub async fn resolve_amm_pool_tvl(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
     ) -> Result<f64, ResolveError> {
         self.resolve_single::<_, HashMap<AmmPoolId, f64>, ()>(
             "amms/tvls",
+            chain_type,
             chain_id,
             vec![pool_id],
             None,
@@ -337,13 +382,14 @@ impl ResolverClient {
 
     pub async fn get_amm_pools_with_usd_tvl_and_liquidity(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         dex: String,
     ) -> Result<HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>, ResolveError> {
         self.client
             .get(format!(
-                "{}/amms/pools-with-usd-tvls/{}/{}",
-                self.base_url, chain_id, dex
+                "{}/amms/pools-with-usd-tvls/{}/{}/{}",
+                self.base_url, chain_type, chain_id, dex
             ))
             .send()
             .await
@@ -355,11 +401,11 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pool_liquidities_by_addresses(
         &self,
-        addresses_by_pool_id_and_chains: HashMap<i32, HashMap<AmmPoolId, HashSet<Address>>>,
-    ) -> Result<HashMap<i32, HashMap<AmmPoolId, HashMap<Address, U256>>>, ResolveError> {
+        addresses_by_pool_id: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<Address>>>,
+    ) -> Result<ByChainTypeAndId<HashMap<AmmPoolId, HashMap<Address, U256>>>, ResolveError> {
         self.resolve_multiple(
             "amms/liquidities-by-addresses",
-            addresses_by_pool_id_and_chains,
+            addresses_by_pool_id,
             None::<()>,
         )
         .await
@@ -367,6 +413,7 @@ impl ResolverClient {
 
     pub async fn resolve_amm_pool_liquidity_by_addresses(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
         addresses: HashSet<Address>,
@@ -376,6 +423,7 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<AmmPoolId, HashMap<Address, U256>>, ()>(
             "amms/liquidities-by-addresses",
+            chain_type,
             chain_id,
             selector,
             None,
@@ -387,6 +435,7 @@ impl ResolverClient {
 
     pub async fn resolve_all_liquity_v2_collaterals_in_chain(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         brands: HashSet<String>,
     ) -> Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>, ResolveError> {
@@ -397,6 +446,7 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
             "liquity-v2/collaterals",
+            chain_type,
             chain_id,
             selector,
             None::<()>,
@@ -406,6 +456,7 @@ impl ResolverClient {
 
     pub async fn resolve_all_liquity_v2_collaterals_in_chain_for_brand(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         brand: String,
     ) -> Result<HashMap<Address, LiquityV2Collateral>, ResolveError> {
@@ -414,6 +465,7 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
             "liquity-v2/collaterals",
+            chain_type,
             chain_id,
             selector,
             None::<()>,
@@ -425,6 +477,7 @@ impl ResolverClient {
 
     pub async fn resolve_liquity_v2_collaterals_in_chain_for_brand(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         brand: String,
         collaterals: HashSet<Address>,
@@ -434,6 +487,7 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<String, HashMap<Address, LiquityV2Collateral>>, ()>(
             "liquity-v2/collaterals",
+            chain_type,
             chain_id,
             brands,
             None::<()>,
@@ -445,16 +499,22 @@ impl ResolverClient {
 
     pub async fn resolve_all_liquity_v2_collaterals(
         &self,
-        brands_by_chain: HashMap<i32, HashSet<String>>,
-    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>>, ResolveError>
-    {
-        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
-        for (chain_id, brands) in brands_by_chain.into_iter() {
-            for brand in brands.into_iter() {
-                selector
-                    .entry(chain_id)
-                    .or_default()
-                    .insert(brand, HashSet::new());
+        brands: ByChainTypeAndId<HashSet<String>>,
+    ) -> Result<
+        ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2Collateral>>>,
+        ResolveError,
+    > {
+        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_type, brands_by_chain_id) in brands.into_iter() {
+            for (chain_id, brands) in brands_by_chain_id.into_iter() {
+                for brand in brands.into_iter() {
+                    selector
+                        .entry(chain_type)
+                        .or_default()
+                        .entry(chain_id)
+                        .or_default()
+                        .insert(brand, HashSet::new());
+                }
             }
         }
 
@@ -464,16 +524,22 @@ impl ResolverClient {
 
     pub async fn resolve_liquity_v2_collaterals(
         &self,
-        brands_by_chain: HashMap<i32, HashMap<String, HashSet<Address>>>,
-    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>>, ResolveError>
-    {
-        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
-        for (chain_id, brands) in brands_by_chain.into_iter() {
-            for (brand, collaterals) in brands.into_iter() {
-                selector
-                    .entry(chain_id)
-                    .or_default()
-                    .insert(brand, collaterals);
+        brands_by_chain: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
+    ) -> Result<
+        ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2Collateral>>>,
+        ResolveError,
+    > {
+        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_type, brands_by_chain_id) in brands_by_chain.into_iter() {
+            for (chain_id, brands) in brands_by_chain_id.into_iter() {
+                for (brand, collaterals) in brands.into_iter() {
+                    selector
+                        .entry(chain_type)
+                        .or_default()
+                        .entry(chain_id)
+                        .or_default()
+                        .insert(brand, collaterals);
+                }
             }
         }
 
@@ -483,6 +549,7 @@ impl ResolverClient {
 
     pub async fn resolve_all_gmx_v1_collaterals_in_chain(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         brands: HashSet<String>,
     ) -> Result<HashMap<String, HashMap<Address, GmxV1Collateral>>, ResolveError> {
@@ -493,6 +560,7 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<String, HashMap<Address, GmxV1Collateral>>, ()>(
             "gmx-v1/collaterals",
+            chain_type,
             chain_id,
             selector,
             None::<()>,
@@ -502,6 +570,7 @@ impl ResolverClient {
 
     pub async fn resolve_all_gmx_v1_collaterals_in_chain_for_brand(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         brand: String,
     ) -> Result<HashMap<Address, GmxV1Collateral>, ResolveError> {
@@ -510,6 +579,7 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<String, HashMap<Address, GmxV1Collateral>>, ()>(
             "gmx-v1/collaterals",
+            chain_type,
             chain_id,
             selector,
             None::<()>,
@@ -521,6 +591,7 @@ impl ResolverClient {
 
     pub async fn resolve_gmx_v1_collaterals_in_chain_for_brand(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         brand: String,
         collaterals: HashSet<Address>,
@@ -530,6 +601,7 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<String, HashMap<Address, GmxV1Collateral>>, ()>(
             "gmx-v1/collaterals",
+            chain_type,
             chain_id,
             brands,
             None::<()>,
@@ -541,16 +613,20 @@ impl ResolverClient {
 
     pub async fn resolve_all_gmx_v1_collaterals(
         &self,
-        brands_by_chain: HashMap<i32, HashSet<String>>,
-    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, GmxV1Collateral>>>, ResolveError>
+        brands: ByChainTypeAndId<HashSet<String>>,
+    ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, GmxV1Collateral>>>, ResolveError>
     {
-        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
-        for (chain_id, brands) in brands_by_chain.into_iter() {
-            for brand in brands.into_iter() {
-                selector
-                    .entry(chain_id)
-                    .or_default()
-                    .insert(brand, HashSet::new());
+        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_type, brands_by_chain_id) in brands.into_iter() {
+            for (chain_id, brands) in brands_by_chain_id.into_iter() {
+                for brand in brands.into_iter() {
+                    selector
+                        .entry(chain_type)
+                        .or_default()
+                        .entry(chain_id)
+                        .or_default()
+                        .insert(brand, HashSet::new());
+                }
             }
         }
 
@@ -560,16 +636,20 @@ impl ResolverClient {
 
     pub async fn resolve_gmx_v1_collaterals(
         &self,
-        brands_by_chain: HashMap<i32, HashMap<String, HashSet<Address>>>,
-    ) -> Result<HashMap<i32, HashMap<String, HashMap<Address, GmxV1Collateral>>>, ResolveError>
+        brands: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
+    ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, GmxV1Collateral>>>, ResolveError>
     {
-        let mut selector: HashMap<i32, HashMap<String, HashSet<Address>>> = HashMap::new();
-        for (chain_id, brands) in brands_by_chain.into_iter() {
-            for (brand, collaterals) in brands.into_iter() {
-                selector
-                    .entry(chain_id)
-                    .or_default()
-                    .insert(brand, collaterals);
+        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_type, brands_by_chain_id) in brands.into_iter() {
+            for (chain_id, brands) in brands_by_chain_id.into_iter() {
+                for (brand, collaterals) in brands.into_iter() {
+                    selector
+                        .entry(chain_type)
+                        .or_default()
+                        .entry(chain_id)
+                        .or_default()
+                        .insert(brand, collaterals);
+                }
             }
         }
 
@@ -579,34 +659,40 @@ impl ResolverClient {
 
     pub async fn resolve_latest_safe_block(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
-    ) -> Result<LightBlock, ResolveError> {
+    ) -> Result<BlockNumberAndTimestamp, ResolveError> {
         self.client
-            .get(format!("{}/blocks/{}/latest-safe", self.base_url, chain_id))
+            .get(format!(
+                "{}/blocks/{}/{}/latest-safe",
+                self.base_url, chain_type, chain_id
+            ))
             .send()
             .await
             .map_err(ResolveError::Network)?
-            .json::<LightBlock>()
+            .json::<BlockNumberAndTimestamp>()
             .await
             .map_err(ResolveError::Deserialize)
     }
 
     pub async fn resolve_block_at(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         timestamp: NaiveDateTime,
-    ) -> Result<LightBlock, ResolveError> {
+    ) -> Result<BlockNumberAndTimestamp, ResolveError> {
         self.client
             .get(format!(
-                "{}/blocks/{}/{}",
+                "{}/blocks/{}/{}/{}",
                 self.base_url,
+                chain_type,
                 chain_id,
                 timestamp.and_utc().timestamp()
             ))
             .send()
             .await
             .map_err(ResolveError::Network)?
-            .json::<LightBlock>()
+            .json::<BlockNumberAndTimestamp>()
             .await
             .map_err(ResolveError::Deserialize)
     }
@@ -616,8 +702,8 @@ impl ResolverClient {
 mod test {
     use serde_json::json;
     use wiremock::{
-        matchers::{body_json, method},
         Mock, MockServer, ResponseTemplate,
+        matchers::{body_json, method},
     };
 
     use super::*;
@@ -628,15 +714,17 @@ mod test {
 
         Mock::given(method("POST"))
             .and(body_json(json!({
-                "17000": ["0x0000000000000000000000000000000000000001"]
+                "evm": { "17000": ["0x0000000000000000000000000000000000000001"] }
             })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!(
                 {
-                    "17000": {
-                        "0x0000000000000000000000000000000000000001": {
-                            "decimals": 18,
-                            "name": "Mocked",
-                            "symbol": "MCKD"
+                    "evm": {
+                        "17000": {
+                            "0x0000000000000000000000000000000000000001": {
+                                "decimals": 18,
+                                "name": "Mocked",
+                                "symbol": "MCKD"
+                            }
                         }
                     }
                 }
@@ -648,6 +736,7 @@ mod test {
         let client = ResolverClient::new(mock_server.uri(), Duration::from_secs(5)).unwrap();
         let resolved_token = client
             .resolve_unpriced_token(
+                ChainType::Evm,
                 17000,
                 "0x0000000000000000000000000000000000000001"
                     .parse::<Address>()

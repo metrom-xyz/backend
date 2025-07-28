@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use alloy::{
-    primitives::{Address, B256, aliases::U24, keccak256},
+    primitives::{B256, aliases::U24, keccak256},
     sol_types::{
         SolType,
         sol_data::{Address as SolAddress, Uint as SolUint},
@@ -9,7 +9,7 @@ use alloy::{
 };
 use serde::Deserialize;
 
-use crate::types::amm_pool_id::AmmPoolId;
+use crate::types::{address::Address, amm_pool_id::AmmPoolId};
 
 #[derive(Deserialize)]
 #[serde(tag = "type")]
@@ -17,17 +17,17 @@ use crate::types::amm_pool_id::AmmPoolId;
 pub enum AmmPoolIdAlgorithm {
     // Uni v3 style (salt is keccak256(abi.encode(token0, token1, fee),
     // with fees being fixed tiers
-    DeterministicFeeTiersAddress {
+    EvmDeterministicFeeTiersAddress {
         deployer: Address,
         init_code_hash: B256,
         fee_tiers: Vec<u32>,
     },
     // Algebra integral style (salt is keccak256(abi.encode(token0, token1)
-    DynamicFeeAddress {
+    EvmDynamicFeeAddress {
         deployer: Address,
         init_code_hash: B256,
     },
-    HashedAbiEncodedTokenAddresses,
+    EvmHashedAbiEncodedTokenAddresses,
 }
 
 impl AmmPoolIdAlgorithm {
@@ -39,57 +39,78 @@ impl AmmPoolIdAlgorithm {
         let address_combinations =
             sorted_unique_addresses_combinations(base_token_addresses, quote_token_addresses);
 
-        let pool_ids = match self {
-            AmmPoolIdAlgorithm::DeterministicFeeTiersAddress {
+        let pool_addresses = match self {
+            Self::EvmDeterministicFeeTiersAddress {
                 deployer,
                 init_code_hash,
                 fee_tiers,
             } => {
+                let deployer = deployer.as_b160()?;
+
                 let mut pool_ids = vec![];
 
                 type Salt = (SolAddress, SolAddress, SolUint<24>);
                 for (address0, address1) in address_combinations {
                     for fee_tier in fee_tiers {
                         let converted_fee_tier: U24 = (*fee_tier).try_into()?;
-                        let computed_address = deployer.create2(
-                            keccak256(Salt::abi_encode(&(address0, address1, converted_fee_tier))),
-                            init_code_hash,
-                        );
-                        pool_ids.push(AmmPoolId::Address(computed_address));
+                        let computed_address: Address = deployer
+                            .create2(
+                                keccak256(Salt::abi_encode(&(
+                                    address0.as_b160()?,
+                                    address1.as_b160()?,
+                                    converted_fee_tier,
+                                ))),
+                                init_code_hash,
+                            )
+                            .into();
+                        pool_ids.push(computed_address.into());
                     }
                 }
 
                 pool_ids
             }
-            AmmPoolIdAlgorithm::DynamicFeeAddress {
+            Self::EvmDynamicFeeAddress {
                 deployer,
                 init_code_hash,
             } => {
+                let deployer = deployer.as_b160()?;
+
                 type Salt = (SolAddress, SolAddress);
 
-                address_combinations
-                    .into_iter()
-                    .map(|(address0, address1)| {
-                        AmmPoolId::Address(deployer.create2(
-                            keccak256(Salt::abi_encode(&(address0, address1))),
+                let mut out = Vec::with_capacity(address_combinations.len());
+                for (address0, address1) in address_combinations.into_iter() {
+                    let address: Address = deployer
+                        .create2(
+                            keccak256(Salt::abi_encode(&(
+                                address0.as_b160()?,
+                                address1.as_b160()?,
+                            ))),
                             init_code_hash,
-                        ))
-                    })
-                    .collect()
+                        )
+                        .into();
+                    out.push(address.into());
+                }
+
+                out
             }
-            AmmPoolIdAlgorithm::HashedAbiEncodedTokenAddresses => {
+            Self::EvmHashedAbiEncodedTokenAddresses => {
                 type Addresses = (SolAddress, SolAddress);
 
-                address_combinations
-                    .into_iter()
-                    .map(|(address0, address1)| {
-                        AmmPoolId::B256(keccak256(Addresses::abi_encode(&(address0, address1))))
-                    })
-                    .collect()
+                let mut out = Vec::with_capacity(address_combinations.len());
+                for (address0, address1) in address_combinations.into_iter() {
+                    let address: Address = keccak256(Addresses::abi_encode(&(
+                        address0.as_b160()?,
+                        address1.as_b160()?,
+                    )))
+                    .into();
+                    out.push(address.into());
+                }
+
+                out
             }
         };
 
-        Ok(pool_ids)
+        Ok(pool_addresses)
     }
 }
 

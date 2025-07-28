@@ -15,6 +15,7 @@ use metrom_commons::{
     types::{
         amm::Amm,
         amm_pool_id::AmmPoolId,
+        chain_type::ChainType,
         specification::{KpiGoal, Specification},
     },
     utils::f64_to_scaled_u256,
@@ -35,6 +36,7 @@ use crate::db::Db;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn process_amm_pool_liquidity_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -47,6 +49,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             let amm_subgraph_client = protocols_subgraphs_registry
                 .try_get_concentrated_liquidity(&campaign.target.dex)?;
             process_concentrated_amm_pool_liquidity_campaign(
+                chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
@@ -60,6 +63,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             let amm_subgraph_client =
                 protocols_subgraphs_registry.try_get_full_range_liquidity(&campaign.target.dex)?;
             process_full_range_amm_pool_liquidity_campaign(
+                chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
@@ -73,6 +77,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             let amm_subgraph_client =
                 protocols_subgraphs_registry.try_get_carbon_liquidity(&campaign.target.dex)?;
             process_carbon_amm_pool_liquidity_campaign(
+                chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
@@ -86,6 +91,7 @@ pub async fn process_amm_pool_liquidity_campaign(
             let amm_subgraph_client =
                 protocols_subgraphs_registry.try_get_mixed_liquidity(&campaign.target.dex)?;
             process_mixed_amm_pool_liquidity_campaign(
+                chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
@@ -100,6 +106,7 @@ pub async fn process_amm_pool_liquidity_campaign(
 
 pub async fn process_kpi(
     db: Arc<Db>,
+    chain_type: ChainType,
     chain_id: i32,
     pool_id: AmmPoolId,
     distribution_period: DistributionPeriod,
@@ -109,6 +116,7 @@ pub async fn process_kpi(
         let goal_reached_percentage = reached_goal_percentage(
             db.clone(),
             &kpi.goal,
+            chain_type,
             chain_id,
             pool_id,
             distribution_period,
@@ -141,6 +149,7 @@ pub async fn process_kpi(
 async fn reached_goal_percentage(
     db: Arc<Db>,
     goal: &KpiGoal,
+    chain_type: ChainType,
     chain_id: i32,
     pool_id: AmmPoolId,
     distribution_period: DistributionPeriod,
@@ -152,6 +161,7 @@ async fn reached_goal_percentage(
         } => {
             let average_tvl = db
                 .get_average_amm_pool_tvl_in_range(
+                    chain_type,
                     chain_id,
                     pool_id,
                     distribution_period.from,
@@ -228,20 +238,22 @@ mod test {
             }
         }) => {
             let mut db = Db::default();
+            let chain_type = metrom_commons::types::chain_type::ChainType::Evm;
             let chain_id = 1;
-            let pool_id = metrom_commons::types::amm_pool_id::AmmPoolId::Address(Address::random());
+            let pool_id:metrom_commons::types::amm_pool_id::AmmPoolId = Address::random().into();
 
             if let Some(mocked_average_tvl) = $mocked_average_tvl {
                 db.expect_get_average_amm_pool_tvl_in_range()
                     .times(1)
-                    .withf(move |arg_chain_id, arg_pool_id, arg_from, arg_to| {
+                    .withf(move |arg_chain_type, arg_chain_id, arg_pool_id, arg_from, arg_to| {
+                        assert_eq!(*arg_chain_type, chain_type);
                         assert_eq!(*arg_chain_id, chain_id);
                         assert_eq!(*arg_pool_id, pool_id);
                         assert_eq!(*arg_from, $campaign_from);
                         assert_eq!(*arg_to, $campaign_to);
                         true
                     })
-                    .return_once(move |_, _, _, _| Ok(mocked_average_tvl));
+                    .return_once(move |_, _, _, _, _| Ok(mocked_average_tvl));
             }
 
             let campaign = ProcessableTargetedCampaign {
@@ -277,6 +289,7 @@ mod test {
             let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
+                chain_type,
                 chain_id,
                 campaign.target.id,
                 distribution_period,
@@ -398,19 +411,21 @@ mod test {
         }) => {
             let mut db = Db::default();
             let chain_id = 1;
-            let pool_id = metrom_commons::types::amm_pool_id::AmmPoolId::Address(Address::random());
+            let chain_type = metrom_commons::types::chain_type::ChainType::Evm;
+            let pool_id: metrom_commons::types::amm_pool_id::AmmPoolId = Address::random().into();
 
             if let Some(mocked_average_tvl) = $mocked_average_tvl {
                 db.expect_get_average_amm_pool_tvl_in_range()
                     .times(1)
-                    .withf(move |arg_chain_id, arg_pool_id, arg_from, arg_to| {
+                    .withf(move |arg_chain_type, arg_chain_id, arg_pool_id, arg_from, arg_to| {
+                        assert_eq!(*arg_chain_type, chain_type);
                         assert_eq!(*arg_chain_id, chain_id);
                         assert_eq!(*arg_pool_id, pool_id);
                         assert_eq!(*arg_from, $campaign_from);
                         assert_eq!(*arg_to, $campaign_to);
                         true
                     })
-                    .return_once(move |_, _, _, _| Ok(mocked_average_tvl));
+                    .return_once(move |_, _, _, _, _| Ok(mocked_average_tvl));
             }
 
             let campaign = ProcessableTargetedCampaign {
@@ -445,6 +460,7 @@ mod test {
             let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
+                chain_type,
                 chain_id,
                 campaign.target.id,
                 distribution_period,

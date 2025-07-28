@@ -1,9 +1,13 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::collections::{HashMap, hash_map::Entry};
 
-use alloy::primitives::{Address, FixedBytes, B256, U256};
+use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::merkle_tree::{MerkleTree, RewardAssignment};
+use metrom_commons::types::{
+    address::Address,
+    chain_type::ChainType,
+    merkle_tree::{MerkleTree, RewardAssignment},
+};
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
@@ -14,14 +18,15 @@ use crate::{
 };
 
 struct UpdateClaimsParams {
-    pub accounts: Vec<FixedBytes<20>>,
-    pub token_addresses: Vec<FixedBytes<20>>,
+    pub accounts: Vec<Address>,
+    pub token_addresses: Vec<Address>,
     pub amounts: Vec<U256>,
 }
 
 impl Db {
     pub async fn get_snapshottable_campaigns(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
     ) -> anyhow::Result<Vec<SnapshottableCampaign>> {
         // from this query we explicitly exclude points based
@@ -41,14 +46,16 @@ impl Db {
                     r.token_address AS reward_address,
                     r.amount AS reward_amount
                 FROM campaigns c
-                    JOIN rewards r on c.chain_id = r.chain_id
+                    JOIN rewards r on c.chain_type = r.chain_type
+                        AND c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
-                WHERE c.chain_id = $1
+                WHERE c.chain_type = $1
+                    AND c.chain_id = $2
                     AND (
                            (c.valid = TRUE AND c.updated_at IS NOT NULL AND (c.snapshotted_at IS NULL OR c.snapshotted_at < c.to))
                         OR (c.valid = FALSE AND c.snapshotted_at IS NULL)
                     )",
-                &[(&chain_id, Type::INT4)],
+                &[(&chain_type, Type::VARCHAR), (&chain_id, Type::INT4)],
             )
             .in_current_span()
             .await?;
@@ -58,7 +65,7 @@ impl Db {
             let id = row.try_get("id")?;
 
             let reward = Reward {
-                token_address: Address(row.try_get("reward_address")?),
+                token_address: row.try_get("reward_address")?,
                 amount: row.try_get("reward_amount")?,
             };
 
@@ -85,6 +92,7 @@ impl Db {
 
     pub async fn get_campaign_reward_assignments(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         campaign_id: B256,
     ) -> anyhow::Result<Vec<RewardAssignment>> {
@@ -94,8 +102,19 @@ impl Db {
             .in_current_span()
             .await?
             .query_typed(
-                "SELECT token_address, account, amount FROM reward_assignments WHERE chain_id = $1 AND campaign_id = $2",
-                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+                "SELECT
+                    token_address,
+                    account,
+                    amount
+                FROM reward_assignments
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND campaign_id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                ],
             )
             .in_current_span()
             .await?;
@@ -103,8 +122,8 @@ impl Db {
         let mut reward_assignments = vec![];
         for row in rows.into_iter() {
             reward_assignments.push(RewardAssignment {
-                token_address: Address(row.try_get("token_address")?),
-                account: Address(row.try_get("account")?),
+                token_address: row.try_get("token_address")?,
+                account: row.try_get("account")?,
                 amount: row.try_get("amount")?,
             })
         }
@@ -114,6 +133,7 @@ impl Db {
 
     pub async fn update_snapshot(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         snapshot_time: NaiveDateTime,
         updated_campaign: SnapshottableCampaign,
@@ -131,8 +151,8 @@ impl Db {
                     amounts: vec![],
                 },
                 |mut acc, update| {
-                    acc.token_addresses.push(update.token_address.0);
-                    acc.accounts.push(update.account.0);
+                    acc.token_addresses.push(update.token_address);
+                    acc.accounts.push(update.account);
                     acc.amounts.push(update.amount);
 
                     acc
@@ -142,6 +162,7 @@ impl Db {
             transaction
                 .execute(
                     "INSERT INTO claims(
+                        chain_type,
                         chain_id,
                         campaign_id,
                         token_address,
@@ -151,19 +172,21 @@ impl Db {
                     SELECT 
                         $1,
                         $2,
+                        $3,
                         token_address,
                         account,
                         amount
                     FROM UNNEST(
-                        $3::BYTEA[],
                         $4::BYTEA[],
-                        $5::NUMERIC[]
+                        $5::BYTEA[],
+                        $6::NUMERIC[]
                     ) AS t(
                         token_address,
                         account,
                         amount
                     )
                     ON CONFLICT (
+                        chain_type,
                         chain_id,
                         campaign_id,
                         token_address,
@@ -172,6 +195,7 @@ impl Db {
                     DO UPDATE
                     SET amount = EXCLUDED.amount",
                     &[
+                        &chain_type,
                         &chain_id,
                         &updated_campaign.id,
                         &params.token_addresses,
@@ -188,19 +212,27 @@ impl Db {
             transaction
                 .execute(
                     "INSERT INTO merkle_trees (
+                        chain_type,
                         chain_id,
                         campaign_id,
                         leaves
                     ) VALUES (
                         $1,
                         $2,
-                        $3
+                        $3,
+                        $4
                     ) ON CONFLICT (
+                        chain_type,
                         chain_id,
                         campaign_id
                     ) DO UPDATE
                     SET leaves = EXCLUDED.leaves",
-                    &[&chain_id, &updated_campaign.id, &merkle_tree],
+                    &[
+                        &chain_type,
+                        &chain_id,
+                        &updated_campaign.id,
+                        &merkle_tree.nodes,
+                    ],
                 )
                 .in_current_span()
                 .await
@@ -209,8 +241,8 @@ impl Db {
 
         transaction
             .execute(
-                "UPDATE campaigns SET snapshotted_at = $1 WHERE chain_id = $2 AND id = $3",
-                &[&snapshot_time, &chain_id, &updated_campaign.id],
+                "UPDATE campaigns SET snapshotted_at = $1 WHERE chain_type = $2 AND chain_id = $3 AND id = $4",
+                &[&snapshot_time, &chain_type, &chain_id, &updated_campaign.id],
             )
             .in_current_span()
             .await
@@ -225,8 +257,8 @@ impl Db {
 
             transaction
                 .execute(
-                    "DELETE FROM reward_assignments WHERE chain_id = $1 AND campaign_id = $2",
-                    &[&chain_id, &updated_campaign.id],
+                    "DELETE FROM reward_assignments WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                    &[&chain_type, &chain_id, &updated_campaign.id],
                 )
                 .in_current_span()
                 .await
@@ -234,8 +266,8 @@ impl Db {
 
             transaction
                 .execute(
-                    "DELETE FROM concentrated_amm_pool_liquidity_positions WHERE chain_id = $1 AND campaign_id = $2",
-                    &[&chain_id, &updated_campaign.id],
+                    "DELETE FROM concentrated_amm_pool_liquidity_positions WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                    &[&chain_type, &chain_id, &updated_campaign.id],
                 )
                 .in_current_span()
                 .await
@@ -243,12 +275,12 @@ impl Db {
 
             transaction
                 .execute(
-                    "DELETE FROM full_range_amm_pool_liquidity_positions WHERE chain_id = $1 AND campaign_id = $2",
-                    &[&chain_id, &updated_campaign.id],
+                    "DELETE FROM base_weighted_positions WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                    &[&chain_type, &chain_id, &updated_campaign.id],
                 )
                 .in_current_span()
                 .await
-                .context("Could not delete full range AMM pool liquidity positions due to the campaign being ended")?;
+                .context("Could not delete base weighted positions due to the campaign being ended")?;
         }
 
         transaction.commit().in_current_span().await?;

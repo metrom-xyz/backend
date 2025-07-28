@@ -1,9 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::{
-    hex::ToHexExt,
-    primitives::{Address, B256, U256},
-};
+use alloy::primitives::{B256, U256};
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{
@@ -12,7 +9,10 @@ use crate::{
         amms::{PriceableAmmPool, PriceableAmmSubgraphClient, PriceableToken},
         carbon_amm_subgraph_schema as schema,
     },
-    types::{amm::Amm, amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType},
+    types::{
+        address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+        amm_pool_liquidity_type::AmmPoolLiquidityType,
+    },
     utils::humanize_u256,
 };
 
@@ -215,7 +215,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
 
             for pool in subgraph_pools.into_iter() {
                 pools.insert(
-                    AmmPoolId::B256(pool.id.0),
+                    pool.id.0.into(),
                     convert_priceable_amm_pool(pool, self.dex.clone())?,
                 );
             }
@@ -278,7 +278,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
 
             for pool in pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::B256(pool.id.0),
+                    pool.id.0.into(),
                     convert_priceable_amm_pool(pool, self.dex.clone())?,
                 );
             }
@@ -342,7 +342,7 @@ impl PriceableAmmSubgraphClient for CarbonPricingSubgraphClient {
 
             for pool in pools.into_iter() {
                 priceable_pools.insert(
-                    AmmPoolId::B256(pool.id.0),
+                    pool.id.0.into(),
                     convert_priceable_amm_pool(pool, self.dex.clone())?,
                 );
             }
@@ -430,7 +430,7 @@ fn convert_priceable_amm_pool(
         amm: Amm::Carbon,
         liquidity_type: AmmPoolLiquidityType::Concentrated,
         liquidity: pool.liquidity.0,
-        id: AmmPoolId::B256(pool.id.0),
+        id: pool.id.0.into(),
         tokens: vec![
             convert_subgraph_token(pool.token0, pool.token0_tvl.0, 1.0)?,
             // notice the price is inverted here because it represents the amount of token

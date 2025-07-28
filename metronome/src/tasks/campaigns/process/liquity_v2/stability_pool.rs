@@ -4,6 +4,7 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
+    chain_type::ChainType,
     liquity_v2::LiquityV2Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions},
     updates::{LiquityV2StabilityPoolUpdateEvent, Update},
@@ -104,6 +105,7 @@ impl UpdatesProcessor<LiquityV2Target, BaseWeightedPosition, LiquityV2StabilityP
 
 #[allow(clippy::too_many_arguments)]
 pub async fn process_liquity_v2_stability_pool_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -115,12 +117,12 @@ pub async fn process_liquity_v2_stability_pool_campaign(
         protocols_subgraph_registry.try_get_liquity_v2(campaign.target.brand.clone())?;
 
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_base_weighted_positions(chain_id, campaign.id)
+        db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?
     } else {
         let campaign_activation_block = resolver_client
-            .resolve_block_at(chain_id, campaign.from)
+            .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
         let positions = liquity_v2_subgraph_client
@@ -167,6 +169,7 @@ pub async fn process_liquity_v2_stability_pool_campaign(
     let finalized_updates_bundle = updates_processor.finalize()?;
 
     db.save_processed_campaign(
+        chain_type,
         chain_id,
         ProcessableCampaign {
             id: finalized_updates_bundle.campaign.id,

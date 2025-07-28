@@ -1,5 +1,4 @@
 pub mod amms;
-pub mod blocks;
 pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
@@ -8,11 +7,11 @@ use std::str::FromStr;
 
 use alloy::{
     hex::{FromHex, ToHexExt},
-    primitives::{Address, B256, Bytes, I256, U256},
+    primitives::{B256, Bytes, I256, U256},
 };
 use anyhow::Context;
 
-use crate::types::amm_pool_id::AmmPoolId;
+use crate::types::{address::Address, amm_pool_id::AmmPoolId};
 
 #[derive(Debug)]
 struct SortableUpdate<U> {

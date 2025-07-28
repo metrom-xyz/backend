@@ -1,7 +1,10 @@
-use alloy::primitives::{Address, Bytes, B256};
-use metrom_commons::types::positions::{
-    BaseWeightedPosition, BaseWeightedPositions, ConcentratedAmmPoolLiquidityPosition,
-    ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition,
+use alloy::primitives::{B256, Bytes};
+use metrom_commons::types::{
+    chain_type::ChainType,
+    positions::{
+        BaseWeightedPosition, BaseWeightedPositions, ConcentratedAmmPoolLiquidityPosition,
+        ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition,
+    },
 };
 use tokio_postgres::types::Type;
 use tracing::Instrument;
@@ -11,6 +14,7 @@ use super::Db;
 impl Db {
     pub async fn get_campaign_concentrated_amm_pool_liquidity_positions(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         campaign_id: B256,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
@@ -28,8 +32,12 @@ impl Db {
                     upper_tick,
                     tokenized_vault_id
                 FROM concentrated_amm_pool_liquidity_positions
-                WHERE chain_id = $1 AND campaign_id = $2",
-                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+                WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                ],
             )
             .in_current_span()
             .await?;
@@ -44,7 +52,7 @@ impl Db {
 
             positions.insert_base(ConcentratedAmmPoolLiquidityPosition {
                 id: id.into(),
-                owner: Address(row.try_get("owner")?),
+                owner: row.try_get("owner")?,
                 liquidity: row.try_get("liquidity")?,
                 lower_tick: row.try_get("lower_tick")?,
                 upper_tick: row.try_get("upper_tick")?,
@@ -82,7 +90,7 @@ impl Db {
             let tokenized_vault_id: Vec<u8> = row.try_get("vault_id")?;
 
             positions.insert_tokenized_vault(TokenizedVaultPosition {
-                owner: Address(row.try_get("owner")?),
+                owner: row.try_get("owner")?,
                 shares: row.try_get("shares")?,
                 vault_id: Bytes::from(tokenized_vault_id),
             })?;
@@ -93,6 +101,7 @@ impl Db {
 
     pub async fn get_campaign_base_weighted_positions(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         campaign_id: B256,
     ) -> anyhow::Result<BaseWeightedPositions> {
@@ -104,8 +113,12 @@ impl Db {
             .query_typed(
                 "SELECT id, owner, weight
                 FROM base_weighted_positions
-                WHERE chain_id = $1 AND campaign_id = $2",
-                &[(&chain_id, Type::INT4), (&campaign_id, Type::BYTEA)],
+                WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                ],
             )
             .in_current_span()
             .await?;
@@ -116,7 +129,7 @@ impl Db {
 
             positions.push(BaseWeightedPosition {
                 id: id.into(),
-                owner: Address(row.try_get("owner")?),
+                owner: row.try_get("owner")?,
                 weight: row.try_get("weight")?,
                 tokenized_vault_id: None,
             })

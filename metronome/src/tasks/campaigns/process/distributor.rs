@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
+        address::Address,
         merkle_tree::RewardAssignment,
         positions::{Positions, PositionsExt, TokenizedVaultPositionExt},
     },

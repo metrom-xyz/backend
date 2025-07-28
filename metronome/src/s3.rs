@@ -1,13 +1,13 @@
 use std::num::NonZeroU32;
 
-use alloy::primitives::{hex::ToHexExt, B256};
+use alloy::primitives::{B256, hex::ToHexExt};
 use anyhow::Context;
-use aws_config::{retry::RetryConfig, Region};
+use aws_config::{Region, retry::RetryConfig};
 use aws_credential_types::Credentials;
 use aws_sdk_s3::{Client, Config};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::{
-    clients::{RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MIN_RETRY_BOUND_SECONDS},
+    constants::{RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MIN_RETRY_BOUND_SECONDS},
     types::specification::Specification,
 };
 use tracing::Instrument;
@@ -69,7 +69,9 @@ impl S3Client {
             format!("Could not fetch content length for existing specification with key {key}")
         })?;
         if content_length > MAX_SPECIFICATION_LENGTH {
-            anyhow::bail!("The campaign specification is {content_length} bytes in size, {MAX_SPECIFICATION_LENGTH} is the maximum allowed");
+            anyhow::bail!(
+                "The campaign specification is {content_length} bytes in size, {MAX_SPECIFICATION_LENGTH} is the maximum allowed"
+            );
         }
 
         self.rate_limiter

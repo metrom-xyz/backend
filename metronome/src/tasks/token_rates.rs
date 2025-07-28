@@ -1,31 +1,22 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
-    vec::IntoIter,
 };
 
-use alloy::{
-    primitives::{Address, U256},
-    sol_types::SolCall,
-};
+use alloy::primitives::U256;
 use anyhow::Context;
-use metrom_commons::contracts::{
-    Metrom::{minimumFeeTokenRateCall, minimumRewardTokenRateCall, SetMinimumTokenRateBundle},
-    MetromClient,
-    Multicall3::Call3,
-    Multicall3Client,
-};
-use metrom_resolver_client::ResolverClient;
+use metrom_chain_adapter_client::{ChainAdapterClient, SetMinimumTokenRateBundle};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_resolver_client::{ByChainTypeAndId, ResolverClient};
 use tracing::Instrument;
 
-use crate::{tx_manager::TransactionsManager, types::config::WhitelistedToken};
+use crate::types::config::WhitelistedToken;
 
 #[derive(Clone)]
 pub struct UpdateTokenRatesParams {
+    pub chain_type: ChainType,
     pub chain_id: i32,
-    pub multicall_contract: Arc<Multicall3Client>,
-    pub metrom_contract: Arc<MetromClient>,
-    pub tx_manager: Arc<TransactionsManager>,
+    pub chain_adapter_client: Arc<ChainAdapterClient>,
     pub reward_tokens: Arc<Vec<WhitelistedToken>>,
     pub fee_tokens: Arc<Vec<WhitelistedToken>>,
     pub resolver: Arc<ResolverClient>,
@@ -37,82 +28,74 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
         return Ok(());
     }
 
-    let mut current_rate_calls = vec![];
-
-    for reward_token in params.reward_tokens.iter() {
-        current_rate_calls.push(Call3 {
-            target: *params.metrom_contract.address(),
-            callData: minimumRewardTokenRateCall::new((reward_token.address,))
-                .abi_encode()
-                .into(),
-            allowFailure: false,
-        });
-    }
-
-    for fee_token in params.fee_tokens.iter() {
-        current_rate_calls.push(Call3 {
-            target: *params.metrom_contract.address(),
-            callData: minimumFeeTokenRateCall::new((fee_token.address,))
-                .abi_encode()
-                .into(),
-            allowFailure: false,
-        });
-    }
-
-    let raw_current_rates = params
-        .multicall_contract
-        .aggregate3(current_rate_calls)
-        .call()
+    let current_rates = params
+        .chain_adapter_client
+        .fetch_whitelisted_token_rates(
+            params
+                .reward_tokens
+                .iter()
+                .map(|token| token.address)
+                .collect(),
+            params
+                .fee_tokens
+                .iter()
+                .map(|token| token.address)
+                .collect(),
+        )
         .await
-        .context("Could not fetch current rates using multicall")?;
+        .with_context(|| {
+            format!(
+                "Could not fetch current rates from chain with id {}",
+                params.chain_id
+            )
+        })?;
 
-    let mut current_rates = vec![];
-    for raw_current_rate in raw_current_rates.into_iter() {
-        // even though the called function for reward and fee token rates has a different
-        // overall signature the return value is of the same shape, so we can just use one
-        // of the 2 to decode everything here
-        let current_rate =
-            minimumRewardTokenRateCall::abi_decode_returns_validate(&raw_current_rate.returnData)
-                .context("Could not ABI-decode rates response")?;
-
-        current_rates.push(current_rate);
-    }
-
-    let mut resolve_prices_params: HashMap<i32, HashSet<Address>> = HashMap::new();
-
+    let mut selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
     for reward_token in params.reward_tokens.iter() {
-        resolve_prices_params
+        selector
+            .entry(params.chain_type)
+            .or_default()
             .entry(params.chain_id)
             .or_default()
             .insert(reward_token.address);
     }
-
     for fee_token in params.fee_tokens.iter() {
-        resolve_prices_params
+        selector
+            .entry(params.chain_type)
+            .or_default()
             .entry(params.chain_id)
             .or_default()
             .insert(fee_token.address);
     }
-
-    let mut updated_prices = params
+    let updated_prices = params
         .resolver
-        .resolve_prices(resolve_prices_params)
+        .resolve_prices(selector)
         .in_current_span()
         .await?
+        .remove(&params.chain_type)
+        .with_context(|| {
+            format!(
+                "Could not get resolved token prices for chain with type {}",
+                params.chain_type
+            )
+        })?
         .remove(&params.chain_id)
-        .context("Could not get resolved token prices")?;
-
-    let mut current_rates_iter = current_rates.into_iter();
+        .with_context(|| {
+            format!(
+                "Could not get resolved token prices for chain with type {} and id {}",
+                params.chain_type, params.chain_id
+            )
+        })?;
 
     let reward_token_updates = process_updates(
         params.reward_tokens.clone(),
-        &mut updated_prices,
-        &mut current_rates_iter,
+        &updated_prices,
+        current_rates.reward_tokens,
     )?;
     let fee_token_updates = process_updates(
         params.fee_tokens.clone(),
-        &mut updated_prices,
-        &mut current_rates_iter,
+        &updated_prices,
+        current_rates.fee_tokens,
     )?;
 
     if reward_token_updates.is_empty() && fee_token_updates.is_empty() {
@@ -124,8 +107,8 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
             fee_token_updates.len()
         );
         params
-            .tx_manager
-            .update_token_rates(reward_token_updates, fee_token_updates)
+            .chain_adapter_client
+            .update_whitelisted_token_rates(reward_token_updates, fee_token_updates)
             .in_current_span()
             .await
             .context("Could not update the token rates on-chain")?;
@@ -136,16 +119,19 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
 
 fn process_updates(
     tokens: Arc<Vec<WhitelistedToken>>,
-    updated_prices: &mut HashMap<Address, f64>,
-    current_rates_iter: &mut IntoIter<U256>,
+    updated_prices: &HashMap<Address, f64>,
+    mut current_rates: HashMap<Address, U256>,
 ) -> anyhow::Result<Vec<SetMinimumTokenRateBundle>> {
     let mut updates = vec![];
 
     for token in tokens.iter() {
         if let Some(updated_price) = updated_prices.get(&token.address) {
-            let current_rate = current_rates_iter
-                .next()
-                .context("Could not progress rates iterator further")?;
+            let current_rate = current_rates.remove(&token.address).with_context(|| {
+                format!(
+                    "Could not find current rate for token with address {}",
+                    token.address
+                )
+            })?;
 
             let updated_rate = U256::from(f64::trunc(
                 token.desired_usd_hourly_rate / updated_price * 10f64.powi(token.decimals as i32),
@@ -157,8 +143,8 @@ fn process_updates(
                     token.address
                 );
                 updates.push(SetMinimumTokenRateBundle {
-                    token: token.address,
-                    minimumRate: updated_rate,
+                    token_address: token.address,
+                    minimum_rate: updated_rate,
                 });
             } else {
                 let difference = absolute_percentage_difference(current_rate, updated_rate);
@@ -169,15 +155,15 @@ fn process_updates(
                         difference
                     );
                     updates.push(SetMinimumTokenRateBundle {
-                        token: token.address,
-                        minimumRate: updated_rate,
+                        token_address: token.address,
+                        minimum_rate: updated_rate,
                     });
                 } else {
                     tracing::info!(
-                            "Not updating rate for reward token {} because of a {}% difference in price",
-                            token.address,
-                            difference * 100.0
-                        );
+                        "Not updating rate for reward token {} because of a {}% difference in price",
+                        token.address,
+                        difference * 100.0
+                    );
                 }
             }
         } else {

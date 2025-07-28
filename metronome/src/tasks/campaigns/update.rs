@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use metrom_commons::types::chain_type::ChainType;
 use metrom_resolver_client::ResolverClient;
 use tokio::try_join;
 use tracing::Instrument;
@@ -18,6 +19,7 @@ use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
 #[derive(Clone)]
 pub struct UpdateCampaignsParams {
+    pub chain_type: ChainType,
     pub chain_id: i32,
     pub db: Arc<Db>,
     pub s3: Arc<S3Client>,
@@ -32,7 +34,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
 
     let latest_valid_block = match params
         .resolver_client
-        .resolve_latest_safe_block(params.chain_id)
+        .resolve_latest_safe_block(params.chain_type, params.chain_id)
         .await
     {
         Ok(res) => res,
@@ -46,6 +48,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
 
     if let Err(err) = try_join!(
         index::index_campaigns(
+            params.chain_type,
             params.chain_id,
             params.db.clone(),
             params.s3.clone(),
@@ -56,6 +59,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
         )
         .in_current_span(),
         process::process_campaigns(
+            params.chain_type,
             params.chain_id,
             params.db.clone(),
             latest_valid_block.timestamp,

@@ -1,5 +1,7 @@
-use alloy::primitives::{Address, Bytes, I256, U256};
+use alloy::primitives::{Bytes, I256, U256};
 use chrono::NaiveDateTime;
+
+use crate::types::address::Address;
 
 #[derive(Debug)]
 pub struct Update<E> {

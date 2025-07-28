@@ -1,7 +1,7 @@
-use alloy::primitives::Address;
 use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+
+use crate::types::address::Address;
 
 macro_rules! impl_from_to_sql_serde {
     ($ty:ty) => {
@@ -37,9 +37,10 @@ macro_rules! impl_from_to_sql_serde {
     };
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "kebab-case")]
 #[serde(tag = "metric")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum KpiGoal {
     #[serde(rename_all = "camelCase")]
     RangePoolTvl {
@@ -58,8 +59,9 @@ pub struct KpiSpecification {
 
 impl_from_to_sql_serde!(KpiSpecification);
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PriceRange {
     pub from: i32,
     pub to: i32,
@@ -67,8 +69,9 @@ pub struct PriceRange {
 
 impl_from_to_sql_serde!(PriceRange);
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Weighting {
     pub token0: u32,
     pub token1: u32,

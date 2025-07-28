@@ -1,8 +1,11 @@
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Bytes, U256};
 
 use crate::{
     constants::U256_1_000_000,
-    types::positions::{Positions, TokenizedVaultPosition, TokenizedVaultPositionExt},
+    types::{
+        address::Address,
+        positions::{Positions, TokenizedVaultPosition, TokenizedVaultPositionExt},
+    },
 };
 
 #[derive(Debug)]
@@ -27,7 +30,7 @@ impl TokenizedVaultPositionExt for BaseWeightedPosition {
         tokenized_vault_position: &TokenizedVaultPosition,
         weight_contribution: U256,
     ) -> Self {
-        let owner_bytes: Bytes = tokenized_vault_position.owner.0.into();
+        let owner_bytes: Bytes = tokenized_vault_position.owner.into();
 
         Self {
             id: [tokenized_vault_position.vault_id.clone(), owner_bytes]

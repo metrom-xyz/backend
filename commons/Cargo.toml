@@ -6,6 +6,9 @@ rust-version.workspace = true
 description = "A collection of common utilities for Metrom-related projects."
 license = "GPL-3.0-or-later"
 
+[features]
+utoipa = ["dep:utoipa"]
+
 [dependencies]
 alloy = { version = "1.0.22", features = [
     "rpc",
@@ -26,6 +29,7 @@ chrono = { version = "0.4.41", features = ["serde"] }
 cron = "0.15.0"
 cynic = "3.11.0"
 deadpool-postgres = "0.14.1"
+derive_more = "2.0.1"
 futures = "0.3.31"
 governor = "0.10.0"
 mockall = "0.13.1"
@@ -50,7 +54,7 @@ tracing-subscriber = { version = "0.3.19", features = [
 ] }
 uniswap-v3-sdk = "5.0.0"
 url = "2.5.4"
-utoipa = "5.4.0"
+utoipa = { version = "5.4.0", optional = true }
 warp = "0.3.7"
 
 [build-dependencies]

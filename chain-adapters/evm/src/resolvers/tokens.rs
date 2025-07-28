@@ -6,47 +6,38 @@ use std::{
 
 use alloy::{primitives::Address, sol_types::SolCall};
 use anyhow::Context;
-use metrom_commons::{
-    clients::get_chain_http_provider,
-    contracts::{
-        Erc20, Erc20Bytes32,
-        Multicall3::{self, Call3, Multicall3Instance},
-        Multicall3Client,
-    },
-};
-use metrom_resolver_commons::Token;
+use metrom_chain_adapter_commons::Token;
 
+use crate::types::contracts::{
+    Erc20, Erc20Bytes32,
+    Multicall3::{self, Call3},
+    Multicall3Client,
+};
+
+#[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
 pub struct TokensResolver {
     chain_id: i32,
     db: Arc<Db>,
-    multicall3: Multicall3Client,
+    multicall3: Arc<Multicall3Client>,
 }
 
 impl TokensResolver {
-    pub fn new(
-        chain_id: i32,
-        db: Arc<Db>,
-        rpc_url: String,
-        multicall3_address: Address,
-    ) -> Result<Self, url::ParseError> {
-        Ok(Self {
+    pub fn new(chain_id: i32, db: Arc<Db>, multicall3: Arc<Multicall3Client>) -> Self {
+        Self {
             chain_id,
             db,
-            multicall3: Multicall3Instance::new(
-                multicall3_address,
-                get_chain_http_provider(chain_id, rpc_url).map(Arc::new)?,
-            ),
-        })
+            multicall3,
+        }
     }
 
     pub async fn resolve(
         &self,
         addresses: HashSet<Address>,
-    ) -> anyhow::Result<(i32, HashMap<Address, Token>)> {
+    ) -> anyhow::Result<HashMap<Address, Token>> {
         if addresses.is_empty() {
-            return Ok((self.chain_id, HashMap::new()));
+            return Ok(HashMap::new());
         }
 
         let mut resolved = self
@@ -95,7 +86,7 @@ impl TokensResolver {
                 });
 
         if unresolved_addresses.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let results = self
@@ -161,7 +152,7 @@ impl TokensResolver {
             .await
             .context("Could not store resolved tokens to the database")?;
 
-        Ok((self.chain_id, resolved))
+        Ok(resolved)
     }
 }
 

@@ -1,6 +1,7 @@
-use alloy::primitives::{Address, U256};
+use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::types::{
+    address::Address,
     positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
     updates::{FullRangeAmmPoolUpdateEvent, Update},
 };
@@ -104,7 +105,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                 }
             },
             FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
-                match positions.base_position_by_id(&from.0.into()) {
+                match positions.base_position_by_id(&from.into()) {
                     None => {
                         return Err(anyhow::anyhow!(
                             "No source position owned by {from} while processing a liquidity transfer event"
@@ -115,7 +116,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                     }
                 }
 
-                let to_bytes = to.0.into();
+                let to_bytes = to.into();
                 match positions.base_position_by_id(&to_bytes) {
                     Some(position) => position.weight += amount,
                     None => positions.insert_base(BaseWeightedPosition {
@@ -207,6 +208,7 @@ mod test {
     use metrom_commons::types::{
         amm::Amm,
         amm_pool_id::AmmPoolId,
+        chain_type::ChainType,
         specification::{KpiGoal, KpiSpecification, Specification},
     };
 
@@ -224,6 +226,7 @@ mod test {
 
     async fn mock_average_tvl(
         db: &mut Db,
+        chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
@@ -232,14 +235,17 @@ mod test {
     ) {
         db.expect_get_average_amm_pool_tvl_in_range()
             .times(1)
-            .withf(move |arg_chain_id, arg_pool_id, arg_from, arg_to| {
-                assert_eq!(*arg_chain_id, chain_id);
-                assert_eq!(*arg_pool_id, pool_id);
-                assert_eq!(*arg_from, from);
-                assert_eq!(*arg_to, to);
-                true
-            })
-            .return_once(move |_, _, _, _| Ok(tvl));
+            .withf(
+                move |arg_chain_type, arg_chain_id, arg_pool_id, arg_from, arg_to| {
+                    assert_eq!(*arg_chain_type, chain_type);
+                    assert_eq!(*arg_chain_id, chain_id);
+                    assert_eq!(*arg_pool_id, pool_id);
+                    assert_eq!(*arg_from, from);
+                    assert_eq!(*arg_to, to);
+                    true
+                },
+            )
+            .return_once(move |_, _, _, _, _| Ok(tvl));
     }
 
     #[tokio::test]
@@ -274,7 +280,7 @@ mod test {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: owner.0.into(),
+                            position_id: owner.into(),
                             owner,
                             delta: "5000000000000000000".parse().unwrap(),
                             tokenized_vault_id: None,
@@ -319,7 +325,7 @@ mod test {
             target: ProcessableAmmPool {
                 dex: "amm".into(),
                 amm: Amm::UniswapV3,
-                id: AmmPoolId::Address(Address::random()),
+                id: Address::random().into(),
                 tick: Some("0".parse().unwrap()),
                 sqrt_price_x96: Some(U256::ZERO),
             },
@@ -334,6 +340,7 @@ mod test {
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -362,7 +369,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: owner.0.into(),
+                    position_id: owner.into(),
                     owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -392,7 +399,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -420,6 +427,7 @@ mod test {
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             chain_id,
             campaign.target.id,
             distribution_period,
@@ -451,7 +459,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -465,7 +473,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -509,7 +517,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let campaign = ProcessableTargetedCampaign {
             id: B256::ZERO,
@@ -533,6 +541,7 @@ mod test {
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             chain_id,
             campaign.target.id,
             distribution_period,
@@ -564,7 +573,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -578,7 +587,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -620,7 +629,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -659,6 +668,7 @@ mod test {
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             chain_id,
             campaign.target.id,
             distribution_period,
@@ -690,7 +700,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -704,7 +714,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -767,7 +777,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -804,11 +814,12 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
+        mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -840,7 +851,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -854,7 +865,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -909,7 +920,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -946,11 +957,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(50.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -982,7 +1003,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -996,7 +1017,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1051,7 +1072,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1088,11 +1109,12 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
+        mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -1124,7 +1146,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1138,7 +1160,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1186,7 +1208,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1223,11 +1245,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(50.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -1259,7 +1291,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1273,7 +1305,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1330,7 +1362,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1367,11 +1399,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(50.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -1403,7 +1445,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1417,7 +1459,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1458,7 +1500,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1495,11 +1537,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(100.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(100.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -1531,7 +1583,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1545,7 +1597,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1586,7 +1638,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1623,11 +1675,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(200.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(200.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -1659,7 +1721,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1673,7 +1735,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1720,7 +1782,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_amount = "10000000000000000000".parse().unwrap(); // 1 ether
         let reward_token = Address::random();
@@ -1757,11 +1819,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(250.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(250.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -1793,7 +1865,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1807,7 +1879,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1846,7 +1918,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -1894,11 +1966,12 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
+        mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -1930,7 +2003,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -1944,7 +2017,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2010,7 +2083,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2058,11 +2131,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(50.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -2094,7 +2177,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2108,7 +2191,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2196,7 +2279,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2244,11 +2327,12 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, None).await;
+        mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -2280,7 +2364,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2294,7 +2378,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2360,7 +2444,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2408,11 +2492,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(50.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -2444,7 +2538,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2458,7 +2552,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2546,7 +2640,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2594,11 +2688,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(50.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(50.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -2630,7 +2734,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2644,7 +2748,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2707,7 +2811,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2755,11 +2859,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(100.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(100.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -2791,7 +2905,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2805,7 +2919,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2867,7 +2981,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -2915,11 +3029,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(200.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(200.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -2951,7 +3075,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -2965,7 +3089,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -3031,7 +3155,7 @@ mod test {
         let from = DateTime::from_timestamp(0, 0).unwrap().naive_utc();
         let to = DateTime::from_timestamp(10, 0).unwrap().naive_utc();
         let chain_id = 1;
-        let pool_id = AmmPoolId::Address(Address::random());
+        let pool_id = Address::random().into();
 
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
@@ -3079,11 +3203,21 @@ mod test {
             }),
         };
 
-        mock_average_tvl(&mut db, chain_id, pool_id, from, to, Some(250.0)).await;
+        mock_average_tvl(
+            &mut db,
+            ChainType::Evm,
+            chain_id,
+            pool_id,
+            from,
+            to,
+            Some(250.0),
+        )
+        .await;
 
         let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
+            ChainType::Evm,
             1,
             campaign.target.id,
             distribution_period,
@@ -3115,7 +3249,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: first_owner.0.into(),
+                    position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,
@@ -3129,7 +3263,7 @@ mod test {
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
-                    position_id: second_owner.0.into(),
+                    position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
                     tokenized_vault_id: None,

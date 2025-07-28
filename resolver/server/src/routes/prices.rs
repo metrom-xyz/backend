@@ -1,33 +1,45 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::Address;
-use futures::stream::{FuturesUnordered, StreamExt};
-use metrom_commons::unwrap_or_api_error;
+use futures::{
+    TryFutureExt,
+    stream::{FuturesUnordered, StreamExt},
+};
+use metrom_commons::{types::address::Address, unwrap_or_api_error};
+use metrom_resolver_commons::ByChainTypeAndId;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve(
     call_context: Arc<CallContext>,
-    body: HashMap<i32, Vec<Address>>,
+    body: ByChainTypeAndId<Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
-    for (chain_id, addresses) in body.into_iter() {
-        futures.push(
-            unwrap_or_api_error!(
-                call_context.get(&chain_id),
-                "Unsupported chain with id {chain_id}"
-            )
-            .resolvers
-            .prices
-            .resolve(addresses.into_iter().collect()),
-        );
+    for (chain_type, chains) in body.into_iter() {
+        for (chain_id, addresses) in chains.into_iter() {
+            futures.push(
+                unwrap_or_api_error!(
+                    call_context.by_chain_type_and_id(chain_type, chain_id),
+                    "Unsupported chain with type {chain_type} and id {chain_id}"
+                )
+                .resolvers
+                .prices
+                .resolve(addresses.into_iter().collect())
+                .map_ok(move |prices| (chain_type, chain_id, prices)),
+            );
+        }
     }
 
-    let mut prices = HashMap::new();
+    let mut prices: ByChainTypeAndId<HashMap<Address, f64>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_id, resolved_prices) = unwrap_or_api_error!(result, "Could not resolve prices");
-        prices.insert(chain_id, resolved_prices);
+        let (chain_type, chain_id, resolved_prices) =
+            unwrap_or_api_error!(result, "Could not resolve prices");
+        prices
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .extend(resolved_prices.into_iter());
     }
 
     Ok(warp::reply::json(&prices))

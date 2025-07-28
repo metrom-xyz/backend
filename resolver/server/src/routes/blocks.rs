@@ -1,22 +1,26 @@
 use std::sync::Arc;
 
 use chrono::DateTime;
-use metrom_commons::unwrap_or_api_error;
+use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
 
 pub async fn resolve_latest_safe(
     call_context: Arc<CallContext>,
+    chain_type: ChainType,
     chain_id: i32,
 ) -> Result<impl Reply, Rejection> {
     let chain_context = unwrap_or_api_error!(
-        call_context.get(&chain_id),
-        "Unsupported chain with id {chain_id}"
+        call_context.by_chain_type_and_id(chain_type, chain_id),
+        "Unsupported chain with type {chain_type} and id {chain_id}"
     );
 
     let block = unwrap_or_api_error!(
-        chain_context.resolvers.blocks.resolve_latest_safe().await,
+        chain_context
+            .chain_adapter_client
+            .fetch_latest_safe_block()
+            .await,
         "Could not resolve latest safe block for chain with id {chain_id}"
     );
 
@@ -25,6 +29,7 @@ pub async fn resolve_latest_safe(
 
 pub async fn resolve_at(
     call_context: Arc<CallContext>,
+    chain_type: ChainType,
     chain_id: i32,
     timestamp: i64,
 ) -> Result<impl Reply, Rejection> {
@@ -35,12 +40,15 @@ pub async fn resolve_at(
     .naive_utc();
 
     let chain_context = unwrap_or_api_error!(
-        call_context.get(&chain_id),
-        "Unsupported chain with id {chain_id}"
+        call_context.by_chain_type_and_id(chain_type, chain_id),
+        "Unsupported chain with type {chain_type} and id {chain_id}"
     );
 
     let block = unwrap_or_api_error!(
-        chain_context.resolvers.blocks.resolve_at(timestamp).await,
+        chain_context
+            .chain_adapter_client
+            .fetch_block_at(timestamp)
+            .await,
         "Could not resolve block at timestamp {timestamp} for chain with id {chain_id}"
     );
 

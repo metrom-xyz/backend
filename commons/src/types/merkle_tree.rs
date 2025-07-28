@@ -1,15 +1,15 @@
+use std::array::TryFromSliceError;
+
 use alloy::{
-    primitives::{Address, B256, Bytes, U256, keccak256},
+    primitives::{B256, Bytes, U256, keccak256, ruint::FromUintError},
     sol_types::{
         SolType,
         sol_data::{Address as SolAddress, Uint as SolUint},
     },
 };
-use postgres_types::{FromSql, ToSql};
-use serde::Serialize;
 use thiserror::Error;
 
-use crate::subgraphs::SerdeU256;
+use crate::types::{address::Address, chain_type::ChainType};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RewardAssignment {
@@ -18,32 +18,103 @@ pub struct RewardAssignment {
     pub amount: U256,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Leaf {
-    pub account: Address,
-    pub token_address: Address,
-    pub amount: SerdeU256,
+#[derive(Error, Debug)]
+pub enum AbiEncodeRewardAssignmentError {
+    #[error("Not an EVM account: {0}")]
+    Account(Address),
+    #[error("Not an EVM token address: {0}")]
+    TokenAddress(Address),
 }
 
-pub fn reward_assignments_to_leaves(reward_assignments: &[RewardAssignment]) -> Vec<Leaf> {
-    reward_assignments
-        .iter()
-        .map(|reward_assignment| Leaf {
-            account: reward_assignment.account,
-            token_address: reward_assignment.token_address,
-            amount: reward_assignment.amount.into(),
-        })
-        .collect::<Vec<Leaf>>()
-}
+fn abi_encode_reward_assignment(
+    reward_assignment: &RewardAssignment,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
+    let account = reward_assignment
+        .account
+        .as_b160()
+        .map_err(|_| AbiEncodeRewardAssignmentError::Account(reward_assignment.account))?;
+    let token_address = reward_assignment.token_address.as_b160().map_err(|_| {
+        AbiEncodeRewardAssignmentError::TokenAddress(reward_assignment.token_address)
+    })?;
 
-fn hash_reward_assignment(reward_assignment: &RewardAssignment) -> B256 {
     type Tuple = (SolAddress, SolAddress, SolUint<256>);
-    keccak256(keccak256(Tuple::abi_encode(&(
-        reward_assignment.account,
-        reward_assignment.token_address,
+    Ok(Tuple::abi_encode(&(
+        account,
+        token_address,
         reward_assignment.amount,
-    ))))
+    )))
+}
+
+#[derive(Error, Debug)]
+pub enum BcsEncodeRewardAssignmentError {
+    #[error("Could not BCS encode account {0}")]
+    Account(Address, #[source] BcsEncodeAddressError),
+    #[error("Could not BCS encode token address {0}")]
+    TokenAddress(Address, #[source] BcsEncodeAddressError),
+    #[error("Could not BCS encode amount {0}")]
+    Amount(U256, #[source] BcsEncodeU64Error),
+}
+
+fn bcs_encode_reward_assignment(
+    reward_assignment: &RewardAssignment,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
+    let mut encoded = [0u8; 32 + 32 + 8];
+    encoded[0..32].copy_from_slice(
+        &bcs_encode_address(reward_assignment.account).map_err(|err| {
+            BcsEncodeRewardAssignmentError::Account(reward_assignment.account, err)
+        })?,
+    );
+    encoded[32..64].copy_from_slice(
+        &bcs_encode_address(reward_assignment.token_address).map_err(|err| {
+            BcsEncodeRewardAssignmentError::Account(reward_assignment.token_address, err)
+        })?,
+    );
+    encoded[64..72]
+        .copy_from_slice(&bcs_encode_u64(reward_assignment.amount).map_err(|err| {
+            BcsEncodeRewardAssignmentError::Amount(reward_assignment.amount, err)
+        })?);
+    Ok(encoded.to_vec())
+}
+
+#[derive(Error, Debug)]
+pub enum BcsEncodeAddressError {
+    #[error("Not a BCS compatible address: {0}")]
+    Incompatible(Address),
+    #[error("Error while trying to fit the address in 32 bytes: {0}")]
+    Length(TryFromSliceError),
+}
+
+fn bcs_encode_address(address: Address) -> Result<[u8; 32], BcsEncodeAddressError> {
+    let address = address
+        .as_b256()
+        .map_err(|_| BcsEncodeAddressError::Incompatible(address))?;
+    let address = address.as_slice();
+    address.try_into().map_err(BcsEncodeAddressError::Length)
+}
+
+#[derive(Error, Debug)]
+pub enum BcsEncodeU64Error {
+    #[error("Not a u64: {0}")]
+    Incompatible(U256, #[source] FromUintError<u64>),
+    #[error("Error while trying to fit the address in 32 bytes: {0}")]
+    Length(TryFromSliceError),
+}
+
+fn bcs_encode_u64(value: U256) -> Result<[u8; 8], BcsEncodeU64Error> {
+    let value: u64 = value
+        .try_into()
+        .map_err(|err| BcsEncodeU64Error::Incompatible(value, err))?;
+    Ok(value.to_le_bytes())
+}
+
+fn encode_reward_assignment(
+    target_chain_type: ChainType,
+    reward_assignment: &RewardAssignment,
+) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
+    match target_chain_type {
+        ChainType::Evm => abi_encode_reward_assignment(reward_assignment),
+        ChainType::Aptos => bcs_encode_reward_assignment(reward_assignment),
+    }
 }
 
 fn parent_index(i: usize) -> usize {
@@ -58,26 +129,29 @@ fn sibling_index(i: usize) -> usize {
 pub enum NewRawMerkleTreeError {
     #[error("Empty leaves array passed")]
     Empty,
+    #[error("Could not encode reward assignment")]
+    EncodeRewardAssignment(#[source] Box<dyn std::error::Error + Sync + Send>),
 }
 
 #[derive(Error, Debug)]
 pub enum GetMerkleProofError {
+    #[error("Could not encode reward assignment")]
+    EncodeRewardAssignment(#[source] Box<dyn std::error::Error + Sync + Send>),
     #[error("Could not get node at index {0}")]
     GetAtIndex(usize),
     #[error("Could not get sibling node at index {0}")]
     SiblingIndex(usize),
 }
 
-#[derive(Clone, Debug, FromSql, ToSql, PartialEq)]
-#[postgres(transparent)]
-pub struct MerkleTree(Vec<B256>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct MerkleTree {
+    pub chain_type: ChainType,
+    pub nodes: Vec<B256>,
+}
 
 impl MerkleTree {
-    pub fn from_nodes(nodes: Vec<B256>) -> Self {
-        Self(nodes)
-    }
-
-    pub fn from_reward_assignments(
+    pub fn new(
+        chain_type: ChainType,
         reward_assignments: &[RewardAssignment],
     ) -> Result<Self, NewRawMerkleTreeError> {
         let reward_assignments_len = reward_assignments.len();
@@ -87,7 +161,10 @@ impl MerkleTree {
 
         let mut initial_nodes = vec![];
         for reward_assignment in reward_assignments.iter() {
-            initial_nodes.push(hash_reward_assignment(reward_assignment))
+            initial_nodes.push(keccak256(keccak256(
+                encode_reward_assignment(chain_type, reward_assignment)
+                    .map_err(NewRawMerkleTreeError::EncodeRewardAssignment)?,
+            )))
         }
         initial_nodes.sort();
 
@@ -108,19 +185,7 @@ impl MerkleTree {
             });
         }
 
-        Ok(Self(nodes))
-    }
-
-    pub fn root(&self) -> B256 {
-        *self.0.first().unwrap()
-    }
-
-    pub fn nodes_amount(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn leaves_amount(&self) -> usize {
-        self.nodes_amount().div_ceil(2)
+        Ok(Self { chain_type, nodes })
     }
 
     pub fn proof(
@@ -132,16 +197,22 @@ impl MerkleTree {
         if self.nodes_amount() == 1 {
             Ok(proof)
         } else {
-            let hashed_reward_assignment = hash_reward_assignment(reward_assignment);
+            let hashed_reward_assignment = keccak256(keccak256(
+                encode_reward_assignment(self.chain_type, reward_assignment)
+                    .map_err(GetMerkleProofError::EncodeRewardAssignment)?,
+            ));
             let nodes_amount = self.nodes_amount();
             let leaves_amount = self.leaves_amount();
             for mut i in nodes_amount - 1 - leaves_amount..nodes_amount {
-                let hashed_leaf = *self.0.get(i).ok_or(GetMerkleProofError::GetAtIndex(i))?;
+                let hashed_leaf = *self
+                    .nodes
+                    .get(i)
+                    .ok_or(GetMerkleProofError::GetAtIndex(i))?;
                 if hashed_leaf == hashed_reward_assignment {
                     while i > 0 {
                         let sibling_index = sibling_index(i);
                         let sibling = *self
-                            .0
+                            .nodes
                             .get(sibling_index)
                             .ok_or(GetMerkleProofError::SiblingIndex(sibling_index))?;
                         proof.push(sibling);
@@ -155,6 +226,18 @@ impl MerkleTree {
             Ok(proof)
         }
     }
+
+    pub fn root(&self) -> B256 {
+        *self.nodes.first().unwrap()
+    }
+
+    pub fn nodes_amount(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn leaves_amount(&self) -> usize {
+        self.nodes_amount().div_ceil(2)
+    }
 }
 
 #[cfg(test)]
@@ -162,17 +245,23 @@ mod test {
     use super::*;
 
     #[test]
-    fn test_reward_assignment_hash() {
+    fn test_abi_reward_assignment_hash() {
         assert_eq!(
-            hash_reward_assignment(&RewardAssignment {
-                account: "0x0000000000000000000000000000000000000001"
-                    .parse::<Address>()
-                    .unwrap(),
-                token_address: "0x0000000000000000000000000000000000000002"
-                    .parse::<Address>()
-                    .unwrap(),
-                amount: U256::from(10),
-            }),
+            keccak256(keccak256(
+                encode_reward_assignment(
+                    ChainType::Evm,
+                    &RewardAssignment {
+                        account: "0x0000000000000000000000000000000000000001"
+                            .parse::<Address>()
+                            .unwrap(),
+                        token_address: "0x0000000000000000000000000000000000000002"
+                            .parse::<Address>()
+                            .unwrap(),
+                        amount: U256::from(10),
+                    }
+                )
+                .unwrap()
+            )),
             "0x6eff46370c586e68ae631c40f66f2bd5f5a84741fc34dce5df36d1faa90efeaf"
                 .parse::<B256>()
                 .unwrap()
@@ -191,7 +280,7 @@ mod test {
             amount: U256::from(10),
         };
 
-        let tree = MerkleTree::from_reward_assignments(&[reward_assignment]).unwrap();
+        let tree = MerkleTree::new(ChainType::Evm, &[reward_assignment]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 1);
         assert_eq!(
@@ -225,7 +314,7 @@ mod test {
         };
 
         let tree =
-            MerkleTree::from_reward_assignments(&[reward_assignment1, reward_assignment2]).unwrap();
+            MerkleTree::new(ChainType::Evm, &[reward_assignment1, reward_assignment2]).unwrap();
 
         assert_eq!(tree.nodes_amount(), 3);
         assert_eq!(
@@ -268,11 +357,10 @@ mod test {
             amount: U256::from(100),
         };
 
-        let tree = MerkleTree::from_reward_assignments(&vec![
-            reward_assignment1,
-            reward_assignment2,
-            reward_assignment3,
-        ])
+        let tree = MerkleTree::new(
+            ChainType::Evm,
+            &vec![reward_assignment1, reward_assignment2, reward_assignment3],
+        )
         .unwrap();
 
         assert_eq!(tree.nodes_amount(), 5);
@@ -296,7 +384,7 @@ mod test {
             amount: U256::from(10),
         };
 
-        let tree = MerkleTree::from_reward_assignments(&[reward_assignment1.clone()]).unwrap();
+        let tree = MerkleTree::new(ChainType::Evm, &[reward_assignment1.clone()]).unwrap();
         let proof = tree.proof(&reward_assignment1).unwrap();
 
         assert!(proof.is_empty());
@@ -324,18 +412,20 @@ mod test {
             amount: U256::from(1000),
         };
 
-        let tree = MerkleTree::from_reward_assignments(&[
-            reward_assignment1.clone(),
-            reward_assignment2.clone(),
-        ])
+        let tree = MerkleTree::new(
+            ChainType::Evm,
+            &[reward_assignment1.clone(), reward_assignment2.clone()],
+        )
         .unwrap();
         let proof = tree.proof(&reward_assignment2).unwrap();
 
         assert_eq!(proof.len(), 1);
         assert_eq!(
             proof.first().unwrap().clone(),
-            hash_reward_assignment(&reward_assignment1)
-        )
+            keccak256(keccak256(
+                encode_reward_assignment(ChainType::Evm, &reward_assignment1).unwrap()
+            ))
+        );
     }
 
     #[test]
@@ -370,11 +460,14 @@ mod test {
             amount: U256::from(100),
         };
 
-        let tree = MerkleTree::from_reward_assignments(&vec![
-            reward_assignment1.clone(),
-            reward_assignment2.clone(),
-            reward_assignment3.clone(),
-        ])
+        let tree = MerkleTree::new(
+            ChainType::Evm,
+            &vec![
+                reward_assignment1.clone(),
+                reward_assignment2.clone(),
+                reward_assignment3.clone(),
+            ],
+        )
         .unwrap();
         let proof = tree.proof(&reward_assignment3).unwrap();
 
@@ -382,11 +475,15 @@ mod test {
         let mut proof_iter = proof.into_iter();
         assert_eq!(
             proof_iter.next().unwrap(),
-            hash_reward_assignment(&reward_assignment1)
+            keccak256(keccak256(
+                encode_reward_assignment(ChainType::Evm, &reward_assignment1).unwrap()
+            ))
         );
         assert_eq!(
             proof_iter.next().unwrap(),
-            hash_reward_assignment(&reward_assignment2)
+            keccak256(keccak256(
+                encode_reward_assignment(ChainType::Evm, &reward_assignment2).unwrap()
+            ))
         );
     }
 
@@ -432,12 +529,15 @@ mod test {
             amount: U256::from(150),
         };
 
-        let tree = MerkleTree::from_reward_assignments(&vec![
-            reward_assignment1,
-            reward_assignment2,
-            reward_assignment3.clone(),
-            reward_assignment4.clone(),
-        ])
+        let tree = MerkleTree::new(
+            ChainType::Evm,
+            &vec![
+                reward_assignment1,
+                reward_assignment2,
+                reward_assignment3.clone(),
+                reward_assignment4.clone(),
+            ],
+        )
         .unwrap();
         let proof = tree.proof(&reward_assignment4).unwrap();
 
@@ -464,4 +564,6 @@ mod test {
                 .unwrap()
         );
     }
+
+    // TODO: test BCS encoding and proving
 }

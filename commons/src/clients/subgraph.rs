@@ -7,7 +7,7 @@ use reqwest::IntoUrl;
 use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
-use super::{
+use crate::constants::{
     RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MAX_TOTAL_DURATION_SECONDS,
     RETRY_POLICY_MIN_RETRY_BOUND_SECONDS,
 };

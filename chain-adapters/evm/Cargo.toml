@@ -1,0 +1,31 @@
+[package]
+name = "metrom-evm-chain-adapter"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+
+[dependencies]
+alloy = { version = "1.0.22", features = ["default", "postgres", "contract"] }
+anyhow = "1.0.98"
+chrono = "0.4.41"
+deadpool-postgres = "0.14.1"
+futures = "0.3.31"
+governor = "0.10.0"
+metrom-commons = { path = "../../commons" }
+metrom-chain-adapter-commons = { path = "../commons" }
+moka = { version = "0.12.10", features = ["future"] }
+reqwest = { version = "0.12.22", features = ["json"] }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+tokio = { version = "1.46.1", features = ["macros", "rt-multi-thread"] }
+tokio-postgres = { version = "0.7.13", features = ["with-chrono-0_4"] }
+tracing = "0.1.41"
+url = "2.5.4"
+warp = "0.3.7"
+
+[dev-dependencies]
+mockall = "0.13.1"
+mockall_double = "0.3.1"
+testcontainers = "0.24.0"
+testcontainers-modules = { version = "0.12.1", features = ["postgres"] }
+wiremock = "0.6.4"

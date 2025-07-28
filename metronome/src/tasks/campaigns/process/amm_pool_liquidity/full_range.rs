@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDateTime;
 use metrom_commons::{
     subgraphs::amms::FullRangeLiquidityProcessingAmmSubgraphClient,
-    types::positions::BaseWeightedPositions,
+    types::{chain_type::ChainType, positions::BaseWeightedPositions},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -23,6 +23,7 @@ use crate::{
 use super::{process_kpi, processors::full_range_liquidity::FullRangeLiquidityUpdatesProcessor};
 
 pub async fn process_full_range_amm_pool_liquidity_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -31,14 +32,14 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     amm_subgraph_client: &dyn FullRangeLiquidityProcessingAmmSubgraphClient,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
-        db.get_campaign_base_weighted_positions(chain_id, campaign.id)
+        db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?
     } else {
         tracing::info!("Activating campaign with id {}", campaign.id);
 
         let campaign_activation_block = resolver_client
-            .resolve_block_at(chain_id, campaign.from)
+            .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
         let positions = amm_subgraph_client
@@ -52,6 +53,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     };
 
     process_initialized_full_range_amm_pool_liquidity_campaign(
+        chain_type,
         chain_id,
         db,
         to_timestamp,
@@ -63,6 +65,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 }
 
 pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
+    chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
@@ -81,6 +84,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
 
     let processed_kpi = process_kpi(
         db.clone(),
+        chain_type,
         chain_id,
         campaign.target.id,
         distribution_period,
@@ -114,6 +118,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     let finalized_updates_bundle = updates_processor.finalize()?;
 
     db.save_processed_campaign(
+        chain_type,
         chain_id,
         ProcessableCampaign {
             id: finalized_updates_bundle.campaign.id,

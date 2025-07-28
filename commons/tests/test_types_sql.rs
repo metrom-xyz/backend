@@ -1,14 +1,9 @@
-use alloy::{
-    primitives::{Address, B256, TxKind, U256},
-    rpc::types::TransactionRequest,
-};
 use metrom_commons::types::{
+    address::{Address, B256Address},
     amm::Amm,
-    amm_pool_id::AmmPoolId,
     amm_pool_liquidity_type::AmmPoolLiquidityType,
-    merkle_tree::MerkleTree,
+    chain_type::ChainType,
     specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
-    tx::Tx,
 };
 
 use testcontainers::runners::AsyncRunner;
@@ -36,53 +31,11 @@ async fn test_types_sql_serde() {
         }
     });
 
-    test_merkle_tree(&client).await;
-    test_tx(&client).await;
     test_specification(&client).await;
     test_amm(&client).await;
-    test_amm_pool_id(&client).await;
+    test_chain_type(&client).await;
+    test_address(&client).await;
     test_amm_pool_liquidity_type(&client).await;
-}
-
-async fn test_merkle_tree(client: &tokio_postgres::Client) {
-    // no nodes
-    let value = MerkleTree::from_nodes(vec![]);
-    let from_db: MerkleTree = client
-        .query_one("SELECT $1::BYTEA[] as value", &[&value])
-        .await
-        .unwrap()
-        .try_get("value")
-        .unwrap();
-    assert_eq!(from_db, value);
-
-    // non-zero
-    let nodes = vec![B256::random(), B256::random()];
-    let value = MerkleTree::from_nodes(nodes);
-    let from_db: MerkleTree = client
-        .query_one("SELECT $1::BYTEA[] as value", &[&value])
-        .await
-        .unwrap()
-        .try_get("value")
-        .unwrap();
-    assert_eq!(from_db, value);
-}
-
-async fn test_tx(client: &tokio_postgres::Client) {
-    let tx = TransactionRequest {
-        from: Some(Address::random()),
-        to: Some(TxKind::Call(Address::random())),
-        value: Some(U256::from(1_000_000)),
-        ..Default::default()
-    };
-
-    let value = Tx(tx);
-    let from_db: Tx = client
-        .query_one("SELECT $1::JSONB as value", &[&value])
-        .await
-        .unwrap()
-        .try_get("value")
-        .unwrap();
-    assert_eq!(from_db, value);
 }
 
 async fn test_specification(client: &tokio_postgres::Client) {
@@ -265,10 +218,30 @@ async fn test_amm(client: &tokio_postgres::Client) {
     assert_eq!(from_db, value);
 }
 
-async fn test_amm_pool_id(client: &tokio_postgres::Client) {
-    // address
-    let value = AmmPoolId::Address(Address::random());
-    let from_db: AmmPoolId = client
+async fn test_chain_type(client: &tokio_postgres::Client) {
+    let value: ChainType = ChainType::Evm;
+    let from_db: ChainType = client
+        .query_one("SELECT $1::VARCHAR as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+
+    let value: ChainType = ChainType::Aptos;
+    let from_db: ChainType = client
+        .query_one("SELECT $1::VARCHAR as value", &[&value])
+        .await
+        .unwrap()
+        .try_get("value")
+        .unwrap();
+    assert_eq!(from_db, value);
+}
+
+async fn test_address(client: &tokio_postgres::Client) {
+    // b160
+    let value = Address::B160(alloy::primitives::Address::random());
+    let from_db: Address = client
         .query_one("SELECT $1::BYTEA as value", &[&value])
         .await
         .unwrap()
@@ -277,8 +250,8 @@ async fn test_amm_pool_id(client: &tokio_postgres::Client) {
     assert_eq!(from_db, value);
 
     // b256
-    let value = AmmPoolId::B256(B256::random());
-    let from_db: AmmPoolId = client
+    let value = Address::B256(B256Address(alloy::primitives::B256::random()));
+    let from_db: Address = client
         .query_one("SELECT $1::BYTEA as value", &[&value])
         .await
         .unwrap()

@@ -1,8 +1,7 @@
 use num_enum::TryFromPrimitive;
 use postgres_types::{FromSql, ToSql};
-use utoipa::ToSchema;
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, ToSchema, TryFromPrimitive)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, TryFromPrimitive)]
 #[repr(i32)]
 pub enum CampaignKind {
     AmmPoolLiquidity = 1,

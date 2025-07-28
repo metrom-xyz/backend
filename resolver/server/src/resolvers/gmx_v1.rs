@@ -4,10 +4,11 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::Address;
 use anyhow::Context;
-use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
-use metrom_commons::{subgraphs::gmx_v1::GmxV1SubgraphClient, utils::humanize_u256};
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use metrom_commons::{
+    subgraphs::gmx_v1::GmxV1SubgraphClient, types::address::Address, utils::humanize_u256,
+};
 use metrom_resolver_commons::GmxV1Collateral;
 use moka::future::Cache;
 
@@ -36,11 +37,11 @@ impl GmxV1Resolver {
         &self,
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<(i32, HashMap<String, HashMap<Address, GmxV1Collateral>>)> {
+    ) -> anyhow::Result<HashMap<String, HashMap<Address, GmxV1Collateral>>> {
         let mut resolved = HashMap::new();
 
         if brands_and_collaterals.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let mut unresolved_brands_and_collaterals = HashMap::new();
@@ -67,7 +68,7 @@ impl GmxV1Resolver {
         }
 
         if unresolved_brands_and_collaterals.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let mut futures = FuturesUnordered::new();
@@ -93,7 +94,7 @@ impl GmxV1Resolver {
             partially_resolved_by_brand.insert(brand, collaterals);
         }
 
-        let (_, resolved_prices) = prices_resolver
+        let resolved_prices = prices_resolver
             .resolve(partially_resolved_by_brand.iter().fold(
                 HashSet::new(),
                 |mut acc, (_, collaterals)| {
@@ -135,6 +136,6 @@ impl GmxV1Resolver {
             }
         }
 
-        Ok((self.chain_id, resolved))
+        Ok(resolved)
     }
 }

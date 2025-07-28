@@ -4,7 +4,7 @@ mod mixed;
 
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, Bytes, U256};
+use alloy::primitives::{Bytes, U256};
 
 pub use concentrated_liquidity::{
     ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
@@ -14,7 +14,7 @@ pub use base::{BaseWeightedPosition, BaseWeightedPositions};
 
 pub use mixed::MixedAmmPoolLiquidityPositions;
 
-use crate::constants::U256_1_000_000;
+use crate::{constants::U256_1_000_000, types::address::Address};
 
 pub trait TokenizedVaultPositionExt {
     fn id(&self) -> &Bytes;

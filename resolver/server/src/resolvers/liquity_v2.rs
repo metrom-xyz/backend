@@ -4,10 +4,11 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::Address;
 use anyhow::Context;
-use futures::{stream::FuturesUnordered, StreamExt, TryFutureExt};
-use metrom_commons::{subgraphs::liquity_v2::LiquityV2SubgraphClient, utils::humanize_u256};
+use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
+use metrom_commons::{
+    subgraphs::liquity_v2::LiquityV2SubgraphClient, types::address::Address, utils::humanize_u256,
+};
 use metrom_resolver_commons::LiquityV2Collateral;
 use moka::future::Cache;
 
@@ -43,11 +44,11 @@ impl LiquityV2Resolver {
         &self,
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<(i32, HashMap<String, HashMap<Address, LiquityV2Collateral>>)> {
+    ) -> anyhow::Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>> {
         let mut resolved = HashMap::new();
 
         if brands_and_collaterals.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let mut unresolved_brands_and_collaterals = HashMap::new();
@@ -74,7 +75,7 @@ impl LiquityV2Resolver {
         }
 
         if unresolved_brands_and_collaterals.is_empty() {
-            return Ok((self.chain_id, resolved));
+            return Ok(resolved);
         }
 
         let mut futures = FuturesUnordered::new();
@@ -100,7 +101,7 @@ impl LiquityV2Resolver {
             partially_resolved_by_brand.insert(brand, collaterals);
         }
 
-        let (_, resolved_prices) = prices_resolver
+        let resolved_prices = prices_resolver
             .resolve(partially_resolved_by_brand.iter().fold(
                 HashSet::new(),
                 |mut acc, (_, collaterals)| {
@@ -127,7 +128,7 @@ impl LiquityV2Resolver {
                     decimals: partial_collateral.decimals,
                     symbol: partial_collateral.symbol,
                     name: partial_collateral.name,
-                    tvl: partial_collateral.tvl.into(),
+                    tvl: partial_collateral.tvl,
                     usd_tvl: humanized_tvl * resolved_price,
                     usd_price: resolved_price,
                     minted_debt: partial_collateral.minted_debt,
@@ -144,6 +145,6 @@ impl LiquityV2Resolver {
             }
         }
 
-        Ok((self.chain_id, resolved))
+        Ok(resolved)
     }
 }

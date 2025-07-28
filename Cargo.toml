@@ -7,6 +7,9 @@ members = [
     "metronome",
     "resolver/server",
     "resolver/client",
+    "chain-adapters/client",
+    "chain-adapters/commons",
+    "chain-adapters/evm",
 ]
 
 [workspace.package]

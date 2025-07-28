@@ -1,35 +1,65 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, B256, U256};
+use alloy::primitives::{B256, U256};
 use chrono::NaiveDateTime;
+use metrom_commons::types::{address::Address, chain_type::ChainType};
+use serde::Serialize;
 use tokio_postgres::types::Type;
+use utoipa::ToSchema;
 
 use super::Db;
 
-pub struct TokensRank {
-    pub account: Address,
-    pub weight: f64,
-    pub position: i64,
-    pub distributed: HashMap<Address, U256>,
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceivedReward {
+    /// The received reward address.
+    pub address: Address,
+    #[schema(value_type = String, example = "10000000")]
+    /// The received reward amount.
+    pub amount: U256,
 }
 
-pub struct PointsRank {
+#[derive(Serialize, ToSchema)]
+pub struct TokensRank {
+    /// The account.
     pub account: Address,
+    /// Its weight.
     pub weight: f64,
+    /// Its position in the total leaderboard.
     pub position: i64,
+    #[schema(value_type = String, example = "10000000")]
+    /// The received points amount.
+    pub distributed: Vec<ReceivedReward>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PointsRank {
+    /// The account.
+    pub account: Address,
+    /// Its weight.
+    pub weight: f64,
+    /// Its position in the total leaderboard.
+    pub position: i64,
+    #[schema(value_type = String, example = "10000000")]
+    /// The received points amount.
     pub distributed: U256,
 }
 
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "type")]
+#[serde(rename_all = "kebab-case")]
 pub enum LeaderboardRanks {
-    Points(Vec<PointsRank>),
-    Tokens(Vec<TokensRank>),
+    #[serde(rename_all = "camelCase")]
+    Points { ranks: Vec<PointsRank> },
+    #[serde(rename_all = "camelCase")]
+    Tokens { ranks: Vec<TokensRank> },
 }
 
 impl LeaderboardRanks {
     pub fn is_empty(&self) -> bool {
         match self {
-            Self::Points(ranks) => ranks.is_empty(),
-            Self::Tokens(ranks) => ranks.is_empty(),
+            Self::Points { ranks } => ranks.is_empty(),
+            Self::Tokens { ranks } => ranks.is_empty(),
         }
     }
 }
@@ -42,6 +72,7 @@ pub struct Leaderboard {
 impl Db {
     pub async fn get_leaderboard(
         &self,
+        chain_type: ChainType,
         chain_id: i32,
         campaign_id: B256,
         account: Option<Address>,
@@ -57,10 +88,13 @@ impl Db {
                     p.amount AS points
                 FROM campaigns c
                     LEFT JOIN points p
-                        ON c.chain_id = p.chain_id
+                        ON c.chain_type = p.chain_type
+                        AND c.chain_id = p.chain_id
                         AND c.id = p.campaign_id
-                WHERE c.chain_id = $1 AND c.id = $2",
-                &[&chain_id, &campaign_id],
+                WHERE c.chain_type = $1
+                    AND c.chain_id = $2
+                    AND c.id = $3",
+                &[&chain_type, &chain_id, &campaign_id],
             )
             .await?;
 
@@ -70,7 +104,7 @@ impl Db {
         if updated_at.is_none() && snapshotted_at.is_none() {
             return Ok(Leaderboard {
                 updated_at: None,
-                ranks: LeaderboardRanks::Points(vec![]),
+                ranks: LeaderboardRanks::Points { ranks: vec![] },
             });
         }
 
@@ -91,10 +125,12 @@ impl Db {
                             token_address,
                             SUM(amount) AS amount
                         FROM claims
-                        WHERE chain_id = $1
-                            AND campaign_id = $2
+                        WHERE chain_type = $1
+                            AND chain_id = $2
+                            AND campaign_id = $3
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
                         GROUP BY
+                            chain_type,
                             chain_id,
                             campaign_id,
                             token_address
@@ -110,7 +146,8 @@ impl Db {
                             ) AS rank
                         FROM claims c
                             JOIN total_rewards tr
-                                ON c.chain_id = tr.chain_id
+                                ON c.chain_type = tr.chain_type
+                                AND c.chain_id = tr.chain_id
                                 AND c.campaign_id = tr.campaign_id
                                 AND c.token_address = tr.token_address
                         WHERE c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
@@ -123,39 +160,44 @@ impl Db {
                         rank
                     FROM ranked_claims
                     WHERE rank <= 5
-                        OR (account = $3 AND $3 IS NOT NULL)",
+                        OR (account = $4 AND $4 IS NOT NULL)",
                     &[
+                        (&chain_type, Type::VARCHAR),
                         (&chain_id, Type::INT4),
                         (&campaign_id, Type::BYTEA),
-                        (&account.map(|account| account.0), Type::BYTEA),
+                        (&account, Type::BYTEA),
                     ],
                 )
                 .await?;
 
             let mut token_ranks: HashMap<Address, TokensRank> = HashMap::new();
             for row in rows.into_iter() {
-                let account = Address(row.try_get("account")?);
-                let token_address = Address(row.try_get("token_address")?);
+                let account = row.try_get("account")?;
+                let token_address = row.try_get("token_address")?;
                 let amount: U256 = row.try_get("amount")?;
                 let weight: f64 = row.try_get("weight")?;
                 let position: i64 = row.try_get("rank")?;
 
-                *token_ranks
+                token_ranks
                     .entry(account)
                     .or_insert_with(|| TokensRank {
                         account,
                         weight,
                         position,
-                        distributed: HashMap::new(),
+                        distributed: vec![],
                     })
                     .distributed
-                    .entry(token_address)
-                    .or_default() += amount;
+                    .push(ReceivedReward {
+                        address: token_address,
+                        amount,
+                    });
             }
 
             Leaderboard {
                 updated_at: snapshotted_at,
-                ranks: LeaderboardRanks::Tokens(token_ranks.into_values().collect()),
+                ranks: LeaderboardRanks::Tokens {
+                    ranks: token_ranks.into_values().collect(),
+                },
             }
         } else {
             // dealing with a points campaign
@@ -168,8 +210,9 @@ impl Db {
                     "WITH total_points AS (
                         SELECT SUM(amount) AS total_amount
                         FROM point_assignments
-                        WHERE chain_id = $1 
-                            AND campaign_id = $2
+                        WHERE chain_type = $1
+                            AND chain_id = $2
+                            AND campaign_id = $3
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
                     ),
                     ranked_point_assignments AS (
@@ -179,8 +222,9 @@ impl Db {
                             ROUND((pa.amount / dp.total_amount), 4)::DOUBLE PRECISION AS weight,
                             ROW_NUMBER() OVER (ORDER BY pa.amount DESC) AS rank
                         FROM point_assignments pa, total_points dp
-                        WHERE pa.chain_id = $1
-                            AND pa.campaign_id = $2
+                        WHERE pa.chain_type = $1
+                            AND pa.chain_id = $2
+                            AND pa.campaign_id = $3
                             AND pa.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                     )
                     SELECT
@@ -190,11 +234,12 @@ impl Db {
                         rank
                     FROM ranked_point_assignments
                     WHERE rank <= 5
-                        OR (account = $3 AND $3 IS NOT NULL)",
+                        OR (account = $4 AND $4 IS NOT NULL)",
                     &[
+                        (&chain_type, Type::VARCHAR),
                         (&chain_id, Type::INT4),
                         (&campaign_id, Type::BYTEA),
-                        (&account.map(|account| account.0), Type::BYTEA),
+                        (&account, Type::BYTEA),
                     ],
                 )
                 .await?;
@@ -203,7 +248,7 @@ impl Db {
             let mut point_ranks = vec![];
             for row in rows.into_iter() {
                 point_ranks.push(PointsRank {
-                    account: Address(row.try_get("account")?),
+                    account: row.try_get("account")?,
                     weight: row.try_get("weight")?,
                     position: row.try_get("rank")?,
                     distributed: row.try_get("amount")?,
@@ -211,7 +256,7 @@ impl Db {
             }
             Leaderboard {
                 updated_at,
-                ranks: LeaderboardRanks::Points(point_ranks),
+                ranks: LeaderboardRanks::Points { ranks: point_ranks },
             }
         };
 

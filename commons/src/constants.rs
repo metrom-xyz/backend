@@ -1,5 +1,13 @@
+use std::time::Duration;
+
 use alloy::primitives::{U256, ruint};
 
 pub const U256_1_000_000: U256 = ruint::uint!(1_000_000_U256);
 pub const U256_Q32: U256 = ruint::uint!(4_294_967_296_U256);
 pub const U32_1_000_000: u32 = 1_000_000;
+
+// retry related
+
+pub const RETRY_POLICY_MIN_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(1);
+pub const RETRY_POLICY_MAX_RETRY_BOUND_SECONDS: Duration = Duration::from_secs(2);
+pub const RETRY_POLICY_MAX_TOTAL_DURATION_SECONDS: Duration = Duration::from_secs(10);

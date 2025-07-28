@@ -2,7 +2,7 @@ use std::{collections::HashSet, time::Duration};
 
 use alloy::{
     hex::ToHexExt,
-    primitives::{Address, B256, Bytes, U256},
+    primitives::{B256, Bytes, U256},
 };
 use anyhow::Context;
 use chrono::NaiveDateTime;
@@ -12,7 +12,7 @@ use tracing::Instrument;
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
     subgraphs::{SerdeAddress, SerdeB256, SerdeBytes, SerdeU256, metrom_subgraph_schema as schema},
-    types::LightBlock,
+    types::{BlockNumberAndTimestamp, address::Address},
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
 
@@ -480,7 +480,7 @@ impl MetromSubgraphClient {
         })
     }
 
-    pub async fn fetch_metrom_deployment_block(&self) -> anyhow::Result<LightBlock> {
+    pub async fn fetch_metrom_deployment_block(&self) -> anyhow::Result<BlockNumberAndTimestamp> {
         let deployment_tx = self
             .client
             .query(MetromDeploymentTxQuery::build(()))
@@ -494,7 +494,7 @@ impl MetromSubgraphClient {
         let number: i64 = deployment_tx.block_number.0.try_into()?;
         let timestamp = u256_to_naive_date_time(deployment_tx.timestamp.0)?;
 
-        Ok(LightBlock { number, timestamp })
+        Ok(BlockNumberAndTimestamp { number, timestamp })
     }
 
     pub async fn fetch_new_campaigns_in_blocks_range(
