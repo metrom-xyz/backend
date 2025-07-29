@@ -4,7 +4,7 @@ FROM rust:latest AS builder
 
 WORKDIR /metrom
 COPY . .
-WORKDIR /metrom/evm-chain-adapter
+WORKDIR /metrom/metrom-evm-chain-adapter
 
 RUN cargo fetch
 RUN cargo build -p metrom-evm-chain-adapter --release --offline
@@ -16,7 +16,7 @@ RUN apt-get install -y openssl
 RUN apt-get install -y ca-certificates
 RUN update-ca-certificates
 
-COPY --from=builder /metrom/target/release/evm-chain-adapter /evm-chain-adapter
+COPY --from=builder /metrom/target/release/metrom-evm-chain-adapter /metrom-evm-chain-adapter
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH
@@ -28,4 +28,4 @@ RUN groupadd -r metrom-evm-chain-adapter-runners
 RUN useradd -r -g metrom-evm-chain-adapter-runners metrom-evm-chain-adapter-runner
 USER metrom-evm-chain-adapter-runner
 
-CMD ["./evm-chain-adapter"]
+CMD ["./metrom-evm-chain-adapter"]
