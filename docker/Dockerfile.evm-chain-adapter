@@ -1,0 +1,31 @@
+# This must be run from the root of the workspace as the context
+
+FROM rust:latest AS builder
+
+WORKDIR /metrom
+COPY . .
+WORKDIR /metrom/evm-chain-adapter
+
+RUN cargo fetch
+RUN cargo build -p evm-chain-adapter --release --offline
+
+FROM debian:latest AS runner
+
+RUN apt-get update
+RUN apt-get install -y openssl
+RUN apt-get install -y ca-certificates
+RUN update-ca-certificates
+
+COPY --from=builder /metrom/target/release/evm-chain-adapter /evm-chain-adapter
+
+ARG CONFIG_PATH
+ENV CONFIG_PATH=$CONFIG_PATH
+
+ARG LOG_LEVEL
+ENV LOG_LEVEL=$LOG_LEVEL
+
+RUN groupadd -r metrom-evm-chain-adapter-runners
+RUN useradd -r -g metrom-evm-chain-adapter-runners metrom-evm-chain-adapter-runner
+USER metrom-evm-chain-adapter-runner
+
+CMD ["./evm-chain-adapter"]
