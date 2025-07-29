@@ -7,7 +7,7 @@ COPY . .
 WORKDIR /metrom/evm-chain-adapter
 
 RUN cargo fetch
-RUN cargo build -p evm-chain-adapter --release --offline
+RUN cargo build -p metrom-evm-chain-adapter --release --offline
 
 FROM debian:latest AS runner
 
