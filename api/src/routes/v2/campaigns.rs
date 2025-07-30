@@ -64,7 +64,7 @@ pub struct ProcessedReward {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum ProcessedCampaignTarget {
+pub enum ProcessedCampaignTargetPayload {
     #[serde(rename_all = "camelCase")]
     AmmPoolLiquidity {
         /// The id of the targeted pool
@@ -89,6 +89,14 @@ pub enum ProcessedCampaignTarget {
         /// The targeted GMX v1 brand
         brand: String,
     },
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedCampaignTarget {
+    chain_id: i32,
+    #[serde(flatten)]
+    payload: ProcessedCampaignTargetPayload,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -665,23 +673,36 @@ fn process_campaign(
     })
 }
 
+// TODO: when implementing cross-chain campaigns this should come
+// directly from the pool, it won't necessarily be the same as the
+// campaign's chain id
 fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
     match campaign.target {
-        CampaignTarget::AmmPoolLiquidity(ref target) => ProcessedCampaignTarget::AmmPoolLiquidity {
-            pool_id: target.pool_id,
+        CampaignTarget::AmmPoolLiquidity(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
+                pool_id: target.pool_id.into(),
+            },
         },
-        CampaignTarget::LiquityV2Debt(ref target) => ProcessedCampaignTarget::LiquityV2Debt {
-            brand: target.brand.clone(),
-            collateral: target.collateral_address,
-        },
-        CampaignTarget::LiquityV2StabilityPool(ref target) => {
-            ProcessedCampaignTarget::LiquityV2StabilityPool {
+        CampaignTarget::LiquityV2Debt(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::LiquityV2Debt {
                 brand: target.brand.clone(),
-                collateral: target.collateral_address,
-            }
-        }
-        CampaignTarget::GmxV1Liquidity(ref target) => ProcessedCampaignTarget::GmxV1Liquidity {
-            brand: target.brand.clone(),
+                collateral: target.collateral_address.into(),
+            },
+        },
+        CampaignTarget::LiquityV2StabilityPool(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
+                brand: target.brand.clone(),
+                collateral: target.collateral_address.into(),
+            },
+        },
+        CampaignTarget::GmxV1Liquidity(ref target) => ProcessedCampaignTarget {
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::GmxV1Liquidity {
+                brand: target.brand.clone(),
+            },
         },
     }
 }
