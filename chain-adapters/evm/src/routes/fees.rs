@@ -35,8 +35,9 @@ pub async fn fetch_reimbursement_fees(
     );
 
     let campaign_ids: HashSet<B256> = unwrap_or_api_error!(
-        decode_vector_query(query.campaign_ids),
-        "Could not decode campaign ids"
+        decode_vector_query(query.campaign_ids.clone()),
+        "Could not decode campaign ids {}",
+        query.campaign_ids
     );
 
     let mut calls = vec![];
