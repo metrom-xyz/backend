@@ -1,4 +1,4 @@
-use alloy::primitives::{I256, U256};
+use alloy::{hex::ToHexExt, primitives::{I256, U256}};
 use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;

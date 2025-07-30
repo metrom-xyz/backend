@@ -67,12 +67,14 @@ pub async fn fetch_whitelisted_token_rates(
     );
 
     let reward_token_addresses = unwrap_or_api_error!(
-        decode_vector_query(query.reward_token_addresses),
-        "Could not decode reward token addresses in query"
+        decode_vector_query(query.reward_token_addresses.clone()),
+        "Could not decode reward token addresses {} in query",
+        query.reward_token_addresses
     );
     let fee_token_addresses = unwrap_or_api_error!(
-        decode_vector_query(query.fee_token_addresses),
-        "Could not decode fee token addresses in query"
+        decode_vector_query(query.fee_token_addresses.clone()),
+        "Could not decode fee token addresses {} in query",
+        query.fee_token_addresses
     );
 
     let mut current_rate_calls = vec![];

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{B256, U256};
+use alloy::{hex::ToHexExt, primitives::{B256, U256}};
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 
 use crate::{

@@ -5,7 +5,10 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::{B256, U256};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{B256, U256},
+};
 use chrono::NaiveDateTime;
 use metrom_chain_adapter_commons::UpdateWhitelistedTokenRatesRequestBody;
 use metrom_commons::{
@@ -141,10 +144,10 @@ impl ChainAdapterClient {
     }
 }
 
-fn encode_query_vector<I: ToString>(items: HashSet<I>) -> String {
+fn encode_query_vector<I: ToHexExt>(items: HashSet<I>) -> String {
     items
         .into_iter()
-        .map(|address| address.to_string())
+        .map(|address| address.encode_hex_with_prefix())
         .collect::<Vec<String>>()
         .join(",")
 }

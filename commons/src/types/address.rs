@@ -29,13 +29,6 @@ pub enum Address {
 impl Address {
     pub const ZERO: Self = Self::B160(B160Address::ZERO);
 
-    pub fn encode_hex_with_prefix(&self) -> String {
-        match self {
-            Self::B160(value) => value.encode_hex_with_prefix(),
-            Self::B256(value) => value.encode_hex_with_prefix(),
-        }
-    }
-
     pub fn is_zero(&self) -> bool {
         match self {
             Self::B160(value) => value.is_zero(),
@@ -67,6 +60,24 @@ impl Address {
             Self::B256(address) => address.as_slice(),
         }
     }
+}
+
+macro_rules! impl_to_hex_ext_item {
+    ($name:ident) => {
+        fn $name(&self) -> String {
+            match self {
+                Self::B160(value) => value.$name(),
+                Self::B256(value) => value.$name(),
+            }
+        }
+    };
+}
+
+impl ToHexExt for Address {
+    impl_to_hex_ext_item!(encode_hex);
+    impl_to_hex_ext_item!(encode_hex_with_prefix);
+    impl_to_hex_ext_item!(encode_hex_upper);
+    impl_to_hex_ext_item!(encode_hex_upper_with_prefix);
 }
 
 impl From<B160Address> for Address {

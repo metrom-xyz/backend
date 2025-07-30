@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::primitives::U256;
+use alloy::{hex::ToHexExt, primitives::U256};
 use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 

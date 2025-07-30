@@ -1,4 +1,4 @@
-use alloy::primitives::Bytes;
+use alloy::{hex::ToHexExt, primitives::Bytes};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;

@@ -31,13 +31,22 @@ use crate::types::address::{Address, AddressFromStrError, B256Address};
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AmmPoolId(Address);
 
-impl AmmPoolId {
-    pub fn encode_hex_with_prefix(&self) -> String {
-        match self.0 {
-            Address::B160(value) => value.encode_hex_with_prefix(),
-            Address::B256(value) => value.encode_hex_with_prefix(),
+macro_rules! impl_to_hex_ext_item {
+    ($name:ident) => {
+        fn $name(&self) -> String {
+            match self.0 {
+                Address::B160(value) => value.$name(),
+                Address::B256(value) => value.$name(),
+            }
         }
-    }
+    };
+}
+
+impl ToHexExt for AmmPoolId {
+    impl_to_hex_ext_item!(encode_hex);
+    impl_to_hex_ext_item!(encode_hex_with_prefix);
+    impl_to_hex_ext_item!(encode_hex_upper);
+    impl_to_hex_ext_item!(encode_hex_upper_with_prefix);
 }
 
 impl From<Address> for AmmPoolId {

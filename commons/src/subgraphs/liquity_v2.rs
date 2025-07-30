@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::{Bytes, U256, utils::format_units};
+use alloy::{hex::ToHexExt, primitives::{utils::format_units, Bytes, U256}};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
