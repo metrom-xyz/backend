@@ -63,6 +63,7 @@ pub struct ProcessedReward {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignTargetPayload {
     #[serde(rename_all = "camelCase")]
@@ -681,21 +682,21 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
         CampaignTarget::AmmPoolLiquidity(ref target) => ProcessedCampaignTarget {
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
-                pool_id: target.pool_id.into(),
+                pool_id: target.pool_id,
             },
         },
         CampaignTarget::LiquityV2Debt(ref target) => ProcessedCampaignTarget {
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::LiquityV2Debt {
                 brand: target.brand.clone(),
-                collateral: target.collateral_address.into(),
+                collateral: target.collateral_address,
             },
         },
         CampaignTarget::LiquityV2StabilityPool(ref target) => ProcessedCampaignTarget {
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
                 brand: target.brand.clone(),
-                collateral: target.collateral_address.into(),
+                collateral: target.collateral_address,
             },
         },
         CampaignTarget::GmxV1Liquidity(ref target) => ProcessedCampaignTarget {
