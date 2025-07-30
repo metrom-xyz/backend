@@ -6,7 +6,7 @@ pub fn decode_vector_query<O: FromStr + Eq + Hash>(query: String) -> Result<Hash
     }
 
     let mut out: HashSet<O> = HashSet::new();
-    for string in query.split(",").into_iter() {
+    for string in query.split(",") {
         out.insert(string.parse()?);
     }
     Ok(out)
