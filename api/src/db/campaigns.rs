@@ -276,7 +276,9 @@ impl Db {
                 "WITH average_kpi_measurement AS (
                         SELECT AVG(LEAST(percentage, 1)) AS percentage
                         FROM kpi_measurements
-                        WHERE chain_id = $1 AND campaign_id = $2
+                        WHERE chain_type = $1
+                            AND chain_id = $2
+                            AND campaign_id = $3
                     )
                     SELECT 
                         c.chain_type,
