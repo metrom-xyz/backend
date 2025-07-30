@@ -1,6 +1,5 @@
 use alloy::primitives::B256;
 use anyhow::Context;
-use metrom_commons::types::chain_type::ChainType;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
@@ -88,7 +87,6 @@ impl Db {
     #[allow(unused)]
     pub async fn update_transactions(
         &self,
-        chain_type: ChainType,
         chain_id: i32,
         deletable_transaction_hashes: Vec<B256>,
         updated_transaction: Option<UpdatedTransaction>,
