@@ -47,7 +47,7 @@ impl ChainAdapterClient {
 
     async fn get<O: DeserializeOwned>(&self, resource: String) -> Result<O, ChainAdapterError> {
         self.client
-            .get(format!("{}/{}", self.base_url, resource))
+            .get(format!("{}{}", self.base_url, resource))
             .send()
             .await
             .map_err(ChainAdapterError::Network)?
@@ -59,7 +59,7 @@ impl ChainAdapterClient {
     async fn post<B: Serialize>(&self, resource: String, body: B) -> Result<(), ChainAdapterError> {
         let _ = self
             .client
-            .post(format!("{}/{}", self.base_url, resource))
+            .post(format!("{}{}", self.base_url, resource))
             .json(&body)
             .send()
             .await
