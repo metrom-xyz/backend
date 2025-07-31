@@ -248,7 +248,7 @@ impl Db {
 
                     transaction
                         .execute(
-                            "INSERT INTO point_assignments(chain_id, campaign_id, account, amount)
+                            "INSERT INTO point_assignments(chain_type, chain_id, campaign_id, account, amount)
                             SELECT $1, $2, $3, account, amount
                             FROM UNNEST($4::BYTEA[], $5::NUMERIC[])
                             AS t(account, amount)
@@ -302,13 +302,14 @@ impl Db {
                 transaction
                     .execute(
                         "UPDATE amm_pools SET tick = $1, sqrt_price_x96 = $2
-                        WHERE chain_type = $3 AND chain_id = $4 AND campaign_id = $5",
+                        WHERE chain_type = $3 AND chain_id = $4 AND campaign_id = $5 AND id = $6",
                         &[
                             &amm_pool.tick,
                             &amm_pool.sqrt_price_x96,
                             &chain_type,
                             &chain_id,
                             &updated_campaign.id,
+                            &amm_pool.id,
                         ],
                     )
                     .in_current_span()
