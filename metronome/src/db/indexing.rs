@@ -357,7 +357,7 @@ impl Db {
                             dex,
                             amm
                         )
-                        ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
+                        ON CONFLICT (chain_type, chain_id, campaign_id, id) DO NOTHING",
                         &[
                             &chain_type,
                             &chain_id,
@@ -436,7 +436,7 @@ impl Db {
                         token_address,
                         amount
                     )
-                    ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
+                    ON CONFLICT (chain_type, chain_id, campaign_id, token_address) DO NOTHING",
                     &[
                         &chain_type,
                         &chain_id,
