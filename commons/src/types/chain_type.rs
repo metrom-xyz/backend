@@ -47,7 +47,7 @@ impl<'a> FromSql<'a> for ChainType {
         Ok(<String as FromSql>::from_sql(ty, raw)?.parse()?)
     }
 
-    postgres_types::accepts!(VARCHAR);
+    postgres_types::accepts!(VARCHAR, TEXT);
 }
 
 impl ToSql for ChainType {
@@ -62,7 +62,7 @@ impl ToSql for ChainType {
         self.to_string().to_sql(ty, out)
     }
 
-    postgres_types::accepts!(VARCHAR);
+    postgres_types::accepts!(VARCHAR, TEXT);
 
     postgres_types::to_sql_checked!();
 }

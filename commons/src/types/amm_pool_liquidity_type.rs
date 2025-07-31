@@ -49,7 +49,7 @@ impl<'a> FromSql<'a> for AmmPoolLiquidityType {
         Ok(<String as FromSql>::from_sql(ty, raw)?.parse()?)
     }
 
-    postgres_types::accepts!(VARCHAR);
+    postgres_types::accepts!(VARCHAR, TEXT);
 }
 
 impl ToSql for AmmPoolLiquidityType {
@@ -64,7 +64,7 @@ impl ToSql for AmmPoolLiquidityType {
         self.to_string().to_sql(ty, out)
     }
 
-    postgres_types::accepts!(VARCHAR);
+    postgres_types::accepts!(VARCHAR, TEXT);
 
     postgres_types::to_sql_checked!();
 }
