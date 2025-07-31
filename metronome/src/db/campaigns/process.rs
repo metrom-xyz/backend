@@ -302,7 +302,7 @@ impl Db {
                 transaction
                     .execute(
                         "UPDATE amm_pools SET tick = $1, sqrt_price_x96 = $2
-                        WHERE chain_type = $3 AND chain_id = $4 AND campaign_id = $5 AND id = $6",
+                        WHERE chain_type = $3::VARCHAR AND chain_id = $4 AND campaign_id = $5 AND id = $6",
                         &[
                             &amm_pool.tick,
                             &amm_pool.sqrt_price_x96,
