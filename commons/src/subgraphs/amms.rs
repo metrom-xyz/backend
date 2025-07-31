@@ -106,6 +106,7 @@ pub struct ConcentratedLiquidityPoolState {
 }
 
 #[derive(Debug, Serialize, Deserialize, Copy, Clone)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ActiveTick {
     /// The tick index

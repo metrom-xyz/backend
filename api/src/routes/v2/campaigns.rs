@@ -962,14 +962,14 @@ async fn resolve_liquidity_in_range(
     let mut futures = FuturesUnordered::new();
 
     for (chain_type, chains) in filter.into_iter() {
-        for (chain_id, chains) in chains.into_iter() {
+        for (chain_id, amm_pool_with_range) in chains.into_iter() {
             let chain_context = call_context
                 .chain_context_by_type_and_id(chain_type, chain_id)
                 .with_context(|| {
                     format!("Unsupported chain with type {chain_type} and id {chain_id}")
                 })?;
 
-            for amm_pool_with_range in chains {
+            for amm_pool_with_range in amm_pool_with_range {
                 futures.push(
                     chain_context
                         .ticks_amm_subgraph_clients
