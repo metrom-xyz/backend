@@ -122,6 +122,7 @@ pub struct LiquidityInRange {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Tick {
     /// The tick index
