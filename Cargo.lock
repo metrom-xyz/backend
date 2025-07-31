@@ -3673,7 +3673,7 @@ dependencies = [
 
 [[package]]
 name = "metronome"
-version = "1.38.7"
+version = "1.38.8"
 dependencies = [
  "alloy",
  "anyhow",
