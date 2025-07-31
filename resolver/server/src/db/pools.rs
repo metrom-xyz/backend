@@ -180,7 +180,7 @@ impl Db {
                 SELECT $1, $2, pool_id, token_address
                 FROM UNNEST($3::BYTEA[], $4::BYTEA[])
                 AS t(pool_id, token_address)
-                ON CONFLICT (chain_type, chain_id, pool_id) DO NOTHING",
+                ON CONFLICT (chain_type, chain_id, pool_id, token_address) DO NOTHING",
                 &[
                     &chain_type,
                     &chain_id,
