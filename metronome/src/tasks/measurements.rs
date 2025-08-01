@@ -99,16 +99,12 @@ async fn process_tvl_measurements(
         .context("Could not fetch AMM pool TVLs")?
         .remove(&chain_type)
         .with_context(|| {
-            format!(
-                "Could not resolved AMM pool TVLs in chain with type {}",
-                chain_type
-            )
+            format!("Could not resolved AMM pool TVLs in chain with type {chain_type}",)
         })?
         .remove(&chain_id)
         .with_context(|| {
             format!(
-                "Could not resolved AMM pool TVLs in chain with type {} and id {}",
-                chain_type, chain_id
+                "Could not resolved AMM pool TVLs in chain with type {chain_type} and id {chain_id}"
             )
         })?;
 
@@ -152,15 +148,13 @@ async fn process_liquity_v2_measurements(
         .remove(&chain_type)
         .with_context(|| {
             format!(
-                "Could not resolved Liquity v2 collaterals in chain with type {}",
-                chain_type
+                "Could not resolved Liquity v2 collaterals in chain with type {chain_type}",
             )
         })?
         .remove(&chain_id)
         .with_context(|| {
             format!(
-                "Could not resolved Liquity v2 collaterals in chain with type {} and id {}",
-                chain_type, chain_id
+                "Could not resolved Liquity v2 collaterals in chain with type {chain_type} and id {chain_id}"
             )
         })?;
 

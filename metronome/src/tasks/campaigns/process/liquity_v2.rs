@@ -26,6 +26,7 @@ pub mod stability_pool;
 
 // TODO: part of this function is the same as the one used for AMM pool liquidity.
 // Consider extracting the common logic in a third function.
+#[allow(clippy::too_many_arguments)]
 pub async fn process_kpi(
     db: Arc<Db>,
     chain_type: ChainType,
@@ -74,6 +75,7 @@ pub async fn process_kpi(
 
 // TODO: part of this function is the same as the one used for AMM pool liquidity.
 // Consider extracting the common logic in a third function.
+#[allow(clippy::too_many_arguments)]
 async fn reached_goal_percentage(
     db: Arc<Db>,
     goal: &KpiGoal,

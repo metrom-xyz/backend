@@ -81,11 +81,11 @@ async fn validate_amm_pool_liquidity_campaign(
     data: &Bytes,
 ) -> anyhow::Result<IndexedAmmPool> {
     let pool_id: AmmPoolId = if let Ok(res) =
-        AddressAmmPoolLiquidityData::abi_decode_validate(&data)
+        AddressAmmPoolLiquidityData::abi_decode_validate(data)
     {
         let pool_id: Address = res.pool_id.into();
         pool_id.into()
-    } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode_validate(&data) {
+    } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode_validate(data) {
         res.pool_id.into()
     } else {
         anyhow::bail!(
@@ -130,7 +130,7 @@ async fn validate_liquity_v2_campaign(
     resolver_client: Arc<ResolverClient>,
     data: &Bytes,
 ) -> anyhow::Result<IndexedLiquityV2Target> {
-    let data = LiquityV2Data::abi_decode_params_validate(&data).context("Could not decode data")?;
+    let data = LiquityV2Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
 
@@ -166,7 +166,7 @@ async fn validate_gmx_v1_campaign(
     resolver_client: Arc<ResolverClient>,
     data: &Bytes,
 ) -> anyhow::Result<IndexedGmxV1Target> {
-    let data = GmxV1Data::abi_decode_params_validate(&data).context("Could not decode data")?;
+    let data = GmxV1Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
 
