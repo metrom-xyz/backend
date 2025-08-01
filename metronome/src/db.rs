@@ -1,5 +1,6 @@
 pub mod campaigns;
 pub mod indexing;
+pub mod liquity_v2_measurements;
 pub mod positions;
 pub mod tvl_measurements;
 
@@ -10,8 +11,12 @@ use metrom_commons::{
 use tracing::Instrument;
 
 #[cfg(test)]
-use crate::types::campaigns::{
-    Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign, SnapshottableCampaign,
+use crate::{
+    db::liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
+    types::campaigns::{
+        Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign,
+        SnapshottableCampaign,
+    },
 };
 #[cfg(test)]
 use alloy::primitives::B256;
@@ -21,6 +26,7 @@ use chrono::NaiveDateTime;
 use indexing::IndexingBundle;
 #[cfg(test)]
 use metrom_commons::types::{
+    address::Address,
     amm_pool_id::AmmPoolId,
     chain_type::ChainType,
     merkle_tree::{MerkleTree, RewardAssignment},
@@ -105,6 +111,26 @@ mockall::mock! {
             from: NaiveDateTime,
             to: NaiveDateTime,
         ) -> anyhow::Result<Option<f64>>;
+
+        // liquity v2 measurements
+
+        pub async fn insert_liquity_v2_collateral_measurements(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            measured_at: NaiveDateTime,
+            measurements: Vec<InsertableLiquityV2CollateralMeasurement>,
+        ) -> anyhow::Result<()>;
+
+        pub async fn get_average_liquity_v2_collateral_measurements_in_range(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            brand: String,
+            address: Address,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Option<(f64, f64)>>;
 
         // processable campaigns
 

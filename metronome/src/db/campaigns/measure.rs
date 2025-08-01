@@ -1,11 +1,11 @@
 use chrono::NaiveDateTime;
-use metrom_commons::types::chain_type::ChainType;
+use metrom_commons::types::{campaign_kind::CampaignKind, chain_type::ChainType};
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
 use crate::{
     db::Db,
-    types::campaigns::{MeasurableCampaign, MeasurableTarget},
+    types::campaigns::{LiquityV2MeasurableTargetFilter, MeasurableCampaign, MeasurableTarget},
 };
 
 impl Db {
@@ -24,14 +24,23 @@ impl Db {
             .await?
             .query_typed(
                 "SELECT
+                    c.kind AS campaign_kind,
                     p.id AS pool_id,
+                    lv2t.brand AS liquity_v2_brand,
+                    lv2t.collateral_address AS liquity_v2_collateral,
                     s.body -> 'kpi' AS kpi_specification
                 FROM campaigns c
-                    JOIN amm_pools p ON c.chain_id = p.chain_id
+                    LEFT JOIN amm_pools p ON c.chain_type = p.chain_type
+                        AND c.chain_id = p.chain_id
                         AND c.id = p.campaign_id
-                    LEFT JOIN points po ON c.chain_id = po.chain_id
+                    LEFT JOIN liquity_v2_targets lv2t ON c.chain_type = lv2t.chain_type
+                        AND c.chain_id = lv2t.chain_id
+                        AND c.id = lv2t.campaign_id
+                    LEFT JOIN points po ON c.chain_type = po.chain_type
+                        AND c.chain_id = po.chain_id
                         AND c.id = po.campaign_id
-                    JOIN specifications s ON c.chain_id = s.chain_id
+                    JOIN specifications s ON c.chain_type = s.chain_type
+                        AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
@@ -52,10 +61,30 @@ impl Db {
 
         let mut campaigns = vec![];
         for row in rows.into_iter() {
+            let campaign_kind: CampaignKind = row.try_get("campaign_kind")?;
+            let target = match campaign_kind {
+                CampaignKind::AmmPoolLiquidity => {
+                    MeasurableTarget::AmmPoolTvl(row.try_get("pool_id")?)
+                }
+                CampaignKind::LiquityV2Debt => {
+                    MeasurableTarget::LiquityV2Debt(LiquityV2MeasurableTargetFilter {
+                        brand: row.try_get("liquity_v2_brand")?,
+                        collateral: row.try_get("liquity_v2_collateral")?,
+                    })
+                }
+                CampaignKind::LiquityV2StabilityPool => {
+                    MeasurableTarget::LiquityV2StabilityPool(LiquityV2MeasurableTargetFilter {
+                        brand: row.try_get("liquity_v2_brand")?,
+                        collateral: row.try_get("liquity_v2_collateral")?,
+                    })
+                }
+                _ => {
+                    continue;
+                }
+            };
+
             campaigns.push(MeasurableCampaign {
-                // TODO: once other measurable campaign types are actually implemented, make
-                // this dynamic
-                target: MeasurableTarget::AmmPoolTvl(row.try_get("pool_id")?),
+                target,
                 kpi_specification: row.try_get("kpi_specification")?,
             })
         }

@@ -46,33 +46,17 @@ pub async fn index_campaigns(
 
     let mut join_set = JoinSet::new();
     for indexed_campaign in indexed_campaigns.into_iter() {
-        match chain_type {
-            ChainType::Evm => {
-                join_set.spawn(
-                    validate::evm::validate(
-                        chain_type,
-                        chain_id,
-                        resolver_client.clone(),
-                        s3.clone(),
-                        data_manager_client.clone(),
-                        indexed_campaign,
-                    )
-                    .in_current_span(),
-                );
-            }
-            ChainType::Aptos => {
-                join_set.spawn(
-                    validate::aptos::validate(
-                        chain_id,
-                        resolver_client.clone(),
-                        s3.clone(),
-                        data_manager_client.clone(),
-                        indexed_campaign,
-                    )
-                    .in_current_span(),
-                );
-            }
-        }
+        join_set.spawn(
+            validate::validate(
+                chain_type,
+                chain_id,
+                resolver_client.clone(),
+                s3.clone(),
+                data_manager_client.clone(),
+                indexed_campaign,
+            )
+            .in_current_span(),
+        );
     }
 
     let mut indexed_campaigns = vec![];
