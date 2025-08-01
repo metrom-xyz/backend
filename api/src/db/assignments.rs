@@ -120,6 +120,7 @@ impl Db {
                 .query_typed(
                     "WITH total_rewards AS (
                         SELECT
+                            chain_type,
                             chain_id,
                             campaign_id,
                             token_address,
