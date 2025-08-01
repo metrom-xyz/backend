@@ -57,16 +57,6 @@ pub struct AmmPool {
     pub liquidity: Option<U256>,
 }
 
-impl AmmPool {
-    pub fn supports_weighting(&self) -> bool {
-        match self.amm {
-            Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 => true,
-            Amm::Velodrome => self.liquidity_type == AmmPoolLiquidityType::Concentrated,
-            _ => false,
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct LiquityV2Collateral {

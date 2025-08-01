@@ -1,22 +1,112 @@
-pub mod aptos;
-pub mod evm;
+mod aptos;
+mod evm;
 
 use std::sync::Arc;
 
 use alloy::primitives::B256;
 use metrom_commons::{
     subgraphs::metrom::IndexedSubgraphCampaign,
-    types::{campaign_kind::CampaignKind, specification::Specification},
+    types::{campaign_kind::CampaignKind, chain_type::ChainType, specification::Specification},
 };
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
     db::indexing::{IndexedCampaign, IndexingBundle},
     specification::SpecificationExt,
+    unwrap_or_mark_as_invalid,
 };
 
 #[cfg_attr(test, mockall_double::double)]
-use crate::s3::S3Client;
+use crate::{data_manager::DataManagerClient, s3::S3Client};
+
+pub async fn validate(
+    chain_type: ChainType,
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    s3: Arc<S3Client>,
+    data_manager_client: Arc<DataManagerClient>,
+    indexed_campaign: IndexedSubgraphCampaign,
+) -> IndexingBundle {
+    let kind = unwrap_or_mark_as_invalid!(
+        (indexed_campaign.kind as i32).try_into(),
+        indexed_campaign,
+        "Could not decode kind {} for campaign with id {}, marking the campaign as invalid: {:?}",
+        indexed_campaign.kind,
+        indexed_campaign.id
+    );
+
+    let mut specification = None;
+
+    if !indexed_campaign.specification_hash.is_zero() {
+        tracing::info!(
+            "Validating specification with hash {} for campaign with id {}",
+            indexed_campaign.specification_hash,
+            indexed_campaign.id
+        );
+
+        specification = Some(unwrap_or_mark_as_invalid!(
+            resolve_specification(s3, indexed_campaign.specification_hash)
+                .in_current_span()
+                .await,
+            indexed_campaign,
+            "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
+            indexed_campaign.id
+        ));
+
+        if let Err(err) = data_manager_client
+            .persist_hash(indexed_campaign.specification_hash)
+            .in_current_span()
+            .await
+        {
+            tracing::error!(
+                "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately: {:?}",
+                indexed_campaign.specification_hash,
+                indexed_campaign.id,
+                err
+            );
+        }
+    }
+
+    let target = unwrap_or_mark_as_invalid!(
+        match chain_type {
+            ChainType::Evm =>
+                evm::extract_target(
+                    resolver_client.clone(),
+                    chain_id,
+                    specification.as_ref(),
+                    &indexed_campaign.data,
+                    kind
+                )
+                .await,
+            ChainType::Aptos =>
+                aptos::extract_target(
+                    resolver_client.clone(),
+                    chain_id,
+                    &indexed_campaign.data,
+                    kind
+                )
+                .await,
+        },
+        indexed_campaign,
+        "Could not extract target for indexed campaign with id {}, marking it as invalid: {:?}",
+        indexed_campaign.id
+    );
+
+    IndexingBundle {
+        campaign: IndexedCampaign {
+            id: indexed_campaign.id,
+            from: indexed_campaign.from,
+            to: indexed_campaign.to,
+            valid: true,
+            created_at: indexed_campaign.created_at,
+            kind,
+        },
+        target: Some(target),
+        distributables: indexed_campaign.distributables.into(),
+        specification,
+    }
+}
 
 async fn resolve_specification(s3: Arc<S3Client>, hash: B256) -> anyhow::Result<Specification> {
     s3.fetch_specification(hash)

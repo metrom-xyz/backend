@@ -16,6 +16,7 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     protocols_subgraph_registry::ProtocolsSubgraphRegistry,
+    tasks::campaigns::process::{distributor::ProcessedKpi, liquity_v2::process_kpi},
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
@@ -48,11 +49,17 @@ impl Processor {
         campaign: ProcessableTargetedCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
+        processed_kpi: ProcessedKpi,
     ) -> Self {
         Self(
-            Distributor::new(campaign, distribution_period, positions, None)
-                .in_current_span()
-                .await,
+            Distributor::new(
+                campaign,
+                distribution_period,
+                positions,
+                Some(processed_kpi),
+            )
+            .in_current_span()
+            .await,
         )
     }
 }
@@ -168,10 +175,23 @@ pub async fn process_liquity_v2_debt_campaign(
         return Ok(());
     }
 
-    let collateral = campaign.target.collateral_address;
+    let collateral_address = campaign.target.collateral_address;
+
+    let processed_kpi = process_kpi(
+        db.clone(),
+        chain_type,
+        chain_id,
+        campaign.target.brand.clone(),
+        collateral_address,
+        distribution_period,
+        campaign.specification.as_ref(),
+        false,
+    )
+    .in_current_span()
+    .await?;
 
     let mut updates_processor = Box::new(
-        Processor::new(campaign, distribution_period, positions)
+        Processor::new(campaign, distribution_period, positions, processed_kpi)
             .in_current_span()
             .await,
     );
@@ -180,7 +200,7 @@ pub async fn process_liquity_v2_debt_campaign(
         .fetch_minted_debt_updates_in_range(
             distribution_period.from,
             distribution_period.to,
-            collateral,
+            collateral_address,
         )
         .in_current_span()
         .await?;

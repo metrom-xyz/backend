@@ -1,29 +1,19 @@
 use core::str;
 use std::{collections::HashSet, sync::Arc};
 
-use alloy::sol_types::SolType;
+use alloy::{primitives::Bytes, sol_types::SolType};
 use anyhow::Context;
-use metrom_commons::{
-    subgraphs::metrom::IndexedSubgraphCampaign,
-    types::{
-        address::Address, amm_pool_id::AmmPoolId, campaign_kind::CampaignKind,
-        chain_type::ChainType,
-    },
+use metrom_commons::types::{
+    address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+    amm_pool_liquidity_type::AmmPoolLiquidityType, campaign_kind::CampaignKind,
+    chain_type::ChainType, specification::Specification,
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
-use crate::{
-    db::indexing::{
-        IndexedAmmPool, IndexedCampaign, IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
-        IndexingBundle,
-    },
-    tasks::campaigns::index::validate::{mark_indexed_campaign_invalid, resolve_specification},
-    unwrap_or_mark_as_invalid,
+use crate::db::indexing::{
+    IndexedAmmPool, IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
 };
-
-#[cfg_attr(test, mockall_double::double)]
-use crate::{data_manager::DataManagerClient, s3::S3Client};
 
 alloy::sol! {
     struct AddressAmmPoolLiquidityData {
@@ -44,165 +34,109 @@ alloy::sol! {
     }
 }
 
-pub async fn validate(
-    chain_type: ChainType,
-    chain_id: i32,
+pub async fn extract_target(
     resolver_client: Arc<ResolverClient>,
-    s3: Arc<S3Client>,
-    data_manager_client: Arc<DataManagerClient>,
-    indexed_campaign: IndexedSubgraphCampaign,
-) -> IndexingBundle {
-    let kind = unwrap_or_mark_as_invalid!(
-        (indexed_campaign.kind as i32).try_into(),
-        indexed_campaign,
-        "Could not decode kind {} for campaign with id {}, marking the campaign as invalid: {:?}",
-        indexed_campaign.kind,
-        indexed_campaign.id
-    );
-
-    let mut specification = None;
-
-    if !indexed_campaign.specification_hash.is_zero() {
-        tracing::info!(
-            "Validating specification with hash {} for campaign with id {}",
-            indexed_campaign.specification_hash,
-            indexed_campaign.id
-        );
-
-        specification = Some(unwrap_or_mark_as_invalid!(
-            resolve_specification(s3, indexed_campaign.specification_hash)
-                .in_current_span()
-                .await,
-            indexed_campaign,
-            "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
-            indexed_campaign.id
-        ));
-
-        if let Err(err) = data_manager_client
-            .persist_hash(indexed_campaign.specification_hash)
+    chain_id: i32,
+    specification: Option<&Specification>,
+    data: &Bytes,
+    kind: CampaignKind,
+) -> anyhow::Result<IndexedTarget> {
+    Ok(match kind {
+        CampaignKind::AmmPoolLiquidity => IndexedTarget::AmmPoolLiquidity(
+            validate_amm_pool_liquidity_campaign(
+                chain_id,
+                resolver_client.clone(),
+                specification,
+                data,
+            )
             .in_current_span()
             .await
-        {
-            tracing::error!(
-                "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately: {:?}",
-                indexed_campaign.specification_hash,
-                indexed_campaign.id,
-                err
-            );
-        }
-    }
-
-    let target = match kind {
-        CampaignKind::AmmPoolLiquidity => {
-            let pool_id: AmmPoolId = if let Ok(res) =
-                AddressAmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data)
-            {
-                let pool_id: Address = res.pool_id.into();
-                pool_id.into()
-            } else if let Ok(res) =
-                Bytes32AmmPoolLiquidityData::abi_decode_validate(&indexed_campaign.data)
-            {
-                res.pool_id.into()
-            } else {
-                tracing::error!(
-                    "Could not decode AMM pool liquidity on-chain data {}, marking the campaign as invalid",
-                    indexed_campaign.data
-                );
-                return mark_indexed_campaign_invalid(indexed_campaign);
-            };
-
-            let resolved_pool = unwrap_or_mark_as_invalid!(
-                resolver_client
-                    .resolve_amm_pool_without_tvl(chain_type, chain_id, pool_id)
-                    .in_current_span()
-                    .await,
-                indexed_campaign,
-                "Could not resolve pool with id {} for campaign with id {}, marking the campaign as invalid: {:?}",
-                pool_id,
-                indexed_campaign.id
-            );
-
-            if let Some(specification) = specification.as_ref() {
-                if specification.weighting.is_some() && !resolved_pool.supports_weighting() {
-                    tracing::error!(
-                        "Targeted pool {} does not support weighting, but a weighting config was in the specification, marking the campaign as invalid",
-                        resolved_pool.amm
-                    );
-                    return mark_indexed_campaign_invalid(indexed_campaign);
-                }
-            }
-
-            IndexedTarget::AmmPoolLiquidity(IndexedAmmPool {
-                id: pool_id,
-                dex: resolved_pool.dex,
-                amm: resolved_pool.amm,
-            })
-        }
-        CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(unwrap_or_mark_as_invalid!(
-            validate_liquity_v2_campaign(chain_type, chain_id, resolver_client, &indexed_campaign)
+            .context("Could not validate AMM pool liquidity campaign")?,
+        ),
+        CampaignKind::LiquityV2Debt => IndexedTarget::LiquityV2Debt(
+            validate_liquity_v2_campaign(chain_id, resolver_client, data)
                 .in_current_span()
-                .await,
-            indexed_campaign,
-            "Could not validate Liquity v2 debt campaign with id {}, marking the campaign as invalid: {:?}",
-            indexed_campaign.id
-        )),
-        CampaignKind::LiquityV2StabilityPool => {
-            IndexedTarget::LiquityV2StabilityPool(unwrap_or_mark_as_invalid!(
-                validate_liquity_v2_campaign(
-                    chain_type,
-                    chain_id,
-                    resolver_client,
-                    &indexed_campaign
-                )
+                .await
+                .context("Could not validate Liquity v2 debt campaign")?,
+        ),
+        CampaignKind::LiquityV2StabilityPool => IndexedTarget::LiquityV2StabilityPool(
+            validate_liquity_v2_campaign(chain_id, resolver_client, data)
                 .in_current_span()
-                .await,
-                indexed_campaign,
-                "Could not resolve Liquity v2 stability pool campaign with id {}, marking the campaign as invalid: {:?}",
-                indexed_campaign.id
-            ))
-        }
-        CampaignKind::GmxV1Liquidity => IndexedTarget::GmxV1Liquidity(unwrap_or_mark_as_invalid!(
-            validate_gmx_v1_campaign(chain_type, chain_id, resolver_client, &indexed_campaign)
+                .await
+                .context("Could not validate Liquity v2 stability pool campaign")?,
+        ),
+        CampaignKind::GmxV1Liquidity => IndexedTarget::GmxV1Liquidity(
+            validate_gmx_v1_campaign(chain_id, resolver_client, data)
                 .in_current_span()
-                .await,
-            indexed_campaign,
-            "Could not resolve GMX v1 liquidity campaign with id {}, marking the campaign as invalid: {:?}",
-            indexed_campaign.id
-        )),
+                .await
+                .context("Could not validate GMX v1 liquidity campaign")?,
+        ),
+    })
+}
+
+async fn validate_amm_pool_liquidity_campaign(
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    specification: Option<&Specification>,
+    data: &Bytes,
+) -> anyhow::Result<IndexedAmmPool> {
+    let pool_id: AmmPoolId = if let Ok(res) =
+        AddressAmmPoolLiquidityData::abi_decode_validate(data)
+    {
+        let pool_id: Address = res.pool_id.into();
+        pool_id.into()
+    } else if let Ok(res) = Bytes32AmmPoolLiquidityData::abi_decode_validate(data) {
+        res.pool_id.into()
+    } else {
+        anyhow::bail!(
+            "Could not decode AMM pool liquidity on-chain data {data}, marking the campaign as invalid"
+        );
     };
 
-    IndexingBundle {
-        campaign: IndexedCampaign {
-            id: indexed_campaign.id,
-            from: indexed_campaign.from,
-            to: indexed_campaign.to,
-            valid: true,
-            created_at: indexed_campaign.created_at,
-            kind,
-        },
-        target: Some(target),
-        distributables: indexed_campaign.distributables.into(),
-        specification,
+    let resolved_pool = resolver_client
+        .resolve_amm_pool_without_tvl(ChainType::Evm, chain_id, pool_id)
+        .in_current_span()
+        .await
+        .with_context(|| format!("Could not resolve pool with id {pool_id}"))?;
+
+    if let Some(specification) = specification.as_ref() {
+        if specification.weighting.is_some() {
+            let supports_weighting = match resolved_pool.amm {
+                Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 => true,
+                Amm::Velodrome => {
+                    resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
+                }
+                _ => false,
+            };
+
+            if !supports_weighting {
+                anyhow::bail!(
+                    "Targeted pool {} does not support weighting, but a weighting config was in the specification",
+                    resolved_pool.amm
+                );
+            }
+        }
     }
+
+    Ok(IndexedAmmPool {
+        id: pool_id,
+        dex: resolved_pool.dex,
+        amm: resolved_pool.amm,
+    })
 }
 
 async fn validate_liquity_v2_campaign(
-    chain_type: ChainType,
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
-    indexed_campaign: &IndexedSubgraphCampaign,
+    data: &Bytes,
 ) -> anyhow::Result<IndexedLiquityV2Target> {
-    let data = LiquityV2Data::abi_decode_params_validate(&indexed_campaign.data)
-        .context("Could not decode data")?;
+    let data = LiquityV2Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
 
     let collateral_address: Address = data.collateral.into();
     if collateral_address.is_zero() {
-        anyhow::bail!(
-            "Zero address collateral for campaign with id {}",
-            indexed_campaign.id
-        )
+        anyhow::bail!("Zero address collateral")
     }
 
     let mut collaterals = HashSet::new();
@@ -210,7 +144,7 @@ async fn validate_liquity_v2_campaign(
 
     resolver_client
         .resolve_liquity_v2_collaterals_in_chain_for_brand(
-            chain_type,
+            ChainType::Evm,
             chain_id,
             brand.clone(),
             collaterals,
@@ -228,13 +162,11 @@ async fn validate_liquity_v2_campaign(
 }
 
 async fn validate_gmx_v1_campaign(
-    chain_type: ChainType,
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
-    indexed_campaign: &IndexedSubgraphCampaign,
+    data: &Bytes,
 ) -> anyhow::Result<IndexedGmxV1Target> {
-    let data = GmxV1Data::abi_decode_params_validate(&indexed_campaign.data)
-        .context("Could not decode data")?;
+    let data = GmxV1Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
     let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
 
@@ -242,7 +174,7 @@ async fn validate_gmx_v1_campaign(
     brands.insert(brand.clone());
 
     resolver_client
-        .resolve_all_gmx_v1_collaterals_in_chain(chain_type, chain_id, brands)
+        .resolve_all_gmx_v1_collaterals_in_chain(ChainType::Evm, chain_id, brands)
         .in_current_span()
         .await
         .with_context(|| format!("Could not resolve GMX v1 brand {brand}"))?;
