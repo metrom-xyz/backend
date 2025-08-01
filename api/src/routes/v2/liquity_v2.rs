@@ -79,7 +79,7 @@ pub async fn get_collaterals(
         );
         collaterals.push(LiquityV2CollateralWithAddress {
             address,
-            tvl: collateral.tvl,
+            tvl: collateral.tvl.into(),
             usd_tvl: collateral.usd_tvl,
             minted_debt: collateral.minted_debt,
             stability_pool_debt: collateral.stability_pool_debt,

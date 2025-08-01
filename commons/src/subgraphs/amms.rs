@@ -11,7 +11,6 @@ use std::collections::HashMap;
 
 use alloy::primitives::{I256, U256};
 use chrono::NaiveDateTime;
-use serde::{Deserialize, Serialize};
 
 use crate::{
     clients::subgraph::SubgraphClient,
@@ -105,14 +104,8 @@ pub struct ConcentratedLiquidityPoolState {
     pub sqrt_price_x96: U256,
 }
 
-#[derive(Debug, Serialize, Deserialize, Copy, Clone)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ActiveTick {
-    /// The tick index
     pub idx: i32,
-    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100000"))]
-    /// The active liquidity
     pub liquidity: U256,
 }
 
@@ -122,14 +115,8 @@ pub struct LiquidityInRange {
     pub liquidity: U256,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Tick {
-    /// The tick index
     pub idx: i32,
-    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "-100000"))]
-    /// The liquidity net for the tick
     pub liquidity_net: I256,
 }
 

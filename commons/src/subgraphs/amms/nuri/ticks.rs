@@ -1,9 +1,13 @@
-use alloy::{hex::ToHexExt, primitives::{I256, U256}};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{I256, U256},
+};
 use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
 
 use crate::{
+    constants::U256_1_000_000,
     subgraphs::{
         SerdeI256, SerdeU256,
         amms::{
@@ -203,26 +207,44 @@ impl TicksAmmSubgraphClient for NuriSubgraphClient {
 
         let (lower_ticks, upper_ticks): (Vec<Tick>, Vec<Tick>) = ticks_in_range
             .into_iter()
+            .filter(|tick| tick.idx != active_tick.idx)
             .partition(|tick| tick.idx < active_tick.idx);
 
-        let mut liquidity_in_range: I256 = active_tick.liquidity.try_into()?;
-
-        for tick in lower_ticks.into_iter() {
-            liquidity_in_range -= tick.liquidity_net;
-        }
+        let mut liquidity_in_range = I256::ZERO;
+        let mut previous_tick_active_liquidity: I256 = active_tick.liquidity.try_into()?;
 
         for tick in upper_ticks.into_iter() {
-            liquidity_in_range += tick.liquidity_net;
+            let current_tick_active_liquidity = previous_tick_active_liquidity + tick.liquidity_net;
+            liquidity_in_range += current_tick_active_liquidity;
+            previous_tick_active_liquidity = current_tick_active_liquidity;
+        }
+
+        // reset the previous tick liquidity
+        let mut previous_tick_active_liquidity: I256 = active_tick.liquidity.try_into()?;
+        let mut previous_tick_liquidity_net = I256::ZERO;
+
+        for tick in lower_ticks.into_iter().rev() {
+            let current_tick_active_liquidity =
+                previous_tick_active_liquidity - previous_tick_liquidity_net;
+            liquidity_in_range += current_tick_active_liquidity;
+            previous_tick_active_liquidity = current_tick_active_liquidity;
+            previous_tick_liquidity_net = tick.liquidity_net;
         }
 
         let liquidity_in_range: U256 = liquidity_in_range.try_into()?;
+
+        let original_range = (upper_idx - lower_idx) as f64;
+        let new_range = (upper_range_idx - lower_range_idx) as f64;
+        let scaling_factor: U256 = (original_range / new_range * 1_000_000.0)
+            .trunc()
+            .try_into()?;
 
         Ok(ActiveTickAndLiquidityInRange {
             active_tick,
             liquidity_in_range: LiquidityInRange {
                 from: lower_idx,
                 to: upper_idx,
-                liquidity: liquidity_in_range,
+                liquidity: liquidity_in_range * scaling_factor / U256_1_000_000,
             },
         })
     }

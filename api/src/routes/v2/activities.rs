@@ -3,11 +3,11 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::B256;
 use chrono::DateTime;
 use metrom_commons::{
     api_error,
-    subgraphs::metrom::ActivitiesPayload as SubgraphActivitiesPayload,
+    subgraphs::{SerdeU256, metrom::ActivitiesPayload as SubgraphActivitiesPayload},
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
 };
@@ -45,7 +45,7 @@ pub struct ClaimReward {
     pub token: Address,
     #[schema(value_type = String, example = "100000000000000")]
     /// The claimed amount
-    pub amount: U256,
+    pub amount: SerdeU256,
     /// The claim receiver
     pub receiver: Address,
 }
@@ -214,7 +214,7 @@ pub async fn get_activities(
 
                     ActivitiesPayload::ClaimReward(ClaimReward {
                         token: claim_reward.token_address,
-                        amount: claim_reward.amount,
+                        amount: claim_reward.amount.into(),
                         receiver: claim_reward.receiver,
                     })
                 }

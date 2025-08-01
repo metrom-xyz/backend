@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use alloy::primitives::U256;
 use metrom_commons::{
     api_error,
-    subgraphs::amms::{ActiveTick, ActiveTickAndLiquidityInRange, Tick},
+    subgraphs::{SerdeI256, SerdeU256, amms::ActiveTickAndLiquidityInRange},
     types::{amm_pool_id::AmmPoolId, chain_type::ChainType},
     unwrap_or_api_error,
 };
@@ -22,6 +21,26 @@ use crate::{
 pub struct InitializedTicksQuery {
     /// The amount of ticks to fetch surrounding the central "current" tick on both sides.
     pub surrounding_ticks_amount: i32,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveTick {
+    /// The tick index
+    pub idx: i32,
+    #[schema(value_type = String, example = "100000")]
+    /// The active liquidity
+    pub liquidity: SerdeU256,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Tick {
+    /// The tick index
+    pub idx: i32,
+    #[schema(value_type = String, example = "-100000")]
+    /// The liquidity net for the tick
+    pub liquidity_net: SerdeI256,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -109,8 +128,17 @@ pub async fn get_initialized_ticks(
     );
 
     Ok(warp::reply::json(&InitializedTicksResponse {
-        active_tick,
-        ticks,
+        active_tick: ActiveTick {
+            idx: active_tick.idx,
+            liquidity: active_tick.liquidity.into(),
+        },
+        ticks: ticks
+            .into_iter()
+            .map(|tick| Tick {
+                idx: tick.idx,
+                liquidity_net: tick.liquidity_net.into(),
+            })
+            .collect(),
     }))
 }
 
@@ -131,7 +159,7 @@ pub struct LiquidityInRangeResponse {
     pub active_tick: ActiveTick,
     #[schema(value_type = String, example = "1000000")]
     /// The liquidity in range
-    pub liquidity: U256,
+    pub liquidity: SerdeU256,
 }
 
 /// Gets current and liquidity in a range for a pool.
@@ -206,7 +234,10 @@ pub async fn get_liquidity_in_range(
     );
 
     Ok(warp::reply::json(&LiquidityInRangeResponse {
-        active_tick,
-        liquidity: liquidity_in_range.liquidity,
+        active_tick: ActiveTick {
+            idx: active_tick.idx,
+            liquidity: active_tick.liquidity.into(),
+        },
+        liquidity: liquidity_in_range.liquidity.into(),
     }))
 }

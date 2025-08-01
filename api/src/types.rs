@@ -1,9 +1,8 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
-use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    subgraphs::{amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient},
+    subgraphs::{SerdeU256, amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient},
     types::{
         address::Address, amm::Amm, amm_pool_id::AmmPoolId,
         amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType,
@@ -142,7 +141,7 @@ pub struct AmmPoolWithTvlAndLiquidityAndId {
     pub fee: Option<f64>,
     #[schema(value_type = String, example = "10000000")]
     /// The pool's liquidity
-    pub liquidity: U256,
+    pub liquidity: SerdeU256,
 }
 
 impl From<(AmmPoolId, AmmPoolWithTvlAndLiquidity)> for AmmPoolWithTvlAndLiquidityAndId {
@@ -155,7 +154,7 @@ impl From<(AmmPoolId, AmmPoolWithTvlAndLiquidity)> for AmmPoolWithTvlAndLiquidit
             tokens: pool.tokens.into_iter().map(|token| token.address).collect(),
             usd_tvl: pool.usd_tvl,
             fee: pool.fee,
-            liquidity: pool.liquidity,
+            liquidity: pool.liquidity.into(),
         }
     }
 }
@@ -178,7 +177,7 @@ pub struct AmmPool {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>, example = "10000000")]
     /// The pool's liquidity
-    pub liquidity: Option<U256>,
+    pub liquidity: Option<SerdeU256>,
 }
 
 impl From<AmmPoolWithTvlAndLiquidity> for AmmPool {
@@ -186,14 +185,10 @@ impl From<AmmPoolWithTvlAndLiquidity> for AmmPool {
         Self {
             dex: pool.dex,
             amm: pool.amm,
-            tokens: pool
-                .tokens
-                .into_iter()
-                .map(|token| token.address)
-                .collect(),
+            tokens: pool.tokens.into_iter().map(|token| token.address).collect(),
             usd_tvl: Some(pool.usd_tvl),
             fee: pool.fee,
-            liquidity: Some(pool.liquidity),
+            liquidity: Some(pool.liquidity.into()),
         }
     }
 }
@@ -203,14 +198,10 @@ impl From<ResolverAmmPool> for AmmPool {
         Self {
             dex: pool.dex,
             amm: pool.amm,
-            tokens: pool
-                .tokens
-                .into_iter()
-                .map(|token| token.address)
-                .collect(),
+            tokens: pool.tokens.into_iter().map(|token| token.address).collect(),
             usd_tvl: None,
             fee: pool.fee,
-            liquidity: pool.liquidity,
+            liquidity: pool.liquidity.map(|liquidity| liquidity.into()),
         }
     }
 }
@@ -222,7 +213,7 @@ pub struct LiquityV2CollateralWithAddress {
     pub address: Address,
     #[schema(value_type = String, example = "10000000")]
     /// The collateral TVL
-    pub tvl: U256,
+    pub tvl: SerdeU256,
     /// The collateral USD TVL
     pub usd_tvl: f64,
     /// The minted debt
@@ -238,7 +229,7 @@ pub struct GmxV1CollateralWithAddress {
     pub address: Address,
     #[schema(value_type = String, example = "10000000")]
     /// The collateral TVL
-    pub tvl: U256,
+    pub tvl: SerdeU256,
     /// The collateral USD TVL
     pub usd_tvl: f64,
 }

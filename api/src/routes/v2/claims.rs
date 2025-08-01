@@ -3,13 +3,14 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::B256;
 use anyhow::Context;
 use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
+    subgraphs::SerdeU256,
     types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
     unwrap_or_api_error,
 };
@@ -48,7 +49,7 @@ pub struct ProcessedClaim {
     pub token: Address,
     #[schema(value_type = String, example = "100000000000000")]
     /// The claim amount.
-    pub amount: U256,
+    pub amount: SerdeU256,
     #[schema(value_type = Vec<String>)]
     /// The inclusion proof to present to process the claim.
     pub proof: Vec<B256>,
@@ -306,7 +307,7 @@ async fn process_claims(
             chain_id,
             campaign_id: claim.campaign_id,
             token: claim.token_address,
-            amount: claim.amount,
+            amount: claim.amount.into(),
             proof: claim.proof,
         });
     }

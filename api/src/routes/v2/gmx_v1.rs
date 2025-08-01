@@ -79,7 +79,7 @@ pub async fn get_collaterals(
         );
         collaterals.push(GmxV1CollateralWithAddress {
             address,
-            tvl: collateral.tvl,
+            tvl: collateral.tvl.into(),
             usd_tvl: collateral.usd_tvl,
         });
     }

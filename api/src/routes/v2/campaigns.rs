@@ -3,16 +3,14 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{B256, U256, utils::format_units};
+use alloy::primitives::{utils::format_units, B256, U256};
 use anyhow::Context;
 use chrono::Utc;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
-    constants::U256_1_000_000,
-    types::{
+    constants::U256_1_000_000, subgraphs::SerdeU256, types::{
         address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, specification::KpiGoal,
-    },
-    unwrap_or_api_error,
+    }, unwrap_or_api_error
 };
 use metrom_resolver_client::{
     AmmPoolWithTvlAndLiquidity, ByChainTypeAndId, GmxV1Collateral, LiquityV2Collateral,
@@ -56,10 +54,10 @@ pub struct ProcessedReward {
     pub token: Address,
     #[schema(value_type = String, example = "10000000")]
     /// The reward total amount
-    pub amount: U256,
+    pub amount: SerdeU256,
     #[schema(value_type = String, example = "50000000")]
     /// The reward remaining amount
-    pub remaining: U256,
+    pub remaining: SerdeU256,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -113,7 +111,7 @@ pub enum ProcessedCampaignDistributables {
     Points {
         #[schema(value_type = String, example = "10000000")]
         /// The points amount
-        amount: U256,
+        amount: SerdeU256,
     },
 }
 
@@ -732,8 +730,8 @@ fn process_distributables(
             for reward in rewards.iter() {
                 processed_rewards.push(ProcessedReward {
                     token: reward.address,
-                    amount: reward.amount,
-                    remaining: (reward.amount * remaining_duration / full_duration),
+                    amount: reward.amount.into(),
+                    remaining: (reward.amount * remaining_duration / full_duration).into(),
                 });
             }
 
@@ -745,7 +743,7 @@ fn process_distributables(
             ))
         }
         CampaignDistributables::Points(ref points) => Ok((
-            ProcessedCampaignDistributables::Points { amount: *points },
+            ProcessedCampaignDistributables::Points { amount: (*points).into() },
             campaign.updated_at,
         )),
     }

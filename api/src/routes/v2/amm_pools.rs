@@ -3,9 +3,9 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::U256;
 use metrom_commons::{
     api_error,
+    subgraphs::SerdeU256,
     types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
     unwrap_or_api_error,
     warp::ApiError,
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};
 
-use crate::types::{CallContext, AmmPoolWithTvlAndLiquidityAndId};
+use crate::types::{AmmPoolWithTvlAndLiquidityAndId, CallContext};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -168,7 +168,7 @@ pub struct GetPoolLiquiditiesByAddressesQuery {
 pub struct GetPoolLiquiditiesByAddressesResponse {
     #[schema(value_type = HashMap<String, String>)]
     /// The resolved liquidities
-    liquidities: HashMap<Address, U256>,
+    liquidities: HashMap<Address, SerdeU256>,
 }
 
 /// Gets liquidities by addresses on a target pool.
@@ -212,14 +212,19 @@ pub async fn get_amm_pool_liquidities_by_addresses(
         }));
     }
 
+    let raw_liquidities = unwrap_or_api_error!(
+        call_context
+            .resolver
+            .resolve_amm_pool_liquidity_by_addresses(chain_type, chain_id, id, addresses)
+            .await,
+        "Could not resolve AMM pool liqudiity by addresses on chain with type {chain_type} and id {chain_id}"
+    );
+
     Ok(warp::reply::json(&GetPoolLiquiditiesByAddressesResponse {
-        liquidities: unwrap_or_api_error!(
-            call_context
-                .resolver
-                .resolve_amm_pool_liquidity_by_addresses(chain_type, chain_id, id, addresses)
-                .await,
-            "Could not resolve AMM pool liqudiity by addresses on chain with type {chain_type} and id {chain_id}"
-        ),
+        liquidities: raw_liquidities
+            .into_iter()
+            .map(|(address, liquidity)| (address, liquidity.into()))
+            .collect(),
     }))
 }
 
@@ -261,7 +266,7 @@ fn process_pools(
                 .collect(),
             usd_tvl: pool.usd_tvl,
             fee: pool.fee,
-            liquidity: pool.liquidity,
+            liquidity: pool.liquidity.into(),
         });
     }
 

@@ -3,8 +3,8 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::U256;
 use metrom_commons::{
+    subgraphs::SerdeU256,
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
 };
@@ -30,7 +30,7 @@ pub struct RewardToken {
     pub usd_price: f64,
     #[schema(value_type = String, example = "1000000")]
     /// The token minimum rate
-    pub minimum_rate: U256,
+    pub minimum_rate: SerdeU256,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -126,7 +126,7 @@ pub async fn get_reward_tokens(
             name: token.name,
             decimals: token.decimals,
             usd_price: token.usd_price,
-            minimum_rate,
+            minimum_rate: minimum_rate.into(),
         });
     }
 
