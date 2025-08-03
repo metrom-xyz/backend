@@ -86,6 +86,10 @@ async fn process_tvl_measurements(
     amm_pool_ids: HashSet<AmmPoolId>,
     time: NaiveDateTime,
 ) -> anyhow::Result<()> {
+    if amm_pool_ids.is_empty() {
+        return Ok(());
+    }
+
     let mut selector: ByChainTypeAndId<HashSet<AmmPoolId>> = HashMap::new();
     selector
         .entry(chain_type)
@@ -134,6 +138,10 @@ async fn process_liquity_v2_measurements(
     liquity_v2_brands_and_collaterals: HashMap<String, HashSet<Address>>,
     time: NaiveDateTime,
 ) -> anyhow::Result<()> {
+    if liquity_v2_brands_and_collaterals.is_empty() {
+        return Ok(());
+    }
+
     let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
     selector
         .entry(chain_type)
