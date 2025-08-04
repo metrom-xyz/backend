@@ -14,7 +14,7 @@ use anyhow::Context;
 use crate::types::{address::Address, amm_pool_id::AmmPoolId};
 
 #[derive(Debug)]
-struct SortableUpdate<U> {
+pub struct SortableUpdate<U> {
     pub id: U256,
     pub update: U,
 }
