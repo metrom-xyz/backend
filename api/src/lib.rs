@@ -186,8 +186,8 @@ pub async fn start() {
             .or(get_swagger_ui)
             .or(routes::v1::get_routes(global_filter.clone()))
             .or(routes::v2::get_routes(global_filter))
-            .recover(handle_rejection)
-            .with(cors),
+            .with(cors)
+            .recover(handle_rejection),
     )
     .run((config.api.host, config.api.port))
     .await;
