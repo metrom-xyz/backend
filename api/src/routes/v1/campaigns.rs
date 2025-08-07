@@ -13,7 +13,7 @@ use warp::{Rejection, Reply};
 use crate::{
     db::campaigns::CampaignStatus,
     routes::v2,
-    types::{AmmPool, CallContext},
+    types::{AmmPool, CallContext, LiquityV2CollateralWithoutAddress},
 };
 
 #[derive(Deserialize, IntoParams)]
@@ -43,6 +43,10 @@ pub struct CampaignsResponse {
     /// The resolved AMM pools
     #[schema(value_type = HashMap<i32, HashMap<String, AmmPool>>)]
     resolved_amm_pools: HashMap<i32, HashMap<AmmPoolId, AmmPool>>,
+    /// The resolved Liquity v2 collaterals
+    #[schema(value_type = HashMap<i32, HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>)]
+    resolved_liquity_v2_collaterals:
+        HashMap<i32, HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
     /// The campaigns
     campaigns: Vec<v2::campaigns::ProcessedCampaign>,
 }
@@ -85,6 +89,9 @@ pub async fn get_campaigns(
         resolved_tokens: unwrap_chain_type_map_evm(response.resolved_tokens),
         resolved_priced_tokens: unwrap_chain_type_map_evm(response.resolved_priced_tokens),
         resolved_amm_pools: unwrap_chain_type_map_evm(response.resolved_amm_pools),
+        resolved_liquity_v2_collaterals: unwrap_chain_type_map_evm(
+            response.resolved_liquity_v2_collaterals,
+        ),
         campaigns: response.campaigns,
     }))
 }
