@@ -7,7 +7,7 @@ use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
 };
-use metrom_resolver_client::Token;
+use metrom_resolver_client::PricedToken;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
@@ -18,7 +18,7 @@ use crate::types::{CallContext, LiquityV2CollateralWithAddress};
 #[serde(rename_all = "camelCase")]
 pub struct GetLiquityV2CollateralsResponse {
     /// The resolved tokens
-    resolved_tokens: HashMap<Address, Token>,
+    resolved_priced_tokens: HashMap<Address, PricedToken>,
     /// The collaterals
     collaterals: Vec<LiquityV2CollateralWithAddress>,
 }
@@ -65,16 +65,17 @@ pub async fn get_collaterals(
         "No resolved collateral for brand {brand} in chain with type {chain_type} and id {chain_id}"
     );
 
-    let mut resolved_tokens: HashMap<Address, Token> = HashMap::new();
+    let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
     let mut collaterals: Vec<LiquityV2CollateralWithAddress> =
         Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
-        resolved_tokens.insert(
+        resolved_priced_tokens.insert(
             address,
-            Token {
+            PricedToken {
                 decimals: collateral.decimals,
                 symbol: collateral.symbol.clone(),
                 name: collateral.name.clone(),
+                usd_price: collateral.usd_price,
             },
         );
         collaterals.push(LiquityV2CollateralWithAddress {
@@ -87,7 +88,7 @@ pub async fn get_collaterals(
     }
 
     Ok(warp::reply::json(&GetLiquityV2CollateralsResponse {
-        resolved_tokens,
+        resolved_priced_tokens,
         collaterals,
     }))
 }
