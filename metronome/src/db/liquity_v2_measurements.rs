@@ -69,7 +69,7 @@ impl Db {
                 WHERE chain_type = $1
                     AND chain_id = $2
                     AND brand = $3
-                    AND collateral_address = $4
+                    AND address = $4
                     AND measured_at BETWEEN $5 AND $6",
                 &[
                     (&chain_type, Type::VARCHAR),
