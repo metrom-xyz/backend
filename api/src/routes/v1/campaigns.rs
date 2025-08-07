@@ -59,6 +59,9 @@ pub struct CampaignsResponse {
         (status = 200, description = "A list of Metrom campaigns respecting the given filtering rules.", body = CampaignsResponse)
     )
 )]
+#[deprecated(
+    note = "This endpoint will only work for EVM chains: use the v2 endpoint to explicitly specify the chain type."
+)]
 pub async fn get_campaigns(
     call_context: Arc<CallContext>,
     query: GetCampaignsQuery,
@@ -116,6 +119,9 @@ pub struct CampaignResponse {
     responses(
         (status = 200, description = "The campaign that lives on the given chain and has the given id.", body = CampaignResponse)
     )
+)]
+#[deprecated(
+    note = "This endpoint will only work for EVM chains: use the v2 endpoint to explicitly specify the chain type."
 )]
 pub async fn get_campaign(
     call_context: Arc<CallContext>,

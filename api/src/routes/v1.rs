@@ -41,7 +41,7 @@ use crate::{routes, types::CallContext};
         ticks::get_initialized_ticks,
         ticks::get_liquidity_in_range,
         liquity_v2::get_collaterals,
-        // data_hashes::get_data_hashes,
+        data_hashes::get_data_hashes,
         gmx_v1::get_collaterals,
     ),
     tags((name = "v1", description = "V1 APIs"))
@@ -95,13 +95,19 @@ pub fn get_routes(
         .clone()
         .and(warp::path!("campaigns"))
         .and(warp::query::<campaigns::GetCampaignsQuery>())
-        .and_then(campaigns::get_campaigns)
+        .and_then(
+            #[allow(deprecated)]
+            campaigns::get_campaigns,
+        )
         .with(trace_route_success("/v1/campaigns"));
 
     let get_campaign = v1_filter
         .clone()
         .and(warp::path!("campaigns" / i32 / B256))
-        .and_then(campaigns::get_campaign)
+        .and_then(
+            #[allow(deprecated)]
+            campaigns::get_campaign,
+        )
         .with(trace_route_success("/v1/campaigns/$chainId/$id"));
 
     let get_reward_tokens = v1_filter
@@ -154,7 +160,10 @@ pub fn get_routes(
     let get_reimbursements = v1_filter
         .clone()
         .and(warp::path!("reimbursements" / Address))
-        .and_then(claims::get_reimbursements)
+        .and_then(
+            #[allow(deprecated)]
+            claims::get_reimbursements,
+        )
         .with(trace_route_success("/v1/reimbursements/$user"));
 
     let get_kpi_measurements = v1_filter

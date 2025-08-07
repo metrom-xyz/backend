@@ -145,6 +145,7 @@ pub struct ReimbursementsResponse {
         (status = 200, description = "The list of reimbursements for the given user.", body = ReimbursementsResponse)
     )
 )]
+#[deprecated(note = "This endpoint will only work for EVM chains: use the v2 endpoint instead.")]
 pub async fn get_reimbursements(
     call_context: Arc<CallContext>,
     user: Address,
