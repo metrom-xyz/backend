@@ -10,6 +10,7 @@ use crate::{routes::v2, types::CallContext};
 /// Given a chain id and a GMX v1 brand, get its supported collaterals.
 #[utoipa::path(
     get,
+    operation_id = "get-gmx-v1-collaterals-v1",
     path = "/gmx-v1/{chainId}/{brand}/collaterals",
     tag = "GMX v1",
     params(

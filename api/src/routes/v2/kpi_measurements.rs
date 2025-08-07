@@ -40,6 +40,7 @@ pub struct Response {
 /// in 30-minute batches.
 #[utoipa::path(
     get,
+    operation_id = "get-kpi-measurements-v2",
     path = "/kpi-measurements/{chainType}/{chainId}/{campaignId}",
     tag = "KPI measurements",
     params(

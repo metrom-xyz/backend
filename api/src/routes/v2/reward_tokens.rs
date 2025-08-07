@@ -46,6 +46,7 @@ pub struct Response {
 /// the minimum hourly rate that must be provided.
 #[utoipa::path(
     get,
+    operation_id = "get-reward-tokens-v2",
     path = "/reward-tokens/{chainType}/{chainId}",
     tag = "Rewards",
     params(

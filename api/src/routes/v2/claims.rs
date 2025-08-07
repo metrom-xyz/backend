@@ -69,6 +69,7 @@ pub struct ClaimsResponse {
 /// Gets a list of available claims on campaign rewards for a given user. It also supports additional filtering rules.
 #[utoipa::path(
     get,
+    operation_id = "get-claims-v2",
     path = "/claims/{user}",
     tag = "Rewards",
     params(
@@ -123,6 +124,7 @@ pub struct ClaimAccountsResponse {
 /// enumerated by the chain in which they did the claim(s).
 #[utoipa::path(
     get,
+    operation_id = "get-claim-accounts-v2",
     path = "/claims/accounts",
     tag = "Rewards",
     responses(
@@ -182,6 +184,7 @@ pub struct ReimbursementsResponse {
 /// Gets a list of available reimbursement of campaign rewards for a given user.
 #[utoipa::path(
     get,
+    operation_id = "get-reimbursements-v2",
     path = "/reimbursements/{user}",
     tag = "Rewards",
     params(

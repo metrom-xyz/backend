@@ -28,6 +28,7 @@ pub struct GetGmxV1CollateralsResponse {
 /// Given a chain id and a GMX v1 brand, get its supported collaterals.
 #[utoipa::path(
     get,
+    operation_id = "get-gmx-v1-collaterals-v2",
     path = "/gmx-v1/{chainType}/{chainId}/{brand}/collaterals",
     tag = "GMX v1",
     params(

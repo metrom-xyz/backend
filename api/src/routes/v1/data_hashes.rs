@@ -12,6 +12,7 @@ use crate::{routes::v2, types::CallContext};
 /// target chain, in the target time interval, for the target campaign.
 #[utoipa::path(
     get,
+    operation_id = "get-data-hashes-v1",
     path = "/data-hashes/{chainId}/{campaignId}",
     tag = "Data hashes",
     params(

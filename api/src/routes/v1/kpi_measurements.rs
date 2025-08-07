@@ -13,6 +13,7 @@ use crate::{routes::v2, types::CallContext};
 /// in 30-minute batches.
 #[utoipa::path(
     get,
+    operation_id = "get-kpi-measurements-v1",
     path = "/kpi-measurements/{chainId}/{campaignId}",
     tag = "KPI measurements",
     params(

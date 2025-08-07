@@ -87,6 +87,7 @@ pub struct Response {
 /// target chain, in the target time interval.
 #[utoipa::path(
     get,
+    operation_id = "get-activities-v2",
     path = "/activities/{chainType}/{chainId}/{user}",
     tag = "Activities",
     params(

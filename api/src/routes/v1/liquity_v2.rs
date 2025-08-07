@@ -10,6 +10,7 @@ use crate::{routes::v2, types::CallContext};
 /// Given a chain id and a Liquity v2 brand, get its supported collaterals.
 #[utoipa::path(
     get,
+    operation_id = "get-liquity-v2-collaterals-v1",
     path = "/liquity-v2/{chainId}/{brand}/collaterals",
     tag = "Liquity v2",
     params(

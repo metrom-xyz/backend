@@ -33,6 +33,7 @@ pub struct GetPoolsResponse {
 /// campaign can be created on in that chain and on that AMM.
 #[utoipa::path(
     get,
+    operation_id = "get-amm-pools-v2",
     path = "/amm-pools/{chainType}/{chainId}/{dex}",
     tag = "AMM pools",
     params(
@@ -99,6 +100,7 @@ pub struct GetPoolResponse {
 /// or is not valid.
 #[utoipa::path(
     get,
+    operation_id = "get-amm-pool-v2",
     path = "/amm-pools/{chainType}/{chainId}/{id}",
     tag = "AMM pools",
     params(
@@ -176,6 +178,7 @@ pub struct GetPoolLiquiditiesByAddressesResponse {
 /// Given a chain id and a pool id, resolves its liquidities by addresses.
 #[utoipa::path(
     get,
+    operation_id = "get-amm-pool-liquidities-by-addresses-v2",
     path = "/amm-pools/{chainType}/{chainId}/{id}/liquidities-by-addresses",
     tag = "AMM pools",
     params(

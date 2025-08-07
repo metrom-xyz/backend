@@ -56,6 +56,7 @@ pub struct CampaignsResponse {
 /// Gets all the valid campaigns that have been created in Metrom. Supports optional filtering.
 #[utoipa::path(
     get,
+    operation_id = "get-campaigns-v1",
     path = "/campaigns",
     tag = "Campaigns",
     params(GetCampaignsQuery),
@@ -121,6 +122,7 @@ pub struct CampaignResponse {
 /// Gets the Metrom campaign that lives on the given chain and has the given id, if any.
 #[utoipa::path(
     get,
+    operation_id = "get-campaign-v1",
     path = "/campaigns/{chainId}/{id}",
     tag = "Campaigns",
     params(

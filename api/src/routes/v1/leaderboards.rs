@@ -12,6 +12,7 @@ use crate::{routes::v2, types::CallContext};
 /// received tokens/points.
 #[utoipa::path(
     get,
+    operation_id = "get-leaderboards-v1",
     path = "/leaderboards/{chainId}/{campaignId}",
     tag = "Leaderboards",
     params(

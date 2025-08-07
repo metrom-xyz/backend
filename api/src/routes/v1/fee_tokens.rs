@@ -12,6 +12,7 @@ use crate::{routes::v2, types::CallContext};
 /// including the minimum hourly rate that must be provided.
 #[utoipa::path(
     get,
+    operation_id = "get-fee-tokens-v1",
     path = "/fee-tokens/{chainId}",
     tag = "Fees",
     params(

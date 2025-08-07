@@ -42,6 +42,7 @@ pub struct Response {
 /// target chain, in the target time interval, for the target campaign.
 #[utoipa::path(
     get,
+    operation_id = "get-data-hashes-v2",
     path = "/data-hashes/{chainType}/{chainId}/{campaignId}",
     tag = "Data hashes",
     params(

@@ -11,6 +11,7 @@ use crate::{routes::v2, types::CallContext};
 /// campaign can be created on in that chain and on that AMM.
 #[utoipa::path(
     get,
+    operation_id = "get-amm-pools-v1",
     path = "/amm-pools/{chainId}/{dex}",
     tag = "AMM pools",
     params(
@@ -43,6 +44,7 @@ pub async fn get_amm_pools(
 /// or is not valid.
 #[utoipa::path(
     get,
+    operation_id = "get-amm-pool-v1",
     path = "/amm-pools/{chainId}/{id}",
     tag = "AMM pools",
     params(
@@ -74,6 +76,7 @@ pub async fn get_amm_pool(
 /// Given a chain id and a pool id, resolves its liquidities by addresses.
 #[utoipa::path(
     get,
+    operation_id = "get-amm-pool-liquidities-by-addresses-v1",
     path = "/amm-pools/{chainId}/{id}/liquidities-by-addresses",
     tag = "AMM pools",
     params(

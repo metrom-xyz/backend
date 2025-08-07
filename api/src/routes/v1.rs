@@ -44,7 +44,6 @@ use crate::{routes, types::CallContext};
         data_hashes::get_data_hashes,
         gmx_v1::get_collaterals,
     ),
-    tags((name = "v1", description = "V1 APIs"))
 )]
 pub struct ApiDoc;
 

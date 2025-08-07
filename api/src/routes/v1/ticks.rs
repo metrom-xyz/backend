@@ -13,6 +13,7 @@ use crate::{routes::v2, types::CallContext};
 /// This data can be used to render a liquidity density chart.
 #[utoipa::path(
     get,
+    operation_id = "get-initialized-ticks-v1",
     path = "/initialized-ticks/{chainId}/{poolId}",
     tag = "Ticks",
     params(
@@ -46,6 +47,7 @@ pub async fn get_initialized_ticks(
 /// fetches its currently active liquidity and the liquidity in the given range.
 #[utoipa::path(
     get,
+    operation_id = "get-liquidities-in-range-v1",
     path = "/liquidities-in-range/{chainId}/{poolId}",
     tag = "Ticks",
     params(

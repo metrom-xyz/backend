@@ -60,6 +60,7 @@ pub struct InitializedTicksResponse {
 /// This data can be used to render a liquidity density chart.
 #[utoipa::path(
     get,
+    operation_id = "get-initialized-ticks-v2",
     path = "/initialized-ticks/{chainType}/{chainId}/{poolId}",
     tag = "Ticks",
     params(
@@ -168,6 +169,7 @@ pub struct LiquidityInRangeResponse {
 /// fetches its currently active liquidity and the liquidity in the given range.
 #[utoipa::path(
     get,
+    operation_id = "get-liquidities-in-range-v2",
     path = "/liquidities-in-range/{chainType}/{chainId}/{poolId}",
     tag = "Ticks",
     params(

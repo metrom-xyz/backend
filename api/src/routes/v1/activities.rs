@@ -11,6 +11,7 @@ use crate::{routes::v2, types::CallContext};
 /// target chain, in the target time interval.
 #[utoipa::path(
     get,
+    operation_id = "get-activities-v1",
     path = "/activities/{chainId}/{user}",
     tag = "Activities",
     params(

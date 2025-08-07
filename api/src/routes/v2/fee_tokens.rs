@@ -47,6 +47,7 @@ pub struct Response {
 /// including the minimum hourly rate that must be provided.
 #[utoipa::path(
     get,
+    operation_id = "get-fee-tokens-v2",
     path = "/fee-tokens/{chainType}/{chainId}",
     tag = "Fees",
     params(

@@ -42,6 +42,7 @@ pub struct Response {
 /// received tokens/points.
 #[utoipa::path(
     get,
+    operation_id = "get-leaderboards-v2",
     path = "/leaderboards/{chainType}/{chainId}/{campaignId}",
     tag = "Leaderboards",
     params(
