@@ -10,9 +10,11 @@ use tracing::Instrument;
 
 use crate::{
     clients::subgraph::{SubgraphClient, SubgraphClientError},
-    subgraphs::{gmx_v1_subgraph_schema as schema, SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
+    subgraphs::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256, gmx_v1_subgraph_schema as schema},
     types::{
-        address::Address, positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition}, updates::{FullRangeAmmPoolUpdateEvent, Update}
+        address::Address,
+        positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
+        updates::{FullRangeAmmPoolUpdateEvent, Update},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };

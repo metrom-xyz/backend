@@ -3,14 +3,17 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{utils::format_units, B256, U256};
+use alloy::primitives::{B256, U256, utils::format_units};
 use anyhow::Context;
 use chrono::Utc;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
-    constants::U256_1_000_000, subgraphs::SerdeU256, types::{
+    constants::U256_1_000_000,
+    subgraphs::SerdeU256,
+    types::{
         address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, specification::KpiGoal,
-    }, unwrap_or_api_error
+    },
+    unwrap_or_api_error,
 };
 use metrom_resolver_client::{
     AmmPoolWithTvlAndLiquidity, ByChainTypeAndId, GmxV1Collateral, LiquityV2Collateral,
@@ -27,7 +30,7 @@ use crate::{
         Campaign, CampaignDistributables, CampaignStatus, CampaignTarget,
         SpecificationWithKpiMeasurement,
     },
-    types::{AmmPool, CallContext},
+    types::{AmmPool, CallContext, LiquityV2CollateralWithoutAddress},
 };
 
 #[derive(Deserialize, IntoParams)]
@@ -158,6 +161,10 @@ pub struct CampaignsResponse {
     /// The resolved AMM pools
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, AmmPool>>>)]
     pub resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
+    /// The resolved Liquity v2 collaterals
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<String, LiquityV2CollateralWithoutAddress>>>>)]
+    pub resolved_liquity_v2_collaterals:
+        ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
     /// The campaigns
     pub campaigns: Vec<ProcessedCampaign>,
 }
@@ -217,18 +224,18 @@ pub async fn get_campaigns_internal(
         if tuples.is_empty() {
             vec![]
         } else {
-                call_context
-                    .db
-                    .get_campaigns_by_chain_type_chain_id_and_id(tuples)
-                    .await.context("Could not get campaigns by chain type, id, and campaign id tuples")?
-        }
-    } else {
             call_context
                 .db
-                .get_campaigns(query.chain_type, query.chain_id, query.dex, query.status)
-                .await.context(
-                    "Could not read campaigns from the database"
-                )?
+                .get_campaigns_by_chain_type_chain_id_and_id(tuples)
+                .await
+                .context("Could not get campaigns by chain type, id, and campaign id tuples")?
+        }
+    } else {
+        call_context
+            .db
+            .get_campaigns(query.chain_type, query.chain_id, query.dex, query.status)
+            .await
+            .context("Could not read campaigns from the database")?
     };
 
     if campaigns.is_empty() {
@@ -236,6 +243,7 @@ pub async fn get_campaigns_internal(
             resolved_tokens: HashMap::new(),
             resolved_priced_tokens: HashMap::new(),
             resolved_amm_pools: HashMap::new(),
+            resolved_liquity_v2_collaterals: HashMap::new(),
             campaigns: vec![],
         })
     } else {
@@ -287,10 +295,12 @@ pub async fn get_campaign(
     )))
 }
 
-pub async fn get_campaign_internal(call_context: Arc<CallContext>,
+pub async fn get_campaign_internal(
+    call_context: Arc<CallContext>,
     chain_type: ChainType,
     chain_id: i32,
-    id: B256) -> anyhow::Result<CampaignResponse> {
+    id: B256,
+) -> anyhow::Result<CampaignResponse> {
     let campaign = 
         call_context
             .db
@@ -305,11 +315,13 @@ pub async fn get_campaign_internal(call_context: Arc<CallContext>,
     ))?;
 
     if response.campaigns.len() != 1 {
-        anyhow::bail!("Inconsistent number of processed campaigns: {}, expected 1 while getting campaign with id {} in chain with type {} and id {}",
+        anyhow::bail!(
+            "Inconsistent number of processed campaigns: {}, expected 1 while getting campaign with id {} in chain with type {} and id {}",
             response.campaigns.len(),
             id,
             chain_type,
-            chain_id);
+            chain_id
+        );
     }
 
     Ok(CampaignResponse {
@@ -536,14 +548,25 @@ pub async fn process_campaigns(
     }
 
     let mut final_resolved_priced_tokens = resolved_priced_tokens;
+    let mut final_resolved_liquity_v2_collaterals: ByChainTypeAndId<
+        HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>,
+    > = HashMap::new();
 
     for (chain_type, chains) in resolved_all_liquity_v2_collaterals.into_iter() {
-        let by_chain_type = final_resolved_priced_tokens.entry(chain_type).or_default();
+        let priced_tokens_by_chain_type =
+            final_resolved_priced_tokens.entry(chain_type).or_default();
+        let liquity_v2_collaterals_by_chain_type = final_resolved_liquity_v2_collaterals
+            .entry(chain_type)
+            .or_default();
         for (chain_id, tokens) in chains.into_iter() {
-            let by_chain_id = by_chain_type.entry(chain_id).or_default();
-            for (_, collaterals) in tokens.into_iter() {
+            let priced_tokens_by_chain_id =
+                priced_tokens_by_chain_type.entry(chain_id).or_default();
+            let liquity_v2_collaterals_by_chain_id = liquity_v2_collaterals_by_chain_type
+                .entry(chain_id)
+                .or_default();
+            for (brand, collaterals) in tokens.into_iter() {
                 for (address, collateral) in collaterals.into_iter() {
-                    by_chain_id.insert(
+                    priced_tokens_by_chain_id.insert(
                         address,
                         PricedToken {
                             decimals: collateral.decimals,
@@ -552,6 +575,18 @@ pub async fn process_campaigns(
                             usd_price: collateral.usd_price,
                         },
                     );
+                    liquity_v2_collaterals_by_chain_id
+                        .entry(brand.clone())
+                        .or_default()
+                        .insert(
+                            address,
+                            LiquityV2CollateralWithoutAddress {
+                                tvl: collateral.tvl.into(),
+                                usd_tvl: collateral.usd_tvl,
+                                minted_debt: collateral.minted_debt,
+                                stability_pool_debt: collateral.stability_pool_debt,
+                            },
+                        );
                 }
             }
         }
@@ -629,6 +664,7 @@ pub async fn process_campaigns(
         resolved_tokens: final_resolved_tokens,
         resolved_priced_tokens: final_resolved_priced_tokens,
         resolved_amm_pools: final_resolved_amm_pools,
+        resolved_liquity_v2_collaterals: final_resolved_liquity_v2_collaterals,
         campaigns: processed_campaigns,
     })
 }
@@ -743,7 +779,9 @@ fn process_distributables(
             ))
         }
         CampaignDistributables::Points(ref points) => Ok((
-            ProcessedCampaignDistributables::Points { amount: (*points).into() },
+            ProcessedCampaignDistributables::Points {
+                amount: (*points).into(),
+            },
             campaign.updated_at,
         )),
     }

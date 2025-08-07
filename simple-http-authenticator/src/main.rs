@@ -2,10 +2,10 @@ use std::net::IpAddr;
 
 use serde::Deserialize;
 use warp::{
+    Filter,
     http::{HeaderMap, StatusCode},
     reject::Rejection,
     reply::Reply,
-    Filter,
 };
 
 #[derive(Debug, Deserialize)]

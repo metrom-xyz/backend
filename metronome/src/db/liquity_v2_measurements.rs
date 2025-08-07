@@ -8,7 +8,7 @@ use super::Db;
 pub struct InsertableLiquityV2CollateralMeasurement {
     pub brand: String,
     pub address: Address,
-    pub usd_tvl: f64,
+    pub minted_debt: f64,
     pub stablity_pool_debt: f64,
 }
 
@@ -20,27 +20,26 @@ impl Db {
         measured_at: NaiveDateTime,
         measurements: Vec<InsertableLiquityV2CollateralMeasurement>,
     ) -> anyhow::Result<()> {
-        let (brands, addresses, usd_tvls, stability_pool_debts) = measurements.into_iter().fold(
-            (vec![], vec![], vec![], vec![]),
-            |mut acc, measurement| {
+        let (brands, addresses, minted_debts, stability_pool_debts) = measurements
+            .into_iter()
+            .fold((vec![], vec![], vec![], vec![]), |mut acc, measurement| {
                 acc.0.push(measurement.brand);
                 acc.1.push(measurement.address);
-                acc.2.push(measurement.usd_tvl);
+                acc.2.push(measurement.minted_debt);
                 acc.3.push(measurement.stablity_pool_debt);
                 acc
-            },
-        );
+            });
 
         self.0
             .get()
             .in_current_span()
             .await?
             .execute(
-                "INSERT INTO liquity_v2_measurements(chain_type, chain_id, measured_at, brand, address, usd_tvls, stability_pool_debt)
-                SELECT $1, $2, $3, brand, address, usd_tvls, stability_pool_debt
+                "INSERT INTO liquity_v2_measurements(chain_type, chain_id, measured_at, brand, address, minted_debts, stability_pool_debt)
+                SELECT $1, $2, $3, brand, address, minted_debts, stability_pool_debt
                 FROM UNNEST ($4::VARCHAR[], $5::BYTEA[], $6::DOUBLE PRECISION[], $7::DOUBLE PRECISION[])
-                AS t(brand, address, usd_tvls, stability_pool_debt)",
-                &[&chain_type, &chain_id, &measured_at, &brands, &addresses, &usd_tvls, &stability_pool_debts],
+                AS t(brand, address, minted_debts, stability_pool_debt)",
+                &[&chain_type, &chain_id, &measured_at, &brands, &addresses, &minted_debts, &stability_pool_debts],
             )
             .in_current_span()
             .await?;
@@ -64,7 +63,7 @@ impl Db {
             .await?
             .query_typed(
                 "SELECT
-                    AVG(usd_tvl) AS average_usd_tvl,
+                    AVG(minted_debt) AS average_minted_debt,
                     AVG(stability_pool_debt) AS average_stability_pool_debt
                 FROM liquity_v2_measurements
                 WHERE chain_type = $1
@@ -86,7 +85,7 @@ impl Db {
 
         Ok(if let Some(row) = rows.first() {
             Some((
-                row.try_get("average_usd_tvl")?,
+                row.try_get("average_minted_debt")?,
                 row.try_get("average_stability_pool_debt")?,
             ))
         } else {

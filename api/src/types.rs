@@ -224,6 +224,20 @@ pub struct LiquityV2CollateralWithAddress {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct LiquityV2CollateralWithoutAddress {
+    #[schema(value_type = String, example = "10000000")]
+    /// The collateral TVL
+    pub tvl: SerdeU256,
+    /// The collateral USD TVL
+    pub usd_tvl: f64,
+    /// The minted debt
+    pub minted_debt: f64,
+    /// The stability pool debt
+    pub stability_pool_debt: f64,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct GmxV1CollateralWithAddress {
     /// The collateral address
     pub address: Address,

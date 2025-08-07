@@ -1,15 +1,22 @@
-use alloy::{hex::ToHexExt, primitives::{I256, U256}};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{I256, U256},
+};
 use anyhow::Context;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use tracing::Instrument;
 
 use crate::{
-    constants::U256_1_000_000, subgraphs::{
+    constants::U256_1_000_000,
+    subgraphs::{
+        SerdeI256, SerdeU256,
         amms::{
             ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState,
             LiquidityInRange, Tick, TicksAmmSubgraphClient,
-        }, velodrome_amm_subgraph_schema as schema, SerdeI256, SerdeU256
-    }, types::amm_pool_id::AmmPoolId
+        },
+        velodrome_amm_subgraph_schema as schema,
+    },
+    types::amm_pool_id::AmmPoolId,
 };
 
 use super::VelodromeSubgraphClient;

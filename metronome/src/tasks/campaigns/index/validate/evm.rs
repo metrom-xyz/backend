@@ -80,8 +80,7 @@ async fn validate_amm_pool_liquidity_campaign(
     specification: Option<&Specification>,
     data: &Bytes,
 ) -> anyhow::Result<IndexedAmmPool> {
-    let pool_id: AmmPoolId = if let Ok(res) =
-        AddressAmmPoolLiquidityData::abi_decode_validate(data)
+    let pool_id: AmmPoolId = if let Ok(res) = AddressAmmPoolLiquidityData::abi_decode_validate(data)
     {
         let pool_id: Address = res.pool_id.into();
         pool_id.into()

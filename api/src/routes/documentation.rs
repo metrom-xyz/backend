@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use utoipa_swagger_ui::Config;
 use warp::{
+    Rejection, Reply,
     http::Uri,
     hyper::{Response, StatusCode},
     path::{FullPath, Tail},
-    Rejection, Reply,
 };
 
 pub async fn serve_swagger_ui(

@@ -176,7 +176,7 @@ async fn process_liquity_v2_measurements(
                     measurements.push(InsertableLiquityV2CollateralMeasurement {
                         brand: brand.clone(),
                         address: collateral,
-                        usd_tvl: resolved_collateral.usd_tvl,
+                        minted_debt: resolved_collateral.minted_debt,
                         stablity_pool_debt: resolved_collateral.stability_pool_debt,
                     });
                 } else {

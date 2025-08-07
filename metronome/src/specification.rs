@@ -80,7 +80,9 @@ fn validate_kpi(kpi: &Option<KpiSpecification>) -> anyhow::Result<()> {
                 upper_usd_target,
             } => {
                 if upper_usd_target <= lower_usd_target {
-                    anyhow::bail!("The given range is inconsistent ({upper_usd_target} <= {lower_usd_target})");
+                    anyhow::bail!(
+                        "The given range is inconsistent ({upper_usd_target} <= {lower_usd_target})"
+                    );
                 }
             }
         };
@@ -131,73 +133,83 @@ mod test {
     #[test]
     fn test_validate() {
         // no fields
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: None,
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: None,
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // whitelist too long
         let whitelist_len = MAX_WHITELIST_LENGTH + 1;
-        assert!(Specification {
-            whitelist: Some(vec![Address::random(); whitelist_len]),
-            blacklist: None,
-            kpi: None,
-            price_range: None,
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: Some(vec![Address::random(); whitelist_len]),
+                blacklist: None,
+                kpi: None,
+                price_range: None,
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // kpi with invalid minimum payout percentage
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: Some(KpiSpecification {
-                minimum_payout_percentage: Some(1.0),
-                goal: KpiGoal::RangePoolTvl {
-                    lower_usd_target: 0.0,
-                    upper_usd_target: 100.0
-                }
-            }),
-            price_range: None,
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: Some(KpiSpecification {
+                    minimum_payout_percentage: Some(1.0),
+                    goal: KpiGoal::RangePoolTvl {
+                        lower_usd_target: 0.0,
+                        upper_usd_target: 100.0
+                    }
+                }),
+                price_range: None,
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // range pool tvl kpi with invalid interval
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: Some(KpiSpecification {
-                minimum_payout_percentage: None,
-                goal: KpiGoal::RangePoolTvl {
-                    lower_usd_target: 101.0,
-                    upper_usd_target: 100.0
-                }
-            }),
-            price_range: None,
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: Some(KpiSpecification {
+                    minimum_payout_percentage: None,
+                    goal: KpiGoal::RangePoolTvl {
+                        lower_usd_target: 101.0,
+                        upper_usd_target: 100.0
+                    }
+                }),
+                price_range: None,
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // blacklist too long
         let blacklist_len = MAX_BLACKLIST_LENGTH + 1;
-        assert!(Specification {
-            whitelist: None,
-            blacklist: Some(vec![Address::random(); blacklist_len]),
-            kpi: None,
-            price_range: None,
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: Some(vec![Address::random(); blacklist_len]),
+                kpi: None,
+                price_range: None,
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // whitelist with duplicates
         let address = Address::random();
@@ -246,84 +258,96 @@ mod test {
         );
 
         // inconsistent range (upper < lower)
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: Some(PriceRange { from: 10, to: 5 }),
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: Some(PriceRange { from: 10, to: 5 }),
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // inconsistent range (upper == lower)
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: Some(PriceRange { from: 10, to: 10 }),
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: Some(PriceRange { from: 10, to: 10 }),
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // too wide range
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: Some(PriceRange {
-                from: 0,
-                to: MAX_RANGE_TICKS_AMOUNT + 1
-            }),
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: Some(PriceRange {
+                    from: 0,
+                    to: MAX_RANGE_TICKS_AMOUNT + 1
+                }),
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // inconsistent weighting (sum < 1)
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: None,
-            weighting: Some(Weighting {
-                token0: 2000,
-                token1: 1000,
-                liquidity: 0
-            }),
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: None,
+                weighting: Some(Weighting {
+                    token0: 2000,
+                    token1: 1000,
+                    liquidity: 0
+                }),
+            }
+            .validate()
+            .is_err()
+        );
 
         // inconsistent weighting (sum > 1)
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: None,
-            weighting: Some(Weighting {
-                token0: 200_000,
-                token1: 600_000,
-                liquidity: 300_000
-            }),
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: None,
+                weighting: Some(Weighting {
+                    token0: 200_000,
+                    token1: 600_000,
+                    liquidity: 300_000
+                }),
+            }
+            .validate()
+            .is_err()
+        );
 
         // too wide range
-        assert!(Specification {
-            whitelist: None,
-            blacklist: None,
-            kpi: None,
-            price_range: Some(PriceRange {
-                from: 0,
-                to: MAX_RANGE_TICKS_AMOUNT + 1
-            }),
-            weighting: None,
-        }
-        .validate()
-        .is_err());
+        assert!(
+            Specification {
+                whitelist: None,
+                blacklist: None,
+                kpi: None,
+                price_range: Some(PriceRange {
+                    from: 0,
+                    to: MAX_RANGE_TICKS_AMOUNT + 1
+                }),
+                weighting: None,
+            }
+            .validate()
+            .is_err()
+        );
 
         // valid whitelist
         let address = Address::random();
