@@ -35,10 +35,10 @@ impl Db {
             .in_current_span()
             .await?
             .execute(
-                "INSERT INTO liquity_v2_measurements(chain_type, chain_id, measured_at, brand, address, minted_debts, stability_pool_debt)
-                SELECT $1, $2, $3, brand, address, minted_debts, stability_pool_debt
+                "INSERT INTO liquity_v2_measurements(chain_type, chain_id, measured_at, brand, address, minted_debt, stability_pool_debt)
+                SELECT $1, $2, $3, brand, address, minted_debt, stability_pool_debt
                 FROM UNNEST ($4::VARCHAR[], $5::BYTEA[], $6::DOUBLE PRECISION[], $7::DOUBLE PRECISION[])
-                AS t(brand, address, minted_debts, stability_pool_debt)",
+                AS t(brand, address, minted_debt, stability_pool_debt)",
                 &[&chain_type, &chain_id, &measured_at, &brands, &addresses, &minted_debts, &stability_pool_debts],
             )
             .in_current_span()
