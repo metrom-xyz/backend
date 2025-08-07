@@ -506,7 +506,7 @@ async fn update_base_weighted_positions(
                 FROM UNNEST ($4::BYTEA[], $5::BYTEA[], $6::NUMERIC[]) AS t(id, owner, weight)
                 ON CONFLICT (chain_type, chain_id, campaign_id, id)
                 DO UPDATE
-                SET liquidity = EXCLUDED.liquidity, owner = EXCLUDED.owner",
+                SET weight = EXCLUDED.weight, owner = EXCLUDED.owner",
                 &[
                     &chain_type,
                     &chain_id,
