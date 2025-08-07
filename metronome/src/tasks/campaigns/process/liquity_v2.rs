@@ -103,10 +103,10 @@ async fn reached_goal_percentage(
                 .in_current_span()
                 .await?;
 
-            if let Some((average_debt, average_stability_pool_debt)) = average_measurements {
+            if let Some((average_usd_tvl, average_stability_pool_debt)) = average_measurements {
                 let total_range = upper_usd_target - lower_usd_target;
                 let measurement = if debt {
-                    average_debt
+                    average_usd_tvl
                 } else {
                     average_stability_pool_debt
                 };

@@ -55,7 +55,6 @@ pub struct DexConfig {
 #[derive(Deserialize)]
 pub struct RatesUpdaterConfig {
     pub update_schedule: String,
-    pub multicall_address: Address,
     pub rewards: Vec<WhitelistedToken>,
     pub fees: Vec<WhitelistedToken>,
 }
