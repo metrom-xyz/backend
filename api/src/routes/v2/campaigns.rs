@@ -263,6 +263,10 @@ pub struct CampaignResponse {
     /// The resolved AMM pools
     #[schema(value_type = ByChainTypeAndId<HashMap<String, AmmPool>>)]
     pub resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
+    /// The resolved Liquity v2 collaterals
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<String, LiquityV2CollateralWithoutAddress>>>>)]
+    pub resolved_liquity_v2_collaterals:
+        ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
     /// The campaign
     pub campaign: ProcessedCampaign,
 }
@@ -328,6 +332,7 @@ pub async fn get_campaign_internal(
         resolved_tokens: response.resolved_tokens,
         resolved_priced_tokens: response.resolved_priced_tokens,
         resolved_amm_pools: response.resolved_amm_pools,
+        resolved_liquity_v2_collaterals: response.resolved_liquity_v2_collaterals,
         campaign: response.campaigns.pop().unwrap(),
     })
 }

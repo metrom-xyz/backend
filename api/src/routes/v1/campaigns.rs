@@ -108,6 +108,10 @@ pub struct CampaignResponse {
     /// The resolved AMM pools
     #[schema(value_type = HashMap<i32, HashMap<String, AmmPool>>)]
     resolved_amm_pools: HashMap<i32, HashMap<AmmPoolId, AmmPool>>,
+    /// The resolved Liquity v2 collaterals
+    #[schema(value_type = HashMap<i32, HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>)]
+    resolved_liquity_v2_collaterals:
+        HashMap<i32, HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
     /// The campaign
     campaign: v2::campaigns::ProcessedCampaign,
 }
@@ -144,6 +148,9 @@ pub async fn get_campaign(
         resolved_tokens: unwrap_chain_type_map_evm(response.resolved_tokens),
         resolved_priced_tokens: unwrap_chain_type_map_evm(response.resolved_priced_tokens),
         resolved_amm_pools: unwrap_chain_type_map_evm(response.resolved_amm_pools),
+        resolved_liquity_v2_collaterals: unwrap_chain_type_map_evm(
+            response.resolved_liquity_v2_collaterals,
+        ),
         campaign: response.campaign,
     }))
 }
