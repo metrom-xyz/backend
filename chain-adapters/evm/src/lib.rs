@@ -39,9 +39,13 @@ pub async fn start() {
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
     let db = Arc::new(
-        Db::connect(config.db.connection_string, config.db.ca_certificate_path)
-            .await
-            .expect("Could not connect to the database"),
+        Db::connect(
+            config.db.connection_string,
+            config.db.pool_size,
+            config.db.ca_certificate_path,
+        )
+        .await
+        .expect("Could not connect to the database"),
     );
 
     let mut join_set = JoinSet::new();

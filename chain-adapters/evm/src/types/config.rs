@@ -6,6 +6,7 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 pub struct DbConfig {
     pub connection_string: String,
+    pub pool_size: usize,
     pub ca_certificate_path: Option<String>,
 }
 

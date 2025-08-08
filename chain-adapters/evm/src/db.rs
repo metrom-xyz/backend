@@ -19,10 +19,11 @@ impl Db {
     #[allow(unused)]
     pub async fn connect(
         connection_string: String,
+        pool_size: usize,
         ca_certificate_path: Option<String>,
     ) -> Result<Self, DbConnectError> {
         Ok(Self(
-            metrom_commons::db::connect(connection_string, ca_certificate_path, 5).await?,
+            metrom_commons::db::connect(connection_string, ca_certificate_path, pool_size).await?,
         ))
     }
 }
@@ -32,6 +33,7 @@ mockall::mock! {
     pub Db {
         pub async fn connect(
             connection_string: String,
+            pool_size: usize,
             ca_certificate_path: Option<String>
         ) -> Result<Self, DbConnectError>;
 
