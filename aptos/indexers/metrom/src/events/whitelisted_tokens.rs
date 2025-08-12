@@ -1,0 +1,37 @@
+use alloy::primitives::U64;
+use anyhow::Context;
+use metrom_commons::types::address::Address;
+use serde::Deserialize;
+
+use crate::events::EventHandlerContext;
+
+#[derive(Deserialize)]
+struct SetMinimumTokenRateEventData {
+    token: Address,
+    minimum_rate: U64,
+}
+
+pub async fn handle_set_minimum_token_rate<'a>(
+    context: EventHandlerContext<'a>,
+    reward: bool,
+) -> anyhow::Result<()> {
+    let event_data: SetMinimumTokenRateEventData = serde_json::from_str(&context.event.data)
+        .context("Could not deserialize data for set minimum token rate event")?;
+
+    let metrom_address = context.metrom_address()?;
+
+    context
+        .db
+        .upsert_whitelisted_token(
+            metrom_address,
+            event_data.token,
+            event_data.minimum_rate,
+            reward,
+        )
+        .await
+        .context("Could not upsert whitelisted token entity in the database")?;
+
+    tracing::info!("Set minimum whitelisted token rate event successfully processed");
+
+    Ok(())
+}

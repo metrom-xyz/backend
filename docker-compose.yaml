@@ -24,3 +24,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: chain-adapters
+  aptos-metrom-indexer-pg:
+    image: postgres:latest
+    ports:
+      - 55436:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aptos-metrom-indexer

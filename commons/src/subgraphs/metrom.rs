@@ -47,25 +47,17 @@ struct NewCampaignRewardToken {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "Transaction")]
-struct NewCampaignCreateTransaction {
-    timestamp: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "CreatedCampaignReward")]
+#[cynic(schema = "metrom-subgraph", graphql_type = "Reward")]
 struct NewCampaignReward {
     token: NewCampaignRewardToken,
     amount: SerdeU256,
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "metrom-subgraph",
-    graphql_type = "CreateRewardsCampaignEvent"
-)]
-struct NewRewardsCampaignCreateEvent {
-    transaction: NewCampaignCreateTransaction,
+#[cynic(schema = "metrom-subgraph", graphql_type = "RewardsCampaign")]
+struct NewRewardsCampaign {
+    id: SerdeB256,
+    creation_timestamp: SerdeU256,
     from: SerdeU256,
     to: SerdeU256,
     kind: SerdeU256,
@@ -75,29 +67,16 @@ struct NewRewardsCampaignCreateEvent {
 }
 
 #[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "RewardsCampaign")]
-struct NewRewardsCampaign {
+#[cynic(schema = "metrom-subgraph", graphql_type = "PointsCampaign")]
+struct NewPointsCampaign {
     id: SerdeB256,
-    create_event: NewRewardsCampaignCreateEvent,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "CreatePointsCampaignEvent")]
-struct NewPointsCampaignCreateEvent {
-    transaction: NewCampaignCreateTransaction,
+    creation_timestamp: SerdeU256,
     from: SerdeU256,
     to: SerdeU256,
     kind: SerdeU256,
     data: SerdeBytes,
     specification_hash: SerdeB256,
     points: SerdeU256,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(schema = "metrom-subgraph", graphql_type = "PointsCampaign")]
-struct NewPointsCampaign {
-    id: SerdeB256,
-    create_event: NewPointsCampaignCreateEvent,
 }
 
 #[derive(QueryVariables, Debug)]
@@ -533,23 +512,20 @@ impl MetromSubgraphClient {
                 && new_campaigns.points_campaigns.len() < page_size;
 
             for new_campaign in new_campaigns.rewards_campaigns.into_iter() {
-                if new_campaign.create_event.rewards.is_empty() {
+                if new_campaign.rewards.is_empty() {
                     Err(anyhow::anyhow!("No rewards fetched for campaign"))?;
                 }
 
                 indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
                     id: new_campaign.id.0,
-                    created_at: u256_to_naive_date_time(
-                        new_campaign.create_event.transaction.timestamp.0,
-                    )?,
-                    from: u256_to_naive_date_time(new_campaign.create_event.from.0)?,
-                    to: u256_to_naive_date_time(new_campaign.create_event.to.0)?,
-                    kind: new_campaign.create_event.kind.0.try_into()?,
-                    data: new_campaign.create_event.data.0,
-                    specification_hash: new_campaign.create_event.specification_hash.0,
+                    created_at: u256_to_naive_date_time(new_campaign.creation_timestamp.0)?,
+                    from: u256_to_naive_date_time(new_campaign.from.0)?,
+                    to: u256_to_naive_date_time(new_campaign.to.0)?,
+                    kind: new_campaign.kind.0.try_into()?,
+                    data: new_campaign.data.0,
+                    specification_hash: new_campaign.specification_hash.0,
                     distributables: IndexedSubgraphCampaignDistributables::Rewards(
                         new_campaign
-                            .create_event
                             .rewards
                             .into_iter()
                             .map(|reward| IndexedSubgraphReward {
@@ -564,16 +540,14 @@ impl MetromSubgraphClient {
             for new_campaign in new_campaigns.points_campaigns.into_iter() {
                 indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
                     id: new_campaign.id.0,
-                    created_at: u256_to_naive_date_time(
-                        new_campaign.create_event.transaction.timestamp.0,
-                    )?,
-                    from: u256_to_naive_date_time(new_campaign.create_event.from.0)?,
-                    to: u256_to_naive_date_time(new_campaign.create_event.to.0)?,
-                    kind: new_campaign.create_event.kind.0.try_into()?,
-                    data: new_campaign.create_event.data.0,
-                    specification_hash: new_campaign.create_event.specification_hash.0,
+                    created_at: u256_to_naive_date_time(new_campaign.creation_timestamp.0)?,
+                    from: u256_to_naive_date_time(new_campaign.from.0)?,
+                    to: u256_to_naive_date_time(new_campaign.to.0)?,
+                    kind: new_campaign.kind.0.try_into()?,
+                    data: new_campaign.data.0,
+                    specification_hash: new_campaign.specification_hash.0,
                     distributables: IndexedSubgraphCampaignDistributables::Points(
-                        new_campaign.create_event.points.0,
+                        new_campaign.points.0,
                     ),
                 });
             }

@@ -10,6 +10,7 @@ members = [
     "chain-adapters/client",
     "chain-adapters/commons",
     "chain-adapters/evm",
+    "aptos/indexers/metrom",
 ]
 
 [workspace.package]

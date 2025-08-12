@@ -1,11 +1,11 @@
 use std::{fmt::Display, str::FromStr};
 
 use alloy::{
-    hex::{FromHex, ToHexExt},
+    hex::{FromHex, FromHexError, ToHexExt},
     primitives::{Address as B160Address, B256, Bytes, wrap_fixed_bytes},
 };
 use postgres_types::{FromSql, ToSql};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 wrap_fixed_bytes!(pub struct B256Address<32>;);
@@ -13,7 +13,7 @@ wrap_fixed_bytes!(pub struct B256Address<32>;);
 // this is a generalized version of an on-chain "address" representation,
 // to accomodate for non-EVM chains
 
-#[derive(Debug, Serialize, Deserialize, Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Serialize, Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[serde(rename_all = "kebab-case")]
 #[serde(untagged)]
@@ -49,8 +49,8 @@ impl Address {
 
     pub fn as_b256(&self) -> anyhow::Result<B256Address> {
         match self {
+            Self::B160(address) => Ok(address.0.0.as_slice().try_into()?),
             Self::B256(address) => Ok(*address),
-            _ => anyhow::bail!("Not a B256 address"),
         }
     }
 
@@ -59,6 +59,16 @@ impl Address {
             Self::B160(address) => address.as_slice(),
             Self::B256(address) => address.as_slice(),
         }
+    }
+}
+
+impl<'de> Deserialize<'de> for Address {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -92,6 +102,33 @@ impl From<B256> for Address {
     }
 }
 
+#[derive(Error, Debug)]
+pub enum AddressTryFromBytesError {
+    #[error("{0} bytes provided, expected a maximum oif 32")]
+    TooLong(usize),
+    #[error("Invalid hex provided: cannot convert to address")]
+    Invalid,
+}
+
+impl TryFrom<&[u8]> for Address {
+    type Error = AddressTryFromBytesError;
+
+    fn try_from(value: &[u8]) -> Result<Self, AddressTryFromBytesError> {
+        let value_len = value.len();
+        if value_len > 32 {
+            Err(AddressTryFromBytesError::TooLong(value_len))
+        } else if value_len == 20 {
+            let b160: [u8; 20] = value.try_into().unwrap();
+            Ok(Self::B160(B160Address(b160.into())))
+        } else {
+            let start_index = 32 - value_len;
+            let mut b256 = [0u8; 32];
+            b256[start_index..].copy_from_slice(value);
+            Ok(Self::B256(B256Address(b256.into())))
+        }
+    }
+}
+
 impl From<Address> for Bytes {
     fn from(value: Address) -> Self {
         match value {
@@ -104,7 +141,7 @@ impl From<Address> for Bytes {
 #[derive(Error, Debug)]
 pub enum AddressFromHexError {
     #[error("Invalid hex provided: cannot convert to address")]
-    Invalid,
+    Invalid(#[from] AddressTryFromBytesError),
 }
 
 impl FromHex for Address {
@@ -116,15 +153,17 @@ impl FromHex for Address {
         } else if let Ok(b256) = B256Address::from_hex(&hex) {
             Ok(Self::B256(b256))
         } else {
-            Err(AddressFromHexError::Invalid)
+            Ok(hex.as_ref().try_into()?)
         }
     }
 }
 
 #[derive(Error, Debug)]
 pub enum AddressFromStrError {
+    #[error("Invalid hex provided: cannot convert to bytes")]
+    Parse(#[from] FromHexError),
     #[error("Invalid hex provided: cannot convert to address")]
-    Invalid,
+    Invalid(#[from] AddressTryFromBytesError),
 }
 
 impl FromStr for Address {
@@ -136,7 +175,14 @@ impl FromStr for Address {
         } else if let Ok(b256) = B256Address::from_str(s) {
             Ok(Self::B256(b256))
         } else {
-            Err(AddressFromStrError::Invalid)
+            let mut sanitized_value = s.replace("0x", "");
+            if sanitized_value.len() % 2 != 0 {
+                sanitized_value.insert(0, '0');
+            }
+
+            let bytes: Vec<u8> = Vec::from_hex(sanitized_value)?;
+            let bytes = bytes.as_slice();
+            Ok(bytes.try_into()?)
         }
     }
 }
