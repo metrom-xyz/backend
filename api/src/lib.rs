@@ -45,7 +45,8 @@ pub async fn start() {
         let mut data_sources_builder = DataSourcesRegistry::builder();
 
         data_sources_builder
-            .with_metrom(chain_config.data_sources.metrom)
+            .with_metrom(chain_id, chain_config.data_sources.metrom)
+            .await
             .expect("Could not initialize Metrom data source");
 
         for (brand, source) in chain_config.data_sources.tick_enabled_dexes.into_iter() {

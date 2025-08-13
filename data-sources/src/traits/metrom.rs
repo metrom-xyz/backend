@@ -5,19 +5,19 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::{BlockNumberAndTimestamp, address::Address};
 
 #[derive(Debug)]
-pub struct IndexedSubgraphReward {
+pub struct IndexedReward {
     pub token: Address,
     pub amount: U256,
 }
 
 #[derive(Debug)]
-pub enum IndexedSubgraphCampaignDistributables {
-    Rewards(Vec<IndexedSubgraphReward>),
+pub enum IndexedCampaignDistributables {
+    Rewards(Vec<IndexedReward>),
     Points(U256),
 }
 
 #[derive(Debug)]
-pub struct IndexedSubgraphCampaign {
+pub struct IndexedCampaign {
     pub id: B256,
     pub created_at: NaiveDateTime,
     pub from: NaiveDateTime,
@@ -25,7 +25,7 @@ pub struct IndexedSubgraphCampaign {
     pub kind: u32,
     pub data: Bytes,
     pub specification_hash: B256,
-    pub distributables: IndexedSubgraphCampaignDistributables,
+    pub distributables: IndexedCampaignDistributables,
 }
 
 #[derive(Debug)]
@@ -35,8 +35,14 @@ pub struct WhitelistedToken {
 }
 
 #[derive(Debug)]
+pub enum ActivityTransactionId {
+    Hash(B256),
+    Numeric(U256),
+}
+
+#[derive(Debug)]
 pub struct ActivityTransaction {
-    pub hash: B256,
+    pub id: ActivityTransactionId,
     pub timestamp: NaiveDateTime,
 }
 
@@ -75,7 +81,7 @@ pub trait MetromDataSource: Send + Sync + 'static {
         &self,
         from_block: i64,
         to_block: i64,
-    ) -> anyhow::Result<Vec<IndexedSubgraphCampaign>>;
+    ) -> anyhow::Result<Vec<IndexedCampaign>>;
 
     async fn fetch_whitelisted_reward_tokens(&self) -> anyhow::Result<Vec<WhitelistedToken>>;
 

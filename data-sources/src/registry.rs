@@ -1,10 +1,14 @@
 use std::collections::{HashMap, hash_map::Iter};
 
-use metrom_commons::types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm};
+use metrom_commons::{
+    db::DbConnectError,
+    types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm},
+};
 use serde::Deserialize;
 use thiserror::Error;
 
 use crate::{
+    aptos_indexers::metrom::MetromAptosIndexerClient,
     subgraphs::{
         amms::{
             algebra_integral::{
@@ -74,6 +78,8 @@ pub enum DataSourcesRegistryBuilderError {
     Unsupported,
     #[error("Could not build subgraph client")]
     SubgraphClient(#[from] SubgraphClientError),
+    #[error("Could not build DB client")]
+    Db(#[from] DbConnectError),
 }
 
 #[derive(Default)]
@@ -85,15 +91,24 @@ pub struct DataSourcesRegistryBuilder {
 }
 
 impl DataSourcesRegistryBuilder {
-    pub fn with_metrom(
+    pub async fn with_metrom(
         &mut self,
+        chain_id: i32,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         self.metrom = match source {
             DataSourceConfig::Subgraph { url } => Some(Box::new(MetromSubgraphClient::new(url)?)),
-            _ => {
-                return Err(DataSourcesRegistryBuilderError::Unsupported);
-            }
+            DataSourceConfig::AptosIndexer {
+                db_connection_string,
+                db_ca_certificate_path,
+            } => Some(Box::new(
+                MetromAptosIndexerClient::new(
+                    chain_id,
+                    db_connection_string,
+                    db_ca_certificate_path,
+                )
+                .await?,
+            )),
         };
         Ok(())
     }

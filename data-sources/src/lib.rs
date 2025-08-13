@@ -1,3 +1,4 @@
+mod aptos_indexers;
 pub mod registry;
 mod subgraphs;
 pub mod traits;

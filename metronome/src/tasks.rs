@@ -24,10 +24,13 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
-fn get_data_sources(data_sources: DataSourcesConfig) -> anyhow::Result<DataSourcesRegistry> {
+async fn get_data_sources(
+    chain_id: i32,
+    data_sources: DataSourcesConfig,
+) -> anyhow::Result<DataSourcesRegistry> {
     let mut builder = DataSourcesRegistry::builder();
 
-    builder.with_metrom(data_sources.metrom)?;
+    builder.with_metrom(chain_id, data_sources.metrom).await?;
 
     for (dex, source) in data_sources.dexes.into_iter() {
         builder.with_dex(dex.clone(), source)?;
@@ -54,7 +57,8 @@ pub struct StartTasksParams {
 }
 
 pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
-    let data_sources = Arc::new(get_data_sources(params.config.data_sources)?);
+    let data_sources =
+        Arc::new(get_data_sources(params.chain_id, params.config.data_sources).await?);
 
     let chain_adapter_client = ChainAdapterClient::new(
         params.chain_id,

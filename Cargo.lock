@@ -4505,6 +4505,7 @@ dependencies = [
  "chrono",
  "cynic",
  "cynic-codegen",
+ "deadpool-postgres",
  "governor",
  "metrom-commons",
  "mockall 0.13.1",
@@ -4513,6 +4514,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.14",
  "tokio",
+ "tokio-postgres",
  "tracing",
  "wiremock",
 ]

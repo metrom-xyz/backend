@@ -24,9 +24,9 @@ use crate::{
         metrom_subgraph_schema as schema,
     },
     traits::metrom::{
-        ActivitiesPayload, Activity, ActivityTransaction, ClaimReward, DataHash,
-        IndexedSubgraphCampaign, IndexedSubgraphCampaignDistributables, IndexedSubgraphReward,
-        MetromDataSource, WhitelistedToken,
+        ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
+        DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward, MetromDataSource,
+        WhitelistedToken,
     },
 };
 
@@ -428,7 +428,7 @@ impl MetromDataSource for MetromSubgraphClient {
         &self,
         from_block: i64,
         to_block: i64,
-    ) -> anyhow::Result<Vec<IndexedSubgraphCampaign>> {
+    ) -> anyhow::Result<Vec<IndexedCampaign>> {
         let mut indexed_subgraph_campaigns = vec![];
         let page_size = PAGE_SIZE / 2;
         let mut last_rewards_campaigns_id = B256::ZERO;
@@ -464,7 +464,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     Err(anyhow::anyhow!("No rewards fetched for campaign"))?;
                 }
 
-                indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
+                indexed_subgraph_campaigns.push(IndexedCampaign {
                     id: new_campaign.id.0,
                     created_at: u256_to_naive_date_time(new_campaign.creation_timestamp.0)?,
                     from: u256_to_naive_date_time(new_campaign.from.0)?,
@@ -472,11 +472,11 @@ impl MetromDataSource for MetromSubgraphClient {
                     kind: new_campaign.kind.0.try_into()?,
                     data: new_campaign.data.0,
                     specification_hash: new_campaign.specification_hash.0,
-                    distributables: IndexedSubgraphCampaignDistributables::Rewards(
+                    distributables: IndexedCampaignDistributables::Rewards(
                         new_campaign
                             .rewards
                             .into_iter()
-                            .map(|reward| IndexedSubgraphReward {
+                            .map(|reward| IndexedReward {
                                 token: reward.token.id.0,
                                 amount: reward.amount.0,
                             })
@@ -486,7 +486,7 @@ impl MetromDataSource for MetromSubgraphClient {
             }
 
             for new_campaign in new_campaigns.points_campaigns.into_iter() {
-                indexed_subgraph_campaigns.push(IndexedSubgraphCampaign {
+                indexed_subgraph_campaigns.push(IndexedCampaign {
                     id: new_campaign.id.0,
                     created_at: u256_to_naive_date_time(new_campaign.creation_timestamp.0)?,
                     from: u256_to_naive_date_time(new_campaign.from.0)?,
@@ -494,9 +494,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     kind: new_campaign.kind.0.try_into()?,
                     data: new_campaign.data.0,
                     specification_hash: new_campaign.specification_hash.0,
-                    distributables: IndexedSubgraphCampaignDistributables::Points(
-                        new_campaign.points.0,
-                    ),
+                    distributables: IndexedCampaignDistributables::Points(new_campaign.points.0),
                 });
             }
 
@@ -604,7 +602,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     u256_to_naive_date_time(event.transaction.timestamp.0)?;
 
                 let transaction = ActivityTransaction {
-                    hash: event.transaction.id.0,
+                    id: ActivityTransactionId::Hash(event.transaction.id.0),
                     timestamp,
                 };
 
@@ -624,7 +622,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     u256_to_naive_date_time(event.transaction.timestamp.0)?;
 
                 let transaction = ActivityTransaction {
-                    hash: event.transaction.id.0,
+                    id: ActivityTransactionId::Hash(event.transaction.id.0),
                     timestamp,
                 };
 
@@ -640,7 +638,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     u256_to_naive_date_time(event.transaction.timestamp.0)?;
 
                 let transaction = ActivityTransaction {
-                    hash: event.transaction.id.0,
+                    id: ActivityTransactionId::Hash(event.transaction.id.0),
                     timestamp,
                 };
 
