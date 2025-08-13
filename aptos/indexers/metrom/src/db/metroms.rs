@@ -22,11 +22,11 @@ impl Db {
             .in_current_span()
             .await?
             .execute(
-                "INSERT INTO metroms(chain_id, \"address\", creation_block_number) VALUES ($1, $2, $3)",
+                "INSERT INTO metroms(chain_id, \"address\", transaction_version) VALUES ($1, $2, $3)",
                 &[
                     &self.chain_id,
-                    &address.as_slice(),
-                    &native_u64_to_wrapped_u64(transaction.block_height)?,
+                    &address,
+                    &native_u64_to_wrapped_u64(transaction.version)?,
                 ],
             )
             .in_current_span()

@@ -44,7 +44,13 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .in_current_span()
             .await?
             .query_one(
-                "SELECT creation_timestamp, creation_block_number FROM metroms WHERE chain_id = $1",
+                "SELECT
+                    t.timestamp,`
+                    t.block_number
+                FROM metroms m
+                    JOIN transactions t ON m.chain_id = t.chain_id
+                        AND m.transaction_version = t.version
+                WHERE chain_id = $1",
                 &[&self.chain_id],
             )
             .in_current_span()
