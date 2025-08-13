@@ -3,14 +3,16 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::B256;
+use alloy::primitives::{B256, U256};
 use chrono::DateTime;
 use metrom_commons::{
     api_error,
     types::{address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
-use metrom_data_sources::traits::metrom::ActivitiesPayload as DataSourceActivitiesPayload;
+use metrom_data_sources::traits::metrom::{
+    ActivitiesPayload as DataSourceActivitiesPayload, ActivityTransactionId,
+};
 use metrom_resolver_client::{ByChainTypeAndId, Token};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -28,12 +30,19 @@ pub struct Query {
     pub to: i32,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum TransactionId {
+    Hash(B256),
+    Numeric(U256),
+}
+
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
     #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
     /// The transaction's hash
-    pub hash: B256,
+    pub id: TransactionId,
     /// The transaction's timestamp
     pub timestamp: i32,
 }
@@ -198,13 +207,16 @@ pub async fn get_activities(
     raw_activities.sort_by(|a, b| b.id.cmp(&a.id));
 
     let mut activities = vec![];
-    for raw_activities in raw_activities.into_iter() {
+    for raw_activity in raw_activities.into_iter() {
         activities.push(Activity {
             transaction: Transaction {
-                hash: raw_activities.transaction.hash,
-                timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as i32,
+                id: match raw_activity.transaction.id {
+                    ActivityTransactionId::Hash(value) => TransactionId::Hash(value),
+                    ActivityTransactionId::Numeric(value) => TransactionId::Numeric(value),
+                },
+                timestamp: raw_activity.transaction.timestamp.and_utc().timestamp() as i32,
             },
-            payload: match raw_activities.payload {
+            payload: match raw_activity.payload {
                 DataSourceActivitiesPayload::ClaimReward(claim_reward) => {
                     if !resolved_tokens.contains_key(&claim_reward.token_address) {
                         return Err(api_error!(

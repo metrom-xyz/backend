@@ -35,9 +35,6 @@ pub mod velodrome_amm_subgraph_schema {}
 #[cynic::schema("liquity-v2-subgraph")]
 pub mod liquity_v2_subgraph_schema {}
 
-#[cynic::schema("blocks-subgraph")]
-pub mod blocks_subgraph_schema {}
-
 #[cynic::schema("metrom-subgraph")]
 pub mod metrom_subgraph_schema {}
 
@@ -67,6 +64,5 @@ impl_subgraph_scalars!(carbon_amm_subgraph_schema);
 impl_subgraph_scalars!(nuri_amm_subgraph_schema);
 impl_subgraph_scalars!(velodrome_amm_subgraph_schema);
 impl_subgraph_scalars!(liquity_v2_subgraph_schema);
-impl_subgraph_scalars!(blocks_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);
 impl_subgraph_scalars!(gmx_v1_subgraph_schema);

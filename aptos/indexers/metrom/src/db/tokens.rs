@@ -41,8 +41,7 @@ impl Db {
             .await
             .with_context(|| {
                 format!(
-                    "Could not fetch tokens metadata from adapter for addresses {:?}",
-                    non_existing_addresses
+                    "Could not fetch tokens metadata from adapter for addresses {non_existing_addresses:?}"
                 )
             })?;
 

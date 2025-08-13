@@ -9,6 +9,7 @@ use crate::db::{get_event_id, native_u64_to_wrapped_u64};
 use super::Db;
 
 impl Db {
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_claim_event(
         &self,
         transacton: &Transaction,

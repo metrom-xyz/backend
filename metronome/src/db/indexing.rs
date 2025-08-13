@@ -5,7 +5,7 @@ use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_id::AmmPoolId, campaign_kind::CampaignKind,
     chain_type::ChainType, specification::Specification,
 };
-use metrom_data_sources::traits::metrom::IndexedSubgraphCampaignDistributables;
+use metrom_data_sources::traits::metrom::IndexedCampaignDistributables;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
@@ -54,10 +54,10 @@ pub enum IndexedDistributables {
     Points(U256),
 }
 
-impl From<IndexedSubgraphCampaignDistributables> for IndexedDistributables {
-    fn from(value: IndexedSubgraphCampaignDistributables) -> Self {
+impl From<IndexedCampaignDistributables> for IndexedDistributables {
+    fn from(value: IndexedCampaignDistributables) -> Self {
         match value {
-            IndexedSubgraphCampaignDistributables::Rewards(rewards) => Self::Rewards(
+            IndexedCampaignDistributables::Rewards(rewards) => Self::Rewards(
                 rewards
                     .into_iter()
                     .map(|reward| IndexedReward {
@@ -66,7 +66,7 @@ impl From<IndexedSubgraphCampaignDistributables> for IndexedDistributables {
                     })
                     .collect(),
             ),
-            IndexedSubgraphCampaignDistributables::Points(points) => Self::Points(points),
+            IndexedCampaignDistributables::Points(points) => Self::Points(points),
         }
     }
 }
