@@ -228,18 +228,18 @@ impl TransactionsManager {
                         break;
                     }
                     Err(err) => {
-                        if let RpcError::ErrorResp(err) = &err {
-                            if err.message.contains("nonce too low") {
-                                tracing::warn!(
-                                    "Got nonce too low error while replacing transaction with hash {}: not resubmitting",
-                                    transaction.hash
-                                );
-                                // "nonce too low" errors may happen if we try to broadcast a higher
-                                // gas price transaction and meanwhile the replacement transaction
-                                // gets mined
-                                deletable_transaction_hashes.push(transaction.hash);
-                                continue;
-                            }
+                        if let RpcError::ErrorResp(err) = &err
+                            && err.message.contains("nonce too low")
+                        {
+                            tracing::warn!(
+                                "Got nonce too low error while replacing transaction with hash {}: not resubmitting",
+                                transaction.hash
+                            );
+                            // "nonce too low" errors may happen if we try to broadcast a higher
+                            // gas price transaction and meanwhile the replacement transaction
+                            // gets mined
+                            deletable_transaction_hashes.push(transaction.hash);
+                            continue;
                         }
                         tracing::error!(
                             "Could not broadcast replacement transaction with bumped gas price for hash {}: {:?}",

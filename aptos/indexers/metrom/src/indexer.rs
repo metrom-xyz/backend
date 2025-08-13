@@ -28,8 +28,8 @@ impl MetromIndexer {
 
     async fn process_inner(&self, transactions: Vec<Transaction>) -> anyhow::Result<()> {
         for transaction in transactions {
-            if let Some(TxnData::User(ref user_transaction_data)) = transaction.txn_data {
-                if let Payload::EntryFunctionPayload(entry_function_payload) = user_transaction_data
+            if let Some(TxnData::User(ref user_transaction_data)) = transaction.txn_data
+                && let Payload::EntryFunctionPayload(entry_function_payload) = user_transaction_data
                     .request
                     .as_ref()
                     .context("No request object in transaction")?
@@ -39,51 +39,50 @@ impl MetromIndexer {
                     .payload
                     .as_ref()
                     .context("No payload object in payload")?
-                {
-                    for (i, event) in user_transaction_data.events.iter().enumerate() {
-                        let event_type = event.type_str.clone();
+            {
+                for (i, event) in user_transaction_data.events.iter().enumerate() {
+                    let event_type = event.type_str.clone();
 
-                        let handler_context = EventHandlerContext {
-                            db: self.0.clone(),
-                            transaction: &transaction,
-                            payload: entry_function_payload,
-                            event_index: i,
-                            event,
-                        };
+                    let handler_context = EventHandlerContext {
+                        db: self.0.clone(),
+                        transaction: &transaction,
+                        payload: entry_function_payload,
+                        event_index: i,
+                        event,
+                    };
 
-                        if event_type.contains("metrom::Initialize") {
-                            handle_initialize(handler_context)
-                                .await
-                                .context("Could not process initialize event")?;
-                        } else if event_type.contains("metrom::CreateRewardsCampaign") {
-                            handle_create_rewards_campaign(handler_context)
-                                .await
-                                .context("Could not process create rewards campaign event")?;
-                        } else if event_type.contains("metrom::CreatePointsCampaign") {
-                            handle_create_points_campaign(handler_context)
-                                .await
-                                .context("Could not process create points campaign event")?;
-                        } else if event_type.contains("metrom::SetMinimumRewardTokenRate") {
-                            handle_set_minimum_token_rate(handler_context, true)
-                                .await
-                                .context("Could not process set minimum reward token rate event")?;
-                        } else if event_type.contains("metrom::SetMinimumFeeTokenRate") {
-                            handle_set_minimum_token_rate(handler_context, false)
-                                .await
-                                .context("Could not process set minimum fee token rate event")?;
-                        } else if event_type.contains("metrom::AcceptCampaignOwnership") {
-                            handle_accept_campaign_ownership(handler_context)
-                                .await
-                                .context("Could not process accept campaign ownership event")?;
-                        } else if event_type.contains("metrom::ClaimReward") {
-                            handle_claim_reward(handler_context)
-                                .await
-                                .context("Could not process claim reward event")?;
-                        } else if event_type.contains("metrom::DistributeReward") {
-                            handle_distribute_reward(handler_context)
-                                .await
-                                .context("Could not process distribute reward event")?;
-                        }
+                    if event_type.contains("metrom::Initialize") {
+                        handle_initialize(handler_context)
+                            .await
+                            .context("Could not process initialize event")?;
+                    } else if event_type.contains("metrom::CreateRewardsCampaign") {
+                        handle_create_rewards_campaign(handler_context)
+                            .await
+                            .context("Could not process create rewards campaign event")?;
+                    } else if event_type.contains("metrom::CreatePointsCampaign") {
+                        handle_create_points_campaign(handler_context)
+                            .await
+                            .context("Could not process create points campaign event")?;
+                    } else if event_type.contains("metrom::SetMinimumRewardTokenRate") {
+                        handle_set_minimum_token_rate(handler_context, true)
+                            .await
+                            .context("Could not process set minimum reward token rate event")?;
+                    } else if event_type.contains("metrom::SetMinimumFeeTokenRate") {
+                        handle_set_minimum_token_rate(handler_context, false)
+                            .await
+                            .context("Could not process set minimum fee token rate event")?;
+                    } else if event_type.contains("metrom::AcceptCampaignOwnership") {
+                        handle_accept_campaign_ownership(handler_context)
+                            .await
+                            .context("Could not process accept campaign ownership event")?;
+                    } else if event_type.contains("metrom::ClaimReward") {
+                        handle_claim_reward(handler_context)
+                            .await
+                            .context("Could not process claim reward event")?;
+                    } else if event_type.contains("metrom::DistributeReward") {
+                        handle_distribute_reward(handler_context)
+                            .await
+                            .context("Could not process distribute reward event")?;
                     }
                 }
             }
