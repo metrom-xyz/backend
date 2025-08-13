@@ -1,4 +1,4 @@
-CREATE TABLE create_rewards_campaigns_events(
+CREATE TABLE create_rewards_campaign_events(
     chain_id INTEGER NOT NULL,
     id BYTEA NOT NULL,
     transaction_version BIGINT NOT NULL,
@@ -10,7 +10,7 @@ CREATE TABLE create_rewards_campaigns_events(
     "to" TIMESTAMP(0) NOT NULL,
     kind INTEGER NOT NULL,
     "data" BYTEA NOT NULL,
-    specification_hash BYTEA NOT NULL,
+    specification_hash BYTEA,
     PRIMARY KEY (chain_id, id),
     CONSTRAINT fk_transaction FOREIGN KEY (chain_id, transaction_version) REFERENCES transactions(chain_id, "version"),
     CONSTRAINT fk_metrom FOREIGN KEY (chain_id, metrom_address) REFERENCES metroms(chain_id, "address"),

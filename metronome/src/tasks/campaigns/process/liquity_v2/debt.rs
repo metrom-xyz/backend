@@ -8,14 +8,16 @@ use metrom_commons::types::{
     chain_type::ChainType,
     liquity_v2::LiquityV2Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions},
-    updates::{LiquityV2MintedDebtUpdateEvent, Update},
+};
+use metrom_data_sources::traits::{
+    Update,
+    liquity_v2::{LiquityV2DataSource, LiquityV2MintedDebtUpdateEvent},
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
     db::UpdatedPositions,
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tasks::campaigns::process::{distributor::ProcessedKpi, liquity_v2::process_kpi},
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -141,11 +143,8 @@ pub async fn process_liquity_v2_debt_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<LiquityV2Target>,
     resolver_client: Arc<ResolverClient>,
-    protocols_sugbraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    data_source: &dyn LiquityV2DataSource,
 ) -> anyhow::Result<()> {
-    let liquity_v2_subgraph_client =
-        protocols_sugbraph_registry.try_get_liquity_v2(campaign.target.brand.clone())?;
-
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
@@ -155,7 +154,7 @@ pub async fn process_liquity_v2_debt_campaign(
             .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
-        let positions = liquity_v2_subgraph_client
+        let positions = data_source
             .fetch_minted_debt_positions_at_block(
                 campaign_activation_block.number,
                 campaign.target.collateral_address,
@@ -196,7 +195,7 @@ pub async fn process_liquity_v2_debt_campaign(
             .await,
     );
 
-    let updates = liquity_v2_subgraph_client
+    let updates = data_source
         .fetch_minted_debt_updates_in_range(
             distribution_period.from,
             distribution_period.to,

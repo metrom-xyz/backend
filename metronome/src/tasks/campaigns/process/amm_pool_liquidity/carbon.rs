@@ -2,12 +2,11 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    subgraphs::amms::CarbonLiquidityProcessingAmmSubgraphClient,
-    types::{
-        chain_type::ChainType, positions::ConcentratedAmmPoolLiquidityPosition,
-        updates::CarbonAmmPoolUpdateEvent,
-    },
+use metrom_commons::types::{
+    chain_type::ChainType, positions::ConcentratedAmmPoolLiquidityPosition,
+};
+use metrom_data_sources::traits::amm::{
+    CarbonAmmPoolUpdateEvent, CarbonLiquidityProcessableAmmDataSource,
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -37,7 +36,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
-    amm_subgraph_client: &dyn CarbonLiquidityProcessingAmmSubgraphClient,
+    data_source: &dyn CarbonLiquidityProcessableAmmDataSource,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
         // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
@@ -52,7 +51,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
                     format!("Could not resolve block at timestamp {last_updated_at}")
                 })?;
 
-            let pool_state = amm_subgraph_client
+            let pool_state = data_source
                 .fetch_pool_state_at_block(
                     campaign_last_updated_at_block.number,
                     campaign.target.id,
@@ -79,14 +78,14 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
             .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
-        let pool_state = amm_subgraph_client
+        let pool_state = data_source
             .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await?;
         campaign.target.tick = Some(pool_state.tick);
         campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
 
-        let positions = amm_subgraph_client
+        let positions = data_source
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await?;
@@ -125,7 +124,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     .in_current_span()
     .await;
 
-    let updates = amm_subgraph_client
+    let updates = data_source
         .fetch_pool_updates_in_range(
             campaign_pool_id,
             distribution_period.from,

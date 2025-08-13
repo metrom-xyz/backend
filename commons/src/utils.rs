@@ -1,17 +1,8 @@
-use alloy::primitives::{
-    Bytes, I256, U160, U256,
-    aliases::I24,
-    bytes::{BufMut, BytesMut},
-    ruint::FromUintError,
-    utils::format_units,
-};
+use alloy::primitives::{U160, U256, aliases::I24, ruint::FromUintError};
 use anyhow::Context;
-use chrono::{DateTime, NaiveDateTime, TimeDelta};
+use chrono::{DateTime, NaiveDateTime};
 use thiserror::Error;
 use uniswap_v3_sdk::utils::{get_amount_0_delta, get_amount_1_delta, get_sqrt_ratio_at_tick};
-
-pub const MIN_TICK: i32 = -887272;
-pub const MAX_TICK: i32 = -MIN_TICK;
 
 #[derive(Error, Debug)]
 pub enum NaiveDateTimeFromU256Error {
@@ -32,45 +23,6 @@ pub fn u256_to_naive_date_time(value: U256) -> Result<NaiveDateTime, NaiveDateTi
 
 pub fn naive_date_time_to_u256(value: NaiveDateTime) -> U256 {
     U256::from(value.and_utc().timestamp())
-}
-
-pub fn f64_to_scaled_u256(value: f64) -> U256 {
-    U256::from(f64::trunc(value * 1_000_000.0) as u64)
-}
-
-#[derive(Error, Debug)]
-pub enum GetElapsedSecondsError {
-    #[error("The duration from the given from to the given to is negative")]
-    Negative,
-}
-
-pub fn get_elapsed_seconds(
-    from: NaiveDateTime,
-    to: NaiveDateTime,
-) -> Result<f64, GetElapsedSecondsError> {
-    let duration = to - from;
-    if duration < TimeDelta::zero() {
-        Err(GetElapsedSecondsError::Negative)
-    } else {
-        Ok(duration.num_seconds() as f64)
-    }
-}
-
-macro_rules! impl_humanize_amount {
-    ($name:ident, $type:ty) => {
-        pub fn $name(amount: $type, decimals: u8) -> anyhow::Result<f64> {
-            Ok(format_units(amount, decimals)?.parse::<f64>()?)
-        }
-    };
-}
-
-impl_humanize_amount!(humanize_u256, U256);
-impl_humanize_amount!(humanize_i256, I256);
-
-pub fn encode_carbon_order_id(strategy_id: Bytes, order_index: u8) -> Bytes {
-    let mut id = BytesMut::from(&strategy_id[..]);
-    id.put_u8(order_index);
-    Bytes(id.freeze())
 }
 
 fn sqrt_price_x96_at_tick(tick: i32) -> anyhow::Result<U160> {

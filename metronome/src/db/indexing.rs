@@ -1,13 +1,11 @@
 use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    subgraphs::metrom::IndexedSubgraphCampaignDistributables,
-    types::{
-        address::Address, amm::Amm, amm_pool_id::AmmPoolId, campaign_kind::CampaignKind,
-        chain_type::ChainType, specification::Specification,
-    },
+use metrom_commons::types::{
+    address::Address, amm::Amm, amm_pool_id::AmmPoolId, campaign_kind::CampaignKind,
+    chain_type::ChainType, specification::Specification,
 };
+use metrom_data_sources::traits::metrom::IndexedSubgraphCampaignDistributables;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 

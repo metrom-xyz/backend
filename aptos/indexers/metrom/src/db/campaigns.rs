@@ -154,39 +154,21 @@ impl Db {
             .context("Could not ensure reward tokens existed in the database")?;
 
         for reward in campaign.rewards {
-            let reward_id: Vec<u8> = [
-                campaign.id,
-                reward
-                    .token
-                    .as_b256()
-                    .context("Could not represent reward token address as a B256")?
-                    .0,
-            ]
-            .concat();
-
             // insert reward
             transaction
                 .execute(
                     "INSERT INTO rewards(
                         chain_id,
-                        id,
                         campaign_id,
-                        token,
+                        token_address,
                         amount
                     ) VALUES (
                         $1,
                         $2,
                         $3,
-                        $4,
-                        $5
+                        $4
                     ) ON CONFLICT DO NOTHING",
-                    &[
-                        &self.chain_id,
-                        &reward_id,
-                        &campaign.id,
-                        &reward.token,
-                        &reward.amount,
-                    ],
+                    &[&self.chain_id, &campaign.id, &reward.token, &reward.amount],
                 )
                 .in_current_span()
                 .await?;
@@ -218,6 +200,8 @@ impl Db {
                 .in_current_span()
                 .await?;
         }
+
+        transaction.commit().in_current_span().await?;
 
         Ok(())
     }
@@ -288,7 +272,7 @@ impl Db {
         // insert campaign event
         transaction
             .execute(
-                "INSERT INTO create_points_campaigns_events(
+                "INSERT INTO create_points_campaign_events(
                     chain_id,
                     id,
                     transaction_version,
@@ -335,6 +319,8 @@ impl Db {
             )
             .in_current_span()
             .await?;
+
+        transaction.commit().in_current_span().await?;
 
         Ok(())
     }

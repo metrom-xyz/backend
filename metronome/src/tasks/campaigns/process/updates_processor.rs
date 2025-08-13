@@ -1,4 +1,4 @@
-use metrom_commons::types::updates::Update;
+use metrom_data_sources::traits::Update;
 
 use crate::tasks::campaigns::process::distributor::DistributablePosition;
 

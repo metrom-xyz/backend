@@ -4,10 +4,10 @@ mod evm;
 use std::sync::Arc;
 
 use alloy::primitives::B256;
-use metrom_commons::{
-    subgraphs::metrom::IndexedSubgraphCampaign,
-    types::{campaign_kind::CampaignKind, chain_type::ChainType, specification::Specification},
+use metrom_commons::types::{
+    campaign_kind::CampaignKind, chain_type::ChainType, specification::Specification,
 };
+use metrom_data_sources::traits::metrom::IndexedSubgraphCampaign;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 

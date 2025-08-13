@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    subgraphs::amms::ConcentratedLiquidityProcessingAmmSubgraphClient,
-    types::{
-        chain_type::ChainType,
-        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
-        updates::CarbonAmmPoolUpdateEvent,
-    },
+use metrom_commons::types::{
+    chain_type::ChainType,
+    positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
+};
+use metrom_data_sources::traits::amm::{
+    CarbonAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource,
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -38,7 +37,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
-    amm_subgraph_client: &dyn ConcentratedLiquidityProcessingAmmSubgraphClient,
+    data_source: &dyn ConcentratedLiquidityProcessableAmmDataSource,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
         // TODO: this logic is temporary after the introduction of the AMM pool price info in the database, to
@@ -53,7 +52,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
                     format!("Could not resolve block at timestamp {last_updated_at}")
                 })?;
 
-            let pool_state = amm_subgraph_client
+            let pool_state = data_source
                 .fetch_pool_state_at_block(
                     campaign_last_updated_at_block.number,
                     campaign.target.id,
@@ -81,7 +80,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             .await
             .with_context(|| format!("Could not resolve block at timestamp {}", campaign.from))?;
 
-        let pool_state = amm_subgraph_client
+        let pool_state = data_source
             .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await
@@ -94,7 +93,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         campaign.target.tick = Some(pool_state.tick);
         campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
 
-        let positions = amm_subgraph_client
+        let positions = data_source
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await
@@ -117,7 +116,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         db,
         to_timestamp,
         campaign,
-        amm_subgraph_client,
+        data_source,
         positions,
     )
     .await
@@ -131,7 +130,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    amm_subgraph_client: &dyn ConcentratedLiquidityProcessingAmmSubgraphClient,
+    data_source: &dyn ConcentratedLiquidityProcessableAmmDataSource,
     positions: ConcentratedAmmPoolLiquidityPositions,
 ) -> anyhow::Result<()> {
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
@@ -164,7 +163,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     .in_current_span()
     .await;
 
-    let updates = amm_subgraph_client
+    let updates = data_source
         .fetch_pool_updates_in_range(
             campaign_pool_id,
             distribution_period.from,

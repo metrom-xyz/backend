@@ -1,5 +1,4 @@
 pub mod defillama;
-pub mod subgraph;
 
 use std::time::Duration;
 

@@ -5,30 +5,15 @@ mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use metrom_commons::{
-    subgraphs::{
-        amms::{
-            TicksAmmSubgraphClient, algebra_integral::AlgebraIntegralSubgraphClient,
-            carbon::CarbonSubgraphClient, croc::CrocSubgraphClient,
-            pancake_v3::PancakeV3SubgraphClient, uniswap_v3::UniswapV3SubgraphClient,
-            velodrome::VelodromeSubgraphClient,
-        },
-        metrom::MetromSubgraphClient,
-    },
-    types::amm::Amm,
-    warp::handle_rejection,
-};
+use metrom_commons::warp::handle_rejection;
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::{ByChainTypeAndId, ResolverClient};
 use types::{ChainContext, Config};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
 
-use crate::{
-    constants::{SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    db::Db,
-    types::CallContext,
-};
+use crate::{db::Db, types::CallContext};
 
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -57,79 +42,19 @@ pub async fn start() {
 
     let mut chain_context: ByChainTypeAndId<ChainContext> = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
-        let mut ticks_amm_subgraph_clients: HashMap<String, Box<dyn TicksAmmSubgraphClient>> =
-            HashMap::new();
-        for (brand, dex) in chain_config.concentrated_liquidity_dexes.into_iter() {
-            ticks_amm_subgraph_clients.insert(
-                brand.clone(),
-                match dex.amm {
-                    Amm::UniswapV3 => Box::new(
-                        UniswapV3SubgraphClient::new(
-                            brand,
-                            dex.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE,
-                        )
-                        .expect("Could not instantiate Uniswap v3 subgraph client"),
-                    ),
-                    Amm::AlgebraIntegral => Box::new(
-                        AlgebraIntegralSubgraphClient::new(
-                            brand,
-                            dex.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE,
-                        )
-                        .expect("Could not instantiate Algebra Integral subgraph client"),
-                    ),
-                    Amm::Croc => Box::new(
-                        CrocSubgraphClient::new(
-                            brand,
-                            dex.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE,
-                        )
-                        .expect("Could not instantiate Croc subgraph client"),
-                    ),
-                    Amm::Carbon => Box::new(
-                        CarbonSubgraphClient::new(
-                            brand,
-                            dex.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE,
-                        )
-                        .expect("Could not instantiate Carbon subgraph client"),
-                    ),
-                    Amm::Velodrome => Box::new(
-                        VelodromeSubgraphClient::new(
-                            brand,
-                            dex.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE,
-                        )
-                        .expect("Could not instantiate Velodrome subgraph client"),
-                    ),
-                    Amm::PancakeV3 => Box::new(
-                        PancakeV3SubgraphClient::new(
-                            brand,
-                            dex.subgraph_url,
-                            SUBGRAPH_TIMEOUT,
-                            SUBGRAPH_MAX_RPS,
-                            SUBGRAPH_PAGE_SIZE,
-                        )
-                        .expect("Could not instantiate Pancake v3 subgraph client"),
-                    ),
-                    amm => {
-                        panic!("AMM {amm} is not supported");
-                    }
-                },
-            );
+        let mut data_sources_builder = DataSourcesRegistry::builder();
+
+        data_sources_builder
+            .with_metrom(chain_config.data_sources.metrom)
+            .expect("Could not initialize Metrom data source");
+
+        for (brand, source) in chain_config.data_sources.tick_enabled_dexes.into_iter() {
+            data_sources_builder
+                .with_dex(brand, source)
+                .expect("Could not initialize dex data source");
         }
-        let ticks_amm_subgraph_clients = Arc::new(ticks_amm_subgraph_clients);
+
+        let data_sources = Arc::new(data_sources_builder.build());
 
         chain_context
             .entry(chain_config.r#type)
@@ -138,15 +63,7 @@ pub async fn start() {
                 chain_id,
                 ChainContext {
                     pools_minimum_usd_tvl: chain_config.pools_minimum_usd_tvl,
-                    metrom_subgraph_client: MetromSubgraphClient::new(
-                        chain_config.metrom_subgraph_url,
-                        SUBGRAPH_TIMEOUT,
-                        SUBGRAPH_MAX_RPS,
-                        SUBGRAPH_PAGE_SIZE,
-                    )
-                    .map(Arc::new)
-                    .expect("Could not instantiate Metrom subgraph client"),
-                    ticks_amm_subgraph_clients,
+                    data_sources,
                 },
             );
     }

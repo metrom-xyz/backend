@@ -1,13 +1,11 @@
 use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use anyhow::Context;
-use metrom_commons::{
-    subgraphs::{SerdeU256, amms::TicksAmmSubgraphClient, metrom::MetromSubgraphClient},
-    types::{
-        address::Address, amm::Amm, amm_pool_id::AmmPoolId,
-        amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType,
-    },
+use metrom_commons::types::{
+    address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+    amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType, serde::SerdeU256,
 };
+use metrom_data_sources::registry::{DataSourceConfig, DataSourcesRegistry, DexDataSourceConfig};
 use metrom_resolver_client::{
     AmmPool as ResolverAmmPool, AmmPoolWithTvl, AmmPoolWithTvlAndLiquidity, ByChainTypeAndId,
     ResolverClient,
@@ -19,8 +17,7 @@ use crate::db::Db;
 
 pub struct ChainContext {
     pub pools_minimum_usd_tvl: f64,
-    pub metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    pub ticks_amm_subgraph_clients: Arc<HashMap<String, Box<dyn TicksAmmSubgraphClient>>>,
+    pub data_sources: Arc<DataSourcesRegistry>,
 }
 
 pub struct CallContext {
@@ -47,33 +44,32 @@ impl CallContext {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct DbConfig {
     pub connection_string: String,
     pub ca_certificate_path: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct ApiConfig {
     pub host: IpAddr,
     pub port: u16,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct ConcentratedLiquidityDex {
-    pub amm: Amm,
-    pub subgraph_url: String,
+#[derive(Deserialize)]
+pub struct DataSourcesConfig {
+    pub metrom: DataSourceConfig,
+    pub tick_enabled_dexes: HashMap<String, DexDataSourceConfig>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct ChainConfig {
     pub r#type: ChainType,
     pub pools_minimum_usd_tvl: f64,
-    pub metrom_subgraph_url: String,
-    pub concentrated_liquidity_dexes: HashMap<String, ConcentratedLiquidityDex>,
+    pub data_sources: DataSourcesConfig,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct Config {
     pub db: DbConfig,
     pub resolver_endpoint: String,

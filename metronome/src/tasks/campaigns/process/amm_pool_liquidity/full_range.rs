@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    subgraphs::amms::FullRangeLiquidityProcessingAmmSubgraphClient,
-    types::{chain_type::ChainType, positions::BaseWeightedPositions},
-};
+use metrom_commons::types::{chain_type::ChainType, positions::BaseWeightedPositions};
+use metrom_data_sources::traits::amm::FullRangeLiquidityProcessableAmmDataSource;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
@@ -29,7 +27,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
-    amm_subgraph_client: &dyn FullRangeLiquidityProcessingAmmSubgraphClient,
+    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
@@ -42,7 +40,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
             .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
-        let positions = amm_subgraph_client
+        let positions = data_source
             .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await?;
@@ -58,7 +56,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         db,
         to_timestamp,
         campaign,
-        amm_subgraph_client,
+        data_source,
         positions,
     )
     .await
@@ -70,7 +68,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    amm_subgraph_client: &dyn FullRangeLiquidityProcessingAmmSubgraphClient,
+    data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
     positions: BaseWeightedPositions,
 ) -> anyhow::Result<()> {
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
@@ -102,7 +100,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     .in_current_span()
     .await;
 
-    let updates = amm_subgraph_client
+    let updates = data_source
         .fetch_pool_updates_in_range(
             campaign_pool_id,
             distribution_period.from,

@@ -27,6 +27,7 @@ use crate::{db::Db, indexer::MetromIndexer};
 mod db;
 mod events;
 mod indexer;
+mod types;
 
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./db/migrations");
 

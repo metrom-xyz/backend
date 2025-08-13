@@ -2,6 +2,7 @@ mod validate;
 
 use anyhow::Context;
 use metrom_commons::types::chain_type::ChainType;
+use metrom_data_sources::traits::metrom::MetromDataSource;
 use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
 use tokio::task::JoinSet;
@@ -10,33 +11,25 @@ use tracing::Instrument;
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
-#[cfg_attr(test, mockall_double::double)]
-use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
-
 #[allow(clippy::too_many_arguments)]
 pub async fn index_campaigns(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     s3: Arc<S3Client>,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager: Arc<DataManagerClient>,
     to_block: i64,
-    metrom_subgraph_client: Arc<MetromSubgraphClient>,
-    resolver_client: Arc<ResolverClient>,
+    metrom_data_source: &dyn MetromDataSource,
+    resolver: Arc<ResolverClient>,
 ) -> anyhow::Result<()> {
     tracing::info!("Indexing new campaigns");
 
-    let from_block = resolve_from_block(
-        chain_type,
-        chain_id,
-        db.clone(),
-        metrom_subgraph_client.clone(),
-    )
-    .in_current_span()
-    .await
-    .context("Could not resolve from block for indexing operation")?;
+    let from_block = resolve_from_block(chain_type, chain_id, db.clone(), metrom_data_source)
+        .in_current_span()
+        .await
+        .context("Could not resolve from block for indexing operation")?;
 
-    let indexed_campaigns = metrom_subgraph_client
+    let indexed_campaigns = metrom_data_source
         .fetch_new_campaigns_in_blocks_range(from_block, to_block)
         .in_current_span()
         .await
@@ -50,9 +43,9 @@ pub async fn index_campaigns(
             validate::validate(
                 chain_type,
                 chain_id,
-                resolver_client.clone(),
+                resolver.clone(),
                 s3.clone(),
-                data_manager_client.clone(),
+                data_manager.clone(),
                 indexed_campaign,
             )
             .in_current_span(),
@@ -101,7 +94,7 @@ pub async fn resolve_from_block(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    metrom_subgraph_client: Arc<MetromSubgraphClient>,
+    metrom_data_source: &dyn MetromDataSource,
 ) -> anyhow::Result<i64> {
     let checkpoint_block_number = db
         .get_checkpoint_block_number(chain_type, chain_id)
@@ -112,11 +105,11 @@ pub async fn resolve_from_block(
     let from_block = if let Some(checkpoint_block_number) = checkpoint_block_number {
         checkpoint_block_number
     } else {
-        metrom_subgraph_client
+        metrom_data_source
             .fetch_metrom_deployment_block()
             .in_current_span()
             .await
-            .context("Could not fetch Metrom deployment block from the subgraph")?
+            .context("Could not fetch Metrom deployment block from the data source")?
             .number
     };
 
@@ -129,6 +122,7 @@ mod test {
 
     use chrono::DateTime;
     use metrom_commons::types::BlockNumberAndTimestamp;
+    use metrom_data_sources::traits::metrom::MockMetromDataSource;
 
     use super::*;
 
@@ -137,7 +131,7 @@ mod test {
         let mut mocked_db = Db::default();
         let mocked_resolver = ResolverClient::new("mocked".into(), Duration::from_secs(0)).unwrap();
         let mocked_s3 = S3Client::default();
-        let mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let mocked_metrom_data_source = MockMetromDataSource::default();
         let mocked_data_manager = DataManagerClient::default();
 
         mocked_db
@@ -153,7 +147,7 @@ mod test {
                 Arc::new(mocked_s3),
                 Arc::new(mocked_data_manager),
                 0,
-                Arc::new(mocked_metrom_sugbraph_client),
+                &mocked_metrom_data_source,
                 Arc::new(mocked_resolver),
             )
             .await
@@ -166,7 +160,7 @@ mod test {
         let mut mocked_db = Db::default();
         let mocked_resolver = ResolverClient::new("mocked".into(), Duration::from_secs(0)).unwrap();
         let mocked_s3 = S3Client::default();
-        let mut mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let mut mocked_metrom_data_source = MockMetromDataSource::default();
         let mocked_data_manager = DataManagerClient::default();
         let chain_id = 1i32;
 
@@ -178,7 +172,7 @@ mod test {
             .times(1)
             .return_once(move |_, _| Ok(Some(from_block)));
 
-        mocked_metrom_sugbraph_client
+        mocked_metrom_data_source
             .expect_fetch_new_campaigns_in_blocks_range()
             .times(1)
             .return_once(|_, _| Err(anyhow::anyhow!("Foo")));
@@ -191,7 +185,7 @@ mod test {
                 Arc::new(mocked_s3),
                 Arc::new(mocked_data_manager),
                 to_block,
-                Arc::new(mocked_metrom_sugbraph_client),
+                &mocked_metrom_data_source,
                 Arc::new(mocked_resolver),
             )
             .await
@@ -202,7 +196,7 @@ mod test {
     #[tokio::test]
     async fn test_resolve_from_block_db_error() {
         let mut mocked_db = Db::default();
-        let mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let mocked_metrom_data_source = MockMetromDataSource::default();
         let chain_type = ChainType::Evm;
         let chain_id = 1i32;
 
@@ -216,7 +210,7 @@ mod test {
                 chain_type,
                 chain_id,
                 Arc::new(mocked_db),
-                Arc::new(mocked_metrom_sugbraph_client)
+                &mocked_metrom_data_source
             )
             .await
             .is_err()
@@ -226,7 +220,7 @@ mod test {
     #[tokio::test]
     async fn test_resolve_from_block_no_checkpoint() {
         let mut mocked_db = Db::default();
-        let mut mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let mut mocked_metrom_data_source = MockMetromDataSource::default();
         let chain_type = ChainType::Evm;
         let chain_id = 1i32;
 
@@ -241,7 +235,7 @@ mod test {
             number: expected_from_block,
             timestamp: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
         };
-        mocked_metrom_sugbraph_client
+        mocked_metrom_data_source
             .expect_fetch_metrom_deployment_block()
             .times(1)
             .return_once(|| Ok(returned_from_block));
@@ -251,7 +245,7 @@ mod test {
                 chain_type,
                 chain_id,
                 Arc::new(mocked_db),
-                Arc::new(mocked_metrom_sugbraph_client)
+                &mocked_metrom_data_source
             )
             .await
             .unwrap(),
@@ -262,7 +256,7 @@ mod test {
     #[tokio::test]
     async fn test_resolve_from_block_with_checkpoint() {
         let mut mocked_db = Db::default();
-        let mocked_metrom_sugbraph_client = MetromSubgraphClient::default();
+        let mocked_metrom_data_source = MockMetromDataSource::default();
         let chain_type = ChainType::Evm;
         let chain_id = 1i32;
 
@@ -278,7 +272,7 @@ mod test {
                 chain_type,
                 chain_id,
                 Arc::new(mocked_db),
-                Arc::new(mocked_metrom_sugbraph_client)
+                &mocked_metrom_data_source
             )
             .await
             .unwrap(),

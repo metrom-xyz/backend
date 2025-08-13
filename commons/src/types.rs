@@ -1,3 +1,5 @@
+extern crate serde as serde_extern;
+
 pub mod address;
 pub mod amm;
 pub mod amm_pool_id;
@@ -9,26 +11,26 @@ pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod merkle_tree;
 pub mod positions;
+pub mod serde;
 pub mod specification;
-pub mod updates;
 
 use chrono::NaiveDateTime;
-use serde::{Deserialize, Serialize};
+use serde_extern::{Deserialize, Serialize};
 
 fn serialize_i64_as_str<S>(x: &i64, s: S) -> Result<S::Ok, S::Error>
 where
-    S: serde::Serializer,
+    S: serde_extern::Serializer,
 {
     s.serialize_str(&x.to_string())
 }
 
 fn deserialize_i64_from_str<'de, D>(d: D) -> Result<i64, D::Error>
 where
-    D: serde::Deserializer<'de>,
+    D: serde_extern::Deserializer<'de>,
 {
     use std::str::FromStr;
     let s = String::deserialize(d)?;
-    i64::from_str(&s).map_err(serde::de::Error::custom)
+    i64::from_str(&s).map_err(serde_extern::de::Error::custom)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

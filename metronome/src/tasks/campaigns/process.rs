@@ -16,13 +16,13 @@ use liquity_v2::{
     stability_pool::process_liquity_v2_stability_pool_campaign,
 };
 use metrom_commons::types::chain_type::ChainType;
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
 use tracing::Instrument;
 
-use crate::{
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
-    types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+use crate::types::campaigns::{
+    ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign,
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -33,8 +33,8 @@ pub async fn process_campaigns(
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    resolver_client: Arc<ResolverClient>,
-    protocols_sugbraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    resolver: Arc<ResolverClient>,
+    data_sources: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
     let processable_campaigns = db
         .get_processable_campaigns(chain_type, chain_id, &to_timestamp)
@@ -60,8 +60,8 @@ pub async fn process_campaigns(
                 db.clone(),
                 to_timestamp,
                 campaign,
-                resolver_client.clone(),
-                protocols_sugbraph_registry.clone(),
+                resolver.clone(),
+                data_sources.clone(),
             )
             .in_current_span(),
         );
@@ -92,7 +92,7 @@ pub async fn process_campaign(
     to_timestamp: NaiveDateTime,
     campaign: ProcessableCampaign,
     resolver_client: Arc<ResolverClient>,
-    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    data_sources_registry: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
     match campaign.target {
         ProcessableTarget::AmmPoolLiquidity(amm_pool) => process_amm_pool_liquidity_campaign(
@@ -110,7 +110,7 @@ pub async fn process_campaign(
                 distributables: campaign.distributables,
             },
             resolver_client.clone(),
-            protocols_subgraph_registry.clone(),
+            data_sources_registry.clone(),
         )
         .in_current_span()
         .await
@@ -120,32 +120,36 @@ pub async fn process_campaign(
                 campaign.id
             )
         }),
-        ProcessableTarget::LiquityV2Debt(target) => process_liquity_v2_debt_campaign(
-            chain_type,
-            chain_id,
-            db.clone(),
-            to_timestamp,
-            ProcessableTargetedCampaign {
-                id: campaign.id,
-                from: campaign.from,
-                to: campaign.to,
-                target,
-                specification: campaign.specification,
-                updated_at: campaign.updated_at,
-                distributables: campaign.distributables,
-            },
-            resolver_client.clone(),
-            protocols_subgraph_registry.clone(),
-        )
-        .in_current_span()
-        .await
-        .with_context(|| {
-            format!(
-                "Could not process Liquity v2 campaign with id {}",
-                campaign.id,
+        ProcessableTarget::LiquityV2Debt(target) => {
+            let data_source = data_sources_registry.try_get_liquity_v2(target.brand.clone())?;
+            process_liquity_v2_debt_campaign(
+                chain_type,
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                ProcessableTargetedCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                resolver_client.clone(),
+                data_source,
             )
-        }),
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not process Liquity v2 campaign with id {}",
+                    campaign.id,
+                )
+            })
+        }
         ProcessableTarget::LiquityV2StabilityPool(target) => {
+            let data_source = data_sources_registry.try_get_liquity_v2(target.brand.clone())?;
             process_liquity_v2_stability_pool_campaign(
                 chain_type,
                 chain_id,
@@ -161,7 +165,7 @@ pub async fn process_campaign(
                     distributables: campaign.distributables,
                 },
                 resolver_client.clone(),
-                protocols_subgraph_registry.clone(),
+                data_source,
             )
             .in_current_span()
             .await
@@ -172,30 +176,33 @@ pub async fn process_campaign(
                 )
             })
         }
-        ProcessableTarget::GmxV1Liquidity(target) => process_gmx_v1_liquidity_campaign(
-            chain_type,
-            chain_id,
-            db.clone(),
-            to_timestamp,
-            ProcessableTargetedCampaign {
-                id: campaign.id,
-                from: campaign.from,
-                to: campaign.to,
-                target,
-                specification: campaign.specification,
-                updated_at: campaign.updated_at,
-                distributables: campaign.distributables,
-            },
-            resolver_client.clone(),
-            protocols_subgraph_registry.clone(),
-        )
-        .in_current_span()
-        .await
-        .with_context(|| {
-            format!(
-                "Could not process GMX v1 liquidity campaign with id {}",
-                campaign.id,
+        ProcessableTarget::GmxV1Liquidity(target) => {
+            let data_source = data_sources_registry.try_get_gmx_v1(target.brand.clone())?;
+            process_gmx_v1_liquidity_campaign(
+                chain_type,
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                ProcessableTargetedCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                resolver_client.clone(),
+                data_source,
             )
-        }),
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not process GMX v1 liquidity campaign with id {}",
+                    campaign.id,
+                )
+            })
+        }
     }
 }

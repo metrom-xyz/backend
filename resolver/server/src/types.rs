@@ -2,9 +2,8 @@ use std::{collections::HashMap, net::IpAddr};
 
 use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::types::{
-    address::Address, amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm, chain_type::ChainType,
-};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use metrom_resolver_commons::ByChainTypeAndId;
 use serde::Deserialize;
 
@@ -40,22 +39,13 @@ pub struct CachingConfig {
 }
 
 #[derive(Deserialize)]
-pub struct AmmConfig {
-    pub amm: Amm,
-    pub subgraph_url: String,
-    pub fee_unit: Option<u32>,
-    pub supports_get_all_pools_with_tvl: bool,
-    pub pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
-}
-
-#[derive(Deserialize)]
 pub struct ChainConfig {
     pub r#type: ChainType,
     pub pricing: PricingConfig,
     pub chain_adapter_url: String,
-    pub dexes: HashMap<String, Vec<AmmConfig>>,
-    pub liquity_v2s: HashMap<String, String>,
-    pub gmx_v1s: HashMap<String, String>,
+    pub dexes: HashMap<String, DexDataSourceConfig>,
+    pub liquity_v2s: HashMap<String, DataSourceConfig>,
+    pub gmx_v1s: HashMap<String, DataSourceConfig>,
     pub base_tokens: HashMap<Address, String>,
 }
 

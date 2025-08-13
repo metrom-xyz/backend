@@ -2,10 +2,14 @@ use std::sync::Arc;
 
 use metrom_commons::{
     api_error,
-    subgraphs::{SerdeI256, SerdeU256, amms::ActiveTickAndLiquidityInRange},
-    types::{amm_pool_id::AmmPoolId, chain_type::ChainType},
+    types::{
+        amm_pool_id::AmmPoolId,
+        chain_type::ChainType,
+        serde::{SerdeI256, SerdeU256},
+    },
     unwrap_or_api_error,
 };
+use metrom_data_sources::traits::amm::ActiveTickAndLiquidityInRange;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -107,22 +111,24 @@ pub async fn get_initialized_ticks(
         "Unsupported chain with type {chain_type} and id {chain_id}"
     );
 
-    let subgraph_client = unwrap_or_api_error!(
-        chain_context.ticks_amm_subgraph_clients.get(&pool.dex),
+    let data_source = unwrap_or_api_error!(
+        chain_context
+            .data_sources
+            .try_get_ticks_enabled_dex(&pool.dex),
         "Unsupported dex {} in chain with id {}",
         pool.dex,
         chain_id
     );
 
     let active_tick = unwrap_or_api_error!(
-        subgraph_client.fetch_pool_active_tick(pool_id).await,
+        data_source.fetch_pool_active_tick(pool_id).await,
         "Could not fetch active tick for pool {pool_id} in chain with id {chain_id}"
     );
 
     let range_from = active_tick.idx - query.surrounding_ticks_amount;
     let range_to = active_tick.idx + query.surrounding_ticks_amount;
     let ticks = unwrap_or_api_error!(
-        subgraph_client
+        data_source
             .fetch_pool_ticks_in_range(pool_id, range_from, range_to)
             .await,
         "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
@@ -213,8 +219,10 @@ pub async fn get_liquidity_in_range(
         "Could not resolve pool {pool_id} in chain with id {chain_id}"
     );
 
-    let subgraph_client = unwrap_or_api_error!(
-        chain_context.ticks_amm_subgraph_clients.get(&pool.dex),
+    let data_source = unwrap_or_api_error!(
+        chain_context
+            .data_sources
+            .try_get_ticks_enabled_dex(&pool.dex),
         "Unsupported dex {} for pool {} in chain with id {}",
         pool.dex,
         pool_id,
@@ -225,7 +233,7 @@ pub async fn get_liquidity_in_range(
         active_tick,
         liquidity_in_range,
     } = unwrap_or_api_error!(
-        subgraph_client
+        data_source
             .fetch_active_tick_and_liquidity_in_range(pool_id, query.from, query.to)
             .await,
         "Could not fetch active tick and liquidity in range {} -> {} for pool {} in chain with id {}",

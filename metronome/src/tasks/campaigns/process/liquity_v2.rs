@@ -7,7 +7,6 @@ use metrom_commons::{
         chain_type::ChainType,
         specification::{KpiGoal, Specification},
     },
-    utils::f64_to_scaled_u256,
 };
 use tracing::Instrument;
 
@@ -19,6 +18,7 @@ use crate::{
         distribution_period::DistributionPeriod, distributor::ProcessedKpi,
     },
     types::campaigns::KpiMeasurement,
+    utils::f64_to_scaled_u256,
 };
 
 pub mod debt;

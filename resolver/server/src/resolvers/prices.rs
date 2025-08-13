@@ -6,10 +6,8 @@ use std::{
 
 use anyhow::Context;
 use futures::{StreamExt, stream::FuturesUnordered};
-use metrom_commons::{
-    clients::defillama::DefiLlamaClient, subgraphs::amms::PriceableAmmSubgraphClient,
-    types::address::Address,
-};
+use metrom_commons::{clients::defillama::DefiLlamaClient, types::address::Address};
+use metrom_data_sources::registry::DataSourcesRegistry;
 use moka::future::Cache;
 
 use super::utils::resolve_priceable_pool_token_prices;
@@ -19,7 +17,7 @@ pub struct PricesResolver {
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
     defillama_client: Arc<DefiLlamaClient>,
-    amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
+    data_sources: Arc<DataSourcesRegistry>,
 }
 
 impl PricesResolver {
@@ -28,7 +26,7 @@ impl PricesResolver {
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
         defillama_client: Arc<DefiLlamaClient>,
-        amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
+        data_sources: Arc<DataSourcesRegistry>,
     ) -> Self {
         Self {
             chain_id,
@@ -38,7 +36,7 @@ impl PricesResolver {
                 .build(),
             base_tokens,
             defillama_client,
-            amm_subgraph_clients,
+            data_sources,
         }
     }
 
@@ -110,7 +108,7 @@ impl PricesResolver {
             .context("Could not fetch base token USD prices")?;
 
         // in case some of the unpriced tokens are base tokens let's directly
-        // set their price without fetching info from the subgraph
+        // set their price without fetching info from the data source
         let unresolved_addresses: Vec<Address> = unresolved_addresses
             .into_iter()
             .filter(|address| {
@@ -129,10 +127,10 @@ impl PricesResolver {
 
         let base_token_addresses: Vec<Address> = self.base_tokens.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
-            .amm_subgraph_clients
-            .iter()
-            .map(|client| {
-                client.fetch_priceable_pools_by_tokens(
+            .data_sources
+            .iter_priceable_dexes()
+            .map(|(_, data_source)| {
+                data_source.fetch_priceable_pools_by_tokens(
                     base_token_addresses.clone(),
                     unresolved_addresses.clone(),
                 )
@@ -145,7 +143,7 @@ impl PricesResolver {
                 result
                     .with_context(|| {
                         format!(
-                            "Could not fetch priceable pools from subgraph on chain with id {}",
+                            "Could not fetch priceable pools from data source on chain with id {}",
                             self.chain_id
                         )
                     })?
@@ -194,7 +192,7 @@ mod test {
             Duration::from_secs(0),
             base_tokens,
             Arc::new(defillama_client),
-            Arc::new(vec![]),
+            Arc::new(DataSourcesRegistry::builder().build()),
         );
 
         Mock::given(method("GET"))

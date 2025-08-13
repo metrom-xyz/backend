@@ -1,28 +1,29 @@
-use alloy::primitives::{B256, U64};
+use alloy::primitives::{B256, U64, U256};
 use anyhow::Context;
-use chrono::{DateTime, NaiveDateTime};
-use metrom_commons::types::address::Address;
+use chrono::DateTime;
+use metrom_commons::{types::address::Address, utils::u256_to_naive_date_time};
 use serde::Deserialize;
 
-use crate::{db::campaigns::PointsCampaign, events::EventHandlerContext};
+use crate::{db::campaigns::PointsCampaign, events::EventHandlerContext, types::Optional32Bytes};
 
 #[derive(Deserialize)]
 struct CreatePointsCampaignEventData<'a> {
     id: B256,
     owner: Address,
-    from: NaiveDateTime,
-    to: NaiveDateTime,
+    from: U256,
+    to: U256,
     kind: u32,
     data: &'a [u8],
-    specification_hash: Option<B256>,
+    specification_hash: Optional32Bytes,
     points: U64,
 }
 
 pub async fn handle_create_points_campaign<'a>(
     context: EventHandlerContext<'a>,
 ) -> anyhow::Result<()> {
-    let event_data: CreatePointsCampaignEventData = serde_json::from_str(&context.event.data)
-        .context("Could not deserialize data for create points campaign event")?;
+    let mut event_data: CreatePointsCampaignEventData =
+        serde_json::from_str(&context.event.data)
+            .context("Could not deserialize data for create points campaign event")?;
 
     let metrom_address = context.metrom_address()?;
 
@@ -40,11 +41,11 @@ pub async fn handle_create_points_campaign<'a>(
         .naive_utc(),
         creation_block_number: context.transaction.block_height,
         owner: event_data.owner,
-        from: event_data.from,
-        to: event_data.to,
+        from: u256_to_naive_date_time(event_data.from)?,
+        to: u256_to_naive_date_time(event_data.to)?,
         kind: event_data.kind as i32,
         data: event_data.data,
-        specification_hash: event_data.specification_hash,
+        specification_hash: event_data.specification_hash.vec.pop(),
         points: event_data.points,
     };
 

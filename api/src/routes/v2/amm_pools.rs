@@ -5,8 +5,7 @@ use std::{
 
 use metrom_commons::{
     api_error,
-    subgraphs::SerdeU256,
-    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
+    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
     warp::ApiError,
 };

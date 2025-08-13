@@ -11,7 +11,10 @@ use aptos_indexer_processor_sdk::{
 use crate::{
     db::Db,
     events::{
-        accept_campaign_ownership::handle_accept_campaign_ownership, create_points_campaign::handle_create_points_campaign, create_rewards_campaign::handle_create_rewards_campaign, initialize::handle_initialize, whitelisted_tokens::handle_set_minimum_token_rate, EventHandlerContext
+        EventHandlerContext, accept_campaign_ownership::handle_accept_campaign_ownership,
+        create_points_campaign::handle_create_points_campaign,
+        create_rewards_campaign::handle_create_rewards_campaign, initialize::handle_initialize,
+        whitelisted_tokens::handle_set_minimum_token_rate,
     },
 };
 

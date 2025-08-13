@@ -13,9 +13,14 @@ use metrom_commons::{
             PositionsExt, TokenizedVaultPosition,
         },
         specification::PriceRange,
-        updates::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent, Update},
     },
-    utils::{encode_carbon_order_id, f64_to_scaled_u256, get_elapsed_seconds},
+};
+use metrom_data_sources::{
+    encode_carbon_order_id,
+    traits::{
+        Update,
+        amm::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent},
+    },
 };
 use tracing::Instrument;
 
@@ -32,6 +37,7 @@ use crate::{
     types::campaigns::{
         KpiMeasurement, ProcessableAmmPool, ProcessableDistributables, ProcessableTargetedCampaign,
     },
+    utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
 
 pub trait DistributableConcentratedLiquidityPosition:

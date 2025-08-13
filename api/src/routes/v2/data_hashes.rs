@@ -83,7 +83,7 @@ pub async fn get_data_hashes(
 
     let chain_context = unwrap_or_api_error!(
         call_context.chain_context_by_type_and_id(chain_type, chain_id),
-        "No Metrom subgraph client for chain with type {chain_type} and id {chain_id}"
+        "No Metrom data source for chain with type {chain_type} and id {chain_id}"
     );
 
     let from = DateTime::from_timestamp(query.from as i64, 0)
@@ -93,12 +93,16 @@ pub async fn get_data_hashes(
         .ok_or(api_error!("Could not convert {} to timestamp", query.to))?
         .naive_utc();
 
+    let metrom_data_source = unwrap_or_api_error!(
+        chain_context.data_sources.try_get_metrom(),
+        "No Metrom data source"
+    );
+
     let raw_data_hashes = unwrap_or_api_error!(
-        chain_context
-            .metrom_subgraph_client
+        metrom_data_source
             .fetch_data_hashes_in_range(campaign_id, from, to)
             .await,
-        "Could not fetch data hashes from the subgraph in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
+        "Could not fetch data hashes from the data source in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
     );
 
     if raw_data_hashes.is_empty() {

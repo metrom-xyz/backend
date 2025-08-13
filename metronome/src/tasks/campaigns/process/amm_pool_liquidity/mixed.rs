@@ -2,10 +2,8 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::{
-    subgraphs::amms::MixedLiquidityProcessingAmmSubgraphClient,
-    types::{chain_type::ChainType, positions::MixedAmmPoolLiquidityPositions},
-};
+use metrom_commons::types::{chain_type::ChainType, positions::MixedAmmPoolLiquidityPositions};
+use metrom_data_sources::traits::amm::MixedLiquidityProcessableAmmDataSource;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
@@ -27,7 +25,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
-    amm_subgraph_client: &dyn MixedLiquidityProcessingAmmSubgraphClient,
+    data_source: &dyn MixedLiquidityProcessableAmmDataSource,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
         let positions = db
@@ -51,7 +49,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                         format!("Could not resolve block at timestamp {last_updated_at}")
                     })?;
 
-                let pool_state = amm_subgraph_client
+                let pool_state = data_source
                     .fetch_pool_state_at_block(
                         campaign_last_updated_at_block.number,
                         campaign.target.id,
@@ -84,8 +82,8 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             .await?;
 
         let positions =
-            <dyn MixedLiquidityProcessingAmmSubgraphClient as MixedLiquidityProcessingAmmSubgraphClient>::fetch_initial_campaign_positions(
-                amm_subgraph_client,
+            <dyn MixedLiquidityProcessableAmmDataSource as MixedLiquidityProcessableAmmDataSource>::fetch_initial_campaign_positions(
+                data_source,
                 campaign_activation_block.number,
                 campaign.target.id,
             )
@@ -93,7 +91,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             .await?;
 
         if let MixedAmmPoolLiquidityPositions::Concentrated(_) = positions {
-            let pool_state = amm_subgraph_client
+            let pool_state = data_source
                 .fetch_pool_state_at_block(campaign_activation_block.number, campaign.target.id)
                 .in_current_span()
                 .await?;
@@ -114,7 +112,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 db,
                 to_timestamp,
                 campaign,
-                amm_subgraph_client.as_concentrated_liquidity(),
+                data_source.as_concentrated_liquidity(),
                 positions,
             )
             .await
@@ -126,7 +124,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 db,
                 to_timestamp,
                 campaign,
-                amm_subgraph_client.as_full_range_liquidity(),
+                data_source.as_full_range_liquidity(),
                 positions,
             )
             .await
