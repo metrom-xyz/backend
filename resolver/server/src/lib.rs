@@ -57,19 +57,19 @@ pub async fn start() {
     for (chain_id, chain_config) in config.chains.into_iter() {
         let mut data_sources_builder = DataSourcesRegistry::builder();
 
-        for (dex, config) in chain_config.dexes.into_iter() {
+        for (dex, config) in chain_config.data_sources.dexes.into_iter() {
             data_sources_builder
                 .with_dex(dex, config)
                 .expect("Could not add dex data source");
         }
 
-        for (brand, source) in chain_config.liquity_v2s.into_iter() {
+        for (brand, source) in chain_config.data_sources.liquity_v2s.into_iter() {
             data_sources_builder
                 .with_liquity_v2(brand, source)
                 .expect("Could not add Liquity v2 data source");
         }
 
-        for (brand, source) in chain_config.gmx_v1s.into_iter() {
+        for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
             data_sources_builder
                 .with_gmx_v1(brand, source)
                 .expect("Could not GMX v1 data source");

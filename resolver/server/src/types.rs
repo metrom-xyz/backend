@@ -39,13 +39,18 @@ pub struct CachingConfig {
 }
 
 #[derive(Deserialize)]
+pub struct DataSourcesConfig {
+    pub dexes: HashMap<String, DexDataSourceConfig>,
+    pub liquity_v2s: HashMap<String, DataSourceConfig>,
+    pub gmx_v1s: HashMap<String, DataSourceConfig>,
+}
+
+#[derive(Deserialize)]
 pub struct ChainConfig {
     pub r#type: ChainType,
     pub pricing: PricingConfig,
     pub chain_adapter_url: String,
-    pub dexes: HashMap<String, DexDataSourceConfig>,
-    pub liquity_v2s: HashMap<String, DataSourceConfig>,
-    pub gmx_v1s: HashMap<String, DataSourceConfig>,
+    pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,
 }
 
