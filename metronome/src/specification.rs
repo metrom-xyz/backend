@@ -66,12 +66,12 @@ fn validate_address_list(
 
 fn validate_kpi(kpi: &Option<KpiSpecification>) -> anyhow::Result<()> {
     if let Some(kpi) = kpi {
-        if let Some(minimum_payout_percentage) = kpi.minimum_payout_percentage {
-            if minimum_payout_percentage >= 1.0 {
-                anyhow::bail!(
-                    "The given minimum payout percentage ({minimum_payout_percentage}) is >= 100"
-                );
-            }
+        if let Some(minimum_payout_percentage) = kpi.minimum_payout_percentage
+            && minimum_payout_percentage >= 1.0
+        {
+            anyhow::bail!(
+                "The given minimum payout percentage ({minimum_payout_percentage}) is >= 100"
+            );
         }
 
         match kpi.goal {

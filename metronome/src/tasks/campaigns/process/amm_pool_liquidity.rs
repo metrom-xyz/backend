@@ -286,7 +286,7 @@ mod test {
             $(positions.insert_base($positions);)*
             $(positions.insert_tokenized_vault($tokenized_vault_positions).unwrap();)*
 
-            let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
+            let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
                 chain_type,
@@ -457,7 +457,7 @@ mod test {
             let mut positions = BaseWeightedPositions::default();
             $(positions.insert($position);)*
 
-            let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
+            let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
                 chain_type,

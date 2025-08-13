@@ -7,8 +7,7 @@ use metrom_commons::types::{
 };
 use metrom_data_sources::registry::{DataSourceConfig, DataSourcesRegistry, DexDataSourceConfig};
 use metrom_resolver_client::{
-    AmmPool as ResolverAmmPool, AmmPoolWithTvl, AmmPoolWithTvlAndLiquidity, ByChainTypeAndId,
-    ResolverClient,
+    AmmPool as ResolverAmmPool, AmmPoolWithTvlAndLiquidity, ByChainTypeAndId, ResolverClient,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -75,43 +74,6 @@ pub struct Config {
     pub resolver_endpoint: String,
     pub api: ApiConfig,
     pub chains: HashMap<i32, ChainConfig>,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AmmPoolWithTvlAndId {
-    /// The pool's id
-    pub id: AmmPoolId,
-    #[schema(example = "uniswap-v3")]
-    /// The pool's dex
-    pub dex: String,
-    #[schema(example = "uniswap-v3")]
-    /// The pool's AMM
-    pub amm: Amm,
-    #[schema(example = "concentrated")]
-    /// The pool's liquidity type
-    pub liquidity_type: AmmPoolLiquidityType,
-    /// The pool's token addresses
-    pub tokens: Vec<Address>,
-    /// The pool's USD TVL
-    pub usd_tvl: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    /// The pool's fee
-    pub fee: Option<f64>,
-}
-
-impl From<(AmmPoolId, AmmPoolWithTvl)> for AmmPoolWithTvlAndId {
-    fn from((id, pool): (AmmPoolId, AmmPoolWithTvl)) -> Self {
-        Self {
-            id,
-            dex: pool.dex,
-            amm: pool.amm,
-            liquidity_type: pool.liquidity_type,
-            tokens: pool.tokens.into_iter().map(|token| token.address).collect(),
-            usd_tvl: pool.usd_tvl,
-            fee: pool.fee,
-        }
-    }
 }
 
 #[derive(Serialize, ToSchema)]

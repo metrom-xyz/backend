@@ -843,25 +843,25 @@ fn process_apr(
             if usd_tvl == 0.0 {
                 Some(MAX_APR)
             } else {
-                if let Some(specification) = &campaign.specification {
-                    if let Some(kpi) = &specification.kpi {
-                        match kpi.goal {
-                            KpiGoal::RangePoolTvl {
-                                lower_usd_target,
-                                upper_usd_target,
-                            } => {
-                                let total_range = upper_usd_target - lower_usd_target;
-                                let reached_range = usd_tvl - lower_usd_target;
-                                let goal_reached_percentage = reached_range / total_range;
-                                let minimum_payout_percentage =
-                                    kpi.minimum_payout_percentage.unwrap_or(0.0);
-                                let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-                                let kpi_reached_percentage =
-                                    kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-                                let distributable_percentage =
-                                    minimum_payout_percentage + kpi_reached_percentage;
-                                rewards_usd_value *= distributable_percentage;
-                            }
+                if let Some(specification) = &campaign.specification
+                    && let Some(kpi) = &specification.kpi
+                {
+                    match kpi.goal {
+                        KpiGoal::RangePoolTvl {
+                            lower_usd_target,
+                            upper_usd_target,
+                        } => {
+                            let total_range = upper_usd_target - lower_usd_target;
+                            let reached_range = usd_tvl - lower_usd_target;
+                            let goal_reached_percentage = reached_range / total_range;
+                            let minimum_payout_percentage =
+                                kpi.minimum_payout_percentage.unwrap_or(0.0);
+                            let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+                            let kpi_reached_percentage =
+                                kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+                            let distributable_percentage =
+                                minimum_payout_percentage + kpi_reached_percentage;
+                            rewards_usd_value *= distributable_percentage;
                         }
                     }
                 }
