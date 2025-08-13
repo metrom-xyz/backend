@@ -53,7 +53,7 @@ pub async fn handle_create_points_campaign<'a>(
         .db
         .insert_points_campaign(
             metrom_address,
-            context.transaction.version,
+            context.transaction,
             context.event_index,
             campaign,
         )

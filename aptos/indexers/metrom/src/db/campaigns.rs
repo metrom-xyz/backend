@@ -1,5 +1,6 @@
 use alloy::primitives::{B256, U64};
 use anyhow::Context;
+use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
 use chrono::NaiveDateTime;
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
@@ -44,21 +45,21 @@ impl Db {
     pub async fn insert_rewards_campaign<'a>(
         &self,
         metrom_address: Address,
-        version: u64,
+        transaction: &Transaction,
         event_index: usize,
         campaign: RewardsCampaign<'a>,
     ) -> anyhow::Result<()> {
-        self.insert_transaction(version, campaign.creation_block_number)
+        self.insert_transaction(transaction)
             .await
             .context("Could not insert campaign creation's transaction")?;
 
         let creation_block_number = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
         let mut client = self.pool.get().await?;
-        let transaction = client.transaction().await?;
+        let db_transaction = client.transaction().await?;
 
         // insert campaign
-        transaction
+        db_transaction
             .execute(
                 "INSERT INTO rewards_campaigns(
                     chain_id,
@@ -99,10 +100,10 @@ impl Db {
             .in_current_span()
             .await?;
 
-        let event_id = get_event_id(version, event_index);
+        let event_id = get_event_id(transaction, event_index);
 
         // insert campaign event
-        transaction
+        db_transaction
             .execute(
                 "INSERT INTO create_rewards_campaign_events(
                     chain_id,
@@ -134,7 +135,7 @@ impl Db {
                 &[
                     &self.chain_id,
                     &event_id,
-                    &native_u64_to_wrapped_u64(version)?,
+                    &native_u64_to_wrapped_u64(transaction.version)?,
                     &metrom_address,
                     &campaign.id,
                     &creation_block_number,
@@ -155,7 +156,7 @@ impl Db {
 
         for reward in campaign.rewards {
             // insert reward
-            transaction
+            db_transaction
                 .execute(
                     "INSERT INTO rewards(
                         chain_id,
@@ -174,7 +175,7 @@ impl Db {
                 .await?;
 
             // insert reward for event
-            transaction
+            db_transaction
                 .execute(
                     "INSERT INTO created_campaigns_rewards(
                         chain_id,
@@ -201,7 +202,7 @@ impl Db {
                 .await?;
         }
 
-        transaction.commit().in_current_span().await?;
+        db_transaction.commit().in_current_span().await?;
 
         Ok(())
     }
@@ -209,21 +210,21 @@ impl Db {
     pub async fn insert_points_campaign<'a>(
         &self,
         metrom_address: Address,
-        version: u64,
+        transaction: &Transaction,
         event_index: usize,
         campaign: PointsCampaign<'a>,
     ) -> anyhow::Result<()> {
-        self.insert_transaction(version, campaign.creation_block_number)
+        self.insert_transaction(transaction)
             .await
             .context("Could not insert campaign creation's transaction")?;
 
         let creation_block_number: U64 = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
         let mut client = self.pool.get().await?;
-        let transaction = client.transaction().await?;
+        let db_transaction = client.transaction().await?;
 
         // insert campaign
-        transaction
+        db_transaction
             .execute(
                 "INSERT INTO points_campaigns(
                     chain_id,
@@ -270,7 +271,7 @@ impl Db {
             .await?;
 
         // insert campaign event
-        transaction
+        db_transaction
             .execute(
                 "INSERT INTO create_points_campaign_events(
                     chain_id,
@@ -303,8 +304,8 @@ impl Db {
                 ) ON CONFLICT DO NOTHING",
                 &[
                     &self.chain_id,
-                    &get_event_id(version, event_index),
-                    &native_u64_to_wrapped_u64(version)?,
+                    &get_event_id(transaction, event_index),
+                    &native_u64_to_wrapped_u64(transaction.version)?,
                     &metrom_address.as_slice(),
                     &campaign.id,
                     &creation_block_number,
@@ -320,7 +321,7 @@ impl Db {
             .in_current_span()
             .await?;
 
-        transaction.commit().in_current_span().await?;
+        db_transaction.commit().in_current_span().await?;
 
         Ok(())
     }

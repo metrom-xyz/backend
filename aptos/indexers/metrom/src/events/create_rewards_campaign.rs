@@ -51,7 +51,7 @@ pub async fn handle_create_rewards_campaign<'a>(
         .db
         .insert_rewards_campaign(
             metrom_address,
-            context.transaction.version,
+            context.transaction,
             context.event_index,
             RewardsCampaign {
                 id: event_data.id,

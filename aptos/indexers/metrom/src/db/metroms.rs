@@ -1,4 +1,5 @@
 use anyhow::Context;
+use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
 
@@ -9,11 +10,10 @@ use super::Db;
 impl Db {
     pub async fn insert_metrom(
         &self,
+        transaction: &Transaction,
         address: Address,
-        version: u64,
-        block_number: u64,
     ) -> anyhow::Result<()> {
-        self.insert_transaction(version, block_number)
+        self.insert_transaction(transaction)
             .await
             .context("Could not insert transaction entity in the database")?;
 
@@ -26,7 +26,7 @@ impl Db {
                 &[
                     &self.chain_id,
                     &address.as_slice(),
-                    &native_u64_to_wrapped_u64(block_number)?,
+                    &native_u64_to_wrapped_u64(transaction.block_height)?,
                 ],
             )
             .in_current_span()

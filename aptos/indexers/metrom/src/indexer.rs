@@ -12,8 +12,9 @@ use crate::{
     db::Db,
     events::{
         EventHandlerContext, accept_campaign_ownership::handle_accept_campaign_ownership,
-        create_points_campaign::handle_create_points_campaign,
-        create_rewards_campaign::handle_create_rewards_campaign, initialize::handle_initialize,
+        claim_reward::handle_claim_reward, create_points_campaign::handle_create_points_campaign,
+        create_rewards_campaign::handle_create_rewards_campaign,
+        distribute_reward::handle_distribute_reward, initialize::handle_initialize,
         whitelisted_tokens::handle_set_minimum_token_rate,
     },
 };
@@ -74,6 +75,14 @@ impl MetromIndexer {
                             handle_accept_campaign_ownership(handler_context)
                                 .await
                                 .context("Could not process accept campaign ownership event")?;
+                        } else if event_type.contains("metrom::ClaimReward") {
+                            handle_claim_reward(handler_context)
+                                .await
+                                .context("Could not process claim reward event")?;
+                        } else if event_type.contains("metrom::DistributeReward") {
+                            handle_distribute_reward(handler_context)
+                                .await
+                                .context("Could not process distribute reward event")?;
                         }
                     }
                 }

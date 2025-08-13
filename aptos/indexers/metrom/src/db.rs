@@ -1,4 +1,6 @@
 pub mod campaigns;
+pub mod claims;
+pub mod distribute_rewards;
 pub mod metroms;
 pub mod tokens;
 pub mod transactions;
@@ -8,6 +10,7 @@ use std::{sync::Arc, time::Duration};
 
 use alloy::primitives::U64;
 use anyhow::Context;
+use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::db;
 
@@ -50,8 +53,8 @@ fn native_u64_to_wrapped_u64(value: u64) -> anyhow::Result<U64> {
     Ok(out)
 }
 
-fn get_event_id(version: u64, index: usize) -> Vec<u8> {
-    let combined: u128 = ((version as u128) << 40) + (index as u128);
+fn get_event_id(transaction: &Transaction, index: usize) -> Vec<u8> {
+    let combined: u128 = ((transaction.version as u128) << 40) + (index as u128);
     let mut out = combined.to_be_bytes().to_vec();
     out.reverse();
     out

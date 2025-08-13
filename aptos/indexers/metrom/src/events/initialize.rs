@@ -7,11 +7,7 @@ pub async fn handle_initialize<'a>(context: EventHandlerContext<'a>) -> anyhow::
 
     context
         .db
-        .insert_metrom(
-            metrom_address,
-            context.transaction.version,
-            context.transaction.block_height,
-        )
+        .insert_metrom(context.transaction, metrom_address)
         .await
         .context("Could not insert transaction entity in the database")?;
 
