@@ -9,70 +9,56 @@ use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use measurements::{MeasureParams, measure};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::cron_scheduler::CronScheduler;
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use token_rates::{UpdateTokenRatesParams, update_token_rates};
 use tokio::sync::Mutex;
 use tracing::Instrument;
 
 use crate::{
-    constants::{CHAIN_ADAPTER_TIMEOUT, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE, SUBGRAPH_TIMEOUT},
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
-    types::config::{ChainConfig, DexConfig},
+    constants::CHAIN_ADAPTER_TIMEOUT,
+    types::config::{ChainConfig, DataSourcesConfig},
 };
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
-#[cfg_attr(test, mockall_double::double)]
-use metrom_commons::subgraphs::metrom::MetromSubgraphClient;
+async fn get_data_sources(
+    chain_id: i32,
+    data_sources: DataSourcesConfig,
+) -> anyhow::Result<DataSourcesRegistry> {
+    let mut builder = DataSourcesRegistry::builder();
 
-fn get_protocols_subgraph_registry(
-    dexes_config: HashMap<String, DexConfig>,
-    liquity_v2s_config: HashMap<String, String>,
-    gmx_v1s_config: HashMap<String, String>,
-) -> anyhow::Result<ProtocolsSubgraphRegistry> {
-    let mut registry = ProtocolsSubgraphRegistry::default();
+    builder.with_metrom(chain_id, data_sources.metrom).await?;
 
-    for (dex, dex_config) in dexes_config.into_iter() {
-        registry.add_amm(dex.clone(), dex_config.amm, dex_config.subgraph_url)?;
+    for (dex, source) in data_sources.dexes.into_iter() {
+        builder.with_dex(dex.clone(), source)?;
     }
 
-    for (brand, endpoint) in liquity_v2s_config.into_iter() {
-        registry.add_liquity_v2(brand, endpoint)?;
+    for (brand, endpoint) in data_sources.liquity_v2s.into_iter() {
+        builder.with_liquity_v2(brand, endpoint)?;
     }
 
-    for (brand, endpoint) in gmx_v1s_config.into_iter() {
-        registry.add_gmx_v1(brand, endpoint)?;
+    for (brand, endpoint) in data_sources.gmx_v1s.into_iter() {
+        builder.with_gmx_v1(brand, endpoint)?;
     }
 
-    Ok(registry)
+    Ok(builder.build())
 }
 
 pub struct StartTasksParams {
     pub chain_id: i32,
     pub db: Arc<Db>,
     pub s3: Arc<S3Client>,
-    pub resolver_client: Arc<ResolverClient>,
-    pub data_manager_client: Arc<DataManagerClient>,
+    pub resolver: Arc<ResolverClient>,
+    pub data_manager: Arc<DataManagerClient>,
     pub config: ChainConfig,
 }
 
 pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
-    let protocols_subgraph_registry = Arc::new(get_protocols_subgraph_registry(
-        params.config.dexes,
-        params.config.liquity_v2s,
-        params.config.gmx_v1s,
-    )?);
-
-    let metrom_subgraph_client = MetromSubgraphClient::new(
-        params.config.metrom_subgraph_url,
-        SUBGRAPH_TIMEOUT,
-        SUBGRAPH_MAX_RPS,
-        SUBGRAPH_PAGE_SIZE,
-    )
-    .map(Arc::new)
-    .expect("Could not build Metrom subgraph client");
+    let data_sources =
+        Arc::new(get_data_sources(params.chain_id, params.config.data_sources).await?);
 
     let chain_adapter_client = ChainAdapterClient::new(
         params.chain_id,
@@ -83,13 +69,13 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     .expect("Could not build chain adapter client");
 
     let snapshot_campaigns_task = CronScheduler::new(
-        params.config.snapshot_schedule,
+        params.config.schedules.campaign_snapshot,
         Arc::new(SnapshotCampaignsParams {
             chain_type: params.config.r#type,
             chain_id: params.chain_id,
             db: params.db.clone(),
-            data_manager_client: params.data_manager_client.clone(),
-            chain_adapter_client: chain_adapter_client.clone(),
+            data_manager: params.data_manager.clone(),
+            chain_adapter: chain_adapter_client.clone(),
         }),
         |_, params| {
             async move {
@@ -108,16 +94,15 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     .expect("Could not setup cron-scheduled campaigns snapshotting task");
 
     let update_campaigns_task = CronScheduler::new(
-        params.config.update_schedule,
+        params.config.schedules.campaigns_update,
         Arc::new(UpdateCampaignsParams {
             chain_type: params.config.r#type,
             chain_id: params.chain_id,
             db: params.db.clone(),
             s3: params.s3.clone(),
-            data_manager_client: params.data_manager_client.clone(),
-            metrom_subgraph_client: metrom_subgraph_client.clone(),
-            protocols_subgraph_registry: protocols_subgraph_registry.clone(),
-            resolver_client: params.resolver_client.clone(),
+            data_manager: params.data_manager.clone(),
+            data_sources: data_sources.clone(),
+            resolver: params.resolver.clone(),
         }),
         move |_, params| {
             let snapshot_campaigns_task = snapshot_campaigns_task.clone();
@@ -141,12 +126,12 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
 
     tasks.push(
         CronScheduler::start(
-            params.config.measurements_schedule,
+            params.config.schedules.measurements,
             MeasureParams {
                 chain_type: params.config.r#type,
                 chain_id: params.chain_id,
                 db: params.db.clone(),
-                resolver: params.resolver_client.clone(),
+                resolver: params.resolver.clone(),
             },
             move |time, params| {
                 let update_campaigns_task = update_campaigns_task.clone();
@@ -179,14 +164,14 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
 
     tasks.push(
         CronScheduler::start(
-            params.config.rates_updater.update_schedule,
+            params.config.schedules.rates_update,
             UpdateTokenRatesParams {
                 chain_type: params.config.r#type,
                 chain_id: params.chain_id,
                 chain_adapter_client: chain_adapter_client.clone(),
-                reward_tokens: Arc::new(params.config.rates_updater.rewards),
-                fee_tokens: Arc::new(params.config.rates_updater.fees),
-                resolver: params.resolver_client.clone(),
+                reward_tokens: Arc::new(params.config.whitelisted_tokens.rewards),
+                fee_tokens: Arc::new(params.config.whitelisted_tokens.fees),
+                resolver: params.resolver.clone(),
             },
             |_, params| {
             async move {

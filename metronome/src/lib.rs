@@ -1,11 +1,11 @@
 pub mod constants;
 pub mod data_manager;
 pub mod db;
-pub mod protocols_subgraph_registry;
 pub mod s3;
 pub mod specification;
 pub mod tasks;
 pub mod types;
+pub mod utils;
 
 use std::sync::Arc;
 
@@ -49,8 +49,8 @@ pub async fn start() {
                 chain_id: id,
                 db: db.clone(),
                 s3: s3.clone(),
-                resolver_client: resolver_client.clone(),
-                data_manager_client: data_manager_client.clone(),
+                resolver: resolver_client.clone(),
+                data_manager: data_manager_client.clone(),
                 config,
             })
             .instrument(error_span!("chain-tasks", chain))

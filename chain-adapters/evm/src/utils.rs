@@ -29,11 +29,15 @@ mod test {
     #[test]
     fn test_decode_addresses() {
         let out: HashSet<Address> = decode_vector_query(
-            "0x0000000000000000000000000000000000000001,0x0000000000000000000000000000000000000002"
+            "0x0000000000000000000000000000000000000001,0x0000000000000000000000000000000000000001,0x0000000000000000000000000000000000000002"
                 .into(),
         )
         .unwrap();
 
+        assert_eq!(out.len(), 2);
+
+        let mut out: Vec<Address> = out.into_iter().collect();
+        out.sort();
         let mut iter = out.into_iter();
 
         assert_eq!(

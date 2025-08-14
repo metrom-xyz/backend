@@ -8,21 +8,10 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
     clients::defillama::{DEFILLAMA_COINS_API_URL, DefiLlamaClient},
-    subgraphs::{
-        amms::{
-            BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient,
-            algebra_integral::AlgebraIntegralPricingSubgraphClient,
-            carbon::CarbonPricingSubgraphClient, croc::CrocPricingSubgraphClient,
-            curve::CurveBaseTokenSubgraphClient, nuri::NuriPricingSubgraphClient,
-            pancake_v3::PancakeV3PricingSubgraphClient, uniswap_v3::UniswapV3PricingSubgraphClient,
-            velodrome::VelodromePricingSubgraphClient,
-        },
-        gmx_v1::GmxV1SubgraphClient,
-        liquity_v2::LiquityV2SubgraphClient,
-    },
-    types::{amm::Amm, chain_type::ChainType},
+    types::chain_type::ChainType,
     warp::{handle_rejection, trace_route_success},
 };
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::{ByChainTypeAndId, ResolveAmmPoolsQuery, ResolveTokensQuery};
 use resolvers::{gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver};
 use warp::Filter;
@@ -35,9 +24,6 @@ use crate::{
 
 const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
-const SUBGRAPH_TIMEOUT: Duration = Duration::from_secs(30);
-const SUBGRAPH_MAX_RPS: u32 = 3;
-const SUBGRAPH_PAGE_SIZE: usize = 1000;
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
@@ -69,198 +55,33 @@ pub async fn start() {
 
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_id, chain_config) in config.chains.into_iter() {
-        let mut priceable_amm_subgraph_clients: Vec<Box<dyn PriceableAmmSubgraphClient>> = vec![];
-        let mut base_token_amm_subgraph_clients: Vec<Box<dyn BaseTokenAmmSubgraphClient>> = vec![];
-        for (dex, amm_configs) in chain_config.dexes.into_iter() {
-            for amm_config in amm_configs.into_iter() {
-                match amm_config.amm {
-                    Amm::UniswapV3 => {
-                        priceable_amm_subgraph_clients.push(Box::new(
-                            UniswapV3PricingSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                amm_config.supports_get_all_pools_with_tvl,
-                                amm_config.pool_id_algorithm,
-                                amm_config.fee_unit,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Uniswap v3 pricing subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            })
-                        ));
-                    }
-                    Amm::AlgebraIntegral => {
-                        priceable_amm_subgraph_clients.push(Box::new(
-                            AlgebraIntegralPricingSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                amm_config.supports_get_all_pools_with_tvl,
-                                amm_config.pool_id_algorithm,
-                                amm_config.fee_unit,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Algebra Integral subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            }),
-                        ));
-                    }
-                    Amm::Croc => {
-                        priceable_amm_subgraph_clients.push(Box::new(
-                            CrocPricingSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                amm_config.supports_get_all_pools_with_tvl,
-                                amm_config.pool_id_algorithm,
-                                amm_config.fee_unit,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Croc subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            }),
-                        ));
-                    }
-                    Amm::Curve => {
-                        base_token_amm_subgraph_clients.push(Box::new(
-                            CurveBaseTokenSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Curve subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            }),
-                        ));
-                    }
-                    Amm::Carbon => {
-                        priceable_amm_subgraph_clients.push(Box::new(
-                            CarbonPricingSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                amm_config.supports_get_all_pools_with_tvl,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Carbon subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            }),
-                        ));
-                    }
-                    Amm::Nuri => {
-                        priceable_amm_subgraph_clients.push(Box::new(
-                            NuriPricingSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                amm_config.supports_get_all_pools_with_tvl,
-                                // TODO: consider setting an AMM pool id algorithm for Nuri
-                                None,
-                                amm_config.fee_unit,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Nuri subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            }),
-                        ));
-                    }
-                    Amm::Velodrome => {
-                        priceable_amm_subgraph_clients.push(Box::new(
-                            VelodromePricingSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                amm_config.supports_get_all_pools_with_tvl,
-                                // TODO: consider setting an AMM pool id algorithm for Velodrome
-                                None,
-                                amm_config.fee_unit,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Velodrome subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            }),
-                        ));
-                    }
-                    Amm::PancakeV3 => {
-                        priceable_amm_subgraph_clients.push(Box::new(
-                            PancakeV3PricingSubgraphClient::new(
-                                dex.clone(),
-                                amm_config.subgraph_url,
-                                amm_config.supports_get_all_pools_with_tvl,
-                                amm_config.pool_id_algorithm,
-                                amm_config.fee_unit,
-                                SUBGRAPH_TIMEOUT,
-                                SUBGRAPH_MAX_RPS,
-                                SUBGRAPH_PAGE_SIZE
-                            )
-                            .unwrap_or_else(|err| {
-                                panic!(
-                                    "Could not get Pancake v3 subgraph client for dex {dex} on chain with id {chain_id}: {err:?}",
-                                )
-                            }),
-                        ));
-                    }
-                };
-            }
-        }
-        let priceable_amm_subgraph_clients = Arc::new(priceable_amm_subgraph_clients);
-        let base_token_amm_subgraph_clients = Arc::new(base_token_amm_subgraph_clients);
+        let mut data_sources_builder = DataSourcesRegistry::builder();
 
-        let mut liquity_v2_subgraph_clients = vec![];
-        for (brand, subgraph_url) in chain_config.liquity_v2s.into_iter() {
-            liquity_v2_subgraph_clients.push(
-                    LiquityV2SubgraphClient::new(brand.clone(), subgraph_url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE)
-                    .unwrap_or_else(|err| {
-                        panic!(
-                            "Could not get Liquity v2 subgraph client for brand {brand} on chain with id {chain_id}: {err:?}",
-                        )
-                    }),
-                );
+        for (dex, config) in chain_config.data_sources.dexes.into_iter() {
+            data_sources_builder
+                .with_dex(dex, config)
+                .expect("Could not add dex data source");
         }
-        let liquity_v2_subgraph_clients = Arc::new(liquity_v2_subgraph_clients);
 
-        let mut gmx_v1_subgraph_clients = vec![];
-        for (brand, subgraph_url) in chain_config.gmx_v1s.into_iter() {
-            gmx_v1_subgraph_clients.push(
-                    GmxV1SubgraphClient::new(brand.clone(), subgraph_url, SUBGRAPH_TIMEOUT, SUBGRAPH_MAX_RPS, SUBGRAPH_PAGE_SIZE)
-                    .unwrap_or_else(|err| {
-                        panic!(
-                            "Could not get GMX v1 subgraph client for brand {brand} on chain with id {chain_id}: {err:?}",
-                        )
-                    }),
-                );
+        for (brand, source) in chain_config.data_sources.liquity_v2s.into_iter() {
+            data_sources_builder
+                .with_liquity_v2(brand, source)
+                .expect("Could not add Liquity v2 data source");
         }
-        let gmx_v1_subgraph_clients = Arc::new(gmx_v1_subgraph_clients);
+
+        for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
+            data_sources_builder
+                .with_gmx_v1(brand, source)
+                .expect("Could not GMX v1 data source");
+        }
+
+        let data_sources = Arc::new(data_sources_builder.build());
 
         let amm_resolver = AmmResolver::new(
             chain_config.r#type,
             chain_id,
             db.clone(),
-            priceable_amm_subgraph_clients.clone(),
-            base_token_amm_subgraph_clients.clone(),
+            data_sources.clone(),
             chain_config.base_tokens.keys().copied().collect(),
             prices_cache_ttl,
             tvl_cache_ttl,
@@ -274,20 +95,17 @@ pub async fn start() {
             prices_cache_ttl,
             chain_config.base_tokens,
             defillama_client.clone(),
-            priceable_amm_subgraph_clients.clone(),
+            data_sources.clone(),
         );
 
         let liquity_v2_resolver = LiquityV2Resolver::new(
             chain_id,
             liquity_v2_collaterals_cache_ttl,
-            liquity_v2_subgraph_clients,
+            data_sources.clone(),
         );
 
-        let gmx_v1_resolver = GmxV1Resolver::new(
-            chain_id,
-            gmx_v1_collaterals_cache_ttl,
-            gmx_v1_subgraph_clients,
-        );
+        let gmx_v1_resolver =
+            GmxV1Resolver::new(chain_id, gmx_v1_collaterals_cache_ttl, data_sources.clone());
 
         call_context.entry(chain_config.r#type).or_default().insert(
             chain_id,

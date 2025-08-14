@@ -4,10 +4,10 @@ mod evm;
 use std::sync::Arc;
 
 use alloy::primitives::B256;
-use metrom_commons::{
-    subgraphs::metrom::IndexedSubgraphCampaign,
-    types::{campaign_kind::CampaignKind, chain_type::ChainType, specification::Specification},
+use metrom_commons::types::{
+    campaign_kind::CampaignKind, chain_type::ChainType, specification::Specification,
 };
+use metrom_data_sources::traits::metrom::IndexedCampaign as RawIndexedCampaign;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
@@ -26,7 +26,7 @@ pub async fn validate(
     resolver_client: Arc<ResolverClient>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
-    indexed_campaign: IndexedSubgraphCampaign,
+    indexed_campaign: RawIndexedCampaign,
 ) -> IndexingBundle {
     let kind = unwrap_or_mark_as_invalid!(
         (indexed_campaign.kind as i32).try_into(),
@@ -115,7 +115,7 @@ async fn resolve_specification(s3: Arc<S3Client>, hash: B256) -> anyhow::Result<
         .validate()
 }
 
-fn mark_indexed_campaign_invalid(campaign: IndexedSubgraphCampaign) -> IndexingBundle {
+fn mark_indexed_campaign_invalid(campaign: RawIndexedCampaign) -> IndexingBundle {
     IndexingBundle {
         campaign: IndexedCampaign {
             id: campaign.id,

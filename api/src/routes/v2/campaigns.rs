@@ -9,9 +9,9 @@ use chrono::Utc;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     constants::U256_1_000_000,
-    subgraphs::SerdeU256,
     types::{
-        address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, specification::KpiGoal,
+        address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, serde::SerdeU256,
+        specification::KpiGoal,
     },
     unwrap_or_api_error,
 };
@@ -210,7 +210,9 @@ pub async fn get_campaigns_internal(
 
                 futures.push(
                     chain_context
-                        .metrom_subgraph_client
+                        .data_sources
+                        .try_get_metrom()
+                        .context("No Metrom data source")?
                         .fetch_campaign_ids_by_owner(owner)
                         .map_ok(|ids| ids.into_iter().map(|id| (*chain_type, *chain_id, id))),
                 );
@@ -307,7 +309,7 @@ pub async fn get_campaign_internal(
     chain_id: i32,
     id: B256,
 ) -> anyhow::Result<CampaignResponse> {
-    let campaign = 
+    let campaign =
         call_context
             .db
             .get_campaign_by_id(chain_type, chain_id, id)
@@ -315,7 +317,7 @@ pub async fn get_campaign_internal(
         "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
     ))?;
 
-    let mut response = 
+    let mut response =
         process_campaigns(vec![campaign], call_context.clone()).await.with_context(|| format!(
         "Could not process campaign with id {id} in chain with type {chain_type} and id {chain_id}"
     ))?;
@@ -841,25 +843,25 @@ fn process_apr(
             if usd_tvl == 0.0 {
                 Some(MAX_APR)
             } else {
-                if let Some(specification) = &campaign.specification {
-                    if let Some(kpi) = &specification.kpi {
-                        match kpi.goal {
-                            KpiGoal::RangePoolTvl {
-                                lower_usd_target,
-                                upper_usd_target,
-                            } => {
-                                let total_range = upper_usd_target - lower_usd_target;
-                                let reached_range = usd_tvl - lower_usd_target;
-                                let goal_reached_percentage = reached_range / total_range;
-                                let minimum_payout_percentage =
-                                    kpi.minimum_payout_percentage.unwrap_or(0.0);
-                                let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-                                let kpi_reached_percentage =
-                                    kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-                                let distributable_percentage =
-                                    minimum_payout_percentage + kpi_reached_percentage;
-                                rewards_usd_value *= distributable_percentage;
-                            }
+                if let Some(specification) = &campaign.specification
+                    && let Some(kpi) = &specification.kpi
+                {
+                    match kpi.goal {
+                        KpiGoal::RangePoolTvl {
+                            lower_usd_target,
+                            upper_usd_target,
+                        } => {
+                            let total_range = upper_usd_target - lower_usd_target;
+                            let reached_range = usd_tvl - lower_usd_target;
+                            let goal_reached_percentage = reached_range / total_range;
+                            let minimum_payout_percentage =
+                                kpi.minimum_payout_percentage.unwrap_or(0.0);
+                            let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+                            let kpi_reached_percentage =
+                                kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+                            let distributable_percentage =
+                                minimum_payout_percentage + kpi_reached_percentage;
+                            rewards_usd_value *= distributable_percentage;
                         }
                     }
                 }
@@ -1015,8 +1017,8 @@ async fn resolve_liquidity_in_range(
             for amm_pool_with_range in amm_pool_with_range {
                 futures.push(
                     chain_context
-                        .ticks_amm_subgraph_clients
-                        .get(&amm_pool_with_range.dex)
+                        .data_sources
+                        .try_get_ticks_enabled_dex(&amm_pool_with_range.dex)
                         .with_context(|| format!("Unsupported dex {}", amm_pool_with_range.dex))?
                         .fetch_active_tick_and_liquidity_in_range(
                             amm_pool_with_range.pool_id,

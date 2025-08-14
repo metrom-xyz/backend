@@ -3,7 +3,6 @@ pub mod config;
 pub mod constants;
 pub mod cron_scheduler;
 pub mod db;
-pub mod subgraphs;
 pub mod tracing;
 pub mod types;
 pub mod utils;

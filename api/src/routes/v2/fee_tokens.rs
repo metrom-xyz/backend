@@ -4,8 +4,7 @@ use std::{
 };
 
 use metrom_commons::{
-    subgraphs::SerdeU256,
-    types::{address::Address, chain_type::ChainType},
+    types::{address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
 use metrom_resolver_client::ByChainTypeAndId;
@@ -68,11 +67,13 @@ pub async fn get_fee_tokens(
         "Unsupported chain with type {chain_type} and {chain_id}"
     );
 
+    let metrom_data_source = unwrap_or_api_error!(
+        chain_context.data_sources.try_get_metrom(),
+        "No Metrom data source"
+    );
+
     let fee_token_minimum_rates = unwrap_or_api_error!(
-        chain_context
-            .metrom_subgraph_client
-            .fetch_whitelisted_fee_tokens()
-            .await,
+        metrom_data_source.fetch_whitelisted_fee_tokens().await,
         "Could not fetch fee tokens in chain with id {chain_id}"
     );
 
@@ -84,7 +85,7 @@ pub async fn get_fee_tokens(
         fee_token_minimum_rates
             .into_iter()
             .fold(HashMap::new(), |mut acc, token| {
-                acc.insert(token.token_address, token.minimum_rate);
+                acc.insert(token.address, token.minimum_rate);
                 acc
             });
 

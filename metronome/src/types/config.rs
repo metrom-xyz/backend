@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use metrom_commons::types::{address::Address, amm::Amm, chain_type::ChainType};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -47,14 +48,23 @@ pub struct MetromContractConfig {
 }
 
 #[derive(Deserialize)]
-pub struct DexConfig {
-    pub amm: Amm,
-    pub subgraph_url: String,
+pub struct SchedulesConfig {
+    pub measurements: String,
+    pub campaigns_update: String,
+    pub campaign_snapshot: String,
+    pub rates_update: String,
 }
 
 #[derive(Deserialize)]
-pub struct RatesUpdaterConfig {
-    pub update_schedule: String,
+pub struct DataSourcesConfig {
+    pub metrom: DataSourceConfig,
+    pub dexes: HashMap<String, DexDataSourceConfig>,
+    pub liquity_v2s: HashMap<String, DataSourceConfig>,
+    pub gmx_v1s: HashMap<String, DataSourceConfig>,
+}
+
+#[derive(Deserialize)]
+pub struct WhitelistedTokensConfig {
     pub rewards: Vec<WhitelistedToken>,
     pub fees: Vec<WhitelistedToken>,
 }
@@ -63,15 +73,10 @@ pub struct RatesUpdaterConfig {
 pub struct ChainConfig {
     pub r#type: ChainType,
     pub name: String,
-    pub measurements_schedule: String,
-    pub update_schedule: String,
-    pub snapshot_schedule: String,
-    pub metrom_subgraph_url: String,
     pub chain_adapter_url: String,
-    pub dexes: HashMap<String, DexConfig>,
-    pub liquity_v2s: HashMap<String, String>,
-    pub gmx_v1s: HashMap<String, String>,
-    pub rates_updater: RatesUpdaterConfig,
+    pub schedules: SchedulesConfig,
+    pub data_sources: DataSourcesConfig,
+    pub whitelisted_tokens: WhitelistedTokensConfig,
 }
 
 #[derive(Deserialize)]

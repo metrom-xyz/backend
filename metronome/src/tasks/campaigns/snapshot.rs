@@ -2,13 +2,11 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use metrom_chain_adapter_client::{ChainAdapterClient, DistributeRewardsBundle};
-use metrom_commons::{
-    subgraphs::SerdeU256,
-    types::{
-        address::Address,
-        chain_type::ChainType,
-        merkle_tree::{MerkleTree, RewardAssignment},
-    },
+use metrom_commons::types::{
+    address::Address,
+    chain_type::ChainType,
+    merkle_tree::{MerkleTree, RewardAssignment},
+    serde::SerdeU256,
 };
 use serde::Serialize;
 use tokio::task::JoinSet;
@@ -49,8 +47,8 @@ pub struct SnapshotCampaignsParams {
     pub chain_type: ChainType,
     pub chain_id: i32,
     pub db: Arc<Db>,
-    pub data_manager_client: Arc<DataManagerClient>,
-    pub chain_adapter_client: Arc<ChainAdapterClient>,
+    pub data_manager: Arc<DataManagerClient>,
+    pub chain_adapter: Arc<ChainAdapterClient>,
 }
 
 pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow::Result<()> {
@@ -80,7 +78,7 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow:
                 params.chain_type,
                 params.chain_id,
                 params.db.clone(),
-                params.data_manager_client.clone(),
+                params.data_manager.clone(),
                 campaign,
             )
             .in_current_span(),
@@ -112,7 +110,7 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow:
     if on_chain_updates_len > 0 {
         tracing::info!(amount = on_chain_updates_len, "Updating campaigns on-chain");
         params
-            .chain_adapter_client
+            .chain_adapter
             .distribute_rewards(on_chain_updates)
             .await
             .context("Could not update snapshotted campaigns on-chain")?;
@@ -127,7 +125,7 @@ async fn snapshot_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    data_manager_client: Arc<DataManagerClient>,
+    data_manager: Arc<DataManagerClient>,
     campaign: SnapshottableCampaign,
 ) -> anyhow::Result<Option<DistributeRewardsBundle>> {
     let campaign_id = campaign.id;
@@ -186,7 +184,7 @@ async fn snapshot_campaign(
         leaves: reward_assignments.iter().map(Into::into).collect(),
     };
 
-    let snapshot_data_hash = data_manager_client
+    let snapshot_data_hash = data_manager
         .persist_snapshot(snapshot)
         .in_current_span()
         .await

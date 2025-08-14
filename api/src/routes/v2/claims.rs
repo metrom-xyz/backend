@@ -10,8 +10,7 @@ use futures::{
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
-    subgraphs::SerdeU256,
-    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
+    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
 use metrom_resolver_client::{ByChainTypeAndId, PricedToken, ResolverClient};
@@ -150,7 +149,9 @@ pub async fn get_claim_accounts_internal(
         for (chain_id, chain_context) in chains.iter() {
             futures.push(
                 chain_context
-                    .metrom_subgraph_client
+                    .data_sources
+                    .try_get_metrom()
+                    .context("No Metrom data source")?
                     .fetch_claim_accounts()
                     .map_ok(|accounts| (*chain_type, *chain_id, accounts)),
             );
@@ -218,7 +219,9 @@ pub async fn get_reimbursements_internal(
         for (chain_id, chain_context) in chains.iter() {
             futures.push(
                 chain_context
-                    .metrom_subgraph_client
+                    .data_sources
+                    .try_get_metrom()
+                    .context("No Metrom data source")?
                     .fetch_campaign_ids_by_owner(user)
                     .map_ok(|ids| {
                         ids.into_iter()

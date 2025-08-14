@@ -1,0 +1,66 @@
+use alloy::primitives::{B256, U64, U256};
+use anyhow::Context;
+use chrono::DateTime;
+use metrom_commons::{types::address::Address, utils::u256_to_naive_date_time};
+use serde::Deserialize;
+
+use crate::{db::campaigns::PointsCampaign, events::EventHandlerContext, types::Optional32Bytes};
+
+#[derive(Deserialize)]
+struct CreatePointsCampaignEventData<'a> {
+    id: B256,
+    owner: Address,
+    from: U256,
+    to: U256,
+    kind: u32,
+    data: &'a [u8],
+    specification_hash: Optional32Bytes,
+    points: U64,
+}
+
+pub async fn handle_create_points_campaign<'a>(
+    context: EventHandlerContext<'a>,
+) -> anyhow::Result<()> {
+    let mut event_data: CreatePointsCampaignEventData =
+        serde_json::from_str(&context.event.data)
+            .context("Could not deserialize data for create points campaign event")?;
+
+    let metrom_address = context.metrom_address()?;
+
+    let campaign = PointsCampaign {
+        id: event_data.id,
+        creation_timestamp: DateTime::from_timestamp(
+            context
+                .transaction
+                .timestamp
+                .context("No timestamp in transaction")?
+                .seconds,
+            0,
+        )
+        .context("Could not build transaction timestamp")?
+        .naive_utc(),
+        creation_block_number: context.transaction.block_height,
+        owner: event_data.owner,
+        from: u256_to_naive_date_time(event_data.from)?,
+        to: u256_to_naive_date_time(event_data.to)?,
+        kind: event_data.kind as i32,
+        data: event_data.data,
+        specification_hash: event_data.specification_hash.vec.pop(),
+        points: event_data.points,
+    };
+
+    context
+        .db
+        .insert_points_campaign(
+            metrom_address,
+            context.transaction,
+            context.event_index,
+            campaign,
+        )
+        .await
+        .context("Could not insert points campaign entity in the database")?;
+
+    tracing::info!("Create points campaign event successfully processed");
+
+    Ok(())
+}

@@ -18,15 +18,15 @@ use metrom_commons::{
         chain_type::ChainType,
         specification::{KpiGoal, Specification},
     },
-    utils::f64_to_scaled_u256,
 };
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use mixed::process_mixed_amm_pool_liquidity_campaign;
 use tracing::Instrument;
 
 use crate::{
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     types::campaigns::{KpiMeasurement, ProcessableAmmPool, ProcessableTargetedCampaign},
+    utils::f64_to_scaled_u256,
 };
 
 use super::{distribution_period::DistributionPeriod, distributor::ProcessedKpi};
@@ -41,63 +41,63 @@ pub async fn process_amm_pool_liquidity_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    resolver_client: Arc<ResolverClient>,
-    protocols_subgraphs_registry: Arc<ProtocolsSubgraphRegistry>,
+    resolver: Arc<ResolverClient>,
+    data_sources: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
     match campaign.target.amm {
         Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 => {
-            let amm_subgraph_client = protocols_subgraphs_registry
-                .try_get_concentrated_liquidity(&campaign.target.dex)?;
+            let amm_data_source = data_sources
+                .try_get_concentrated_liquidity_processable_dex(&campaign.target.dex)?;
             process_concentrated_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
-                resolver_client.clone(),
-                amm_subgraph_client,
+                resolver.clone(),
+                amm_data_source,
             )
             .await
         }
         Amm::Curve => {
-            let amm_subgraph_client =
-                protocols_subgraphs_registry.try_get_full_range_liquidity(&campaign.target.dex)?;
+            let amm_data_source =
+                data_sources.try_get_full_range_liquidity_processable_dex(&campaign.target.dex)?;
             process_full_range_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
-                resolver_client.clone(),
-                amm_subgraph_client,
+                resolver.clone(),
+                amm_data_source,
             )
             .await
         }
         Amm::Carbon => {
-            let amm_subgraph_client =
-                protocols_subgraphs_registry.try_get_carbon_liquidity(&campaign.target.dex)?;
+            let amm_data_source =
+                data_sources.try_get_carbon_liquidity_processable_dex(&campaign.target.dex)?;
             process_carbon_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
-                resolver_client.clone(),
-                amm_subgraph_client,
+                resolver.clone(),
+                amm_data_source,
             )
             .await
         }
         Amm::Nuri | Amm::Velodrome => {
-            let amm_subgraph_client =
-                protocols_subgraphs_registry.try_get_mixed_liquidity(&campaign.target.dex)?;
+            let amm_data_source =
+                data_sources.try_get_mixed_liquidity_processable_dex(&campaign.target.dex)?;
             process_mixed_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
                 campaign,
-                resolver_client.clone(),
-                amm_subgraph_client,
+                resolver.clone(),
+                amm_data_source,
             )
             .await
         }
@@ -286,7 +286,7 @@ mod test {
             $(positions.insert_base($positions);)*
             $(positions.insert_tokenized_vault($tokenized_vault_positions).unwrap();)*
 
-            let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
+            let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
                 chain_type,
@@ -457,7 +457,7 @@ mod test {
             let mut positions = BaseWeightedPositions::default();
             $(positions.insert($position);)*
 
-            let distribution_period = crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
+            let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
                 chain_type,

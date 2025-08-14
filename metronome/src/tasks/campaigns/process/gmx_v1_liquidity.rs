@@ -8,21 +8,21 @@ use metrom_commons::types::{
     chain_type::ChainType,
     gmx_v1::GmxV1Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
-    updates::{FullRangeAmmPoolUpdateEvent, Update},
 };
+use metrom_data_sources::traits::{BaseUpdateEvent, Update, gmx_v1::GmxV1DataSource};
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
 use crate::{
     db::UpdatedPositions,
-    protocols_subgraph_registry::ProtocolsSubgraphRegistry,
     tasks::campaigns::process::{
         distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
 
 use super::{
     distribution_period::DistributionPeriod,
@@ -65,19 +65,16 @@ impl GmxV1LiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateEvent>
+impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
     for GmxV1LiquidityUpdatesProcessor
 {
-    fn process_update(
-        &mut self,
-        update: Update<FullRangeAmmPoolUpdateEvent>,
-    ) -> anyhow::Result<()> {
+    fn process_update(&mut self, update: Update<BaseUpdateEvent>) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
         let positions = self.0.positions();
 
         match update.event {
-            FullRangeAmmPoolUpdateEvent::LiquidityChange {
+            BaseUpdateEvent::LiquidityChange {
                 position_id,
                 owner,
                 delta,
@@ -112,7 +109,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
                     });
                 }
             },
-            FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
+            BaseUpdateEvent::LiquidityTransfer { from, to, amount } => {
                 match positions.base_position_by_id(&from.into()) {
                     None => {
                         return Err(anyhow::anyhow!(
@@ -135,7 +132,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
                     }),
                 };
             }
-            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
+            BaseUpdateEvent::TokenizedVaultLiquidityChange {
                 vault_id,
                 owner,
                 delta,
@@ -168,7 +165,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, FullRangeAmmPoolUpdateE
                     }
                 }
             }
-            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
+            BaseUpdateEvent::TokenizedVaultLiquidityTransfer {
                 vault_id,
                 owner,
                 to,
@@ -213,11 +210,8 @@ pub async fn process_gmx_v1_liquidity_campaign(
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<GmxV1Target>,
     resolver_client: Arc<ResolverClient>,
-    protocols_subgraph_registry: Arc<ProtocolsSubgraphRegistry>,
+    data_source: &dyn GmxV1DataSource,
 ) -> anyhow::Result<()> {
-    let gmx_v1_subgraph_client =
-        protocols_subgraph_registry.try_get_gmx_v1(campaign.target.brand.clone())?;
-
     let positions = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
@@ -229,7 +223,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
             .resolve_block_at(chain_type, chain_id, campaign.from)
             .await?;
 
-        let positions = gmx_v1_subgraph_client
+        let positions = data_source
             .fetch_positions_at_block(campaign_activation_block.number)
             .in_current_span()
             .await?;
@@ -251,7 +245,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
             .in_current_span()
             .await;
 
-    let updates = gmx_v1_subgraph_client
+    let updates = data_source
         .fetch_updates_in_range(distribution_period.from, distribution_period.to)
         .in_current_span()
         .await?;

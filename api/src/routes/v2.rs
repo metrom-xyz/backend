@@ -24,27 +24,25 @@ use warp::{Filter, filters::BoxedFilter};
 use crate::types::CallContext;
 
 #[derive(OpenApi)]
-#[openapi(
-    paths(
-        amm_pools::get_amm_pools,
-        amm_pools::get_amm_pool,
-        amm_pools::get_amm_pool_liquidities_by_addresses,
-        campaigns::get_campaigns,
-        campaigns::get_campaign,
-        reward_tokens::get_reward_tokens,
-        fee_tokens::get_fee_tokens,
-        activities::get_activities,
-        claims::get_claims,
-        claims::get_reimbursements,
-        kpi_measurements::get_kpi_measurements,
-        leaderboards::get_leaderboards,
-        ticks::get_initialized_ticks,
-        ticks::get_liquidity_in_range,
-        liquity_v2::get_collaterals,
-        data_hashes::get_data_hashes,
-        gmx_v1::get_collaterals,
-    ),
-)]
+#[openapi(paths(
+    amm_pools::get_amm_pools,
+    amm_pools::get_amm_pool,
+    amm_pools::get_amm_pool_liquidities_by_addresses,
+    campaigns::get_campaigns,
+    campaigns::get_campaign,
+    reward_tokens::get_reward_tokens,
+    fee_tokens::get_fee_tokens,
+    activities::get_activities,
+    claims::get_claims,
+    claims::get_reimbursements,
+    kpi_measurements::get_kpi_measurements,
+    leaderboards::get_leaderboards,
+    ticks::get_initialized_ticks,
+    ticks::get_liquidity_in_range,
+    liquity_v2::get_collaterals,
+    data_hashes::get_data_hashes,
+    gmx_v1::get_collaterals,
+))]
 pub struct ApiDoc;
 
 pub fn get_routes(

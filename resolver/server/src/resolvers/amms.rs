@@ -7,10 +7,8 @@ use std::{
 use alloy::primitives::U256;
 use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::{
-    subgraphs::amms::{BaseTokenAmmSubgraphClient, PriceableAmmSubgraphClient},
-    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
-};
+use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType};
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use moka::future::Cache;
 
@@ -27,8 +25,7 @@ pub struct AmmResolver {
     tvl_cache: Cache<AmmPoolId, f64>,
     liquidity_cache: Cache<AmmPoolId, U256>,
     liquidities_by_addresses_cache: Cache<AmmPoolId, HashMap<Address, U256>>,
-    priceable_amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
-    base_token_amm_subgraph_clients: Arc<Vec<Box<dyn BaseTokenAmmSubgraphClient>>>,
+    data_sources: Arc<DataSourcesRegistry>,
     base_token_addresses: Vec<Address>,
     minimum_base_token_usd_liquidity: f64,
 }
@@ -39,8 +36,7 @@ impl AmmResolver {
         chain_type: ChainType,
         chain_id: i32,
         db: Arc<Db>,
-        priceable_amm_subgraph_clients: Arc<Vec<Box<dyn PriceableAmmSubgraphClient>>>,
-        base_token_amm_subgraph_clients: Arc<Vec<Box<dyn BaseTokenAmmSubgraphClient>>>,
+        data_sources: Arc<DataSourcesRegistry>,
         base_token_addresses: Vec<Address>,
         all_pools_with_tvl_cache_ttl: Duration,
         tvl_cache_ttl: Duration,
@@ -60,8 +56,7 @@ impl AmmResolver {
             liquidities_by_addresses_cache: Cache::builder()
                 .time_to_live(liquidities_by_addresses_cache_ttl)
                 .build(),
-            priceable_amm_subgraph_clients,
-            base_token_amm_subgraph_clients,
+            data_sources,
             base_token_addresses,
             minimum_base_token_usd_liquidity,
         }
@@ -116,15 +111,17 @@ impl AmmResolver {
         }
 
         let mut priceable_futures: FuturesUnordered<_> = self
-            .priceable_amm_subgraph_clients
-            .iter()
-            .map(|client| client.fetch_priceable_pools_by_ids(unresolved_ids.clone()))
+            .data_sources
+            .iter_priceable_dexes()
+            .map(|(_, data_source)| {
+                data_source.fetch_priceable_pools_by_ids(unresolved_ids.clone())
+            })
             .collect();
         let mut base_token_futures: FuturesUnordered<_> = self
-            .base_token_amm_subgraph_clients
-            .iter()
-            .map(|client| {
-                client.fetch_priceable_pools_by_ids(
+            .data_sources
+            .iter_base_token_dexes()
+            .map(|(_, data_source)| {
+                data_source.fetch_priceable_pools_by_ids(
                     &self.base_token_addresses,
                     unresolved_ids.clone(),
                 )
@@ -137,7 +134,7 @@ impl AmmResolver {
                 result
                     .with_context(|| {
                         format!(
-                            "Could not fetch priceable pools from subgraph on chain with id {}",
+                            "Could not fetch priceable pools from data source on chain with id {}",
                             self.chain_id
                         )
                     })?
@@ -151,7 +148,7 @@ impl AmmResolver {
                 result
                     .with_context(|| {
                         format!(
-                            "Could not fetch base token pools from subgraph on chain with id {}",
+                            "Could not fetch base token pools from data source on chain with id {}",
                             self.chain_id
                         )
                     })?
@@ -281,13 +278,13 @@ impl AmmResolver {
 
         let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
-            .priceable_amm_subgraph_clients
-            .iter()
-            .filter(|client| {
-                client.supports_get_all_pools_with_tvl() && client.dex() == dex.clone()
+            .data_sources
+            .iter_priceable_dexes()
+            .filter(|(data_source_dex, data_source)| {
+                data_source.supports_get_all_pools_with_tvl() && **data_source_dex == dex.clone()
             })
-            .map(|client| {
-                client.fetch_priceable_pools_containing_tokens(base_token_addresses.clone())
+            .map(|(_, data_source)| {
+                data_source.fetch_priceable_pools_containing_tokens(base_token_addresses.clone())
             })
             .collect();
 
@@ -301,7 +298,7 @@ impl AmmResolver {
                 result
                     .with_context(|| {
                         format!(
-                            "Could not fetch pools from subgraph on chain with id {}",
+                            "Could not fetch pools from data source on chain with id {}",
                             self.chain_id
                         )
                     })?
@@ -394,11 +391,11 @@ impl AmmResolver {
         }
 
         let mut futures: FuturesUnordered<_> = self
-            .priceable_amm_subgraph_clients
-            .iter()
-            .flat_map(|client| {
+            .data_sources
+            .iter_priceable_dexes()
+            .flat_map(|(_, data_source)| {
                 unresolved_addresses.iter().map(|(pool_id, addresses)| {
-                    client
+                    data_source
                         .fetch_active_liquidity_by_addresses(*pool_id, addresses.clone())
                         .map_ok(|liquidities_by_addresses| (*pool_id, liquidities_by_addresses))
                 })
@@ -409,7 +406,7 @@ impl AmmResolver {
         while let Some(result) = futures.next().await {
             let (pool_id, liquidities_by_owner) = result.with_context(|| {
                 format!(
-                    "Could not fetch liquidities by owners from subgraph on chain with id {}",
+                    "Could not fetch liquidities by owners from data source on chain with id {}",
                     self.chain_id
                 )
             })?;

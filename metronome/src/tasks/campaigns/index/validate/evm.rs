@@ -98,22 +98,20 @@ async fn validate_amm_pool_liquidity_campaign(
         .await
         .with_context(|| format!("Could not resolve pool with id {pool_id}"))?;
 
-    if let Some(specification) = specification.as_ref() {
-        if specification.weighting.is_some() {
-            let supports_weighting = match resolved_pool.amm {
-                Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 => true,
-                Amm::Velodrome => {
-                    resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
-                }
-                _ => false,
-            };
+    if let Some(specification) = specification.as_ref()
+        && specification.weighting.is_some()
+    {
+        let supports_weighting = match resolved_pool.amm {
+            Amm::AlgebraIntegral | Amm::UniswapV3 | Amm::PancakeV3 => true,
+            Amm::Velodrome => resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated,
+            _ => false,
+        };
 
-            if !supports_weighting {
-                anyhow::bail!(
-                    "Targeted pool {} does not support weighting, but a weighting config was in the specification",
-                    resolved_pool.amm
-                );
-            }
+        if !supports_weighting {
+            anyhow::bail!(
+                "Targeted pool {} does not support weighting, but a weighting config was in the specification",
+                resolved_pool.amm
+            );
         }
     }
 

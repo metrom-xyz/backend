@@ -3,8 +3,8 @@ use anyhow::Context;
 use metrom_commons::types::{
     address::Address,
     positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
-    updates::{FullRangeAmmPoolUpdateEvent, Update},
 };
+use metrom_data_sources::traits::{BaseUpdateEvent, Update};
 use tracing::Instrument;
 
 use crate::{
@@ -56,19 +56,16 @@ impl FullRangeLiquidityUpdatesProcessor {
     }
 }
 
-impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPoolUpdateEvent>
+impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, BaseUpdateEvent>
     for FullRangeLiquidityUpdatesProcessor
 {
-    fn process_update(
-        &mut self,
-        update: Update<FullRangeAmmPoolUpdateEvent>,
-    ) -> anyhow::Result<()> {
+    fn process_update(&mut self, update: Update<BaseUpdateEvent>) -> anyhow::Result<()> {
         self.0.distribute(update.timestamp)?;
 
         let positions = self.0.positions();
 
         match update.event {
-            FullRangeAmmPoolUpdateEvent::LiquidityChange {
+            BaseUpdateEvent::LiquidityChange {
                 position_id,
                 owner,
                 delta,
@@ -104,7 +101,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                     });
                 }
             },
-            FullRangeAmmPoolUpdateEvent::LiquidityTransfer { from, to, amount } => {
+            BaseUpdateEvent::LiquidityTransfer { from, to, amount } => {
                 match positions.base_position_by_id(&from.into()) {
                     None => {
                         return Err(anyhow::anyhow!(
@@ -127,7 +124,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                     }),
                 };
             }
-            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
+            BaseUpdateEvent::TokenizedVaultLiquidityChange {
                 vault_id,
                 owner,
                 delta,
@@ -160,7 +157,7 @@ impl UpdatesProcessor<ProcessableAmmPool, BaseWeightedPosition, FullRangeAmmPool
                     }
                 }
             }
-            FullRangeAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
+            BaseUpdateEvent::TokenizedVaultLiquidityTransfer {
                 vault_id,
                 owner,
                 to,
@@ -256,7 +253,7 @@ mod test {
         test_full_range_updates_processor_scenario!({
             processor_type: FullRangeLiquidityUpdatesProcessor,
             position_type: BaseWeightedPosition,
-            update_type: FullRangeAmmPoolUpdateEvent,
+            update_type: BaseUpdateEvent,
             campaign: {
                 from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
@@ -279,7 +276,7 @@ mod test {
                 Update {
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
-                        FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                        BaseUpdateEvent::LiquidityChange {
                             position_id: owner.into(),
                             owner,
                             delta: "5000000000000000000".parse().unwrap(),
@@ -368,7 +365,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: owner.into(),
                     owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -458,7 +455,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -472,7 +469,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -572,7 +569,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -586,7 +583,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -699,7 +696,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -713,7 +710,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -850,7 +847,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -864,7 +861,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1002,7 +999,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1016,7 +1013,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1145,7 +1142,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1159,7 +1156,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1290,7 +1287,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1304,7 +1301,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1444,7 +1441,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1458,7 +1455,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1582,7 +1579,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1596,7 +1593,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1720,7 +1717,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1734,7 +1731,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1864,7 +1861,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -1878,7 +1875,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2002,7 +1999,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2016,7 +2013,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2176,7 +2173,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2190,7 +2187,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2363,7 +2360,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2377,7 +2374,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2537,7 +2534,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2551,7 +2548,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2733,7 +2730,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2747,7 +2744,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2904,7 +2901,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -2918,7 +2915,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -3074,7 +3071,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -3088,7 +3085,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -3248,7 +3245,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
                     owner: first_owner,
                     delta: "5000000000000000000".parse().unwrap(),
@@ -3262,7 +3259,7 @@ mod test {
         updater
             .process_update(Update {
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
-                event: FullRangeAmmPoolUpdateEvent::LiquidityChange {
+                event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
                     owner: second_owner,
                     delta: "5000000000000000000".parse().unwrap(),

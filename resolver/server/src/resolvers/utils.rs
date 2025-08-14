@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 
-use metrom_commons::{
-    subgraphs::amms::{PriceableAmmPool, PriceableToken, TokenWithTvl},
-    types::{address::Address, amm_pool_id::AmmPoolId},
-};
+use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId};
+use metrom_data_sources::traits::amm::{PriceableAmmPool, PriceableToken, TokenWithTvl};
 
 pub fn resolve_priceable_pool_token_prices(
     priceable_pools: &HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>,

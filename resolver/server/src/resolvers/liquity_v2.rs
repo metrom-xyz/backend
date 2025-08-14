@@ -6,9 +6,8 @@ use std::{
 
 use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::{
-    subgraphs::liquity_v2::LiquityV2SubgraphClient, types::address::Address, utils::humanize_u256,
-};
+use metrom_commons::types::address::Address;
+use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::LiquityV2Collateral;
 use moka::future::Cache;
 
@@ -24,19 +23,15 @@ use crate::resolvers::prices::PricesResolver;
 pub struct LiquityV2Resolver {
     chain_id: i32,
     cache: Cache<(String, Address), LiquityV2Collateral>,
-    liquity_v2_subgraph_clients: Arc<Vec<LiquityV2SubgraphClient>>,
+    data_sources: Arc<DataSourcesRegistry>,
 }
 
 impl LiquityV2Resolver {
-    pub fn new(
-        chain_id: i32,
-        cache_ttl: Duration,
-        liquity_v2_subgraph_clients: Arc<Vec<LiquityV2SubgraphClient>>,
-    ) -> Self {
+    pub fn new(chain_id: i32, cache_ttl: Duration, data_sources: Arc<DataSourcesRegistry>) -> Self {
         Self {
             chain_id,
             cache: Cache::builder().time_to_live(cache_ttl).build(),
-            liquity_v2_subgraph_clients,
+            data_sources,
         }
     }
 
@@ -79,12 +74,12 @@ impl LiquityV2Resolver {
         }
 
         let mut futures = FuturesUnordered::new();
-        for client in self.liquity_v2_subgraph_clients.iter() {
-            if let Some(collaterals) = unresolved_brands_and_collaterals.remove(&client.brand) {
+        for (brand, data_source) in self.data_sources.iter_liquity_v2s() {
+            if let Some(collaterals) = unresolved_brands_and_collaterals.remove(brand) {
                 futures.push(
-                    client
+                    data_source
                         .fetch_collaterals(collaterals)
-                        .map_ok(|collaterals| (client.brand.clone(), collaterals)),
+                        .map_ok(|collaterals| (brand.clone(), collaterals)),
                 );
             }
         }
@@ -93,7 +88,7 @@ impl LiquityV2Resolver {
         while let Some(result) = futures.next().await {
             let (brand, collaterals) = result.with_context(|| {
                 format!(
-                    "Could not fetch collaterals from subgraph on chain with id {}",
+                    "Could not fetch collaterals from data source on chain with id {}",
                     self.chain_id
                 )
             })?;

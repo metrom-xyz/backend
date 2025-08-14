@@ -3,13 +3,15 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::B256;
+use alloy::primitives::{B256, U256};
 use chrono::DateTime;
 use metrom_commons::{
     api_error,
-    subgraphs::{SerdeU256, metrom::ActivitiesPayload as SubgraphActivitiesPayload},
-    types::{address::Address, chain_type::ChainType},
+    types::{address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
+};
+use metrom_data_sources::traits::metrom::{
+    ActivitiesPayload as DataSourceActivitiesPayload, ActivityTransactionId,
 };
 use metrom_resolver_client::{ByChainTypeAndId, Token};
 use serde::{Deserialize, Serialize};
@@ -28,12 +30,19 @@ pub struct Query {
     pub to: i32,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum TransactionId {
+    Hash(B256),
+    Numeric(U256),
+}
+
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
     #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
     /// The transaction's hash
-    pub hash: B256,
+    pub id: TransactionId,
     /// The transaction's timestamp
     pub timestamp: i32,
 }
@@ -128,7 +137,11 @@ pub async fn get_activities(
 
     let chain_context = unwrap_or_api_error!(
         call_context.chain_context_by_type_and_id(chain_type, chain_id),
-        "No Metrom subgraph client for chain with type {chain_type} and id {chain_id}"
+        "No chain context for chain with type {chain_type} and id {chain_id}"
+    );
+    let metrom_data_source = unwrap_or_api_error!(
+        chain_context.data_sources.try_get_metrom(),
+        "No Metrom data source"
     );
 
     let from = DateTime::from_timestamp(query.from as i64, 0)
@@ -139,11 +152,8 @@ pub async fn get_activities(
         .naive_utc();
 
     let mut raw_activities = unwrap_or_api_error!(
-        chain_context
-            .metrom_subgraph_client
-            .fetch_activities(user, from, to)
-            .await,
-        "Could not fetch activities from the subgraph in chain with id {chain_id} for user {user}"
+        metrom_data_source.fetch_activities(user, from, to).await,
+        "Could not fetch activities from the data source in chain with id {chain_id} for user {user}"
     );
 
     if raw_activities.is_empty() {
@@ -156,7 +166,8 @@ pub async fn get_activities(
     let selector = raw_activities.iter().fold(
         HashMap::new(),
         |mut acc: ByChainTypeAndId<HashSet<Address>>, raw_activities| {
-            if let SubgraphActivitiesPayload::ClaimReward(claim_reward) = &raw_activities.payload {
+            if let DataSourceActivitiesPayload::ClaimReward(claim_reward) = &raw_activities.payload
+            {
                 acc.entry(chain_type)
                     .or_default()
                     .entry(chain_id)
@@ -196,14 +207,17 @@ pub async fn get_activities(
     raw_activities.sort_by(|a, b| b.id.cmp(&a.id));
 
     let mut activities = vec![];
-    for raw_activities in raw_activities.into_iter() {
+    for raw_activity in raw_activities.into_iter() {
         activities.push(Activity {
             transaction: Transaction {
-                hash: raw_activities.transaction.hash,
-                timestamp: raw_activities.transaction.timestamp.and_utc().timestamp() as i32,
+                id: match raw_activity.transaction.id {
+                    ActivityTransactionId::Hash(value) => TransactionId::Hash(value),
+                    ActivityTransactionId::Numeric(value) => TransactionId::Numeric(value),
+                },
+                timestamp: raw_activity.transaction.timestamp.and_utc().timestamp() as i32,
             },
-            payload: match raw_activities.payload {
-                SubgraphActivitiesPayload::ClaimReward(claim_reward) => {
+            payload: match raw_activity.payload {
+                DataSourceActivitiesPayload::ClaimReward(claim_reward) => {
                     if !resolved_tokens.contains_key(&claim_reward.token_address) {
                         return Err(api_error!(
                             "Could not find resolved unpriced tokens in chain with type {} and id {} with address {}",
@@ -219,7 +233,7 @@ pub async fn get_activities(
                         receiver: claim_reward.receiver,
                     })
                 }
-                SubgraphActivitiesPayload::CreateCampaign(campaign_id) => {
+                DataSourceActivitiesPayload::CreateCampaign(campaign_id) => {
                     ActivitiesPayload::CreateCampaign {
                         id: campaign_id,
                     }

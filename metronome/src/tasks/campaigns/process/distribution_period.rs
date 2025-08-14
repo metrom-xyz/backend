@@ -1,9 +1,11 @@
 use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::utils::{f64_to_scaled_u256, get_elapsed_seconds};
 
-use crate::types::campaigns::ProcessableTargetedCampaign;
+use crate::{
+    types::campaigns::ProcessableTargetedCampaign,
+    utils::{f64_to_scaled_u256, get_elapsed_seconds},
+};
 
 #[derive(Debug, Copy, Clone)]
 pub struct DistributionPeriod {
