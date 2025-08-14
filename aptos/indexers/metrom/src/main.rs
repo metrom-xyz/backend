@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::TransactionStreamConfig,
     builder::ProcessorBuilder,
@@ -21,8 +21,8 @@ use aptos_indexer_processor_sdk::{
     utils::chain_id_check::check_or_update_chain_id,
 };
 use diesel_migrations::{EmbeddedMigrations, embed_migrations};
+use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
 use crate::{db::Db, indexer::MetromIndexer, types::Config};
@@ -36,7 +36,7 @@ const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./db/migrations");
 
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
 const BASE_PROCESSOR_NAME: &str = "metrom-indexer";
-const CHANNEL_SIZE: usize = 10;
+const CHANNEL_SIZE: usize = 100;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -82,10 +82,10 @@ async fn main() -> Result<()> {
     .await
     .expect("Could not connect to the database");
 
-    let mut indexer_tasks = JoinSet::new();
+    let mut indexer_tasks = FuturesUnordered::new();
 
     for (chain_name, indexer_config) in config.indexers {
-        indexer_tasks.spawn(
+        indexer_tasks.push(
             start_indexer(
                 db.clone(),
                 diesel_pool.clone(),
@@ -98,17 +98,12 @@ async fn main() -> Result<()> {
         );
     }
 
-    while let Some(join_result) = indexer_tasks.join_next().in_current_span().await {
-        match join_result {
-            Err(err) => {
-                tracing::error!("An indexing task stopped, address immediately: {err:?}");
-            }
-            Ok(task_result) => {
-                if let Err(err) = task_result {
-                    tracing::error!("An indexing task stopped, address immediately: {err:?}");
-                }
-            }
-        };
+    while let Some(result) = indexer_tasks.next().in_current_span().await {
+        if let Err(err) = result {
+            tracing::error!("An indexing task stopped, address immediately: {err:?}");
+        } else {
+            tracing::error!("An indexing task stopped, address immediately");
+        }
     }
 
     Ok(())
@@ -181,28 +176,26 @@ async fn start_indexer(
     .connect_to(version_tracker_step.into_runnable_step(), CHANNEL_SIZE)
     .end_and_return_output_receiver(CHANNEL_SIZE);
 
-    let mut tasks = JoinSet::new();
-
-    tasks.spawn(async move {
-        register_probes_and_metrics_handler(health_check_port, vec![])
-            .in_current_span()
-            .await;
-        Ok(())
-    });
-    tasks.spawn(async move {
-        loop {
-            match buffer_receiver.recv().in_current_span().await {
-                Ok(_) => {}
-                Err(err) => {
-                    anyhow::bail!("Channel has closed: {err:?}");
+    tokio::try_join!(
+        async move {
+            register_probes_and_metrics_handler(health_check_port, vec![])
+                .in_current_span()
+                .await;
+            Ok::<(), anyhow::Error>(())
+        },
+        async move {
+            loop {
+                match buffer_receiver.recv().in_current_span().await {
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::error!("Channel has closed: {err:?}");
+                        return Ok(());
+                    }
                 }
             }
         }
-    });
-
-    while let Some(_) = tasks.join_next().in_current_span().await {
-        tracing::error!("An indexing task stopped, address immediately");
-    }
+    )
+    .context("An indexing task stopped, address immediately")?;
 
     Ok(())
 }
