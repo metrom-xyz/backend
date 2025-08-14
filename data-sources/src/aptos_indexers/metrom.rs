@@ -45,7 +45,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .await?
             .query_one(
                 "SELECT
-                    t.timestamp,`
+                    t.timestamp,
                     t.block_number
                 FROM metroms m
                     JOIN transactions t ON m.chain_id = t.chain_id
