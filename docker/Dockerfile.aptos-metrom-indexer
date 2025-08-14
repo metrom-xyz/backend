@@ -1,0 +1,31 @@
+# This must be run from the root of the workspace as the context
+
+FROM rust:latest AS builder
+
+WORKDIR /metrom
+COPY . .
+WORKDIR /metrom/aptos-metrom-indexer
+
+RUN cargo fetch
+RUN cargo build -p metrom-aptos-indexer --release --offline
+
+FROM debian:latest AS runner
+
+RUN apt-get update
+RUN apt-get install -y openssl
+RUN apt-get install -y ca-certificates
+RUN update-ca-certificates
+
+COPY --from=builder /metrom/target/release/aptos-metrom-indexer /aptos-metrom-indexer
+
+ARG CONFIG_PATH
+ENV CONFIG_PATH=$CONFIG_PATH
+
+ARG LOG_LEVEL
+ENV LOG_LEVEL=$LOG_LEVEL
+
+RUN groupadd -r metrom-aptos-metrom-indexer-runners
+RUN useradd -r -g metrom-aptos-metrom-indexer-runners metrom-aptos-metrom-indexer-runner
+USER metrom-aptos-metrom-indexer-runner
+
+CMD ["./aptos-metrom-indexer"]
