@@ -2,6 +2,9 @@
 
 FROM rust:latest AS builder
 
+RUN apt-get update
+RUN apt-get install -y libdw-dev
+
 WORKDIR /metrom
 COPY . .
 WORKDIR /metrom/aptos-metrom-indexer
@@ -14,7 +17,6 @@ FROM debian:latest AS runner
 RUN apt-get update
 RUN apt-get install -y openssl
 RUN apt-get install -y ca-certificates
-RUN apt-get install -y libdw-dev
 RUN update-ca-certificates
 
 COPY --from=builder /metrom/target/release/aptos-metrom-indexer /aptos-metrom-indexer
