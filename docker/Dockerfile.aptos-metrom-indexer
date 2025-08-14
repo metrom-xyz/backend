@@ -27,8 +27,8 @@ ENV CONFIG_PATH=$CONFIG_PATH
 ARG LOG_LEVEL
 ENV LOG_LEVEL=$LOG_LEVEL
 
-RUN groupadd -r metrom-aptos-metrom-indexer-runners
-RUN useradd -r -g metrom-aptos-metrom-indexer-runners metrom-aptos-metrom-indexer-runner
-USER metrom-aptos-metrom-indexer-runner
+RUN groupadd -r aptos-metrom-indexer-runners
+RUN useradd -r -g aptos-metrom-indexer-runners aptos-metrom-indexer-runner
+USER aptos-metrom-indexer-runner
 
 CMD ["./aptos-metrom-indexer"]
