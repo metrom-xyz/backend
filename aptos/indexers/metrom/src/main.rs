@@ -46,19 +46,29 @@ async fn main() -> Result<()> {
     let pool_size = (config.db.pool_size / 2).max(1);
 
     // we run migrations and do everything we need to do with Diesel here, then later we use Tokio Postgres
-    let diesel_pool = new_db_pool(&config.db.connection_string, Some(pool_size as u32))
+    let diesel_connection_string =
+        if let Some(ref ca_certificate_path) = config.db.ca_certificate_path {
+            format!(
+                "{}&sslrootcert={}",
+                config.db.connection_string.clone(),
+                ca_certificate_path
+            )
+        } else {
+            config.db.connection_string.clone()
+        };
+    let diesel_pool = new_db_pool(&diesel_connection_string, Some(pool_size as u32))
         .await
         .expect("Failed to create connection pool");
 
     run_migrations(
-        config.db.connection_string.clone(),
+        diesel_connection_string.clone(),
         diesel_pool.clone(),
         MIGRATIONS,
     )
     .await;
 
     run_migrations(
-        config.db.connection_string.clone(),
+        diesel_connection_string.clone(),
         diesel_pool.clone(),
         SDK_MIGRATIONS,
     )
