@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::TransactionStreamConfig,
     builder::ProcessorBuilder,
@@ -181,24 +181,28 @@ async fn start_indexer(
     .connect_to(version_tracker_step.into_runnable_step(), CHANNEL_SIZE)
     .end_and_return_output_receiver(CHANNEL_SIZE);
 
-    tokio::try_join! {
-        async move {
-            register_probes_and_metrics_handler(health_check_port, vec![]).in_current_span().await;
-            anyhow::Ok(())
-        },
-        async move {
-            loop {
-                match buffer_receiver.recv().in_current_span().await {
-                    Ok(_) => {}
-                    Err(_) => {
-                        tracing::info!("Channel is closed");
-                        return anyhow::Ok(());
-                    }
+    let mut tasks = JoinSet::new();
+
+    tasks.spawn(async move {
+        register_probes_and_metrics_handler(health_check_port, vec![])
+            .in_current_span()
+            .await;
+        Ok(())
+    });
+    tasks.spawn(async move {
+        loop {
+            match buffer_receiver.recv().in_current_span().await {
+                Ok(_) => {}
+                Err(err) => {
+                    anyhow::bail!("Channel has closed: {err:?}");
                 }
             }
-        },
+        }
+    });
+
+    while let Some(_) = tasks.join_next().in_current_span().await {
+        tracing::error!("An indexing task stopped, address immediately");
     }
-    .context("An indexing task stopped")?;
 
     Ok(())
 }
