@@ -50,7 +50,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 FROM metroms m
                     JOIN transactions t ON m.chain_id = t.chain_id
                         AND m.transaction_version = t.version
-                WHERE chain_id = $1",
+                WHERE m.chain_id = $1",
                 &[&self.chain_id],
             )
             .in_current_span()
@@ -87,9 +87,9 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 FROM rewards_campaigns c
                     JOIN rewards r ON c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
-                WHERE chain_id = $1
-                    AND creation_block_number > $2
-                    AND creation_block_number <= $3",
+                WHERE c.chain_id = $1
+                    AND c.creation_block_number > $2
+                    AND c.creation_block_number <= $3",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&from_block, Type::INT8),
@@ -281,12 +281,12 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     t.timestamp AS transaction_timestamp,
                     c.campaign_id
                 FROM create_rewards_campaign_events c
-                    JOIN transaction t on c.chain_id = t.chain_id
+                    JOIN transactions t on c.chain_id = t.chain_id
                         AND c.transaction_version = t.version
-                WHERE chain_id = $1
+                WHERE c.chain_id = $1
                     AND t.from = $2
-                    AND creation_timestamp > $3
-                    AND creation_timestamp <= $4",
+                    AND t.timestamp > $3
+                    AND t.timestamp <= $4",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&address, Type::BYTEA),
@@ -329,10 +329,10 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 FROM create_points_campaign_events c
                     JOIN transaction t on c.chain_id = t.chain_id
                         AND c.transaction_version = t.version
-                WHERE chain_id = $1
+                WHERE c.chain_id = $1
                     AND t.from = $2
-                    AND creation_timestamp > $3
-                    AND creation_timestamp <= $4",
+                    AND t.timestamp > $3
+                    AND t.timestamp <= $4",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&address, Type::BYTEA),
@@ -377,10 +377,10 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 FROM claims c
                     JOIN transaction t on c.chain_id = t.chain_id
                         AND c.transaction_version = t.version
-                WHERE chain_id = $1
+                WHERE c.chain_id = $1
                     AND t.from = $2
-                    AND creation_timestamp > $3
-                    AND creation_timestamp <= $4",
+                    AND t.timestamp > $3
+                    AND t.timestamp <= $4",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&address, Type::BYTEA),
