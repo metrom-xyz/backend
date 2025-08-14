@@ -3,6 +3,7 @@ use anyhow::Context;
 use chrono::DateTime;
 use metrom_commons::{types::address::Address, utils::u256_to_naive_date_time};
 use serde::Deserialize;
+use tracing::Instrument;
 
 use crate::{
     db::campaigns::{Reward, RewardsCampaign},
@@ -50,6 +51,8 @@ pub async fn handle_create_rewards_campaign<'a>(
     context
         .db
         .insert_rewards_campaign(
+            context.chain_id,
+            context.chain_adapter_client,
             metrom_address,
             context.transaction,
             context.event_index,
@@ -75,6 +78,7 @@ pub async fn handle_create_rewards_campaign<'a>(
                 rewards,
             },
         )
+        .in_current_span()
         .await
         .context("Could not insert rewards campaign entity in the database")?;
 

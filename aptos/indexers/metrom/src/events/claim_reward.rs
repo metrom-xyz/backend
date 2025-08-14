@@ -2,6 +2,7 @@ use alloy::primitives::{B256, U64};
 use anyhow::Context;
 use metrom_commons::types::address::Address;
 use serde::Deserialize;
+use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -22,6 +23,8 @@ pub async fn handle_claim_reward<'a>(context: EventHandlerContext<'a>) -> anyhow
     context
         .db
         .insert_claim_event(
+            context.chain_adapter_client,
+            context.chain_id,
             context.transaction,
             context.event_index,
             metrom_address,
@@ -30,6 +33,7 @@ pub async fn handle_claim_reward<'a>(context: EventHandlerContext<'a>) -> anyhow
             event_data.amount,
             event_data.receiver,
         )
+        .in_current_span()
         .await
         .context("Could not insert claim event entity in the database")?;
 

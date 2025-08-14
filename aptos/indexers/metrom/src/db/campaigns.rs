@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use alloy::primitives::{B256, U64};
 use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
 use chrono::NaiveDateTime;
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
 
@@ -44,19 +47,22 @@ pub struct PointsCampaign<'a> {
 impl Db {
     pub async fn insert_rewards_campaign<'a>(
         &self,
+        chain_id: i32,
+        chain_adapter_client: Arc<ChainAdapterClient>,
         metrom_address: Address,
         transaction: &Transaction,
         event_index: usize,
         campaign: RewardsCampaign<'a>,
     ) -> anyhow::Result<()> {
-        self.insert_transaction(transaction)
+        self.insert_transaction(chain_id, transaction)
+            .in_current_span()
             .await
             .context("Could not insert campaign creation's transaction")?;
 
         let creation_block_number = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
-        let mut client = self.pool.get().await?;
-        let db_transaction = client.transaction().await?;
+        let mut client = self.pool.get().in_current_span().await?;
+        let db_transaction = client.transaction().in_current_span().await?;
 
         // insert campaign
         db_transaction
@@ -85,7 +91,7 @@ impl Db {
                     $10
                 ) ON CONFLICT DO NOTHING",
                 &[
-                    &self.chain_id,
+                    &chain_id,
                     &campaign.id,
                     &metrom_address.as_slice(),
                     &campaign.creation_timestamp,
@@ -133,7 +139,7 @@ impl Db {
                     $12
                 ) ON CONFLICT DO NOTHING",
                 &[
-                    &self.chain_id,
+                    &chain_id,
                     &event_id,
                     &native_u64_to_wrapped_u64(transaction.version)?,
                     &metrom_address,
@@ -150,9 +156,14 @@ impl Db {
             .in_current_span()
             .await?;
 
-        self.ensure_tokens_exist(campaign.rewards.iter().map(|reward| reward.token).collect())
-            .await
-            .context("Could not ensure reward tokens existed in the database")?;
+        self.ensure_tokens_exist(
+            chain_adapter_client,
+            chain_id,
+            campaign.rewards.iter().map(|reward| reward.token).collect(),
+        )
+        .in_current_span()
+        .await
+        .context("Could not ensure reward tokens existed in the database")?;
 
         for reward in campaign.rewards {
             // insert reward
@@ -169,7 +180,7 @@ impl Db {
                         $3,
                         $4
                     ) ON CONFLICT DO NOTHING",
-                    &[&self.chain_id, &campaign.id, &reward.token, &reward.amount],
+                    &[&chain_id, &campaign.id, &reward.token, &reward.amount],
                 )
                 .in_current_span()
                 .await?;
@@ -191,7 +202,7 @@ impl Db {
                         $5
                     ) ON CONFLICT DO NOTHING",
                     &[
-                        &self.chain_id,
+                        &chain_id,
                         &event_id,
                         &reward.token,
                         &reward.amount,
@@ -209,19 +220,21 @@ impl Db {
 
     pub async fn insert_points_campaign<'a>(
         &self,
+        chain_id: i32,
         metrom_address: Address,
         transaction: &Transaction,
         event_index: usize,
         campaign: PointsCampaign<'a>,
     ) -> anyhow::Result<()> {
-        self.insert_transaction(transaction)
+        self.insert_transaction(chain_id, transaction)
+            .in_current_span()
             .await
             .context("Could not insert campaign creation's transaction")?;
 
         let creation_block_number: U64 = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
-        let mut client = self.pool.get().await?;
-        let db_transaction = client.transaction().await?;
+        let mut client = self.pool.get().in_current_span().await?;
+        let db_transaction = client.transaction().in_current_span().await?;
 
         // insert campaign
         db_transaction
@@ -254,7 +267,7 @@ impl Db {
                     $12
                 ) ON CONFLICT DO NOTHING",
                 &[
-                    &self.chain_id,
+                    &chain_id,
                     &campaign.id,
                     &metrom_address.as_slice(),
                     &campaign.creation_timestamp,
@@ -267,6 +280,7 @@ impl Db {
                     &campaign.points,
                 ],
             )
+            .in_current_span()
             .in_current_span()
             .await?;
 
@@ -303,7 +317,7 @@ impl Db {
                     $13
                 ) ON CONFLICT DO NOTHING",
                 &[
-                    &self.chain_id,
+                    &chain_id,
                     &get_event_id(transaction, event_index),
                     &native_u64_to_wrapped_u64(transaction.version)?,
                     &metrom_address.as_slice(),
@@ -328,6 +342,7 @@ impl Db {
 
     pub async fn update_campaign_owner(
         &self,
+        chain_id: i32,
         campaign_id: B256,
         new_owner: Address,
     ) -> anyhow::Result<()> {
@@ -337,7 +352,7 @@ impl Db {
             .await?
             .execute(
                 "UPDATE rewards_campaigns SET \"owner\" = $1 WHERE chain_id = $2 AND id = $3",
-                &[&new_owner, &self.chain_id, &campaign_id],
+                &[&new_owner, &chain_id, &campaign_id],
             )
             .in_current_span()
             .await?;
@@ -348,7 +363,7 @@ impl Db {
             .await?
             .execute(
                 "UPDATE points_campaigns SET \"owner\" = $1 WHERE chain_id = $2 AND id = $3",
-                &[&new_owner, &self.chain_id, &campaign_id],
+                &[&new_owner, &chain_id, &campaign_id],
             )
             .in_current_span()
             .await?;

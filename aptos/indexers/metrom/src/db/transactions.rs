@@ -11,7 +11,11 @@ use crate::db::native_u64_to_wrapped_u64;
 use super::Db;
 
 impl Db {
-    pub async fn insert_transaction(&self, transaction: &Transaction) -> anyhow::Result<()> {
+    pub async fn insert_transaction(
+        &self,
+        chain_id: i32,
+        transaction: &Transaction,
+    ) -> anyhow::Result<()> {
         let txn_data = transaction
             .txn_data
             .as_ref()
@@ -46,7 +50,7 @@ impl Db {
                     $5
                 ) ON CONFLICT DO NOTHING",
                 &[
-                    &self.chain_id,
+                    &chain_id,
                     &native_u64_to_wrapped_u64(transaction.version)?,
                     &native_u64_to_wrapped_u64(transaction.block_height)?,
                     &DateTime::from_timestamp(

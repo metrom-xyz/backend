@@ -2,6 +2,7 @@ use alloy::primitives::B256;
 use anyhow::Context;
 use metrom_commons::types::address::Address;
 use serde::Deserialize;
+use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -19,7 +20,8 @@ pub async fn handle_accept_campaign_ownership<'a>(
 
     context
         .db
-        .update_campaign_owner(event_data.campaign_id, event_data.owner)
+        .update_campaign_owner(context.chain_id, event_data.campaign_id, event_data.owner)
+        .in_current_span()
         .await
         .context("Could not upsert whitelisted token entity in the database")?;
 

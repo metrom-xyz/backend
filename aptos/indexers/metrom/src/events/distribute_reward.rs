@@ -1,6 +1,7 @@
 use alloy::primitives::B256;
 use anyhow::Context;
 use serde::Deserialize;
+use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -19,12 +20,14 @@ pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> a
     context
         .db
         .insert_distribute_reward_event(
+            context.chain_id,
             context.transaction,
             context.event_index,
             metrom_address,
             event_data.campaign_id,
             event_data.root,
         )
+        .in_current_span()
         .await
         .context("Could not insert distribute reward event entity in the database")?;
 

@@ -1,4 +1,6 @@
-use anyhow::Result;
+use std::{sync::Arc, time::Duration};
+
+use anyhow::{Context, Result};
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::TransactionStreamConfig,
     builder::ProcessorBuilder,
@@ -7,22 +9,23 @@ use aptos_indexer_processor_sdk::{
     },
     postgres::{
         SDK_MIGRATIONS,
-        basic_processor::basic_processor_function::ProcessConfig,
         utils::{
             checkpoint::{
                 PostgresChainIdChecker, PostgresProcessorStatusSaver, get_starting_version,
             },
-            database::{new_db_pool, run_migrations},
+            database::{ArcDbPool, new_db_pool, run_migrations},
         },
     },
-    server_framework::{GenericConfig, register_probes_and_metrics_handler},
+    server_framework::register_probes_and_metrics_handler,
     traits::IntoRunnableStep,
     utils::chain_id_check::check_or_update_chain_id,
 };
 use diesel_migrations::{EmbeddedMigrations, embed_migrations};
-use serde::Deserialize;
+use metrom_chain_adapter_client::ChainAdapterClient;
+use tokio::task::JoinSet;
+use tracing::{Instrument, error_span};
 
-use crate::{db::Db, indexer::MetromIndexer};
+use crate::{db::Db, indexer::MetromIndexer, types::Config};
 
 mod db;
 mod events;
@@ -31,121 +34,151 @@ mod types;
 
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./db/migrations");
 
-const PROCESSOR_NAME: &str = "metrom-indexer";
-
-#[derive(Deserialize)]
-pub struct Config {
-    chain_adapter_url: String,
-    processor: GenericConfig<ProcessConfig>,
-}
+const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
+const BASE_PROCESSOR_NAME: &str = "metrom-indexer";
+const CHANNEL_SIZE: usize = 10;
 
 #[tokio::main]
 async fn main() -> Result<()> {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
+    let pool_size = (config.db.pool_size / 2).max(1);
+
     // we run migrations and do everything we need to do with Diesel here, then later we use Tokio Postgres
-    let (chain_id, transaction_stream_step, version_tracker_step) = {
-        let diesel_pool = new_db_pool(
-            &config
-                .processor
-                .server_config
-                .postgres_config
-                .connection_string,
-            Some(config.processor.server_config.postgres_config.db_pool_size),
-        )
+    let diesel_pool = new_db_pool(&config.db.connection_string, Some(pool_size as u32))
         .await
         .expect("Failed to create connection pool");
 
-        run_migrations(
-            config
-                .processor
-                .server_config
-                .postgres_config
-                .connection_string
-                .clone(),
-            diesel_pool.clone(),
-            MIGRATIONS,
-        )
-        .await;
+    run_migrations(
+        config.db.connection_string.clone(),
+        diesel_pool.clone(),
+        MIGRATIONS,
+    )
+    .await;
 
-        run_migrations(
-            config
-                .processor
-                .server_config
-                .postgres_config
-                .connection_string
-                .clone(),
-            diesel_pool.clone(),
-            SDK_MIGRATIONS,
-        )
-        .await;
-
-        let chain_id = check_or_update_chain_id(
-            &config.processor.server_config.transaction_stream_config,
-            &PostgresChainIdChecker::new(diesel_pool.clone()),
-        )
-        .await
-        .expect("Failed to check or update chain id");
-
-        let starting_version = get_starting_version(
-            PROCESSOR_NAME,
-            config
-                .processor
-                .server_config
-                .transaction_stream_config
-                .clone(),
-            diesel_pool.clone(),
-        )
-        .await
-        .expect("Failed to get starting version from the database");
-
-        let transaction_stream_step = TransactionStreamStep::new(TransactionStreamConfig {
-            starting_version: Some(starting_version),
-            ..config.processor.server_config.transaction_stream_config
-        })
-        .await
-        .expect("Failed to initialize transaction stream step");
-
-        let version_tracker_step = VersionTrackerStep::new(
-            PostgresProcessorStatusSaver::new(PROCESSOR_NAME, diesel_pool.clone()),
-            DEFAULT_UPDATE_PROCESSOR_STATUS_SECS,
-        );
-
-        (chain_id, transaction_stream_step, version_tracker_step)
-    };
+    run_migrations(
+        config.db.connection_string.clone(),
+        diesel_pool.clone(),
+        SDK_MIGRATIONS,
+    )
+    .await;
 
     let db = Db::connect(
-        chain_id,
-        config.chain_adapter_url,
-        config
-            .processor
-            .server_config
-            .postgres_config
-            .connection_string
-            .clone(),
-        None,
-        3,
+        config.db.connection_string.clone(),
+        config.db.ca_certificate_path,
+        pool_size,
     )
     .await
     .expect("Could not connect to the database");
+
+    let mut indexer_tasks = JoinSet::new();
+
+    for (chain_name, indexer_config) in config.indexers {
+        indexer_tasks.spawn(
+            start_indexer(
+                db.clone(),
+                diesel_pool.clone(),
+                config.chain_adapter_url.clone(),
+                config.health_check_port,
+                chain_name.clone(),
+                indexer_config,
+            )
+            .instrument(error_span!("indexer", chain = chain_name)),
+        );
+    }
+
+    while let Some(join_result) = indexer_tasks.join_next().in_current_span().await {
+        match join_result {
+            Err(err) => {
+                tracing::error!("An indexing task stopped, address immediately: {err:?}");
+            }
+            Ok(task_result) => {
+                if let Err(err) = task_result {
+                    tracing::error!("An indexing task stopped, address immediately: {err:?}");
+                }
+            }
+        };
+    }
+
+    Ok(())
+}
+
+async fn start_indexer(
+    db: Db,
+    diesel_pool: ArcDbPool,
+    chain_adapter_url: String,
+    health_check_port: u16,
+    chain_name: String,
+    indexer_config: TransactionStreamConfig,
+) -> anyhow::Result<()> {
+    let chain_id = check_or_update_chain_id(
+        &indexer_config,
+        &PostgresChainIdChecker::new(diesel_pool.clone()),
+    )
+    .in_current_span()
+    .await
+    .unwrap_or_else(|err| {
+        panic!("Failed to check or update chain id for chain {chain_name}: {err:?}")
+    });
+
+    let chain_adapter_client = ChainAdapterClient::new(
+        chain_id as i32,
+        chain_adapter_url,
+        CHAIN_ADAPTER_TIMEOUT,
+    )
+    .map(Arc::new)
+    .unwrap_or_else(|err| {
+        panic!("Could not instantiate chain adapter client for chain with id {chain_id}: {err:?}")
+    });
+
+    let processor_name = &format!("{BASE_PROCESSOR_NAME}-{chain_name}");
+
+    let starting_version = get_starting_version(
+        processor_name,
+        indexer_config.clone(),
+        diesel_pool.clone(),
+    )
+    .in_current_span()
+    .await
+    .unwrap_or_else(|err| {
+        panic!("Failed to get starting version from the database for chain {chain_name}: {err:?}")
+    });
+
+    let transaction_stream_step = TransactionStreamStep::new(TransactionStreamConfig {
+        starting_version: Some(starting_version),
+        ..indexer_config
+    })
+    .in_current_span()
+    .await
+    .unwrap_or_else(|err| {
+        panic!("Failed to initialize transaction stream step for chain {chain_name}: {err:?}")
+    });
+
+    let version_tracker_step = VersionTrackerStep::new(
+        PostgresProcessorStatusSaver::new(processor_name, diesel_pool.clone()),
+        DEFAULT_UPDATE_PROCESSOR_STATUS_SECS,
+    );
 
     // Connect processor steps together
     let (_, buffer_receiver) = ProcessorBuilder::new_with_inputless_first_step(
         transaction_stream_step.into_runnable_step(),
     )
-    .connect_to(MetromIndexer::new(db).into_runnable_step(), 10)
-    .connect_to(version_tracker_step.into_runnable_step(), 10)
-    .end_and_return_output_receiver(10);
+    .connect_to(
+        MetromIndexer::new(chain_id as i32, db, chain_adapter_client).into_runnable_step(),
+        CHANNEL_SIZE,
+    )
+    .connect_to(version_tracker_step.into_runnable_step(), CHANNEL_SIZE)
+    .end_and_return_output_receiver(CHANNEL_SIZE);
 
     tokio::try_join! {
         async move {
-            register_probes_and_metrics_handler(config.processor.health_check_port, config.processor.metrics_config.additional_labels.clone()).await;
+            register_probes_and_metrics_handler(health_check_port, vec![]).in_current_span().await;
             anyhow::Ok(())
         },
         async move {
             loop {
-                match buffer_receiver.recv().await {
+                match buffer_receiver.recv().in_current_span().await {
                     Ok(_) => {}
                     Err(_) => {
                         tracing::info!("Channel is closed");
@@ -154,7 +187,8 @@ async fn main() -> Result<()> {
                 }
             }
         },
-    }.expect("A task stopped, address immediately");
+    }
+    .context("An indexing task stopped")?;
 
     Ok(())
 }

@@ -2,6 +2,7 @@ use alloy::primitives::U64;
 use anyhow::Context;
 use metrom_commons::types::address::Address;
 use serde::Deserialize;
+use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -23,11 +24,14 @@ pub async fn handle_set_minimum_token_rate<'a>(
     context
         .db
         .upsert_whitelisted_token(
+            context.chain_adapter_client,
+            context.chain_id,
             metrom_address,
             event_data.token,
             event_data.minimum_rate,
             reward,
         )
+        .in_current_span()
         .await
         .context("Could not upsert whitelisted token entity in the database")?;
 

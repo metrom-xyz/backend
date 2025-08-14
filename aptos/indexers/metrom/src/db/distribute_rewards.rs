@@ -11,13 +11,15 @@ use super::Db;
 impl Db {
     pub async fn insert_distribute_reward_event(
         &self,
+        chain_id: i32,
         transacton: &Transaction,
         index: usize,
         metrom_address: Address,
         campaign_id: B256,
         root: B256,
     ) -> anyhow::Result<()> {
-        self.insert_transaction(transacton)
+        self.insert_transaction(chain_id, transacton)
+            .in_current_span()
             .await
             .context("Could not insert transaction entity in the database")?;
 
@@ -42,7 +44,7 @@ impl Db {
                     $6
                 )",
                 &[
-                    &self.chain_id,
+                    &chain_id,
                     &get_event_id(transacton, index),
                     &native_u64_to_wrapped_u64(transacton.version)?,
                     &metrom_address,

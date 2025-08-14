@@ -3,6 +3,7 @@ use anyhow::Context;
 use chrono::DateTime;
 use metrom_commons::{types::address::Address, utils::u256_to_naive_date_time};
 use serde::Deserialize;
+use tracing::Instrument;
 
 use crate::{db::campaigns::PointsCampaign, events::EventHandlerContext, types::Optional32Bytes};
 
@@ -52,11 +53,13 @@ pub async fn handle_create_points_campaign<'a>(
     context
         .db
         .insert_points_campaign(
+            context.chain_id,
             metrom_address,
             context.transaction,
             context.event_index,
             campaign,
         )
+        .in_current_span()
         .await
         .context("Could not insert points campaign entity in the database")?;
 

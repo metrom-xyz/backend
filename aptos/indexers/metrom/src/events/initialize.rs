@@ -1,4 +1,5 @@
 use anyhow::Context;
+use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
 
@@ -7,7 +8,8 @@ pub async fn handle_initialize<'a>(context: EventHandlerContext<'a>) -> anyhow::
 
     context
         .db
-        .insert_metrom(context.transaction, metrom_address)
+        .insert_metrom(context.chain_id, context.transaction, metrom_address)
+        .in_current_span()
         .await
         .context("Could not insert transaction entity in the database")?;
 

@@ -1,6 +1,7 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use anyhow::Context;
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
@@ -8,7 +9,12 @@ use tracing::Instrument;
 use super::Db;
 
 impl Db {
-    pub async fn ensure_tokens_exist(&self, addresses: Vec<Address>) -> anyhow::Result<()> {
+    pub async fn ensure_tokens_exist(
+        &self,
+        chain_adapter_client: Arc<ChainAdapterClient>,
+        chain_id: i32,
+        addresses: Vec<Address>,
+    ) -> anyhow::Result<()> {
         let rows = self
             .pool
             .get()
@@ -18,10 +24,7 @@ impl Db {
                 "SELECT UNNEST($2::BYTEA[]) AS \"address\"
                 EXCEPT
                 SELECT \"address\" FROM tokens WHERE chain_id = $1",
-                &[
-                    (&self.chain_id, Type::INT4),
-                    (&addresses, Type::BYTEA_ARRAY),
-                ],
+                &[(&chain_id, Type::INT4), (&addresses, Type::BYTEA_ARRAY)],
             )
             .in_current_span()
             .await?;
@@ -35,9 +38,9 @@ impl Db {
             return Ok(());
         }
 
-        let resolved_tokens = self
-            .chain_adapter_client
+        let resolved_tokens = chain_adapter_client
             .fetch_tokens_metadata(non_existing_addresses.clone())
+            .in_current_span()
             .await
             .with_context(|| {
                 format!(
@@ -102,8 +105,9 @@ impl Db {
                     \"name\",
                     decimals
                 ) ON CONFLICT DO NOTHING",
-                &[&self.chain_id, &ids, &symbols, &names, &decimals],
+                &[&chain_id, &ids, &symbols, &names, &decimals],
             )
+            .in_current_span()
             .await
             .context("Could not insert tokens in the datdabase")?;
 

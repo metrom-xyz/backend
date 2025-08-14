@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::{
     EntryFunctionPayload, Event, Transaction,
 };
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
 use crate::db::Db;
@@ -16,6 +19,8 @@ pub mod whitelisted_tokens;
 
 pub struct EventHandlerContext<'a> {
     pub db: Db,
+    pub chain_id: i32,
+    pub chain_adapter_client: Arc<ChainAdapterClient>,
     pub transaction: &'a Transaction,
     pub payload: &'a EntryFunctionPayload,
     pub event_index: usize,
