@@ -67,6 +67,7 @@ pub struct PriceableDexDataSourceConfig {
 #[serde(rename_all = "kebab-case")]
 pub struct DexDataSourceConfig {
     pub amm: Amm,
+    #[serde[flatten]]
     pub source: DataSourceConfig,
     #[serde[flatten]]
     pub priceable: Option<PriceableDexDataSourceConfig>,
