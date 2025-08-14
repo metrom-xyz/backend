@@ -36,7 +36,7 @@ const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./db/migrations");
 
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
 const BASE_PROCESSOR_NAME: &str = "metrom-indexer";
-const CHANNEL_SIZE: usize = 100;
+const CHANNEL_SIZE: usize = 10;
 
 #[tokio::main]
 async fn main() -> Result<()> {
