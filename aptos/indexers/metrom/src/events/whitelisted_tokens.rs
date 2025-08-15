@@ -16,6 +16,8 @@ pub async fn handle_set_minimum_token_rate<'a>(
     context: EventHandlerContext<'a>,
     reward: bool,
 ) -> anyhow::Result<()> {
+    tracing::info!("Processing set minimum token rate event");
+
     let event_data: SetMinimumTokenRateEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for set minimum token rate event")?;
 

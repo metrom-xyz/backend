@@ -12,6 +12,8 @@ struct DistributeRewardEventData {
 }
 
 pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
+    tracing::info!("Processing distribute reward event");
+
     let event_data: DistributeRewardEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for distribute reward campaign event")?;
 

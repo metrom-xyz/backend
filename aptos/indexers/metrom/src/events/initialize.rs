@@ -4,6 +4,8 @@ use tracing::Instrument;
 use crate::events::EventHandlerContext;
 
 pub async fn handle_initialize<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
+    tracing::info!("Processing initialize event");
+
     let metrom_address = context.metrom_address()?;
 
     context

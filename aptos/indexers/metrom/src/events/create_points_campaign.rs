@@ -22,6 +22,8 @@ struct CreatePointsCampaignEventData<'a> {
 pub async fn handle_create_points_campaign<'a>(
     context: EventHandlerContext<'a>,
 ) -> anyhow::Result<()> {
+    tracing::info!("Processing create points campaign event");
+
     let mut event_data: CreatePointsCampaignEventData =
         serde_json::from_str(&context.event.data)
             .context("Could not deserialize data for create points campaign event")?;

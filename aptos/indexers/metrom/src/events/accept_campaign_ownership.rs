@@ -15,6 +15,8 @@ struct AcceptCampaignOwnershipEventData {
 pub async fn handle_accept_campaign_ownership<'a>(
     context: EventHandlerContext<'a>,
 ) -> anyhow::Result<()> {
+    tracing::info!("Processing accept campaign ownership event");
+
     let event_data: AcceptCampaignOwnershipEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for accept campaign ownership event")?;
 

@@ -28,6 +28,8 @@ struct CreateRewardsCampaignEventData<'a> {
 pub async fn handle_create_rewards_campaign<'a>(
     context: EventHandlerContext<'a>,
 ) -> anyhow::Result<()> {
+    tracing::info!("Processing create rewards campaign event");
+
     let mut event_data: CreateRewardsCampaignEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for create rewards campaign event")?;
 

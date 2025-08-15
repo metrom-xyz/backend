@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::TransactionStreamConfig,
     builder::ProcessorBuilder,
@@ -23,6 +23,7 @@ use aptos_indexer_processor_sdk::{
 use diesel_migrations::{EmbeddedMigrations, embed_migrations};
 use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_chain_adapter_client::ChainAdapterClient;
+use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
 use crate::{db::Db, indexer::MetromIndexer, types::Config};
@@ -165,37 +166,42 @@ async fn start_indexer(
         DEFAULT_UPDATE_PROCESSOR_STATUS_SECS,
     );
 
-    // Connect processor steps together
-    let (_, buffer_receiver) = ProcessorBuilder::new_with_inputless_first_step(
-        transaction_stream_step.into_runnable_step(),
-    )
-    .connect_to(
-        MetromIndexer::new(chain_id as i32, db, chain_adapter_client).into_runnable_step(),
-        CHANNEL_SIZE,
-    )
-    .connect_to(version_tracker_step.into_runnable_step(), CHANNEL_SIZE)
-    .end_and_return_output_receiver(CHANNEL_SIZE);
+    let mut tasks = JoinSet::new();
 
-    tokio::try_join!(
-        async move {
-            register_probes_and_metrics_handler(health_check_port, vec![])
-                .in_current_span()
-                .await;
-            Ok::<(), anyhow::Error>(())
-        },
-        async move {
-            loop {
-                match buffer_receiver.recv().in_current_span().await {
-                    Ok(_) => {}
-                    Err(err) => {
-                        tracing::error!("Channel has closed: {err:?}");
-                        return Ok(());
-                    }
+    tasks.spawn(async move {
+        register_probes_and_metrics_handler(health_check_port, vec![])
+            .in_current_span()
+            .await;
+        Ok::<(), anyhow::Error>(())
+    });
+
+    tasks.spawn(async move {
+        let (_, buffer_receiver) = ProcessorBuilder::new_with_inputless_first_step(
+            transaction_stream_step.into_runnable_step(),
+        )
+        .connect_to(
+            MetromIndexer::new(chain_id as i32, db, chain_adapter_client).into_runnable_step(),
+            CHANNEL_SIZE,
+        )
+        .connect_to(version_tracker_step.into_runnable_step(), CHANNEL_SIZE)
+        .end_and_return_output_receiver(CHANNEL_SIZE);
+
+        loop {
+            match buffer_receiver.recv().in_current_span().await {
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::error!("Channel has closed: {err:?}");
+                    return Ok(());
                 }
             }
         }
-    )
-    .context("An indexing task stopped, address immediately")?;
+    });
+
+    while let Some(res) = tasks.join_next().in_current_span().await {
+        tracing::error!(
+            "Either the healthcheck or indexing tasks stopped, address immediately: {res:?}"
+        );
+    }
 
     Ok(())
 }
