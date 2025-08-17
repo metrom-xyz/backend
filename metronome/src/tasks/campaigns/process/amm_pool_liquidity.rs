@@ -46,8 +46,11 @@ pub async fn process_amm_pool_liquidity_campaign(
 ) -> anyhow::Result<()> {
     match campaign.target.amm {
         Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 => {
-            let amm_data_source = data_sources
-                .try_get_concentrated_liquidity_processable_dex(&campaign.target.dex)?;
+            let amm_data_source = data_sources.try_get_concentrated_liquidity_processable_dex(
+                chain_type,
+                chain_id,
+                &campaign.target.dex,
+            )?;
             process_concentrated_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
@@ -60,8 +63,11 @@ pub async fn process_amm_pool_liquidity_campaign(
             .await
         }
         Amm::Curve => {
-            let amm_data_source =
-                data_sources.try_get_full_range_liquidity_processable_dex(&campaign.target.dex)?;
+            let amm_data_source = data_sources.try_get_full_range_liquidity_processable_dex(
+                chain_type,
+                chain_id,
+                &campaign.target.dex,
+            )?;
             process_full_range_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
@@ -74,8 +80,11 @@ pub async fn process_amm_pool_liquidity_campaign(
             .await
         }
         Amm::Carbon => {
-            let amm_data_source =
-                data_sources.try_get_carbon_liquidity_processable_dex(&campaign.target.dex)?;
+            let amm_data_source = data_sources.try_get_carbon_liquidity_processable_dex(
+                chain_type,
+                chain_id,
+                &campaign.target.dex,
+            )?;
             process_carbon_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
@@ -88,8 +97,11 @@ pub async fn process_amm_pool_liquidity_campaign(
             .await
         }
         Amm::Nuri | Amm::Velodrome => {
-            let amm_data_source =
-                data_sources.try_get_mixed_liquidity_processable_dex(&campaign.target.dex)?;
+            let amm_data_source = data_sources.try_get_mixed_liquidity_processable_dex(
+                chain_type,
+                chain_id,
+                &campaign.target.dex,
+            )?;
             process_mixed_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,

@@ -6,8 +6,8 @@ use std::{
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_chain_adapter_client::{ChainAdapterClient, SetMinimumTokenRateBundle};
-use metrom_commons::types::{address::Address, chain_type::ChainType};
-use metrom_resolver_client::{ByChainTypeAndId, ResolverClient};
+use metrom_commons::types::{ByChainTypeAndId, address::Address, chain_type::ChainType};
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::types::config::WhitelistedToken;

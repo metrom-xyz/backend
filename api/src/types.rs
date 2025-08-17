@@ -2,12 +2,12 @@ use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use anyhow::Context;
 use metrom_commons::types::{
-    address::Address, amm::Amm, amm_pool_id::AmmPoolId,
+    ByChainTypeAndId, address::Address, amm::Amm, amm_pool_id::AmmPoolId,
     amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType, serde::SerdeU256,
 };
 use metrom_data_sources::registry::{DataSourceConfig, DataSourcesRegistry, DexDataSourceConfig};
 use metrom_resolver_client::{
-    AmmPool as ResolverAmmPool, AmmPoolWithTvlAndLiquidity, ByChainTypeAndId, ResolverClient,
+    AmmPool as ResolverAmmPool, AmmPoolWithTvlAndLiquidity, ResolverClient,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;

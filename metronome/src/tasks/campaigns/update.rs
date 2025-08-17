@@ -42,7 +42,10 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
         }
     };
 
-    let metrom_data_source = match params.data_sources.try_get_metrom() {
+    let metrom_data_source = match params
+        .data_sources
+        .try_get_metrom(params.chain_type, params.chain_id)
+    {
         Ok(data_source) => data_source,
         Err(err) => {
             tracing::error!(

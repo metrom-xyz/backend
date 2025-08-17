@@ -10,14 +10,13 @@ use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, serde::SerdeU256,
-        specification::KpiGoal,
+        ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType,
+        serde::SerdeU256, specification::KpiGoal,
     },
     unwrap_or_api_error,
 };
 use metrom_resolver_client::{
-    AmmPoolWithTvlAndLiquidity, ByChainTypeAndId, GmxV1Collateral, LiquityV2Collateral,
-    PricedToken, Token,
+    AmmPoolWithTvlAndLiquidity, GmxV1Collateral, LiquityV2Collateral, PricedToken, Token,
 };
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -212,7 +211,7 @@ pub async fn get_campaigns_internal(
                 futures.push(
                     chain_context
                         .data_sources
-                        .try_get_metrom()
+                        .try_get_metrom(*chain_type, *chain_id)
                         .context("No Metrom data source")?
                         .fetch_campaign_ids_by_owner(owner)
                         .map_ok(|ids| ids.into_iter().map(|id| (*chain_type, *chain_id, id))),
@@ -1023,7 +1022,7 @@ async fn resolve_liquidity_in_range(
                 futures.push(
                     chain_context
                         .data_sources
-                        .try_get_ticks_enabled_dex(&amm_pool_with_range.dex)
+                        .try_get_ticks_enabled_dex(chain_type, chain_id, &amm_pool_with_range.dex)
                         .with_context(|| format!("Unsupported dex {}", amm_pool_with_range.dex))?
                         .fetch_active_tick_and_liquidity_in_range(
                             amm_pool_with_range.pool_id,

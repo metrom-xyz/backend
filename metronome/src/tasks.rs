@@ -8,7 +8,7 @@ use campaigns::{
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use measurements::{MeasureParams, measure};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::cron_scheduler::CronScheduler;
+use metrom_commons::{cron_scheduler::CronScheduler, types::chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
@@ -25,23 +25,26 @@ use crate::{
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
 
 async fn get_data_sources(
+    chain_type: ChainType,
     chain_id: i32,
     data_sources: DataSourcesConfig,
 ) -> anyhow::Result<DataSourcesRegistry> {
     let mut builder = DataSourcesRegistry::builder();
 
-    builder.with_metrom(chain_id, data_sources.metrom).await?;
+    builder
+        .with_metrom(chain_type, chain_id, data_sources.metrom)
+        .await?;
 
     for (dex, source) in data_sources.dexes.into_iter() {
-        builder.with_dex(dex.clone(), source)?;
+        builder.with_dex(chain_type, chain_id, dex.clone(), source)?;
     }
 
     for (brand, endpoint) in data_sources.liquity_v2s.into_iter() {
-        builder.with_liquity_v2(brand, endpoint)?;
+        builder.with_liquity_v2(chain_type, chain_id, brand, endpoint)?;
     }
 
     for (brand, endpoint) in data_sources.gmx_v1s.into_iter() {
-        builder.with_gmx_v1(brand, endpoint)?;
+        builder.with_gmx_v1(chain_type, chain_id, brand, endpoint)?;
     }
 
     Ok(builder.build())
@@ -57,8 +60,14 @@ pub struct StartTasksParams {
 }
 
 pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
-    let data_sources =
-        Arc::new(get_data_sources(params.chain_id, params.config.data_sources).await?);
+    let data_sources = Arc::new(
+        get_data_sources(
+            params.config.r#type,
+            params.chain_id,
+            params.config.data_sources,
+        )
+        .await?,
+    );
 
     let chain_adapter_client = ChainAdapterClient::new(
         params.chain_id,

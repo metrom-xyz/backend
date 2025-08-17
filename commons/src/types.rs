@@ -14,8 +14,14 @@ pub mod positions;
 pub mod serde;
 pub mod specification;
 
+use std::collections::HashMap;
+
 use chrono::NaiveDateTime;
 use serde_extern::{Deserialize, Serialize};
+
+use crate::types::chain_type::ChainType;
+
+pub type ByChainTypeAndId<I> = HashMap<ChainType, HashMap<i32, I>>;
 
 fn serialize_i64_as_str<S>(x: &i64, s: S) -> Result<S::Ok, S::Error>
 where

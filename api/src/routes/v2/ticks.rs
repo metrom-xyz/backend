@@ -114,7 +114,7 @@ pub async fn get_initialized_ticks(
     let data_source = unwrap_or_api_error!(
         chain_context
             .data_sources
-            .try_get_ticks_enabled_dex(&pool.dex),
+            .try_get_ticks_enabled_dex(chain_type, chain_id, &pool.dex),
         "Unsupported dex {} in chain with id {}",
         pool.dex,
         chain_id
@@ -222,7 +222,7 @@ pub async fn get_liquidity_in_range(
     let data_source = unwrap_or_api_error!(
         chain_context
             .data_sources
-            .try_get_ticks_enabled_dex(&pool.dex),
+            .try_get_ticks_enabled_dex(chain_type, chain_id, &pool.dex),
         "Unsupported dex {} for pool {} in chain with id {}",
         pool.dex,
         pool_id,

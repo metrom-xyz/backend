@@ -112,15 +112,15 @@ impl AmmResolver {
 
         let mut priceable_futures: FuturesUnordered<_> = self
             .data_sources
-            .iter_priceable_dexes()
-            .map(|(_, data_source)| {
-                data_source.fetch_priceable_pools_by_ids(unresolved_ids.clone())
-            })
+            .priceable_dexes(self.chain_type, self.chain_id)
+            .values()
+            .map(|data_source| data_source.fetch_priceable_pools_by_ids(unresolved_ids.clone()))
             .collect();
         let mut base_token_futures: FuturesUnordered<_> = self
             .data_sources
-            .iter_base_token_dexes()
-            .map(|(_, data_source)| {
+            .base_token_dexes(self.chain_type, self.chain_id)
+            .values()
+            .map(|data_source| {
                 data_source.fetch_priceable_pools_by_ids(
                     &self.base_token_addresses,
                     unresolved_ids.clone(),
@@ -279,7 +279,8 @@ impl AmmResolver {
         let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
             .data_sources
-            .iter_priceable_dexes()
+            .priceable_dexes(self.chain_type, self.chain_id)
+            .iter()
             .filter(|(data_source_dex, data_source)| {
                 data_source.supports_get_all_pools_with_tvl() && **data_source_dex == dex.clone()
             })
@@ -392,7 +393,8 @@ impl AmmResolver {
 
         let mut futures: FuturesUnordered<_> = self
             .data_sources
-            .iter_priceable_dexes()
+            .priceable_dexes(self.chain_type, self.chain_id)
+            .iter()
             .flat_map(|(_, data_source)| {
                 unresolved_addresses.iter().map(|(pool_id, addresses)| {
                     data_source

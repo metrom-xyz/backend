@@ -1,16 +1,11 @@
-use std::collections::HashMap;
-
 use alloy::primitives::U256;
 use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType,
-    chain_type::ChainType,
 };
 use serde::{Deserialize, Serialize};
 
 // reexport this stuff
 pub use metrom_chain_adapter_commons::Token;
-
-pub type ByChainTypeAndId<I> = HashMap<ChainType, HashMap<i32, I>>;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]

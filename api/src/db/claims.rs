@@ -3,12 +3,12 @@ use std::collections::HashMap;
 use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use metrom_commons::types::{
+    ByChainTypeAndId,
     address::Address,
     amm_pool_id::AmmPoolId,
     chain_type::ChainType,
     merkle_tree::{MerkleTree, RewardAssignment},
 };
-use metrom_resolver_client::ByChainTypeAndId;
 use tokio_postgres::{
     Row,
     types::{ToSql, Type},

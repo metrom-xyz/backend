@@ -2,10 +2,10 @@ use std::{collections::HashMap, sync::Arc};
 
 use alloy::primitives::B256;
 use metrom_commons::{
-    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
+    types::{ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
     unwrap_or_api_error,
 };
-use metrom_resolver_client::{ByChainTypeAndId, PricedToken, Token};
+use metrom_resolver_client::{PricedToken, Token};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};

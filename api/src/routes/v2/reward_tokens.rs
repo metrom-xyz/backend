@@ -4,10 +4,9 @@ use std::{
 };
 
 use metrom_commons::{
-    types::{address::Address, chain_type::ChainType, serde::SerdeU256},
+    types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
-use metrom_resolver_client::ByChainTypeAndId;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
@@ -66,7 +65,9 @@ pub async fn get_reward_tokens(
     );
 
     let metrom_data_source = unwrap_or_api_error!(
-        chain_context.data_sources.try_get_metrom(),
+        chain_context
+            .data_sources
+            .try_get_metrom(chain_type, chain_id),
         "No Metrom data source"
     );
 

@@ -1,8 +1,11 @@
-use std::collections::{HashMap, hash_map::Iter};
+use std::{collections::HashMap, sync::LazyLock};
 
 use metrom_commons::{
     db::DbConnectError,
-    types::{amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm},
+    types::{
+        ByChainTypeAndId, amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm,
+        chain_type::ChainType,
+    },
 };
 use serde::Deserialize;
 use thiserror::Error;
@@ -54,8 +57,6 @@ pub enum DataSourceConfig {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "type")]
-#[serde(rename_all = "kebab-case")]
 pub struct PriceableDexDataSourceConfig {
     pub supports_get_all_pools_with_tvl: bool,
     pub fee_unit: Option<u32>,
@@ -64,7 +65,6 @@ pub struct PriceableDexDataSourceConfig {
 
 #[derive(Deserialize)]
 #[serde(tag = "type")]
-#[serde(rename_all = "kebab-case")]
 pub struct DexDataSourceConfig {
     pub amm: Amm,
     #[serde[flatten]]
@@ -84,38 +84,61 @@ pub enum DataSourcesRegistryBuilderError {
 }
 
 #[derive(Default)]
+pub struct ProcessableDexesDataSourcesRegistry {
+    concentrated_liquidity: HashMap<String, Box<dyn ConcentratedLiquidityProcessableAmmDataSource>>,
+    full_range_liquidity: HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>,
+    carbon_liquidity: HashMap<String, Box<dyn CarbonLiquidityProcessableAmmDataSource>>,
+    mixed_liquidity: HashMap<String, Box<dyn MixedLiquidityProcessableAmmDataSource>>,
+}
+
+#[derive(Default)]
+pub struct DexesDataSourcesRegistry {
+    processable: ProcessableDexesDataSourcesRegistry,
+    priceable: HashMap<String, Box<dyn PriceableAmmDataSource>>,
+    base_tokens: HashMap<String, Box<dyn BaseTokenAmmDataSource>>,
+}
+
+#[derive(Default)]
 pub struct DataSourcesRegistryBuilder {
-    metrom: Option<Box<dyn MetromDataSource>>,
-    dexes: DexesDataSourcesRegistry,
-    liquity_v2s: HashMap<String, Box<dyn LiquityV2DataSource>>,
-    gmx_v1s: HashMap<String, Box<dyn GmxV1DataSource>>,
+    metrom: ByChainTypeAndId<Option<Box<dyn MetromDataSource>>>,
+    dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,
+    liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
+    gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
 }
 
 impl DataSourcesRegistryBuilder {
     pub async fn with_metrom(
         &mut self,
+        chain_type: ChainType,
         chain_id: i32,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        self.metrom = match source {
-            DataSourceConfig::Subgraph { url } => Some(Box::new(MetromSubgraphClient::new(url)?)),
-            DataSourceConfig::AptosIndexer {
-                db_connection_string,
-                db_ca_certificate_path,
-            } => Some(Box::new(
-                MetromAptosIndexerClient::new(
-                    chain_id,
+        self.metrom.entry(chain_type).or_default().insert(
+            chain_id,
+            match source {
+                DataSourceConfig::Subgraph { url } => {
+                    Some(Box::new(MetromSubgraphClient::new(url)?))
+                }
+                DataSourceConfig::AptosIndexer {
                     db_connection_string,
                     db_ca_certificate_path,
-                )
-                .await?,
-            )),
-        };
+                } => Some(Box::new(
+                    MetromAptosIndexerClient::new(
+                        chain_id,
+                        db_connection_string,
+                        db_ca_certificate_path,
+                    )
+                    .await?,
+                )),
+            },
+        );
         Ok(())
     }
 
     pub fn with_dex(
         &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: String,
         source: DexDataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
@@ -126,14 +149,21 @@ impl DataSourcesRegistryBuilder {
             }
         };
 
+        let dexes = self
+            .dexes
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default();
+
         match source.amm {
             Amm::UniswapV3 => {
-                self.dexes.processable.concentrated_liquidity.insert(
+                dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(UniswapV3SubgraphClient::new(url.clone())?),
                 );
                 if let Some(config) = source.priceable {
-                    self.dexes.priceable.insert(
+                    dexes.priceable.insert(
                         dex.clone(),
                         Box::new(UniswapV3PriceableSubgraphClient::new(
                             dex,
@@ -146,12 +176,12 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             Amm::AlgebraIntegral => {
-                self.dexes.processable.concentrated_liquidity.insert(
+                dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(AlgebraIntegralSubgraphClient::new(url.clone())?),
                 );
                 if let Some(config) = source.priceable {
-                    self.dexes.priceable.insert(
+                    dexes.priceable.insert(
                         dex.clone(),
                         Box::new(AlgebraIntegralPriceableSubgraphClient::new(
                             dex,
@@ -164,12 +194,12 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             Amm::Croc => {
-                self.dexes
+                dexes
                     .processable
                     .concentrated_liquidity
                     .insert(dex.clone(), Box::new(CrocSubgraphClient::new(url.clone())?));
                 if let Some(config) = source.priceable {
-                    self.dexes.priceable.insert(
+                    dexes.priceable.insert(
                         dex.clone(),
                         Box::new(CrocPriceableSubgraphClient::new(
                             dex,
@@ -182,22 +212,22 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             Amm::Curve => {
-                self.dexes.processable.full_range_liquidity.insert(
+                dexes.processable.full_range_liquidity.insert(
                     dex.clone(),
                     Box::new(CurveSubgraphClient::new(url.clone())?),
                 );
-                self.dexes.base_tokens.insert(
+                dexes.base_tokens.insert(
                     dex.clone(),
                     Box::new(CurveBaseTokenSubgraphClient::new(dex, url)?),
                 );
             }
             Amm::Carbon => {
-                self.dexes.processable.carbon_liquidity.insert(
+                dexes.processable.carbon_liquidity.insert(
                     dex.clone(),
                     Box::new(CarbonSubgraphClient::new(url.clone())?),
                 );
                 if let Some(config) = source.priceable {
-                    self.dexes.priceable.insert(
+                    dexes.priceable.insert(
                         dex.clone(),
                         Box::new(CarbonPriceableSubgraphClient::new(
                             dex,
@@ -208,12 +238,12 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             Amm::Nuri => {
-                self.dexes
+                dexes
                     .processable
                     .mixed_liquidity
                     .insert(dex.clone(), Box::new(NuriSubgraphClient::new(url.clone())?));
                 if let Some(config) = source.priceable {
-                    self.dexes.priceable.insert(
+                    dexes.priceable.insert(
                         dex.clone(),
                         Box::new(NuriPriceableSubgraphClient::new(
                             dex,
@@ -226,12 +256,12 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             Amm::Velodrome => {
-                self.dexes.processable.mixed_liquidity.insert(
+                dexes.processable.mixed_liquidity.insert(
                     dex.clone(),
                     Box::new(VelodromeSubgraphClient::new(url.clone())?),
                 );
                 if let Some(config) = source.priceable {
-                    self.dexes.priceable.insert(
+                    dexes.priceable.insert(
                         dex.clone(),
                         Box::new(VelodromePriceableSubgraphClient::new(
                             dex,
@@ -244,12 +274,12 @@ impl DataSourcesRegistryBuilder {
                 }
             }
             Amm::PancakeV3 => {
-                self.dexes.processable.concentrated_liquidity.insert(
+                dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
                     Box::new(PancakeV3SubgraphClient::new(url.clone())?),
                 );
                 if let Some(config) = source.priceable {
-                    self.dexes.priceable.insert(
+                    dexes.priceable.insert(
                         dex.clone(),
                         Box::new(PancakeV3PriceableSubgraphClient::new(
                             dex,
@@ -268,36 +298,52 @@ impl DataSourcesRegistryBuilder {
 
     pub fn with_liquity_v2(
         &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        self.liquity_v2s.insert(
-            brand.clone(),
-            match source {
-                DataSourceConfig::Subgraph { url } => Box::new(LiquityV2SubgraphClient::new(url)?),
-                _ => {
-                    return Err(DataSourcesRegistryBuilderError::Unsupported);
-                }
-            },
-        );
+        self.liquity_v2s
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .insert(
+                brand.clone(),
+                match source {
+                    DataSourceConfig::Subgraph { url } => {
+                        Box::new(LiquityV2SubgraphClient::new(url)?)
+                    }
+                    _ => {
+                        return Err(DataSourcesRegistryBuilderError::Unsupported);
+                    }
+                },
+            );
 
         Ok(())
     }
 
     pub fn with_gmx_v1(
         &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
         brand: String,
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
-        self.gmx_v1s.insert(
-            brand.clone(),
-            match source {
-                DataSourceConfig::Subgraph { url } => Box::new(GmxV1SubgraphClient::new(url)?),
-                _ => {
-                    return Err(DataSourcesRegistryBuilderError::Unsupported);
-                }
-            },
-        );
+        self.gmx_v1s
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .insert(
+                brand.clone(),
+                match source {
+                    DataSourceConfig::Subgraph { url } => Box::new(GmxV1SubgraphClient::new(url)?),
+                    _ => {
+                        return Err(DataSourcesRegistryBuilderError::Unsupported);
+                    }
+                },
+            );
 
         Ok(())
     }
@@ -324,26 +370,11 @@ pub enum DataSourcesRegistryError {
     GmxV1(String),
 }
 
-#[derive(Default)]
-pub struct ProcessableDexesDataSourcesRegistry {
-    concentrated_liquidity: HashMap<String, Box<dyn ConcentratedLiquidityProcessableAmmDataSource>>,
-    full_range_liquidity: HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>,
-    carbon_liquidity: HashMap<String, Box<dyn CarbonLiquidityProcessableAmmDataSource>>,
-    mixed_liquidity: HashMap<String, Box<dyn MixedLiquidityProcessableAmmDataSource>>,
-}
-
-#[derive(Default)]
-pub struct DexesDataSourcesRegistry {
-    processable: ProcessableDexesDataSourcesRegistry,
-    priceable: HashMap<String, Box<dyn PriceableAmmDataSource>>,
-    base_tokens: HashMap<String, Box<dyn BaseTokenAmmDataSource>>,
-}
-
 pub struct DataSourcesRegistry {
-    metrom: Option<Box<dyn MetromDataSource>>,
-    dexes: DexesDataSourcesRegistry,
-    liquity_v2s: HashMap<String, Box<dyn LiquityV2DataSource>>,
-    gmx_v1s: HashMap<String, Box<dyn GmxV1DataSource>>,
+    metrom: ByChainTypeAndId<Option<Box<dyn MetromDataSource>>>,
+    dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,
+    liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
+    gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
 }
 
 impl DataSourcesRegistry {
@@ -351,25 +382,101 @@ impl DataSourcesRegistry {
         DataSourcesRegistryBuilder::default()
     }
 
-    pub fn iter_priceable_dexes(&self) -> Iter<'_, String, Box<dyn PriceableAmmDataSource>> {
-        self.dexes.priceable.iter()
+    pub fn priceable_dexes(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> &HashMap<String, Box<dyn PriceableAmmDataSource>> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn PriceableAmmDataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        let by_chain_type = if let Some(by_chain_type) = self.dexes.get(&chain_type) {
+            by_chain_type
+        } else {
+            return &EMPTY;
+        };
+
+        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
+            &by_chain_id.priceable
+        } else {
+            &EMPTY
+        }
     }
 
-    pub fn iter_base_token_dexes(&self) -> Iter<'_, String, Box<dyn BaseTokenAmmDataSource>> {
-        self.dexes.base_tokens.iter()
+    pub fn base_token_dexes(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> &HashMap<String, Box<dyn BaseTokenAmmDataSource>> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn BaseTokenAmmDataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        let by_chain_type = if let Some(by_chain_type) = self.dexes.get(&chain_type) {
+            by_chain_type
+        } else {
+            return &EMPTY;
+        };
+
+        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
+            &by_chain_id.base_tokens
+        } else {
+            &EMPTY
+        }
     }
 
-    pub fn iter_liquity_v2s(&self) -> Iter<'_, String, Box<dyn LiquityV2DataSource>> {
-        self.liquity_v2s.iter()
+    pub fn liquity_v2s(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> &HashMap<String, Box<dyn LiquityV2DataSource>> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn LiquityV2DataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        let by_chain_type = if let Some(by_chain_type) = self.liquity_v2s.get(&chain_type) {
+            by_chain_type
+        } else {
+            return &EMPTY;
+        };
+
+        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
+            by_chain_id
+        } else {
+            &EMPTY
+        }
     }
 
-    pub fn iter_gmx_v1s(&self) -> Iter<'_, String, Box<dyn GmxV1DataSource>> {
-        self.gmx_v1s.iter()
+    pub fn gmx_v1s(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> &HashMap<String, Box<dyn GmxV1DataSource>> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn GmxV1DataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        let by_chain_type = if let Some(by_chain_type) = self.gmx_v1s.get(&chain_type) {
+            by_chain_type
+        } else {
+            return &EMPTY;
+        };
+
+        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
+            by_chain_id
+        } else {
+            &EMPTY
+        }
     }
 
-    pub fn try_get_metrom(&self) -> Result<&dyn MetromDataSource, DataSourcesRegistryError> {
+    pub fn try_get_metrom(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> Result<&dyn MetromDataSource, DataSourcesRegistryError> {
         Ok(self
             .metrom
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Metrom)?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Metrom)?
             .as_ref()
             .ok_or(DataSourcesRegistryError::Metrom)?
             .as_ref())
@@ -377,10 +484,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_concentrated_liquidity_processable_dex(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: &String,
     ) -> Result<&dyn ConcentratedLiquidityProcessableAmmDataSource, DataSourcesRegistryError> {
         Ok(self
             .dexes
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .processable
             .concentrated_liquidity
             .get(dex)
@@ -390,10 +503,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_full_range_liquidity_processable_dex(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: &String,
     ) -> Result<&dyn FullRangeLiquidityProcessableAmmDataSource, DataSourcesRegistryError> {
         Ok(self
             .dexes
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .processable
             .full_range_liquidity
             .get(dex)
@@ -403,10 +522,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_carbon_liquidity_processable_dex(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: &String,
     ) -> Result<&dyn CarbonLiquidityProcessableAmmDataSource, DataSourcesRegistryError> {
         Ok(self
             .dexes
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .processable
             .carbon_liquidity
             .get(dex)
@@ -416,10 +541,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_mixed_liquidity_processable_dex(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: &String,
     ) -> Result<&dyn MixedLiquidityProcessableAmmDataSource, DataSourcesRegistryError> {
         Ok(self
             .dexes
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .processable
             .mixed_liquidity
             .get(dex)
@@ -429,10 +560,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_priceable_dex(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: &String,
     ) -> Result<&dyn PriceableAmmDataSource, DataSourcesRegistryError> {
         Ok(self
             .dexes
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .priceable
             .get(dex)
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
@@ -441,10 +578,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_base_token_dex(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: &String,
     ) -> Result<&dyn BaseTokenAmmDataSource, DataSourcesRegistryError> {
         Ok(self
             .dexes
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .base_tokens
             .get(dex)
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
@@ -453,19 +596,27 @@ impl DataSourcesRegistry {
 
     pub fn try_get_ticks_enabled_dex(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         dex: &String,
     ) -> Result<&dyn TicksAmmDataSource, DataSourcesRegistryError> {
-        if let Some(out) = self.dexes.processable.concentrated_liquidity.get(dex) {
-            return Ok(out.as_ref());
-        }
-
-        if let Some(out) = self.dexes.processable.carbon_liquidity.get(dex) {
-            return Ok(out.as_ref());
-        }
-
-        Ok(self
+        let dexes = &self
             .dexes
-            .processable
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
+            .processable;
+
+        if let Some(out) = dexes.concentrated_liquidity.get(dex) {
+            return Ok(out.as_ref());
+        }
+
+        if let Some(out) = dexes.carbon_liquidity.get(dex) {
+            return Ok(out.as_ref());
+        }
+
+        Ok(dexes
             .mixed_liquidity
             .get(dex)
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
@@ -474,10 +625,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_liquity_v2(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         brand: String,
     ) -> Result<&dyn LiquityV2DataSource, DataSourcesRegistryError> {
         Ok(self
             .liquity_v2s
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
             .get(&brand)
             .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
             .as_ref())
@@ -485,10 +642,16 @@ impl DataSourcesRegistry {
 
     pub fn try_get_gmx_v1(
         &self,
+        chain_type: ChainType,
+        chain_id: i32,
         brand: String,
     ) -> Result<&dyn GmxV1DataSource, DataSourcesRegistryError> {
         Ok(self
             .gmx_v1s
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
             .get(&brand)
             .ok_or(DataSourcesRegistryError::GmxV1(brand.clone()))?
             .as_ref())

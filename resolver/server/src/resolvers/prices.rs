@@ -6,13 +6,17 @@ use std::{
 
 use anyhow::Context;
 use futures::{StreamExt, stream::FuturesUnordered};
-use metrom_commons::{clients::defillama::DefiLlamaClient, types::address::Address};
+use metrom_commons::{
+    clients::defillama::DefiLlamaClient,
+    types::{address::Address, chain_type::ChainType},
+};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use moka::future::Cache;
 
 use super::utils::resolve_priceable_pool_token_prices;
 
 pub struct PricesResolver {
+    chain_type: ChainType,
     chain_id: i32,
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
@@ -22,6 +26,7 @@ pub struct PricesResolver {
 
 impl PricesResolver {
     pub fn new(
+        chain_type: ChainType,
         chain_id: i32,
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
@@ -29,6 +34,7 @@ impl PricesResolver {
         data_sources: Arc<DataSourcesRegistry>,
     ) -> Self {
         Self {
+            chain_type,
             chain_id,
             cache: Cache::builder()
                 .max_capacity(10000)
@@ -128,8 +134,9 @@ impl PricesResolver {
         let base_token_addresses: Vec<Address> = self.base_tokens.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
             .data_sources
-            .iter_priceable_dexes()
-            .map(|(_, data_source)| {
+            .priceable_dexes(self.chain_type, self.chain_id)
+            .values()
+            .map(|data_source| {
                 data_source.fetch_priceable_pools_by_tokens(
                     base_token_addresses.clone(),
                     unresolved_addresses.clone(),
@@ -188,6 +195,7 @@ mod test {
         base_tokens.insert(address_2, "coingecko:foo".to_string());
 
         let resolver = PricesResolver::new(
+            ChainType::Evm,
             1,
             Duration::from_secs(0),
             base_tokens,

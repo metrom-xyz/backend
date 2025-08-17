@@ -1,9 +1,10 @@
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use metrom_commons::types::{
-    address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, specification::KpiGoal,
+    ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType,
+    specification::KpiGoal,
 };
-use metrom_resolver_client::{ByChainTypeAndId, ResolverClient};
+use metrom_resolver_client::ResolverClient;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,

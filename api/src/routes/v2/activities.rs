@@ -7,13 +7,13 @@ use alloy::primitives::{B256, U256};
 use chrono::DateTime;
 use metrom_commons::{
     api_error,
-    types::{address::Address, chain_type::ChainType, serde::SerdeU256},
+    types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
 use metrom_data_sources::traits::metrom::{
     ActivitiesPayload as DataSourceActivitiesPayload, ActivityTransactionId,
 };
-use metrom_resolver_client::{ByChainTypeAndId, Token};
+use metrom_resolver_client::Token;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};
@@ -140,7 +140,9 @@ pub async fn get_activities(
         "No chain context for chain with type {chain_type} and id {chain_id}"
     );
     let metrom_data_source = unwrap_or_api_error!(
-        chain_context.data_sources.try_get_metrom(),
+        chain_context
+            .data_sources
+            .try_get_metrom(chain_type, chain_id),
         "No Metrom data source"
     );
 

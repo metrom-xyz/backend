@@ -7,8 +7,11 @@ use futures::{
     TryFutureExt,
     stream::{FuturesUnordered, StreamExt},
 };
-use metrom_commons::{types::address::Address, unwrap_or_api_error};
-use metrom_resolver_commons::{ByChainTypeAndId, LiquityV2Collateral};
+use metrom_commons::{
+    types::{ByChainTypeAndId, address::Address},
+    unwrap_or_api_error,
+};
+use metrom_resolver_commons::LiquityV2Collateral;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;

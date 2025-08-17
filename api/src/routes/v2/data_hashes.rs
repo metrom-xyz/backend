@@ -94,7 +94,9 @@ pub async fn get_data_hashes(
         .naive_utc();
 
     let metrom_data_source = unwrap_or_api_error!(
-        chain_context.data_sources.try_get_metrom(),
+        chain_context
+            .data_sources
+            .try_get_metrom(chain_type, chain_id),
         "No Metrom data source"
     );
 

@@ -2,9 +2,8 @@ use std::{collections::HashMap, net::IpAddr};
 
 use anyhow::Context;
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::types::{ByChainTypeAndId, address::Address, chain_type::ChainType};
 use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
-use metrom_resolver_commons::ByChainTypeAndId;
 use serde::Deserialize;
 
 use crate::resolvers::{

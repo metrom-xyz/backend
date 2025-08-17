@@ -5,9 +5,9 @@ mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use metrom_commons::warp::handle_rejection;
+use metrom_commons::{types::ByChainTypeAndId, warp::handle_rejection};
 use metrom_data_sources::registry::DataSourcesRegistry;
-use metrom_resolver_client::{ByChainTypeAndId, ResolverClient};
+use metrom_resolver_client::ResolverClient;
 use types::{ChainContext, Config};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
@@ -45,13 +45,17 @@ pub async fn start() {
         let mut data_sources_builder = DataSourcesRegistry::builder();
 
         data_sources_builder
-            .with_metrom(chain_id, chain_config.data_sources.metrom)
+            .with_metrom(
+                chain_config.r#type,
+                chain_id,
+                chain_config.data_sources.metrom,
+            )
             .await
             .expect("Could not initialize Metrom data source");
 
         for (brand, source) in chain_config.data_sources.tick_enabled_dexes.into_iter() {
             data_sources_builder
-                .with_dex(brand, source)
+                .with_dex(chain_config.r#type, chain_id, brand, source)
                 .expect("Could not initialize dex data source");
         }
 

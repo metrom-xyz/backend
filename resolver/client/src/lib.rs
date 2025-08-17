@@ -10,8 +10,9 @@ use chrono::NaiveDateTime;
 use metrom_commons::{
     clients::get_retryable_http_client,
     types::{
-        BlockNumberAndTimestamp, address::Address, amm::Amm, amm_pool_id::AmmPoolId,
-        amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType,
+        BlockNumberAndTimestamp, ByChainTypeAndId, address::Address, amm::Amm,
+        amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType,
+        chain_type::ChainType,
     },
 };
 use metrom_resolver_commons::{ResolveAmmPoolsQuery, ResolveTokensQuery};
@@ -20,7 +21,7 @@ use thiserror::Error;
 
 // reexport this stuff
 pub use metrom_resolver_commons::{
-    AmmPool, ByChainTypeAndId, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
+    AmmPool, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

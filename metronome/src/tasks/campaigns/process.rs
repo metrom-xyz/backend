@@ -121,7 +121,11 @@ pub async fn process_campaign(
             )
         }),
         ProcessableTarget::LiquityV2Debt(target) => {
-            let data_source = data_sources_registry.try_get_liquity_v2(target.brand.clone())?;
+            let data_source = data_sources_registry.try_get_liquity_v2(
+                chain_type,
+                chain_id,
+                target.brand.clone(),
+            )?;
             process_liquity_v2_debt_campaign(
                 chain_type,
                 chain_id,
@@ -149,7 +153,11 @@ pub async fn process_campaign(
             })
         }
         ProcessableTarget::LiquityV2StabilityPool(target) => {
-            let data_source = data_sources_registry.try_get_liquity_v2(target.brand.clone())?;
+            let data_source = data_sources_registry.try_get_liquity_v2(
+                chain_type,
+                chain_id,
+                target.brand.clone(),
+            )?;
             process_liquity_v2_stability_pool_campaign(
                 chain_type,
                 chain_id,
@@ -177,7 +185,8 @@ pub async fn process_campaign(
             })
         }
         ProcessableTarget::GmxV1Liquidity(target) => {
-            let data_source = data_sources_registry.try_get_gmx_v1(target.brand.clone())?;
+            let data_source =
+                data_sources_registry.try_get_gmx_v1(chain_type, chain_id, target.brand.clone())?;
             process_gmx_v1_liquidity_campaign(
                 chain_type,
                 chain_id,

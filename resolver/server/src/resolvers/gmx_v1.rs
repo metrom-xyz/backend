@@ -6,7 +6,7 @@ use std::{
 
 use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::types::address::Address;
+use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::GmxV1Collateral;
 use moka::future::Cache;
@@ -14,14 +14,21 @@ use moka::future::Cache;
 use crate::resolvers::prices::PricesResolver;
 
 pub struct GmxV1Resolver {
+    chain_type: ChainType,
     chain_id: i32,
     cache: Cache<(String, Address), GmxV1Collateral>,
     data_sources: Arc<DataSourcesRegistry>,
 }
 
 impl GmxV1Resolver {
-    pub fn new(chain_id: i32, cache_ttl: Duration, data_sources: Arc<DataSourcesRegistry>) -> Self {
+    pub fn new(
+        chain_type: ChainType,
+        chain_id: i32,
+        cache_ttl: Duration,
+        data_sources: Arc<DataSourcesRegistry>,
+    ) -> Self {
         Self {
+            chain_type,
             chain_id,
             cache: Cache::builder().time_to_live(cache_ttl).build(),
             data_sources,
@@ -67,7 +74,11 @@ impl GmxV1Resolver {
         }
 
         let mut futures = FuturesUnordered::new();
-        for (brand, data_source) in self.data_sources.iter_gmx_v1s() {
+        for (brand, data_source) in self
+            .data_sources
+            .gmx_v1s(self.chain_type, self.chain_id)
+            .iter()
+        {
             if let Some(collaterals) = unresolved_brands_and_collaterals.remove(brand) {
                 futures.push(
                     data_source

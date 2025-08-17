@@ -9,10 +9,10 @@ use futures::{
     stream::{FuturesUnordered, StreamExt},
 };
 use metrom_commons::{
-    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
+    types::{ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
     unwrap_or_api_error,
 };
-use metrom_resolver_commons::{AmmPool, ByChainTypeAndId, ResolveAmmPoolsQuery};
+use metrom_resolver_commons::{AmmPool, ResolveAmmPoolsQuery};
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
