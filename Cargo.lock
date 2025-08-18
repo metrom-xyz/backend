@@ -4457,7 +4457,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-commons"
-version = "1.39.0"
+version = "1.41.0"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4549,7 +4549,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-client"
-version = "0.3.38"
+version = "0.3.39"
 dependencies = [
  "alloy",
  "chrono",
@@ -4569,7 +4569,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-resolver-commons"
-version = "0.2.38"
+version = "0.2.39"
 dependencies = [
  "alloy",
  "metrom-chain-adapter-commons",
