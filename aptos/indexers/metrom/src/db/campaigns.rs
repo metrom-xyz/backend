@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use alloy::primitives::{B256, U64};
+use alloy::primitives::{B256, Bytes, U64};
 use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
 use chrono::NaiveDateTime;
@@ -18,7 +18,7 @@ pub struct Reward {
     pub fee: U64,
 }
 
-pub struct RewardsCampaign<'a> {
+pub struct RewardsCampaign {
     pub id: B256,
     pub creation_timestamp: NaiveDateTime,
     pub creation_block_number: u64,
@@ -26,12 +26,12 @@ pub struct RewardsCampaign<'a> {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub kind: i32,
-    pub data: &'a [u8],
+    pub data: Bytes,
     pub specification_hash: Option<B256>,
     pub rewards: Vec<Reward>,
 }
 
-pub struct PointsCampaign<'a> {
+pub struct PointsCampaign {
     pub id: B256,
     pub creation_timestamp: NaiveDateTime,
     pub creation_block_number: u64,
@@ -39,20 +39,20 @@ pub struct PointsCampaign<'a> {
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub kind: i32,
-    pub data: &'a [u8],
+    pub data: Bytes,
     pub specification_hash: Option<B256>,
     pub points: U64,
 }
 
 impl Db {
-    pub async fn insert_rewards_campaign<'a>(
+    pub async fn insert_rewards_campaign(
         &self,
         chain_id: i32,
         chain_adapter_client: Arc<ChainAdapterClient>,
         metrom_address: Address,
         transaction: &Transaction,
         event_index: usize,
-        campaign: RewardsCampaign<'a>,
+        campaign: RewardsCampaign,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)
             .in_current_span()
@@ -99,7 +99,7 @@ impl Db {
                     &campaign.from,
                     &campaign.to,
                     &campaign.kind,
-                    &campaign.data,
+                    &campaign.data.0.to_vec(),
                     &campaign.specification_hash,
                 ],
             )
@@ -152,7 +152,7 @@ impl Db {
                     &campaign.from,
                     &campaign.to,
                     &campaign.kind,
-                    &campaign.data,
+                    &campaign.data.0.to_vec(),
                     &campaign.specification_hash,
                 ],
             )
@@ -225,13 +225,13 @@ impl Db {
         Ok(())
     }
 
-    pub async fn insert_points_campaign<'a>(
+    pub async fn insert_points_campaign(
         &self,
         chain_id: i32,
         metrom_address: Address,
         transaction: &Transaction,
         event_index: usize,
-        campaign: PointsCampaign<'a>,
+        campaign: PointsCampaign,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)
             .in_current_span()
@@ -282,7 +282,7 @@ impl Db {
                     &campaign.from,
                     &campaign.to,
                     &campaign.kind,
-                    &campaign.data,
+                    &campaign.data.0.to_vec(),
                     &campaign.specification_hash,
                     &campaign.points,
                 ],
@@ -337,7 +337,7 @@ impl Db {
                     &campaign.from,
                     &campaign.to,
                     &campaign.kind,
-                    &campaign.data,
+                    &campaign.data.0.to_vec(),
                     &campaign.specification_hash,
                     &campaign.points,
                 ],

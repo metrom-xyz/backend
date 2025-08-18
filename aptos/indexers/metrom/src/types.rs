@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use alloy::primitives::B256;
 use aptos_indexer_processor_sdk::aptos_indexer_transaction_stream::TransactionStreamConfig;
+use metrom_commons::types::serde::SerdeB256;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -21,5 +21,5 @@ pub struct Config {
 
 #[derive(Deserialize)]
 pub struct Optional32Bytes {
-    pub vec: Vec<B256>,
+    pub vec: Vec<SerdeB256>,
 }

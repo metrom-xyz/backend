@@ -1,6 +1,5 @@
-use alloy::primitives::U64;
 use anyhow::Context;
-use metrom_commons::types::address::Address;
+use metrom_commons::types::serde::{SerdeAddress, SerdeU64};
 use serde::Deserialize;
 use tracing::Instrument;
 
@@ -8,8 +7,8 @@ use crate::events::EventHandlerContext;
 
 #[derive(Deserialize)]
 struct SetMinimumTokenRateEventData {
-    token: Address,
-    minimum_rate: U64,
+    token: SerdeAddress,
+    minimum_rate: SerdeU64,
 }
 
 pub async fn handle_set_minimum_token_rate<'a>(
@@ -29,8 +28,8 @@ pub async fn handle_set_minimum_token_rate<'a>(
             context.chain_adapter_client,
             context.chain_id,
             metrom_address,
-            event_data.token,
-            event_data.minimum_rate,
+            event_data.token.0,
+            event_data.minimum_rate.0,
             reward,
         )
         .in_current_span()

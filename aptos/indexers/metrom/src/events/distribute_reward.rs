@@ -1,5 +1,5 @@
-use alloy::primitives::B256;
 use anyhow::Context;
+use metrom_commons::types::serde::SerdeB256;
 use serde::Deserialize;
 use tracing::Instrument;
 
@@ -7,8 +7,8 @@ use crate::events::EventHandlerContext;
 
 #[derive(Deserialize)]
 struct DistributeRewardEventData {
-    campaign_id: B256,
-    root: B256,
+    campaign_id: SerdeB256,
+    root: SerdeB256,
 }
 
 pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -26,8 +26,8 @@ pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> a
             context.transaction,
             context.event_index,
             metrom_address,
-            event_data.campaign_id,
-            event_data.root,
+            event_data.campaign_id.0,
+            event_data.root.0,
         )
         .in_current_span()
         .await

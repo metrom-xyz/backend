@@ -1,6 +1,5 @@
-use alloy::primitives::{B256, U64};
 use anyhow::Context;
-use metrom_commons::types::address::Address;
+use metrom_commons::types::serde::{SerdeAddress, SerdeB256, SerdeU64};
 use serde::Deserialize;
 use tracing::Instrument;
 
@@ -8,10 +7,10 @@ use crate::events::EventHandlerContext;
 
 #[derive(Deserialize)]
 struct ClaimRewardEventData {
-    campaign_id: B256,
-    token: Address,
-    amount: U64,
-    receiver: Address,
+    campaign_id: SerdeB256,
+    token: SerdeAddress,
+    amount: SerdeU64,
+    receiver: SerdeAddress,
 }
 
 pub async fn handle_claim_reward<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -30,10 +29,10 @@ pub async fn handle_claim_reward<'a>(context: EventHandlerContext<'a>) -> anyhow
             context.transaction,
             context.event_index,
             metrom_address,
-            event_data.campaign_id,
-            event_data.token,
-            event_data.amount,
-            event_data.receiver,
+            event_data.campaign_id.0,
+            event_data.token.0,
+            event_data.amount.0,
+            event_data.receiver.0,
         )
         .in_current_span()
         .await

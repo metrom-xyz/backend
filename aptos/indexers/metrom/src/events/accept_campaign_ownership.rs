@@ -1,6 +1,5 @@
-use alloy::primitives::B256;
 use anyhow::Context;
-use metrom_commons::types::address::Address;
+use metrom_commons::types::serde::{SerdeAddress, SerdeB256};
 use serde::Deserialize;
 use tracing::Instrument;
 
@@ -8,8 +7,8 @@ use crate::events::EventHandlerContext;
 
 #[derive(Deserialize)]
 struct AcceptCampaignOwnershipEventData {
-    campaign_id: B256,
-    owner: Address,
+    campaign_id: SerdeB256,
+    owner: SerdeAddress,
 }
 
 pub async fn handle_accept_campaign_ownership<'a>(
@@ -22,7 +21,11 @@ pub async fn handle_accept_campaign_ownership<'a>(
 
     context
         .db
-        .update_campaign_owner(context.chain_id, event_data.campaign_id, event_data.owner)
+        .update_campaign_owner(
+            context.chain_id,
+            event_data.campaign_id.0,
+            event_data.owner.0,
+        )
         .in_current_span()
         .await
         .context("Could not upsert whitelisted token entity in the database")?;

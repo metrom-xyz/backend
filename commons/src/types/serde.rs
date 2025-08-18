@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use alloy::{
     hex::{FromHex, ToHexExt},
-    primitives::{B256, Bytes, I256, U256},
+    primitives::{B256, Bytes, I256, U64, U256},
 };
 
 use crate::types::{address::Address, amm_pool_id::AmmPoolId};
@@ -104,6 +104,13 @@ impl_serde_type! {
     inner_type: U256,
     ser: U256::to_string,
     de: |value| U256::from_str_radix(value, 10),
+    derives: Debug, Clone, Copy
+}
+impl_serde_type! {
+    name: SerdeU64,
+    inner_type: U64,
+    ser: U64::to_string,
+    de: |value| U64::from_str_radix(value, 10),
     derives: Debug, Clone, Copy
 }
 impl_serde_type! {
