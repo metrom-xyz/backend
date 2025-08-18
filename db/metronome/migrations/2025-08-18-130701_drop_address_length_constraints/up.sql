@@ -1,0 +1,10 @@
+ALTER TABLE rewards DROP CONSTRAINT token_address_length;
+ALTER TABLE claims DROP CONSTRAINT account_length;
+ALTER TABLE claims DROP CONSTRAINT token_address_length;
+ALTER TABLE reward_assignments DROP CONSTRAINT account_length;
+ALTER TABLE reward_assignments DROP CONSTRAINT token_address_length;
+ALTER TABLE tvl_measurements DROP CONSTRAINT pool_id_length;
+ALTER TABLE point_assignments DROP CONSTRAINT account_length;
+ALTER TABLE amm_pools DROP CONSTRAINT id_length;
+ALTER TABLE concentrated_amm_pool_liquidity_positions DROP CONSTRAINT owner_length;
+ALTER TABLE base_weighted_positions DROP CONSTRAINT owner_length;
