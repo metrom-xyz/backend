@@ -155,6 +155,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     .context("Could not process KPI")?;
 
     let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
+        chain_type,
         campaign,
         distribution_period,
         positions,

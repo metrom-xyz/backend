@@ -106,7 +106,7 @@ impl BaseTokenAmmDataSource for CurveBaseTokenSubgraphClient {
         }
 
         let mut pools = HashMap::new();
-        let mut last_id = Address::ZERO;
+        let mut last_id = Address::ZERO_B160;
 
         let ids: Vec<SerdeAmmPoolId> = ids.into_iter().map(|id| id.into()).collect();
         loop {
@@ -123,7 +123,7 @@ impl BaseTokenAmmDataSource for CurveBaseTokenSubgraphClient {
                 .pools;
 
             last_id = if subgraph_pools.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 subgraph_pools.last().unwrap().id.0
             };
@@ -138,7 +138,7 @@ impl BaseTokenAmmDataSource for CurveBaseTokenSubgraphClient {
                 }
             }
 
-            if last_id == Address::ZERO {
+            if last_id == Address::ZERO_B160 {
                 break;
             }
         }
@@ -160,7 +160,7 @@ impl BaseTokenAmmDataSource for CurveBaseTokenSubgraphClient {
         let pool = pool_id.encode_hex_with_prefix();
         let addresses: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
 
-        let mut last_id = Address::ZERO;
+        let mut last_id = Address::ZERO_B160;
 
         loop {
             let positions = self
@@ -178,7 +178,7 @@ impl BaseTokenAmmDataSource for CurveBaseTokenSubgraphClient {
                 .positions;
 
             last_id = if positions.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 positions.last().unwrap().owner.0
             };

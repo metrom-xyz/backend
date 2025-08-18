@@ -48,6 +48,7 @@ struct Processor(pub Distributor<LiquityV2Target, BaseWeightedPosition>);
 
 impl Processor {
     pub async fn new(
+        chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<LiquityV2Target>,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
@@ -55,6 +56,7 @@ impl Processor {
     ) -> Self {
         Self(
             Distributor::new(
+                chain_type,
                 campaign,
                 distribution_period,
                 positions,
@@ -190,9 +192,15 @@ pub async fn process_liquity_v2_debt_campaign(
     .await?;
 
     let mut updates_processor = Box::new(
-        Processor::new(campaign, distribution_period, positions, processed_kpi)
-            .in_current_span()
-            .await,
+        Processor::new(
+            chain_type,
+            campaign,
+            distribution_period,
+            positions,
+            processed_kpi,
+        )
+        .in_current_span()
+        .await,
     );
 
     let updates = data_source

@@ -270,7 +270,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
         &self,
         block_number: i64,
     ) -> anyhow::Result<BaseWeightedPositions> {
-        let mut last_id = Address::ZERO;
+        let mut last_id = Address::ZERO_B160;
 
         let mut positions = BaseWeightedPositions::default();
 
@@ -290,7 +290,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                 .positions;
 
             last_id = if initial_positions.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 initial_positions.last().unwrap().id.0
             };
@@ -494,7 +494,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
         addresses: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, GmxV1Collateral>> {
         let mut collaterals = HashMap::new();
-        let mut last_id = Address::ZERO;
+        let mut last_id = Address::ZERO_B160;
 
         let id_in: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
 
@@ -521,7 +521,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
             };
 
             last_id = if subgraph_collaterals.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 subgraph_collaterals.last().unwrap().id.0
             };
@@ -539,7 +539,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                 );
             }
 
-            if last_id == Address::ZERO {
+            if last_id == Address::ZERO_B160 {
                 break;
             }
         }

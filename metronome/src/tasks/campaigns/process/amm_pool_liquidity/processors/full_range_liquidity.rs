@@ -2,6 +2,7 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::types::{
     address::Address,
+    chain_type::ChainType,
     positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
 };
 use metrom_data_sources::traits::{BaseUpdateEvent, Update};
@@ -38,6 +39,7 @@ pub struct FullRangeLiquidityUpdatesProcessor(
 
 impl FullRangeLiquidityUpdatesProcessor {
     pub async fn new(
+        chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
@@ -45,6 +47,7 @@ impl FullRangeLiquidityUpdatesProcessor {
     ) -> Self {
         Self(
             Distributor::new(
+                chain_type,
                 campaign,
                 distribution_period,
                 positions,
@@ -290,7 +293,7 @@ mod test {
                     length: 2,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: reward_token,
                             amount: "5000000000000000000".parse().unwrap()
                         },
@@ -348,6 +351,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -435,6 +439,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -549,6 +554,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -676,6 +682,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -827,6 +834,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -979,6 +987,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -1037,7 +1046,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(recoverable_reward_assignment.account, Address::ZERO_B160);
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
@@ -1122,6 +1131,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -1267,6 +1277,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -1325,7 +1336,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(recoverable_reward_assignment.account, Address::ZERO_B160);
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
@@ -1421,6 +1432,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -1479,7 +1491,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(recoverable_reward_assignment.account, Address::ZERO_B160);
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
@@ -1559,6 +1571,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -1617,7 +1630,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(recoverable_reward_assignment.account, Address::ZERO_B160);
         assert_eq!(recoverable_reward_assignment.token_address, reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
@@ -1697,6 +1710,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -1841,6 +1855,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -1979,6 +1994,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -2153,6 +2169,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -2218,7 +2235,7 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let recoverable_reward_assignment_1 = reward_assignments_iter.next().unwrap();
-        assert_eq!(recoverable_reward_assignment_1.account, Address::ZERO);
+        assert_eq!(recoverable_reward_assignment_1.account, Address::ZERO_B160);
         assert_eq!(
             recoverable_reward_assignment_1.token_address,
             reward_token_1
@@ -2229,7 +2246,7 @@ mod test {
         );
 
         let recoverable_reward_assignment_2 = reward_assignments_iter.next().unwrap();
-        assert_eq!(recoverable_reward_assignment_2.account, Address::ZERO);
+        assert_eq!(recoverable_reward_assignment_2.account, Address::ZERO_B160);
         assert_eq!(
             recoverable_reward_assignment_2.token_address,
             reward_token_2
@@ -2340,6 +2357,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -2514,6 +2532,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -2579,7 +2598,10 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let first_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(first_recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(
+            first_recoverable_reward_assignment.account,
+            Address::ZERO_B160
+        );
         assert_eq!(
             first_recoverable_reward_assignment.token_address,
             reward_token_1
@@ -2590,7 +2612,10 @@ mod test {
         );
 
         let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(second_recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(
+            second_recoverable_reward_assignment.account,
+            Address::ZERO_B160
+        );
         assert_eq!(
             second_recoverable_reward_assignment.token_address,
             reward_token_2
@@ -2710,6 +2735,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -2776,7 +2802,10 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let first_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(first_recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(
+            first_recoverable_reward_assignment.account,
+            Address::ZERO_B160
+        );
         assert_eq!(
             first_recoverable_reward_assignment.token_address,
             reward_token_1
@@ -2787,7 +2816,10 @@ mod test {
         );
 
         let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(second_recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(
+            second_recoverable_reward_assignment.account,
+            Address::ZERO_B160
+        );
         assert_eq!(
             second_recoverable_reward_assignment.token_address,
             reward_token_2
@@ -2881,6 +2913,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -2946,7 +2979,10 @@ mod test {
         let mut reward_assignments_iter = reward_assignments.into_iter();
 
         let first_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(first_recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(
+            first_recoverable_reward_assignment.account,
+            Address::ZERO_B160
+        );
         assert_eq!(
             first_recoverable_reward_assignment.token_address,
             reward_token_1
@@ -2957,7 +2993,10 @@ mod test {
         );
 
         let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
-        assert_eq!(second_recoverable_reward_assignment.account, Address::ZERO);
+        assert_eq!(
+            second_recoverable_reward_assignment.account,
+            Address::ZERO_B160
+        );
         assert_eq!(
             second_recoverable_reward_assignment.token_address,
             reward_token_2
@@ -3051,6 +3090,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),
@@ -3225,6 +3265,7 @@ mod test {
 
         let mut updater = Box::new(
             FullRangeLiquidityUpdatesProcessor::new(
+                ChainType::Evm,
                 campaign,
                 distribution_period,
                 BaseWeightedPositions::default(),

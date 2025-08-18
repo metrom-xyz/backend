@@ -30,7 +30,8 @@ pub enum Address {
 }
 
 impl Address {
-    pub const ZERO: Self = Self::B160(B160Address::ZERO);
+    pub const ZERO_B160: Self = Self::B160(B160Address::ZERO);
+    pub const ZERO_B256: Self = Self::B160(B160Address::ZERO);
 
     pub fn is_zero(&self) -> bool {
         match self {

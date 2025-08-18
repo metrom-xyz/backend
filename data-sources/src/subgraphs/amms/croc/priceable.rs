@@ -220,7 +220,7 @@ impl PriceableAmmDataSource for CrocPriceableSubgraphClient {
         }
 
         let mut pools = HashMap::new();
-        let mut last_id = Address::ZERO;
+        let mut last_id = Address::ZERO_B160;
 
         let ids: Vec<SerdeAmmPoolId> = ids.into_iter().map(|id| id.into()).collect();
         loop {
@@ -237,7 +237,7 @@ impl PriceableAmmDataSource for CrocPriceableSubgraphClient {
                 .pools;
 
             last_id = if subgraph_pools.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 subgraph_pools.last().unwrap().id.0
             };
@@ -249,7 +249,7 @@ impl PriceableAmmDataSource for CrocPriceableSubgraphClient {
                 );
             }
 
-            if last_id == Address::ZERO {
+            if last_id == Address::ZERO_B160 {
                 break;
             }
         }
@@ -276,8 +276,8 @@ impl PriceableAmmDataSource for CrocPriceableSubgraphClient {
         }
 
         let mut priceable_pools = HashMap::new();
-        let mut last_token0_pools_id = Address::ZERO;
-        let mut last_token1_pools_id = Address::ZERO;
+        let mut last_token0_pools_id = Address::ZERO_B160;
+        let mut last_token1_pools_id = Address::ZERO_B160;
 
         let base_token_addresses: Vec<String> = base_token_addresses
             .into_iter()
@@ -344,8 +344,8 @@ impl PriceableAmmDataSource for CrocPriceableSubgraphClient {
         }
 
         let mut priceable_pools = HashMap::new();
-        let mut last_token0_pool_id = Address::ZERO;
-        let mut last_token1_pool_id = Address::ZERO;
+        let mut last_token0_pool_id = Address::ZERO_B160;
+        let mut last_token1_pool_id = Address::ZERO_B160;
 
         let addresses: Vec<String> = addresses
             .into_iter()

@@ -47,12 +47,14 @@ pub struct GmxV1LiquidityUpdatesProcessor(Distributor<GmxV1Target, BaseWeightedP
 
 impl GmxV1LiquidityUpdatesProcessor {
     pub async fn new(
+        chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<GmxV1Target>,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
     ) -> Self {
         Self(
             Distributor::new(
+                chain_type,
                 campaign,
                 distribution_period,
                 positions,
@@ -241,7 +243,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     }
 
     let mut updates_processor =
-        GmxV1LiquidityUpdatesProcessor::new(campaign, distribution_period, positions)
+        GmxV1LiquidityUpdatesProcessor::new(chain_type, campaign, distribution_period, positions)
             .in_current_span()
             .await;
 

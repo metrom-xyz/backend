@@ -166,7 +166,7 @@ async fn snapshot_campaign(
                 .iter()
                 .map(|reward| RewardAssignment {
                     token_address: reward.token_address,
-                    account: Address::ZERO,
+                    account: chain_type.zero_address(),
                     amount: reward.amount,
                 })
                 .collect::<Vec<RewardAssignment>>(),

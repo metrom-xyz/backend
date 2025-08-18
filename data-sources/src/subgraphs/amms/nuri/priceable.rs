@@ -302,8 +302,8 @@ impl PriceableAmmDataSource for NuriPriceableSubgraphClient {
         }
 
         let mut pools = HashMap::new();
-        let mut last_concentrated_id = Address::ZERO;
-        let mut last_full_range_id = Address::ZERO;
+        let mut last_concentrated_id = Address::ZERO_B160;
+        let mut last_full_range_id = Address::ZERO_B160;
 
         let ids: Vec<SerdeAmmPoolId> = ids.into_iter().map(|id| id.into()).collect();
         loop {
@@ -323,12 +323,12 @@ impl PriceableAmmDataSource for NuriPriceableSubgraphClient {
                 .await?;
 
             last_concentrated_id = if concentrated_pools.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 concentrated_pools.last().unwrap().id.0
             };
             last_full_range_id = if full_range_pools.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 full_range_pools.last().unwrap().id.0
             };
@@ -370,10 +370,10 @@ impl PriceableAmmDataSource for NuriPriceableSubgraphClient {
         }
 
         let mut priceable_pools = HashMap::new();
-        let mut last_concentrated_token0_pools_id = Address::ZERO;
-        let mut last_concentrated_token1_pools_id = Address::ZERO;
-        let mut last_full_range_token0_pools_id = Address::ZERO;
-        let mut last_full_range_token1_pools_id = Address::ZERO;
+        let mut last_concentrated_token0_pools_id = Address::ZERO_B160;
+        let mut last_concentrated_token1_pools_id = Address::ZERO_B160;
+        let mut last_full_range_token0_pools_id = Address::ZERO_B160;
+        let mut last_full_range_token1_pools_id = Address::ZERO_B160;
 
         let base_token_addresses: Vec<String> = base_token_addresses
             .into_iter()
@@ -473,10 +473,10 @@ impl PriceableAmmDataSource for NuriPriceableSubgraphClient {
         }
 
         let mut priceable_pools = HashMap::new();
-        let mut last_concentrated_token0_pool_id = Address::ZERO;
-        let mut last_concentrated_token1_pool_id = Address::ZERO;
-        let mut last_full_range_token0_pool_id = Address::ZERO;
-        let mut last_full_range_token1_pool_id = Address::ZERO;
+        let mut last_concentrated_token0_pool_id = Address::ZERO_B160;
+        let mut last_concentrated_token1_pool_id = Address::ZERO_B160;
+        let mut last_full_range_token0_pool_id = Address::ZERO_B160;
+        let mut last_full_range_token1_pool_id = Address::ZERO_B160;
 
         let addresses: Vec<String> = addresses
             .into_iter()
@@ -572,7 +572,7 @@ impl PriceableAmmDataSource for NuriPriceableSubgraphClient {
         let addresses: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
 
         let mut last_concentrated_id = Bytes::new();
-        let mut last_full_range_id = Address::ZERO;
+        let mut last_full_range_id = Address::ZERO_B160;
 
         let tick = self
             .client

@@ -410,7 +410,7 @@ mod test {
         let updates = UniswapV3SubgraphClient::new(mock_server.uri())
             .unwrap()
             .fetch_pool_updates_in_range(
-                Address::ZERO.into(),
+                Address::ZERO_B160.into(),
                 Utc::now().naive_utc(),
                 Utc::now().naive_utc(),
             )

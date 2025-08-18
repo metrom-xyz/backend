@@ -4,12 +4,23 @@ use postgres_types::{FromSql, ToSql};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::types::address::Address;
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Hash, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum ChainType {
     Evm,
     Aptos,
+}
+
+impl ChainType {
+    pub const fn zero_address(&self) -> Address {
+        match self {
+            ChainType::Evm => Address::ZERO_B160,
+            ChainType::Aptos => Address::ZERO_B256,
+        }
+    }
 }
 
 #[derive(Error, Debug)]

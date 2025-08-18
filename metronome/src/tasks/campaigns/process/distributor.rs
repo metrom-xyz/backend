@@ -7,6 +7,7 @@ use metrom_commons::{
     constants::U256_1_000_000,
     types::{
         address::Address,
+        chain_type::ChainType,
         merkle_tree::RewardAssignment,
         positions::{Positions, PositionsExt, TokenizedVaultPositionExt},
     },
@@ -82,16 +83,23 @@ impl Distributables {
         }
     }
 
-    pub fn mark_for_recovery(&mut self, period_percentage: U256, partition_weight: U256) {
+    pub fn mark_for_recovery(
+        &mut self,
+        chain_type: ChainType,
+        period_percentage: U256,
+        partition_weight: U256,
+    ) {
         match self {
             Distributables::Points(_) => {
                 // points cannot be recovered
             }
             Distributables::Rewards(rewards) => {
                 for reward in rewards.iter_mut() {
-                    *reward.distributed.entry(Address::ZERO).or_default() +=
-                        reward.amount * period_percentage * partition_weight
-                            / (U256_1_000_000 * U256_1_000_000);
+                    *reward
+                        .distributed
+                        .entry(chain_type.zero_address())
+                        .or_default() += reward.amount * period_percentage * partition_weight
+                        / (U256_1_000_000 * U256_1_000_000);
                 }
             }
         }
@@ -142,6 +150,7 @@ pub struct ProcessedKpi {
 
 #[derive(Debug)]
 pub struct Distributor<T, P: DistributablePosition<T>> {
+    chain_type: ChainType,
     campaign: ProcessableTargetedCampaign<T>,
     kpi_measurement: Option<KpiMeasurement>,
     distribution_period: DistributionPeriod,
@@ -151,6 +160,7 @@ pub struct Distributor<T, P: DistributablePosition<T>> {
 
 impl<T, P: DistributablePosition<T>> Distributor<T, P> {
     pub async fn new(
+        chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<T>,
         distribution_period: DistributionPeriod,
         positions: Positions<P>,
@@ -183,7 +193,7 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
 
                         let mut distributed = HashMap::new();
                         if !recoverable_amount.is_zero() {
-                            distributed.insert(Address::ZERO, recoverable_amount);
+                            distributed.insert(chain_type.zero_address(), recoverable_amount);
                         }
 
                         DistributableReward {
@@ -197,6 +207,7 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
         };
 
         Self {
+            chain_type,
             campaign,
             kpi_measurement: processed_kpi.and_then(|kpi| kpi.measurement),
             distribution_period,
@@ -267,8 +278,11 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
         }
 
         if active_positions.is_empty() {
-            self.distributables
-                .mark_for_recovery(period_distributables_percentage, U256_1_000_000);
+            self.distributables.mark_for_recovery(
+                self.chain_type,
+                period_distributables_percentage,
+                U256_1_000_000,
+            );
         } else {
             for (owner, weight) in active_positions.into_iter() {
                 self.distributables.distribute(

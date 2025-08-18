@@ -8,6 +8,7 @@ use metrom_commons::{
     types::{
         address::Address,
         amm::Amm,
+        chain_type::ChainType,
         positions::{
             ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
             PositionsExt, TokenizedVaultPosition,
@@ -66,6 +67,7 @@ pub trait DistributableConcentratedLiquidityPosition:
 
 #[derive(Debug)]
 pub struct Distributor {
+    chain_type: ChainType,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     kpi_measurement: Option<KpiMeasurement>,
     distribution_period: DistributionPeriod,
@@ -75,6 +77,7 @@ pub struct Distributor {
 
 impl Distributor {
     pub async fn new(
+        chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
         positions: ConcentratedAmmPoolLiquidityPositions,
@@ -104,7 +107,7 @@ impl Distributor {
 
                         let mut distributed = HashMap::new();
                         if !recoverable_amount.is_zero() {
-                            distributed.insert(Address::ZERO, recoverable_amount);
+                            distributed.insert(chain_type.zero_address(), recoverable_amount);
                         }
 
                         DistributableReward {
@@ -118,6 +121,7 @@ impl Distributor {
         };
 
         Self {
+            chain_type,
             campaign,
             kpi_measurement: processed_kpi.measurement,
             distribution_period,
@@ -297,17 +301,24 @@ impl Distributor {
         }
 
         if total_active_weight.token0.is_zero() {
-            self.distributables
-                .mark_for_recovery(period_distributables_percentage, reward_partitions.token0);
+            self.distributables.mark_for_recovery(
+                self.chain_type,
+                period_distributables_percentage,
+                reward_partitions.token0,
+            );
         }
 
         if total_active_weight.token1.is_zero() {
-            self.distributables
-                .mark_for_recovery(period_distributables_percentage, reward_partitions.token1);
+            self.distributables.mark_for_recovery(
+                self.chain_type,
+                period_distributables_percentage,
+                reward_partitions.token1,
+            );
         }
 
         if total_active_weight.liquidity.is_zero() {
             self.distributables.mark_for_recovery(
+                self.chain_type,
                 period_distributables_percentage,
                 reward_partitions.liquidity,
             );
@@ -454,15 +465,22 @@ pub struct ConcentratedLiquidityUpdatesProcessor(Distributor);
 
 impl ConcentratedLiquidityUpdatesProcessor {
     pub async fn new(
+        chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
         distribution_period: DistributionPeriod,
         positions: ConcentratedAmmPoolLiquidityPositions,
         processed_kpi: ProcessedKpi,
     ) -> Self {
         Self(
-            Distributor::new(campaign, distribution_period, positions, processed_kpi)
-                .in_current_span()
-                .await,
+            Distributor::new(
+                chain_type,
+                campaign,
+                distribution_period,
+                positions,
+                processed_kpi,
+            )
+            .in_current_span()
+            .await,
         )
     }
 }
@@ -805,7 +823,7 @@ mod test {
                     length: 2,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: reward_token_address,
                             amount: "5000000000000000000".parse().unwrap()
                         },
@@ -1308,7 +1326,7 @@ mod test {
                     length: 3,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: reward_token,
                             amount: "5000000000000000000".parse().unwrap()
                         },
@@ -1503,7 +1521,7 @@ mod test {
                     length: 3,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: reward_token,
                             amount: "2500000000000000000".parse().unwrap()
                         },
@@ -1604,7 +1622,7 @@ mod test {
                     length: 1,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: reward_token,
                             amount: "10000000000000000000".parse().unwrap()
                         }
@@ -2099,12 +2117,12 @@ mod test {
                     length: 6,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: first_reward_token,
                             amount: "5000000000000000000".parse().unwrap()
                         },
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: second_reward_token,
                             amount: "1000000".parse().unwrap()
                         },
@@ -2331,12 +2349,12 @@ mod test {
                     length: 6,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: first_reward_token,
                             amount: "2500000000000000000".parse().unwrap()
                         },
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: second_reward_token,
                             amount: "500000".parse().unwrap()
                         },
@@ -2454,12 +2472,12 @@ mod test {
                     length: 2,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: first_reward_token,
                             amount: "10000000000000000000".parse().unwrap()
                         },
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: second_reward_token,
                             amount: "2000000".parse().unwrap()
                         }
@@ -2557,12 +2575,12 @@ mod test {
                     length: 2,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: first_reward_token,
                             amount: "10000000000000000000".parse().unwrap()
                         },
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: second_reward_token,
                             amount: "2000000".parse().unwrap()
                         }
@@ -3146,7 +3164,7 @@ mod test {
                     length: 1,
                     matches: [
                         {
-                            account: Address::ZERO,
+                            account: Address::ZERO_B160,
                             token_address: reward_token,
                             amount: "10000000000000000000".parse().unwrap()
                         }

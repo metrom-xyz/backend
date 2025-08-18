@@ -39,11 +39,13 @@ pub struct EmptyUpdatesProcessor(Distributor<(), BaseWeightedPosition>);
 
 impl EmptyUpdatesProcessor {
     pub async fn new(
+        chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<()>,
         distribution_period: DistributionPeriod,
     ) -> Self {
         Self(
             Distributor::new(
+                chain_type,
                 campaign,
                 distribution_period,
                 vec![].into(),
@@ -86,10 +88,11 @@ pub async fn process_empty_campaign(
         return Ok(());
     }
 
-    let finalized_updates_bundle = EmptyUpdatesProcessor::new(campaign, distribution_period)
-        .in_current_span()
-        .await
-        .finalize()?;
+    let finalized_updates_bundle =
+        EmptyUpdatesProcessor::new(chain_type, campaign, distribution_period)
+            .in_current_span()
+            .await
+            .finalize()?;
 
     db.save_processed_campaign(
         chain_type,

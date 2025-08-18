@@ -523,7 +523,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
         addresses: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, LiquityV2Collateral>> {
         let mut collaterals = HashMap::new();
-        let mut last_id = Address::ZERO;
+        let mut last_id = Address::ZERO_B160;
 
         let id_in: Vec<SerdeAddress> = addresses.into_iter().map(SerdeAddress).collect();
 
@@ -550,7 +550,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             };
 
             last_id = if subgraph_collaterals.len() < PAGE_SIZE {
-                Address::ZERO
+                Address::ZERO_B160
             } else {
                 subgraph_collaterals.last().unwrap().id.0
             };
@@ -577,7 +577,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
                 );
             }
 
-            if last_id == Address::ZERO {
+            if last_id == Address::ZERO_B160 {
                 break;
             }
         }
@@ -634,7 +634,7 @@ mod test {
             .fetch_minted_debt_updates_in_range(
                 Utc::now().naive_utc(),
                 Utc::now().naive_utc(),
-                Address::ZERO,
+                Address::ZERO_B160,
             )
             .await
             .unwrap();
@@ -699,7 +699,7 @@ mod test {
             .fetch_minted_debt_updates_in_range(
                 Utc::now().naive_utc(),
                 Utc::now().naive_utc(),
-                Address::ZERO,
+                Address::ZERO_B160,
             )
             .await
             .unwrap();

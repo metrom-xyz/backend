@@ -116,6 +116,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     .await?;
 
     let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
+        chain_type,
         campaign,
         distribution_period,
         positions,

@@ -92,6 +92,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     .await?;
 
     let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
+        chain_type,
         campaign,
         distribution_period,
         positions,

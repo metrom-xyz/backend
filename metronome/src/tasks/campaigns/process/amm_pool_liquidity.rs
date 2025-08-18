@@ -312,6 +312,7 @@ mod test {
 
             #[allow(unused_mut)]
             let mut updater = <$processor_type>::new(
+                chain_type,
                 campaign,
                 distribution_period,
                 positions,
@@ -483,6 +484,7 @@ mod test {
 
             #[allow(unused_mut)]
             let mut updater = <$processor_type>::new(
+                chain_type,
                 campaign,
                 distribution_period,
                 positions,
