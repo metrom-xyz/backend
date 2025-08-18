@@ -115,6 +115,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
 
             match reward_campaigns.entry(id) {
                 Entry::Vacant(entry) => {
+                    let kind: i32 = row.try_get("kind")?;
                     let data: Vec<u8> = row.try_get("data")?;
 
                     entry.insert(IndexedCampaign {
@@ -122,7 +123,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                         created_at: row.try_get("creation_timestamp")?,
                         from: row.try_get("from")?,
                         to: row.try_get("to")?,
-                        kind: row.try_get("kind")?,
+                        kind: kind as u32,
                         data: data.into(),
                         specification_hash: row.try_get("specification_hash")?,
                         distributables: IndexedCampaignDistributables::Rewards(vec![
@@ -187,6 +188,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
             })?;
 
         for row in rows.into_iter() {
+            let kind: i32 = row.try_get("kind")?;
             let data: Vec<u8> = row.try_get("data")?;
 
             indexed_campaigns.push(IndexedCampaign {
@@ -194,7 +196,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 created_at: row.try_get("creation_timestamp")?,
                 from: row.try_get("from")?,
                 to: row.try_get("to")?,
-                kind: row.try_get("kind")?,
+                kind: kind as u32,
                 data: data.into(),
                 specification_hash: row.try_get("specification_hash")?,
                 distributables: IndexedCampaignDistributables::Points(row.try_get("points")?),

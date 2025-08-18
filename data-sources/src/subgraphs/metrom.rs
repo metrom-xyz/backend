@@ -471,7 +471,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     to: u256_to_naive_date_time(new_campaign.to.0)?,
                     kind: new_campaign.kind.0.try_into()?,
                     data: new_campaign.data.0,
-                    specification_hash: new_campaign.specification_hash.0,
+                    specification_hash: Some(new_campaign.specification_hash.0),
                     distributables: IndexedCampaignDistributables::Rewards(
                         new_campaign
                             .rewards
@@ -493,7 +493,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     to: u256_to_naive_date_time(new_campaign.to.0)?,
                     kind: new_campaign.kind.0.try_into()?,
                     data: new_campaign.data.0,
-                    specification_hash: new_campaign.specification_hash.0,
+                    specification_hash: Some(new_campaign.specification_hash.0),
                     distributables: IndexedCampaignDistributables::Points(new_campaign.points.0),
                 });
             }

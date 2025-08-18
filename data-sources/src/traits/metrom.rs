@@ -24,7 +24,7 @@ pub struct IndexedCampaign {
     pub to: NaiveDateTime,
     pub kind: u32,
     pub data: Bytes,
-    pub specification_hash: B256,
+    pub specification_hash: Option<B256>,
     pub distributables: IndexedCampaignDistributables,
 }
 

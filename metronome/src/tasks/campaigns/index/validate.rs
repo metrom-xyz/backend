@@ -38,15 +38,17 @@ pub async fn validate(
 
     let mut specification = None;
 
-    if !indexed_campaign.specification_hash.is_zero() {
+    if let Some(specification_hash) = indexed_campaign.specification_hash
+        && !specification_hash.is_zero()
+    {
         tracing::info!(
             "Validating specification with hash {} for campaign with id {}",
-            indexed_campaign.specification_hash,
+            specification_hash,
             indexed_campaign.id
         );
 
         specification = Some(unwrap_or_mark_as_invalid!(
-            resolve_specification(s3, indexed_campaign.specification_hash)
+            resolve_specification(s3, specification_hash)
                 .in_current_span()
                 .await,
             indexed_campaign,
@@ -55,13 +57,13 @@ pub async fn validate(
         ));
 
         if let Err(err) = data_manager_client
-            .persist_hash(indexed_campaign.specification_hash)
+            .persist_hash(specification_hash)
             .in_current_span()
             .await
         {
             tracing::error!(
                 "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately: {:?}",
-                indexed_campaign.specification_hash,
+                specification_hash,
                 indexed_campaign.id,
                 err
             );
