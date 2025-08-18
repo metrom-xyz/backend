@@ -86,7 +86,7 @@ async fn start_indexer(
                 format!("Could not instantiate chain adapter client for chain with id {chain_id}")
             })?;
 
-    let starting_version = db
+    let db_starting_version = db
         .get_latest_indexed_version(chain_id)
         .in_current_span()
         .await
@@ -95,7 +95,7 @@ async fn start_indexer(
         })?;
 
     let transaction_stream_step = TransactionStreamStep::new(TransactionStreamConfig {
-        starting_version,
+        starting_version: db_starting_version.or(indexer_config.starting_version),
         ..indexer_config
     })
     .in_current_span()

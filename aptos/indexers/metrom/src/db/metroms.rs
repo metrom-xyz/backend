@@ -24,7 +24,15 @@ impl Db {
             .in_current_span()
             .await?
             .execute(
-                "INSERT INTO metroms(chain_id, \"address\", transaction_version) VALUES ($1, $2, $3)",
+                "INSERT INTO metroms(
+                    chain_id,
+                    \"address\",
+                    transaction_version
+                ) VALUES (
+                    $1,
+                    $2,
+                    $3
+                ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
                     &address,
