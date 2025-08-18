@@ -130,6 +130,7 @@ impl Db {
                             AND chain_id = $2
                             AND campaign_id = $3
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                         GROUP BY
                             chain_type,
                             chain_id,
@@ -152,6 +153,7 @@ impl Db {
                                 AND c.campaign_id = tr.campaign_id
                                 AND c.token_address = tr.token_address
                         WHERE c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'
                     )
                     SELECT
                         account,
@@ -215,6 +217,7 @@ impl Db {
                             AND chain_id = $2
                             AND campaign_id = $3
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     ),
                     ranked_point_assignments AS (
                         SELECT
@@ -227,6 +230,7 @@ impl Db {
                             AND pa.chain_id = $2
                             AND pa.campaign_id = $3
                             AND pa.account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND pa.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     )
                     SELECT
                         account,

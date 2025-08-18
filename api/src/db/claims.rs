@@ -117,7 +117,10 @@ impl Db {
                     amount
                 FROM claims
                 WHERE
-                    account = '\\x0000000000000000000000000000000000000000'::BYTEA
+                    account IN (
+                        '\\x0000000000000000000000000000000000000000',
+                        '\\x0000000000000000000000000000000000000000000000000000000000000000'
+                    )
                     AND (chain_type, chain_id, campaign_id) IN (
                         SELECT UNNEST($1::VARCHAR[]), UNNEST($2::INTEGER[]), UNNEST($3::BYTEA[])
                     )",
