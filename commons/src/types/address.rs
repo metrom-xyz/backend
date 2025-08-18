@@ -1,4 +1,7 @@
-use std::{fmt::Display, str::FromStr};
+use std::{
+    fmt::Display,
+    str::{FromStr, Utf8Error},
+};
 
 use alloy::{
     hex::{FromHex, FromHexError, ToHexExt},
@@ -142,6 +145,10 @@ impl From<Address> for Bytes {
 pub enum AddressFromHexError {
     #[error("Invalid hex provided: cannot convert to address")]
     Invalid(#[from] AddressTryFromBytesError),
+    #[error("Cannot convert provided hex to hex string")]
+    Utf8Decode(#[from] Utf8Error),
+    #[error("Cannot convert provided hex string to address")]
+    FromStr(#[from] AddressFromStrError),
 }
 
 impl FromHex for Address {
@@ -153,7 +160,7 @@ impl FromHex for Address {
         } else if let Ok(b256) = B256Address::from_hex(&hex) {
             Ok(Self::B256(b256))
         } else {
-            Ok(hex.as_ref().try_into()?)
+            Ok(str::from_utf8(hex.as_ref())?.parse()?)
         }
     }
 }
@@ -236,4 +243,19 @@ impl ToSql for Address {
     tokio_postgres::types::accepts!(BYTEA);
 
     tokio_postgres::types::to_sql_checked!();
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_from_hex() {
+        assert_eq!(
+            Address::from_hex("0xa").unwrap(),
+            "0x000000000000000000000000000000000000000000000000000000000000000a"
+                .parse::<Address>()
+                .unwrap()
+        );
+    }
 }

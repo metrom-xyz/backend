@@ -86,7 +86,7 @@ async fn start_indexer(
         .with_context(|| format!("Failed to fetch chain id for chain {chain_name}"))?;
 
     let chain_adapter_client =
-        ChainAdapterClient::new(chain_id as i32, chain_adapter_url, CHAIN_ADAPTER_TIMEOUT)
+        ChainAdapterClient::new(chain_id, chain_adapter_url, CHAIN_ADAPTER_TIMEOUT)
             .map(Arc::new)
             .with_context(|| {
                 format!("Could not instantiate chain adapter client for chain with id {chain_id}")
