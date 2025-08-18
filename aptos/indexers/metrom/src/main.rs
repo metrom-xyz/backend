@@ -3,30 +3,34 @@ use std::{sync::Arc, time::Duration};
 use anyhow::{Context, Result};
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::{TransactionStream, TransactionStreamConfig},
-    builder::ProcessorBuilder,
-    common_steps::{
-        DEFAULT_UPDATE_PROCESSOR_STATUS_SECS, TransactionStreamStep, VersionTrackerStep,
+    aptos_protos::{
+        transaction::v1::{Transaction, transaction::TxnData, transaction_payload::Payload},
+        util::timestamp::Timestamp,
     },
     server_framework::register_probes_and_metrics_handler,
-    traits::IntoRunnableStep,
 };
+use chrono::DateTime;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
 use crate::{
     db::Db,
-    steps::{checkpoint_saver::CheckpointSaver, indexer::MetromIndexer},
+    events::{
+        EventHandlerContext, accept_campaign_ownership::handle_accept_campaign_ownership,
+        claim_reward::handle_claim_reward, create_points_campaign::handle_create_points_campaign,
+        create_rewards_campaign::handle_create_rewards_campaign,
+        distribute_reward::handle_distribute_reward, initialize::handle_initialize,
+        whitelisted_tokens::handle_set_minimum_token_rate,
+    },
     types::Config,
 };
 
 mod db;
 mod events;
-mod steps;
 mod types;
 
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
-const CHANNEL_SIZE: usize = 10;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -70,9 +74,11 @@ async fn start_indexer(
     chain_name: String,
     indexer_config: TransactionStreamConfig,
 ) -> anyhow::Result<()> {
-    let chain_id = TransactionStream::new(indexer_config.clone())
+    let transaction_stream = TransactionStream::new(indexer_config.clone())
         .await
-        .context("Could not initialize transaction stream")?
+        .context("Could not initialize transaction stream")?;
+
+    let chain_id = transaction_stream
         .get_chain_id()
         .in_current_span()
         .await
@@ -94,7 +100,7 @@ async fn start_indexer(
             format!("Failed to get starting version from the database for chain {chain_name}")
         })?;
 
-    let transaction_stream_step = TransactionStreamStep::new(TransactionStreamConfig {
+    let mut transaction_stream = TransactionStream::new(TransactionStreamConfig {
         starting_version: db_starting_version.or(indexer_config.starting_version),
         ..indexer_config
     })
@@ -103,11 +109,6 @@ async fn start_indexer(
     .with_context(|| {
         format!("Failed to initialize transaction stream step for chain {chain_name}")
     })?;
-
-    let version_tracker_step = VersionTrackerStep::new(
-        CheckpointSaver::new(chain_id, db.clone()),
-        DEFAULT_UPDATE_PROCESSOR_STATUS_SECS,
-    );
 
     let mut tasks = JoinSet::new();
 
@@ -119,25 +120,30 @@ async fn start_indexer(
     });
 
     tasks.spawn(async move {
-        let (_, buffer_receiver) = ProcessorBuilder::new_with_inputless_first_step(
-            transaction_stream_step.into_runnable_step(),
-        )
-        .connect_to(
-            MetromIndexer::new(chain_id as i32, db, chain_adapter_client).into_runnable_step(),
-            CHANNEL_SIZE,
-        )
-        .connect_to(version_tracker_step.into_runnable_step(), CHANNEL_SIZE)
-        .end_and_return_output_receiver(CHANNEL_SIZE);
-
         loop {
-            match buffer_receiver.recv().in_current_span().await {
-                Ok(_) => {}
+            match transaction_stream
+                .get_next_transaction_batch()
+                .await {
+                Ok(response) => {
+                    for transaction in response.transactions {
+                        let version = transaction.version;
+                        process_transaction(db.clone(),chain_adapter_client.clone(), chain_id, transaction).in_current_span().await.with_context(|| format!("Could not process transaction with version {version}"))?;
+                    }
+                    update_checkpoint(db.clone(), chain_id, response.end_version, response.end_txn_timestamp).in_current_span().await.context("Could not update checkpoint")?;
+                },
                 Err(err) => {
-                    tracing::error!("Channel has closed: {err:?}");
-                    return Ok(());
-                }
+                    tracing::warn!(
+                        "Error fetching transactions from TransactionStream, attempting to reconnect. Error: {err:?}"
+                    );
+
+                    // TransactionStream closes connections every 5 minutes. We should try to reconnect
+                    transaction_stream
+                        .reconnect_to_grpc_with_retries()
+                        .await.context("Could not reconnect to transaction stream")?;
+                },
             }
         }
+
     });
 
     while let Some(res) = tasks.join_next().in_current_span().await {
@@ -145,6 +151,113 @@ async fn start_indexer(
             "Either the healthcheck or indexing tasks stopped, address immediately: {res:?}"
         );
     }
+
+    Ok(())
+}
+
+async fn process_transaction(
+    db: Db,
+    chain_adapter_client: Arc<ChainAdapterClient>,
+    chain_id: i32,
+    transaction: Transaction,
+) -> anyhow::Result<()> {
+    if let Some(TxnData::User(ref user_transaction_data)) = transaction.txn_data
+        && let Payload::EntryFunctionPayload(entry_function_payload) = user_transaction_data
+            .request
+            .as_ref()
+            .context("No request object in transaction")?
+            .payload
+            .as_ref()
+            .context("No payload object in request")?
+            .payload
+            .as_ref()
+            .context("No payload object in payload")?
+    {
+        for (i, event) in user_transaction_data.events.iter().enumerate() {
+            let event_type = event.type_str.clone();
+
+            let handler_context = EventHandlerContext {
+                db: db.clone(),
+                chain_id,
+                chain_adapter_client: chain_adapter_client.clone(),
+                transaction: &transaction,
+                payload: entry_function_payload,
+                event_index: i,
+                event,
+            };
+
+            if event_type.contains("metrom::Initialize") {
+                handle_initialize(handler_context)
+                    .in_current_span()
+                    .await
+                    .context("Could not process initialize event")?;
+            } else if event_type.contains("metrom::CreateRewardsCampaign") {
+                handle_create_rewards_campaign(handler_context)
+                    .in_current_span()
+                    .await
+                    .context("Could not process create rewards campaign event")?;
+            } else if event_type.contains("metrom::CreatePointsCampaign") {
+                handle_create_points_campaign(handler_context)
+                    .in_current_span()
+                    .await
+                    .context("Could not process create points campaign event")?;
+            } else if event_type.contains("metrom::SetMinimumRewardTokenRate") {
+                handle_set_minimum_token_rate(handler_context, true)
+                    .in_current_span()
+                    .await
+                    .context("Could not process set minimum reward token rate event")?;
+            } else if event_type.contains("metrom::SetMinimumFeeTokenRate") {
+                handle_set_minimum_token_rate(handler_context, false)
+                    .in_current_span()
+                    .await
+                    .context("Could not process set minimum fee token rate event")?;
+            } else if event_type.contains("metrom::AcceptCampaignOwnership") {
+                handle_accept_campaign_ownership(handler_context)
+                    .in_current_span()
+                    .await
+                    .context("Could not process accept campaign ownership event")?;
+            } else if event_type.contains("metrom::ClaimReward") {
+                handle_claim_reward(handler_context)
+                    .in_current_span()
+                    .await
+                    .context("Could not process claim reward event")?;
+            } else if event_type.contains("metrom::DistributeReward") {
+                handle_distribute_reward(handler_context)
+                    .in_current_span()
+                    .await
+                    .context("Could not process distribute reward event")?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn update_checkpoint(
+    db: Db,
+    chain_id: i32,
+    last_success_version: u64,
+    last_transaction_timestamp: Option<Timestamp>,
+) -> anyhow::Result<()> {
+    let last_transaction_timestamp = if let Some(ref timestamp) = last_transaction_timestamp {
+        Some(
+                DateTime::from_timestamp(timestamp.seconds, timestamp.nanos as u32).with_context(
+                    || format!(
+                            "Could not convert last transaction timestamp with seconds {} and nanos {} to chrono::DateTime",
+                            timestamp.seconds,
+                            timestamp.nanos,
+                        )
+                    )?.naive_utc()
+            )
+    } else {
+        None
+    };
+
+    db.update_checkpoint(chain_id, last_success_version, last_transaction_timestamp)
+        .in_current_span()
+        .await
+        .with_context(|| {
+            format!("Could not insert or update checkpoint for chain with id {chain_id}")
+        })?;
 
     Ok(())
 }
