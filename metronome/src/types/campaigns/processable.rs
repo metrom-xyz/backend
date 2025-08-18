@@ -16,6 +16,7 @@ pub struct ProcessableAmmPool {
 
 #[derive(Debug)]
 pub enum ProcessableTarget {
+    Empty,
     AmmPoolLiquidity(ProcessableAmmPool),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),

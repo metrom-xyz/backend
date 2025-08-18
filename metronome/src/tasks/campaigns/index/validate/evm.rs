@@ -71,6 +71,7 @@ pub async fn extract_target(
                 .await
                 .context("Could not validate GMX v1 liquidity campaign")?,
         ),
+        CampaignKind::Test => IndexedTarget::Empty,
     })
 }
 

@@ -130,6 +130,7 @@ impl Db {
                         CampaignKind::GmxV1Liquidity => {
                             ProcessableTarget::GmxV1Liquidity(decode_gmx_v1_target(&row)?)
                         }
+                        CampaignKind::Test => ProcessableTarget::Empty,
                     };
 
                     let specification: Option<metrom_commons::types::specification::Specification> =
@@ -318,7 +319,8 @@ impl Db {
             }
             ProcessableTarget::LiquityV2Debt(_)
             | ProcessableTarget::LiquityV2StabilityPool(_)
-            | ProcessableTarget::GmxV1Liquidity(_) => {}
+            | ProcessableTarget::GmxV1Liquidity(_)
+            | ProcessableTarget::Empty => {}
         }
 
         transaction

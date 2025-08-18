@@ -12,5 +12,6 @@ pub async fn extract_target(
     _data: &Bytes,
     _kind: CampaignKind,
 ) -> anyhow::Result<IndexedTarget> {
-    anyhow::bail!("Add support for Aptos target extraction")
+    // TODO: add support for proper Aptos target extraction
+    Ok(IndexedTarget::Empty)
 }

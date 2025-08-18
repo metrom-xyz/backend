@@ -72,6 +72,7 @@ pub struct AmmPoolLiquidityTarget {
 }
 
 pub enum CampaignTarget {
+    Empty,
     AmmPoolLiquidity(AmmPoolLiquidityTarget),
     LiquityV2Debt(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
@@ -387,6 +388,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                     CampaignKind::GmxV1Liquidity => {
                         CampaignTarget::GmxV1Liquidity(decode_gmx_v1_target(&row)?)
                     }
+                    CampaignKind::Test => CampaignTarget::Empty,
                 };
 
                 entry.insert(Campaign {

@@ -66,6 +66,7 @@ pub struct ProcessedReward {
 #[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignTargetPayload {
+    Empty,
     #[serde(rename_all = "camelCase")]
     AmmPoolLiquidity {
         /// The id of the targeted pool
@@ -466,6 +467,9 @@ pub async fn process_campaigns(
                         .or_default()
                         .insert(target.brand.clone());
                 }
+                CampaignTarget::Empty => {
+                    // do nothing
+                }
             };
 
             acc
@@ -752,6 +756,11 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
                 brand: target.brand.clone(),
             },
         },
+        CampaignTarget::Empty => ProcessedCampaignTarget {
+            chain_type: campaign.chain_type,
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::Empty,
+        },
     }
 }
 
@@ -1001,6 +1010,7 @@ fn process_usd_tvl(
             })?
             .iter()
             .fold(0.0, |acc, (_, collateral)| acc + collateral.usd_tvl)),
+        CampaignTarget::Empty => Ok(0.0),
     }
 }
 

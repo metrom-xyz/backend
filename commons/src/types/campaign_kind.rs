@@ -8,6 +8,7 @@ pub enum CampaignKind {
     LiquityV2Debt = 2,
     LiquityV2StabilityPool = 3,
     GmxV1Liquidity = 4,
+    Test = 5,
 }
 
 impl<'a> FromSql<'a> for CampaignKind {

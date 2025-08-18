@@ -38,6 +38,7 @@ pub struct IndexedGmxV1Target {
 }
 
 pub enum IndexedTarget {
+    Empty, // Really only used for testing purposes
     AmmPoolLiquidity(IndexedAmmPool),
     LiquityV2Debt(IndexedLiquityV2Target),
     LiquityV2StabilityPool(IndexedLiquityV2Target),
@@ -226,6 +227,9 @@ impl Db {
 
                 if let Some(target) = bundle.target {
                     match target {
+                        IndexedTarget::Empty => {
+                            // do nothing
+                        }
                         IndexedTarget::AmmPoolLiquidity(pool) => {
                             acc.amm_pools.campaign_ids.push(bundle.campaign.id);
                             acc.amm_pools.ids.push(pool.id);

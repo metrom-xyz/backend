@@ -1,6 +1,7 @@
 mod amm_pool_liquidity;
 mod distribution_period;
 mod distributor;
+mod empty;
 mod gmx_v1_liquidity;
 mod liquity_v2;
 mod updates_processor;
@@ -21,8 +22,9 @@ use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
 use tracing::Instrument;
 
-use crate::types::campaigns::{
-    ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign,
+use crate::{
+    tasks::campaigns::process::empty::process_empty_campaign,
+    types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -213,5 +215,22 @@ pub async fn process_campaign(
                 )
             })
         }
+        ProcessableTarget::Empty => process_empty_campaign(
+            chain_type,
+            chain_id,
+            db.clone(),
+            to_timestamp,
+            ProcessableTargetedCampaign {
+                id: campaign.id,
+                from: campaign.from,
+                to: campaign.to,
+                target: (),
+                specification: campaign.specification,
+                updated_at: campaign.updated_at,
+                distributables: campaign.distributables,
+            },
+        )
+        .await
+        .with_context(|| format!("Could not process empty campaign with id {}", campaign.id)),
     }
 }
