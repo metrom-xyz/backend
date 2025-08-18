@@ -84,7 +84,7 @@ impl Db {
         let connection = self.0.get().await?;
         let rows = connection.query_typed(&query, &params).await?;
 
-        self.build_full_claims(user, connection, rows).await
+        self.build_full_claims(Some(user), connection, rows).await
     }
 
     pub async fn get_reimbursements(
@@ -129,13 +129,12 @@ impl Db {
             )
             .await?;
 
-        self.build_full_claims(Address::ZERO, connection, rows)
-            .await
+        self.build_full_claims(None, connection, rows).await
     }
 
     async fn build_full_claims(
         &self,
-        account: Address,
+        account: Option<Address>,
         connection: deadpool_postgres::Client,
         rows: Vec<Row>,
     ) -> anyhow::Result<Vec<Claim>> {
@@ -185,7 +184,7 @@ impl Db {
                 })?;
 
             let proof = merkle_tree.proof(&RewardAssignment {
-                account,
+                account: account.unwrap_or_else(|| claim.chain_type.zero_address()),
                 token_address: claim.token_address,
                 amount: claim.amount,
             })?;
