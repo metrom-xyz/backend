@@ -61,11 +61,11 @@ impl Db {
 
         let creation_block_number = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
-        let mut client = self.pool.get().in_current_span().await?;
-        let db_transaction = client.transaction().in_current_span().await?;
-
         // insert campaign
-        db_transaction
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
             .execute(
                 "INSERT INTO rewards_campaigns(
                     chain_id,
@@ -109,7 +109,10 @@ impl Db {
         let event_id = get_event_id(transaction, event_index);
 
         // insert campaign event
-        db_transaction
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
             .execute(
                 "INSERT INTO create_rewards_campaign_events(
                     chain_id,
@@ -167,7 +170,10 @@ impl Db {
 
         for reward in campaign.rewards {
             // insert reward
-            db_transaction
+            self.pool
+                .get()
+                .in_current_span()
+                .await?
                 .execute(
                     "INSERT INTO rewards(
                         chain_id,
@@ -186,7 +192,10 @@ impl Db {
                 .await?;
 
             // insert reward for event
-            db_transaction
+            self.pool
+                .get()
+                .in_current_span()
+                .await?
                 .execute(
                     "INSERT INTO created_campaigns_rewards(
                         chain_id,
@@ -213,8 +222,6 @@ impl Db {
                 .await?;
         }
 
-        db_transaction.commit().in_current_span().await?;
-
         Ok(())
     }
 
@@ -233,11 +240,11 @@ impl Db {
 
         let creation_block_number: U64 = native_u64_to_wrapped_u64(campaign.creation_block_number)?;
 
-        let mut client = self.pool.get().in_current_span().await?;
-        let db_transaction = client.transaction().in_current_span().await?;
-
         // insert campaign
-        db_transaction
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
             .execute(
                 "INSERT INTO points_campaigns(
                     chain_id,
@@ -285,7 +292,10 @@ impl Db {
             .await?;
 
         // insert campaign event
-        db_transaction
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
             .execute(
                 "INSERT INTO create_points_campaign_events(
                     chain_id,
@@ -334,8 +344,6 @@ impl Db {
             )
             .in_current_span()
             .await?;
-
-        db_transaction.commit().in_current_span().await?;
 
         Ok(())
     }
