@@ -11,10 +11,13 @@ use metrom_commons::{
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
-use crate::traits::metrom::{
-    ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward, DataHash,
-    IndexedCampaign, IndexedCampaignDistributables, IndexedReward, MetromDataSource,
-    WhitelistedToken,
+use crate::{
+    aptos_indexers::wrapped_u64_to_native,
+    traits::metrom::{
+        ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
+        DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward, MetromDataSource,
+        WhitelistedToken,
+    },
 };
 
 pub struct MetromAptosIndexerClient {
@@ -58,7 +61,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .with_context(|| format!("No Metrom instance for chain with id {}", self.chain_id))?;
 
         Ok(BlockNumberAndTimestamp {
-            number: row.try_get("block_number")?,
+            number: wrapped_u64_to_native(row.try_get("block_number")?) as i64,
             timestamp: row.try_get("timestamp")?,
         })
     }
