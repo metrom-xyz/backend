@@ -58,8 +58,8 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .with_context(|| format!("No Metrom instance for chain with id {}", self.chain_id))?;
 
         Ok(BlockNumberAndTimestamp {
-            number: row.try_get("creation_block_number")?,
-            timestamp: row.try_get("creation_timestamp")?,
+            number: row.try_get("block_number")?,
+            timestamp: row.try_get("timestamp")?,
         })
     }
 
