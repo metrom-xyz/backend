@@ -1,4 +1,5 @@
 pub mod campaigns;
+pub mod checkpoints;
 pub mod claims;
 pub mod distribute_rewards;
 pub mod metroms;

@@ -4419,7 +4419,6 @@ dependencies = [
  "async-trait",
  "chrono",
  "deadpool-postgres",
- "diesel_migrations",
  "futures",
  "metrom-chain-adapter-client",
  "metrom-commons",
