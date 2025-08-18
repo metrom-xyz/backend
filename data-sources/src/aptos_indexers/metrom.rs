@@ -430,20 +430,20 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .in_current_span()
             .await?
             .query_typed(
-                "SELECT id FROM rewards_campaigns WHERE chain_id = $1 AND \"owner\" = $2",
+                "SELECT campaign_id FROM create_rewards_campaign_events WHERE chain_id = $1 AND \"owner\" = $2",
                 &[(&self.chain_id, Type::INT4), (&address, Type::BYTEA)],
             )
             .in_current_span()
             .await
             .with_context(|| {
                 format!(
-                    "Could not fetch rewards campaign ids in chain with id {} created by address{}",
+                    "Could not fetch rewards campaign ids in chain with id {} created by address {}",
                     self.chain_id, address,
                 )
             })?;
 
         for row in rows.into_iter() {
-            ids.push(row.try_get("id")?);
+            ids.push(row.try_get("campaign_id")?);
         }
 
         let rows = self
@@ -452,7 +452,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
             .in_current_span()
             .await?
             .query_typed(
-                "SELECT id FROM points_campaigns WHERE chain_id = $1 AND \"owner\" = $2",
+                "SELECT campaign_id FROM create_points_campaign_events WHERE chain_id = $1 AND \"owner\" = $2",
                 &[(&self.chain_id, Type::INT4), (&address, Type::BYTEA)],
             )
             .in_current_span()
@@ -465,7 +465,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
             })?;
 
         for row in rows.into_iter() {
-            ids.push(row.try_get("id")?);
+            ids.push(row.try_get("campaign_id")?);
         }
 
         Ok(ids)
