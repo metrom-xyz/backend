@@ -295,8 +295,8 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 &[
                     (&self.chain_id, Type::INT4),
                     (&address, Type::BYTEA),
-                    (&from, Type::INT8),
-                    (&to, Type::INT8),
+                    (&from, Type::TIMESTAMP),
+                    (&to, Type::TIMESTAMP),
                 ],
             )
             .in_current_span()
@@ -341,8 +341,8 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 &[
                     (&self.chain_id, Type::INT4),
                     (&address, Type::BYTEA),
-                    (&from, Type::INT8),
-                    (&to, Type::INT8),
+                    (&from, Type::TIMESTAMP),
+                    (&to, Type::TIMESTAMP),
                 ],
             )
             .in_current_span()
@@ -389,8 +389,8 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 &[
                     (&self.chain_id, Type::INT4),
                     (&address, Type::BYTEA),
-                    (&from, Type::INT8),
-                    (&to, Type::INT8),
+                    (&from, Type::TIMESTAMP),
+                    (&to, Type::TIMESTAMP),
                 ],
             )
             .in_current_span()
