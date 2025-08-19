@@ -141,6 +141,8 @@ async fn start_indexer(
                     transaction_stream
                         .reconnect_to_grpc_with_retries()
                         .await.context("Could not reconnect to transaction stream")?;
+
+                    tracing::info!("Reconnecting successfully");
                 },
             }
         }
