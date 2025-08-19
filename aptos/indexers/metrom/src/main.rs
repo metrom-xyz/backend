@@ -130,6 +130,7 @@ async fn start_indexer(
                         process_transaction(db.clone(),chain_adapter_client.clone(), chain_id, transaction).in_current_span().await.with_context(|| format!("Could not process transaction with version {version}"))?;
                     }
                     update_checkpoint(db.clone(), chain_id, response.end_version, response.end_txn_timestamp).in_current_span().await.context("Could not update checkpoint")?;
+                    tracing::info!("Indexed batch up to version {}", response.end_version);
                 },
                 Err(err) => {
                     tracing::warn!(
