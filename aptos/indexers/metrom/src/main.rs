@@ -149,6 +149,12 @@ async fn start_indexer(
 
     });
 
+    // this is just to make the binary run even with no configured chain,
+    // avoiding annoyances with kubernetes
+    if tasks.is_empty() {
+        tasks.spawn(async move { loop {} });
+    }
+
     while let Some(res) = tasks.join_next().in_current_span().await {
         tracing::error!(
             "Either the healthcheck or indexing tasks stopped, address immediately: {res:?}"
