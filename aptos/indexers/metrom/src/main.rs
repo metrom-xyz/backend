@@ -60,6 +60,12 @@ async fn main() -> Result<()> {
         );
     }
 
+    // this is just to make the binary run even with no configured chain,
+    // avoiding annoyances with kubernetes
+    if indexer_tasks.is_empty() {
+        indexer_tasks.spawn(async move { loop {} });
+    }
+
     while let Some(res) = indexer_tasks.join_next().in_current_span().await {
         tracing::error!("An indexing task stopped, address immediately: {res:?}");
     }
@@ -146,14 +152,7 @@ async fn start_indexer(
                 },
             }
         }
-
     });
-
-    // this is just to make the binary run even with no configured chain,
-    // avoiding annoyances with kubernetes
-    if tasks.is_empty() {
-        tasks.spawn(async move { loop {} });
-    }
 
     while let Some(res) = tasks.join_next().in_current_span().await {
         tracing::error!(
