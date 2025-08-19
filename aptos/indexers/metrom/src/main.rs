@@ -127,29 +127,42 @@ async fn start_indexer(
 
     tasks.spawn(async move {
         loop {
-            match transaction_stream
-                .get_next_transaction_batch()
-                .await {
+            match transaction_stream.get_next_transaction_batch().await {
                 Ok(response) => {
                     for transaction in response.transactions {
                         let version = transaction.version;
-                        process_transaction(db.clone(),chain_adapter_client.clone(), chain_id, transaction).in_current_span().await.with_context(|| format!("Could not process transaction with version {version}"))?;
+                        process_transaction(
+                            db.clone(),
+                            chain_adapter_client.clone(),
+                            chain_id,
+                            transaction,
+                        )
+                        .in_current_span()
+                        .await
+                        .with_context(|| {
+                            format!("Could not process transaction with version {version}")
+                        })?;
                     }
-                    update_checkpoint(db.clone(), chain_id, response.end_version, response.end_txn_timestamp).in_current_span().await.context("Could not update checkpoint")?;
+                    update_checkpoint(
+                        db.clone(),
+                        chain_id,
+                        response.end_version,
+                        response.end_txn_timestamp,
+                    )
+                    .in_current_span()
+                    .await
+                    .context("Could not update checkpoint")?;
                     tracing::info!("Indexed batch up to version {}", response.end_version);
-                },
+                }
                 Err(err) => {
-                    tracing::warn!(
-                        "Error fetching transactions from TransactionStream, attempting to reconnect. Error: {err:?}"
-                    );
-
                     // TransactionStream closes connections every 5 minutes. We should try to reconnect
                     transaction_stream
                         .reconnect_to_grpc_with_retries()
-                        .await.context("Could not reconnect to transaction stream")?;
-
-                    tracing::info!("Reconnecting successfully");
-                },
+                        .await
+                        .with_context(|| {
+                            format!("Could not reconnect to transaction stream: {err:?}")
+                        })?;
+                }
             }
         }
     });
