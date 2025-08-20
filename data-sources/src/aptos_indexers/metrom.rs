@@ -332,7 +332,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     t.timestamp AS transaction_timestamp,
                     c.campaign_id
                 FROM create_points_campaign_events c
-                    JOIN transaction t on c.chain_id = t.chain_id
+                    JOIN transactions t on c.chain_id = t.chain_id
                         AND c.transaction_version = t.version
                 WHERE c.chain_id = $1
                     AND t.from = $2
@@ -380,7 +380,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     c.amount,
                     c.receiver
                 FROM claims c
-                    JOIN transaction t on c.chain_id = t.chain_id
+                    JOIN transactions t on c.chain_id = t.chain_id
                         AND c.transaction_version = t.version
                 WHERE c.chain_id = $1
                     AND t.from = $2
