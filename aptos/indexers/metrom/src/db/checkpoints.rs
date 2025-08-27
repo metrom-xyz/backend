@@ -1,13 +1,13 @@
 use alloy::primitives::U64;
 use chrono::{NaiveDateTime, Utc};
+use metrom_aptos_indexer_sdk::{types::AptosIndexerDb, utils::native_u64_to_wrapped_u64};
 use tracing::Instrument;
-
-use crate::db::native_u64_to_wrapped_u64;
 
 use super::Db;
 
-impl Db {
-    pub async fn get_latest_indexed_version(&self, chain_id: i32) -> anyhow::Result<Option<u64>> {
+#[async_trait::async_trait]
+impl AptosIndexerDb for Db {
+    async fn get_latest_indexed_version(&self, chain_id: i32) -> anyhow::Result<Option<u64>> {
         let maybe_row = self
             .pool
             .get()
@@ -28,7 +28,7 @@ impl Db {
         }
     }
 
-    pub async fn update_checkpoint(
+    async fn update_checkpoint(
         &self,
         chain_id: i32,
         last_success_version: u64,

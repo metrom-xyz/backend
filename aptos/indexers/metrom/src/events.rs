@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::{
-    EntryFunctionPayload, Event, Transaction,
-};
+use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
+use metrom_aptos_indexer_sdk::types::ProcessableTransaction;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 
@@ -18,23 +17,18 @@ pub mod initialize;
 pub mod whitelisted_tokens;
 
 pub struct EventHandlerContext<'a> {
-    pub db: Db,
     pub chain_id: i32,
+    pub db: Db,
     pub chain_adapter_client: Arc<ChainAdapterClient>,
-    pub transaction: &'a Transaction,
-    pub payload: &'a EntryFunctionPayload,
+    pub transaction: &'a ProcessableTransaction,
     pub event_index: usize,
     pub event: &'a Event,
 }
 
 impl<'a> EventHandlerContext<'a> {
     pub fn metrom_address(&self) -> anyhow::Result<Address> {
-        self.payload
-            .entry_function_id_str
-            .split("::")
-            .next()
-            .context("Could not extract Metrom contract address from entry function id string")?
-            .parse()
-            .context("Could not parse Metrom address")
+        self.transaction
+            .contract_address()
+            .context("Could not extract Metrom contract address from entry function id string")
     }
 }

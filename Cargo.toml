@@ -11,6 +11,7 @@ members = [
     "chain-adapters/commons",
     "chain-adapters/evm",
     "aptos/indexers/metrom",
+    "aptos/indexers/sdk",
     "data-sources",
 ]
 

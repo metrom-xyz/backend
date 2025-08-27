@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use alloy::primitives::{B256, Bytes, U64};
 use anyhow::Context;
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
 use chrono::NaiveDateTime;
+use metrom_aptos_indexer_sdk::{
+    types::ProcessableTransaction,
+    utils::{get_event_id, native_u64_to_wrapped_u64},
+};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
-
-use crate::db::{get_event_id, native_u64_to_wrapped_u64};
 
 use super::Db;
 
@@ -50,7 +51,7 @@ impl Db {
         chain_id: i32,
         chain_adapter_client: Arc<ChainAdapterClient>,
         metrom_address: Address,
-        transaction: &Transaction,
+        transaction: &ProcessableTransaction,
         event_index: usize,
         campaign: RewardsCampaign,
     ) -> anyhow::Result<()> {
@@ -229,7 +230,7 @@ impl Db {
         &self,
         chain_id: i32,
         metrom_address: Address,
-        transaction: &Transaction,
+        transaction: &ProcessableTransaction,
         event_index: usize,
         campaign: PointsCampaign,
     ) -> anyhow::Result<()> {

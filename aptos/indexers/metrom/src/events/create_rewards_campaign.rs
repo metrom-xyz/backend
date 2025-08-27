@@ -1,5 +1,4 @@
 use anyhow::Context;
-use chrono::DateTime;
 use metrom_commons::{
     types::serde::{SerdeAddress, SerdeB256, SerdeBytes, SerdeU64, SerdeU256},
     utils::u256_to_naive_date_time,
@@ -64,17 +63,8 @@ pub async fn handle_create_rewards_campaign<'a>(
             context.event_index,
             RewardsCampaign {
                 id: event_data.id.0,
-                creation_timestamp: DateTime::from_timestamp(
-                    context
-                        .transaction
-                        .timestamp
-                        .context("No timestamp in transaction")?
-                        .seconds,
-                    0,
-                )
-                .context("Could not build transaction timestamp")?
-                .naive_utc(),
-                creation_block_number: context.transaction.block_height,
+                creation_timestamp: context.transaction.timestamp,
+                creation_block_number: context.transaction.block_number,
                 owner: event_data.owner.0,
                 from: u256_to_naive_date_time(event_data.from.0)?,
                 to: u256_to_naive_date_time(event_data.to.0)?,

@@ -19,7 +19,7 @@ pub async fn handle_claim_reward<'a>(context: EventHandlerContext<'a>) -> anyhow
     let event_data: ClaimRewardEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for claim reward campaign event")?;
 
-    let metrom_address = context.metrom_address()?;
+    let metrom_address = context. metrom_address()?;
 
     context
         .db

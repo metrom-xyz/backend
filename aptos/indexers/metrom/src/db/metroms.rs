@@ -1,9 +1,8 @@
 use anyhow::Context;
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
+use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
 
-use crate::db::native_u64_to_wrapped_u64;
 
 use super::Db;
 
@@ -11,7 +10,7 @@ impl Db {
     pub async fn insert_metrom(
         &self,
         chain_id: i32,
-        transaction: &Transaction,
+        transaction: &ProcessableTransaction,
         address: Address,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transaction)

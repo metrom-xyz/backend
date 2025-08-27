@@ -1,10 +1,11 @@
 use alloy::primitives::B256;
 use anyhow::Context;
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Transaction;
+use metrom_aptos_indexer_sdk::{
+    types::ProcessableTransaction,
+    utils::{get_event_id, native_u64_to_wrapped_u64},
+};
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
-
-use crate::db::{get_event_id, native_u64_to_wrapped_u64};
 
 use super::Db;
 
@@ -12,7 +13,7 @@ impl Db {
     pub async fn insert_distribute_reward_event(
         &self,
         chain_id: i32,
-        transacton: &Transaction,
+        transacton: &ProcessableTransaction,
         index: usize,
         metrom_address: Address,
         campaign_id: B256,
