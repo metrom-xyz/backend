@@ -1,4 +1,5 @@
 use anyhow::Context;
+use metrom_aptos_indexer_sdk::{types::Optional32Bytes, utils::get_event_address};
 use metrom_commons::{
     types::serde::{SerdeAddress, SerdeB256, SerdeBytes, SerdeU64, SerdeU256},
     utils::u256_to_naive_date_time,
@@ -6,7 +7,7 @@ use metrom_commons::{
 use serde::Deserialize;
 use tracing::Instrument;
 
-use crate::{db::campaigns::PointsCampaign, events::EventHandlerContext, types::Optional32Bytes};
+use crate::{db::campaigns::PointsCampaign, events::EventHandlerContext};
 
 #[derive(Deserialize)]
 struct CreatePointsCampaignEventData {
@@ -29,7 +30,7 @@ pub async fn handle_create_points_campaign<'a>(
         serde_json::from_str(&context.event.data)
             .context("Could not deserialize data for create points campaign event")?;
 
-    let metrom_address = context.metrom_address()?;
+    let metrom_address = get_event_address(context.event)?;
 
     let campaign = PointsCampaign {
         id: event_data.id.0,

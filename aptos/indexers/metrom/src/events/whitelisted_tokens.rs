@@ -1,4 +1,5 @@
 use anyhow::Context;
+use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU64};
 use serde::Deserialize;
 use tracing::Instrument;
@@ -20,7 +21,7 @@ pub async fn handle_set_minimum_token_rate<'a>(
     let event_data: SetMinimumTokenRateEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for set minimum token rate event")?;
 
-    let metrom_address = context.metrom_address()?;
+    let metrom_address = get_event_address(context.event)?;
 
     context
         .db

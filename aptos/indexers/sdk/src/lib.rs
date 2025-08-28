@@ -3,10 +3,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use anyhow::Context;
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::{TransactionStream, TransactionStreamConfig},
-    aptos_protos::{
-        transaction::v1::{transaction::TxnData, transaction_payload::Payload},
-        util::timestamp::Timestamp,
-    },
+    aptos_protos::{transaction::v1::transaction::TxnData, util::timestamp::Timestamp},
     server_framework::register_probes_and_metrics_handler,
 };
 use chrono::DateTime;
@@ -15,23 +12,24 @@ use metrom_commons::types::address::Address;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
-use crate::types::{AptosIndexerDb, EventHandlerContext, ProcessableTransaction};
+use crate::types::{AptosIndexerDb, EventHandlerContext, IndexerConfig, ProcessableTransaction};
 
 pub mod types;
 pub mod utils;
 
 const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub async fn process<D, P, F>(
+pub async fn process<D, A, P, F>(
     db: D,
     chain_adapter_url: String,
     health_check_port: u16,
-    configs: HashMap<String, TransactionStreamConfig>,
+    configs: HashMap<String, IndexerConfig<A>>,
     handle_transactions: P,
 ) -> anyhow::Result<()>
 where
     D: AptosIndexerDb,
-    P: Fn(EventHandlerContext<D>) -> F + Clone + Send + Sync + 'static,
+    A: Clone + Send + Sync + 'static,
+    P: Fn(EventHandlerContext<D, A>) -> F + Clone + Send + Sync + 'static,
     F: std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
 {
     let mut tasks = JoinSet::new();
@@ -63,19 +61,20 @@ where
     Ok(())
 }
 
-async fn start_indexer<D, P, F>(
+async fn start_indexer<D, A, P, F>(
     db: D,
     chain_adapter_url: String,
     chain_name: String,
-    indexer_config: TransactionStreamConfig,
+    indexer_config: IndexerConfig<A>,
     handle_transactions: P,
 ) -> anyhow::Result<()>
 where
     D: AptosIndexerDb,
-    P: Fn(EventHandlerContext<D>) -> F + Send + Sync + 'static,
+    A: Clone + Send + Sync + 'static,
+    P: Fn(EventHandlerContext<D, A>) -> F + Send + Sync + 'static,
     F: std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
 {
-    let transaction_stream = TransactionStream::new(indexer_config.clone())
+    let transaction_stream = TransactionStream::new(indexer_config.base.clone())
         .await
         .context("Could not initialize transaction service")?;
 
@@ -102,8 +101,8 @@ where
         })?;
 
     let mut transaction_stream = TransactionStream::new(TransactionStreamConfig {
-        starting_version: db_starting_version.or(indexer_config.starting_version),
-        ..indexer_config
+        starting_version: db_starting_version.or(indexer_config.base.starting_version),
+        ..indexer_config.base
     })
     .in_current_span()
     .await
@@ -117,6 +116,7 @@ where
                 let mut context = EventHandlerContext {
                     chain_id,
                     db: db.clone(),
+                    additional_config: indexer_config.additional.clone(),
                     chain_adapter_client: chain_adapter_client.clone(),
                     transactions: vec![],
                 };
@@ -132,36 +132,28 @@ where
                             .parse()
                             .context("Could not parse transaction sender")?;
 
-                        if let Payload::EntryFunctionPayload(entry_function_payload) = request
-                            .payload
-                            .context("No payload object in request")?
-                            .payload
-                            .context("No payload object in payload")?
-                        {
-                            let timestamp = transaction.timestamp.with_context(|| {
-                                format!(
-                                    "No timestamp for transaction with version {}",
-                                    transaction.version
-                                )
-                            })?;
-                            let timestamp = DateTime::from_timestamp(
-                                timestamp.seconds,
-                                timestamp.nanos as u32,
+                        let timestamp = transaction.timestamp.with_context(|| {
+                            format!(
+                                "No timestamp for transaction with version {}",
+                                transaction.version
                             )
-                            .context("Could not build chrono timestamp from transaction timestamp")?
-                            .naive_utc();
+                        })?;
+                        let timestamp =
+                            DateTime::from_timestamp(timestamp.seconds, timestamp.nanos as u32)
+                                .context(
+                                    "Could not build chrono timestamp from transaction timestamp",
+                                )?
+                                .naive_utc();
 
-                            let version = transaction.version;
+                        let version = transaction.version;
 
-                            context.transactions.push(ProcessableTransaction {
-                                timestamp,
-                                version,
-                                block_number: transaction.block_height,
-                                sender,
-                                payload: entry_function_payload,
-                                events: user_transaction_data.events,
-                            });
-                        }
+                        context.transactions.push(ProcessableTransaction {
+                            timestamp,
+                            version,
+                            block_number: transaction.block_height,
+                            sender,
+                            events: user_transaction_data.events,
+                        });
                     }
                 }
 

@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
-use anyhow::Context;
 use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
 use metrom_aptos_indexer_sdk::types::ProcessableTransaction;
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::types::address::Address;
 
 use crate::db::Db;
 
@@ -23,12 +21,4 @@ pub struct EventHandlerContext<'a> {
     pub transaction: &'a ProcessableTransaction,
     pub event_index: usize,
     pub event: &'a Event,
-}
-
-impl<'a> EventHandlerContext<'a> {
-    pub fn metrom_address(&self) -> anyhow::Result<Address> {
-        self.transaction
-            .contract_address()
-            .context("Could not extract Metrom contract address from entry function id string")
-    }
 }

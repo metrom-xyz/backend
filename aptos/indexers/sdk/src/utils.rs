@@ -1,5 +1,7 @@
 use alloy::primitives::U64;
 use anyhow::Context;
+use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::Event;
+use metrom_commons::types::address::Address;
 
 use crate::types::ProcessableTransaction;
 
@@ -13,4 +15,14 @@ pub fn get_event_id(transaction: &ProcessableTransaction, index: usize) -> Vec<u
     let mut out = combined.to_be_bytes().to_vec();
     out.reverse();
     out
+}
+
+pub fn get_event_address(event: &Event) -> anyhow::Result<Address> {
+    event
+        .type_str
+        .split("::")
+        .next()
+        .context("Could not extract contract address from event type string")?
+        .parse()
+        .context("Could not parse contract address")
 }

@@ -1,4 +1,5 @@
 use anyhow::Context;
+use metrom_aptos_indexer_sdk::utils::get_event_address;
 use tracing::Instrument;
 
 use crate::events::EventHandlerContext;
@@ -6,7 +7,7 @@ use crate::events::EventHandlerContext;
 pub async fn handle_initialize<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
     tracing::info!("Processing initialize event");
 
-    let metrom_address = context.metrom_address()?;
+    let metrom_address = get_event_address(context.event)?;
 
     context
         .db

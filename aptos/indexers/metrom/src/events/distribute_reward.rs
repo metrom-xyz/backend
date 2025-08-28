@@ -1,4 +1,5 @@
 use anyhow::Context;
+use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::SerdeB256;
 use serde::Deserialize;
 use tracing::Instrument;
@@ -17,7 +18,7 @@ pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> a
     let event_data: DistributeRewardEventData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for distribute reward campaign event")?;
 
-    let metrom_address = context.metrom_address()?;
+    let metrom_address = get_event_address(context.event)?;
 
     context
         .db

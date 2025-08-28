@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use metrom_aptos_indexer_sdk::process;
+use metrom_aptos_indexer_sdk::{process, types::IndexerConfig};
 use tracing::Instrument;
 
 use crate::{
@@ -35,7 +35,19 @@ async fn main() -> Result<()> {
         db.clone(),
         config.chain_adapter_url,
         config.health_check_port,
-        config.indexers,
+        config
+            .indexers
+            .into_iter()
+            .map(|(chain_name, config)| {
+                (
+                    chain_name,
+                    IndexerConfig {
+                        base: config,
+                        additional: (),
+                    },
+                )
+            })
+            .collect(),
         |context| async move {
             for transaction in context.transactions.iter() {
                 for (i, event) in transaction.events.iter().enumerate() {

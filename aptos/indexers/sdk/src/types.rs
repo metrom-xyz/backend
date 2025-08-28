@@ -1,11 +1,20 @@
 use std::sync::Arc;
 
-use anyhow::Context;
-use aptos_indexer_processor_sdk::aptos_protos::transaction::v1::{EntryFunctionPayload, Event};
+use aptos_indexer_processor_sdk::{
+    aptos_indexer_transaction_stream::TransactionStreamConfig, aptos_protos::transaction::v1::Event,
+};
 use chrono::NaiveDateTime;
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::{address::Address, serde::SerdeB256};
 use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct IndexerConfig<A> {
+    #[serde(flatten)]
+    pub base: TransactionStreamConfig,
+    #[serde(flatten)]
+    pub additional: A,
+}
 
 #[async_trait::async_trait]
 pub trait AptosIndexerDb: Clone + Send + Sync + 'static {
@@ -24,26 +33,14 @@ pub struct ProcessableTransaction {
     pub version: u64,
     pub block_number: u64,
     pub sender: Address,
-    pub payload: EntryFunctionPayload,
     pub events: Vec<Event>,
 }
 
-impl ProcessableTransaction {
-    pub fn contract_address(&self) -> anyhow::Result<Address> {
-        self.payload
-            .entry_function_id_str
-            .split("::")
-            .next()
-            .context("Could not extract contract address from entry function id string")?
-            .parse()
-            .context("Could not parse contract address")
-    }
-}
-
-pub struct EventHandlerContext<D: AptosIndexerDb> {
+pub struct EventHandlerContext<D: AptosIndexerDb, A> {
     pub chain_id: i32,
     pub db: D,
     pub chain_adapter_client: Arc<ChainAdapterClient>,
+    pub additional_config: A,
     pub transactions: Vec<ProcessableTransaction>,
 }
 
