@@ -116,6 +116,8 @@ impl Db {
         struct Changes {
             balances: bool,
             indexes: bool,
+            updated_liquidity_index: U256,
+            updated_borrow_index: U256,
             updated_supply: I256,
             updated_debt: I256,
         }
@@ -130,6 +132,8 @@ impl Db {
                 balances: !normalized_supply_delta.is_zero() || !normalized_supply_delta.is_zero(),
                 indexes: liquidity_index.is_some_and(|index| last_liquidity_index != index)
                     || borrow_index.is_some_and(|index| last_borrow_index != index),
+                updated_liquidity_index: liquidity_index.unwrap_or(last_liquidity_index),
+                updated_borrow_index: borrow_index.unwrap_or(last_borrow_index),
                 updated_supply: last_supply + normalized_supply_delta,
                 updated_debt: last_debt + normalized_debt_delta,
             }
@@ -137,6 +141,10 @@ impl Db {
             Changes {
                 balances: true,
                 indexes: true,
+                updated_liquidity_index: liquidity_index
+                    .context("No liquidity index provided for first version")?,
+                updated_borrow_index: borrow_index
+                    .context("No borrow index provided for first version")?,
                 updated_supply: normalized_supply_delta,
                 updated_debt: normalized_debt_delta,
             }
@@ -176,8 +184,8 @@ impl Db {
                         &chain_id,
                         &token,
                         &native_u64_to_wrapped_u64(transaction.block_number)?,
-                        &liquidity_index,
-                        &borrow_index,
+                        &changes.updated_liquidity_index,
+                        &changes.updated_borrow_index,
                         &changes.updated_supply,
                         &changes.updated_debt,
                     ],
