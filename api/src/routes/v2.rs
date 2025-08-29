@@ -210,11 +210,11 @@ pub fn get_routes(
     let get_aave_v3_collaterals = v2_filter
         .clone()
         .and(warp::path!(
-            "aave-v3" / ChainType / i32 / String / "collaterals"
+            "aave-v3" / ChainType / i32 / String / Address / "collaterals"
         ))
         .and_then(aave_v3::get_collaterals)
         .with(trace_route_success(
-            "/v2/aave-v3/$chainType/$chainId/$brand/collaterals",
+            "/v2/aave-v3/$chainType/$chainId/$brand/$market/collaterals",
         ));
 
     get_campaigns

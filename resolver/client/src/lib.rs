@@ -658,18 +658,22 @@ impl ResolverClient {
             .await
     }
 
-    pub async fn resolve_all_aave_v3_collaterals_in_chain(
+    pub async fn resolve_all_aave_v3_collaterals_in_chain_for_markets(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        brands: HashSet<String>,
-    ) -> Result<HashMap<String, HashMap<Address, AaveV3Collateral>>, ResolveError> {
-        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
-        for brand in brands.into_iter() {
-            selector.insert(brand, HashSet::new());
+        brands_and_markets: HashMap<String, HashSet<Address>>,
+    ) -> Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, ResolveError>
+    {
+        let mut selector: HashMap<String, HashMap<Address, HashSet<Address>>> = HashMap::new();
+        for (brand, markets) in brands_and_markets.into_iter() {
+            let by_brand = selector.entry(brand).or_default();
+            for market in markets {
+                by_brand.insert(market, HashSet::new());
+            }
         }
 
-        self.resolve_single::<_, HashMap<String, HashMap<Address, AaveV3Collateral>>, ()>(
+        self.resolve_single::<_, HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, ()>(
             "aave-v3/collaterals",
             chain_type,
             chain_id,
@@ -679,16 +683,20 @@ impl ResolverClient {
         .await
     }
 
-    pub async fn resolve_all_aave_v3_collaterals_in_chain_for_brand(
+    pub async fn resolve_all_aave_v3_collaterals_in_chain_for_brand_and_markets(
         &self,
         chain_type: ChainType,
         chain_id: i32,
         brand: String,
-    ) -> Result<HashMap<Address, AaveV3Collateral>, ResolveError> {
-        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
-        selector.insert(brand.clone(), HashSet::new());
+        markets: HashSet<Address>,
+    ) -> Result<HashMap<Address, HashMap<Address, AaveV3Collateral>>, ResolveError> {
+        let mut selector: HashMap<String, HashMap<Address, HashSet<Address>>> = HashMap::new();
+        let by_brand = selector.entry(brand.clone()).or_default();
+        for market in markets {
+            by_brand.insert(market, HashSet::new());
+        }
 
-        self.resolve_single::<_, HashMap<String, HashMap<Address, AaveV3Collateral>>, ()>(
+        self.resolve_single::<_, HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, ()>(
             "aave-v3/collaterals",
             chain_type,
             chain_id,
@@ -700,17 +708,21 @@ impl ResolverClient {
         .ok_or(ResolveError::Missing)
     }
 
-    pub async fn resolve_aave_v3_collaterals_in_chain_for_brand(
+    pub async fn resolve_aave_v3_collaterals_in_chain_for_brand_and_market(
         &self,
         chain_type: ChainType,
         chain_id: i32,
         brand: String,
+        market: Address,
         collaterals: HashSet<Address>,
     ) -> Result<HashMap<Address, AaveV3Collateral>, ResolveError> {
-        let mut brands: HashMap<String, HashSet<Address>> = HashMap::new();
-        brands.insert(brand.clone(), collaterals);
+        let mut markets = HashMap::new();
+        markets.insert(market, collaterals);
 
-        self.resolve_single::<_, HashMap<String, HashMap<Address, AaveV3Collateral>>, ()>(
+        let mut brands: HashMap<String, HashMap<Address, HashSet<Address>>> = HashMap::new();
+        brands.insert(brand.clone(), markets);
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, ()>(
             "aave-v3/collaterals",
             chain_type,
             chain_id,
@@ -719,24 +731,28 @@ impl ResolverClient {
         )
         .await?
         .remove(&brand)
+        .ok_or(ResolveError::Missing)?
+        .remove(&market)
         .ok_or(ResolveError::Missing)
     }
 
     pub async fn resolve_all_aave_v3_collaterals(
         &self,
-        brands: ByChainTypeAndId<HashSet<String>>,
-    ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, AaveV3Collateral>>>, ResolveError>
-    {
+        brands: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
+    ) -> Result<
+        ByChainTypeAndId<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>>,
+        ResolveError,
+    > {
         let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
         for (chain_type, brands_by_chain_id) in brands.into_iter() {
+            let by_chain_type = selector.entry(chain_type).or_default();
             for (chain_id, brands) in brands_by_chain_id.into_iter() {
-                for brand in brands.into_iter() {
-                    selector
-                        .entry(chain_type)
+                let by_chain_id = by_chain_type.entry(chain_id).or_default();
+                for (brand, markets) in brands.into_iter() {
+                    by_chain_id
+                        .entry(brand)
                         .or_default()
-                        .entry(chain_id)
-                        .or_default()
-                        .insert(brand, HashSet::new());
+                        .extend(markets.into_iter());
                 }
             }
         }
@@ -747,19 +763,25 @@ impl ResolverClient {
 
     pub async fn resolve_aave_v3_collaterals(
         &self,
-        brands: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
-    ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, AaveV3Collateral>>>, ResolveError>
-    {
-        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
+        brands: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>>,
+    ) -> Result<
+        ByChainTypeAndId<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>>,
+        ResolveError,
+    > {
+        let mut selector: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>> =
+            HashMap::new();
         for (chain_type, brands_by_chain_id) in brands.into_iter() {
+            let by_chain_type = selector.entry(chain_type).or_default();
             for (chain_id, brands) in brands_by_chain_id.into_iter() {
-                for (brand, collaterals) in brands.into_iter() {
-                    selector
-                        .entry(chain_type)
-                        .or_default()
-                        .entry(chain_id)
-                        .or_default()
-                        .insert(brand, collaterals);
+                let by_chain_id = by_chain_type.entry(chain_id).or_default();
+                for (brand, markets) in brands.into_iter() {
+                    let by_brand = by_chain_id.entry(brand).or_default();
+                    for (market, collaterals) in markets {
+                        by_brand
+                            .entry(market)
+                            .or_default()
+                            .extend(collaterals.into_iter());
+                    }
                 }
             }
         }

@@ -16,7 +16,7 @@ use crate::resolvers::prices::PricesResolver;
 pub struct AaveV3Resolver {
     chain_type: ChainType,
     chain_id: i32,
-    cache: Cache<(String, Address), AaveV3Collateral>,
+    cache: Cache<(String, Address, Address), AaveV3Collateral>,
     data_sources: Arc<DataSourcesRegistry>,
 }
 
@@ -37,39 +37,49 @@ impl AaveV3Resolver {
 
     pub async fn resolve_collaterals(
         &self,
-        brands_and_collaterals: HashMap<String, HashSet<Address>>,
+        brands_and_markets: HashMap<String, HashMap<Address, HashSet<Address>>>,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<HashMap<String, HashMap<Address, AaveV3Collateral>>> {
-        let mut resolved = HashMap::new();
+    ) -> anyhow::Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>> {
+        let mut resolved: HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>> =
+            HashMap::new();
 
-        if brands_and_collaterals.is_empty() {
+        if brands_and_markets.is_empty() {
             return Ok(resolved);
         }
 
-        let mut unresolved_brands_and_collaterals = HashMap::new();
-        for (brand, collaterals) in brands_and_collaterals.into_iter() {
-            if collaterals.is_empty() {
-                unresolved_brands_and_collaterals.insert(brand, collaterals);
-            } else {
-                for collateral in collaterals.into_iter() {
-                    if let Some(cached_collateral) =
-                        self.cache.get(&(brand.clone(), collateral)).await
-                    {
-                        resolved
-                            .entry(brand.clone())
-                            .or_default()
-                            .insert(collateral, cached_collateral);
-                    } else {
-                        unresolved_brands_and_collaterals
-                            .entry(brand.clone())
-                            .or_default()
-                            .insert(collateral);
+        let mut unresolved: HashMap<String, HashMap<Address, HashSet<Address>>> = HashMap::new();
+        for (brand, markets) in brands_and_markets.into_iter() {
+            for (market, collaterals) in markets.into_iter() {
+                if collaterals.is_empty() {
+                    unresolved
+                        .entry(brand.clone())
+                        .or_default()
+                        .insert(market, collaterals);
+                } else {
+                    for collateral in collaterals.into_iter() {
+                        if let Some(cached_collateral) =
+                            self.cache.get(&(brand.clone(), market, collateral)).await
+                        {
+                            resolved
+                                .entry(brand.clone())
+                                .or_default()
+                                .entry(market)
+                                .or_default()
+                                .insert(collateral, cached_collateral);
+                        } else {
+                            unresolved
+                                .entry(brand.clone())
+                                .or_default()
+                                .entry(market)
+                                .or_default()
+                                .insert(collateral);
+                        }
                     }
                 }
             }
         }
 
-        if unresolved_brands_and_collaterals.is_empty() {
+        if unresolved.is_empty() {
             return Ok(resolved);
         }
 
@@ -79,76 +89,87 @@ impl AaveV3Resolver {
             .aave_v3s(self.chain_type, self.chain_id)
             .iter()
         {
-            if let Some(collaterals) = unresolved_brands_and_collaterals.remove(brand) {
-                futures.push(
-                    data_source
-                        .fetch_collaterals(collaterals)
-                        .map_ok(|collaterals| (brand.clone(), collaterals)),
-                );
+            if let Some(markets) = unresolved.remove(brand) {
+                for (market, collaterals) in markets {
+                    futures.push(
+                        data_source
+                            .fetch_collaterals(market, collaterals)
+                            .map_ok(move |collaterals| (brand.clone(), market, collaterals)),
+                    );
+                }
             }
         }
 
-        let mut partially_resolved_by_brand = HashMap::new();
+        let mut collateral_addresses = HashSet::new();
+        let mut partially_resolved: HashMap<
+            String,
+            HashMap<
+                Address,
+                HashMap<Address, metrom_data_sources::traits::aave_v3::AaveV3Collateral>,
+            >,
+        > = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, collaterals) = result.with_context(|| {
+            let (brand, market, collaterals) = result.with_context(|| {
                 format!(
                     "Could not fetch collaterals from data source on chain with id {}",
                     self.chain_id
                 )
             })?;
 
-            partially_resolved_by_brand.insert(brand, collaterals);
+            collateral_addresses.extend(collaterals.keys());
+            partially_resolved
+                .entry(brand)
+                .or_default()
+                .insert(market, collaterals);
         }
 
         let resolved_prices = prices_resolver
-            .resolve(partially_resolved_by_brand.iter().fold(
-                HashSet::new(),
-                |mut acc, (_, collaterals)| {
-                    acc.extend(collaterals.keys());
-                    acc
-                },
-            ))
+            .resolve(collateral_addresses)
             .await
             .context("Could not find resolved prices")?;
 
-        for (brand, partial_collaterals) in partially_resolved_by_brand.into_iter() {
-            for (address, partial_collateral) in partial_collaterals.into_iter() {
-                let resolved_price = *resolved_prices
-                    .get(&address)
-                    .with_context(|| format!("No resolved price for address {address}"))?;
+        for (brand, markets) in partially_resolved.into_iter() {
+            for (market, partial_collaterals) in markets.into_iter() {
+                for (address, partial_collateral) in partial_collaterals.into_iter() {
+                    let resolved_price = *resolved_prices
+                        .get(&address)
+                        .with_context(|| format!("No resolved price for address {address}"))?;
 
-                let humanized_supply =
-                    humanize_u256(partial_collateral.supply, partial_collateral.decimals as u8)
-                        .with_context(|| {
-                            format!(
-                                "Could not humanize supply for collateral with address {address}"
-                            )
-                        })?;
+                    let humanized_supply = humanize_u256(
+                        partial_collateral.supply,
+                        partial_collateral.decimals as u8,
+                    )
+                    .with_context(|| {
+                        format!("Could not humanize supply for collateral with address {address}")
+                    })?;
 
-                let humanized_debt =
-                    humanize_u256(partial_collateral.debt, partial_collateral.decimals as u8)
-                        .with_context(|| {
+                    let humanized_debt =
+                        humanize_u256(partial_collateral.debt, partial_collateral.decimals as u8)
+                            .with_context(|| {
                             format!("Could not humanize debt for collateral with address {address}")
                         })?;
 
-                let collateral = AaveV3Collateral {
-                    decimals: partial_collateral.decimals,
-                    symbol: partial_collateral.symbol,
-                    name: partial_collateral.name,
-                    supply: partial_collateral.supply,
-                    usd_supply: humanized_supply * resolved_price,
-                    debt: partial_collateral.debt,
-                    usd_debt: humanized_debt * resolved_price,
-                    usd_price: resolved_price,
-                };
+                    let collateral = AaveV3Collateral {
+                        decimals: partial_collateral.decimals,
+                        symbol: partial_collateral.symbol,
+                        name: partial_collateral.name,
+                        supply: partial_collateral.supply,
+                        usd_supply: humanized_supply * resolved_price,
+                        debt: partial_collateral.debt,
+                        usd_debt: humanized_debt * resolved_price,
+                        usd_price: resolved_price,
+                    };
 
-                resolved
-                    .entry(brand.clone())
-                    .or_default()
-                    .insert(address, collateral.clone());
-                self.cache
-                    .insert((brand.clone(), address), collateral)
-                    .await;
+                    resolved
+                        .entry(brand.clone())
+                        .or_default()
+                        .entry(market)
+                        .or_default()
+                        .insert(address, collateral.clone());
+                    self.cache
+                        .insert((brand.clone(), market, address), collateral)
+                        .await;
+                }
             }
         }
 

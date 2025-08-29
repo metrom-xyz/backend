@@ -29,17 +29,18 @@ pub struct GetAaveV3CollateralsResponse {
 #[utoipa::path(
     get,
     operation_id = "get-aave-v3-collaterals",
-    path = "/aave-v3/{chainType}/{chainId}/{brand}/collaterals",
+    path = "/aave-v3/{chainType}/{chainId}/{brand}/{market}/collaterals",
     tag = "Aave v3",
     params(
         ("chainType" = ChainType, Path, description = "The type of the targeted chain."),
         ("chainId" = i32, Path, description = "The id of the targeted chain."),
         ("brand" = String, Path, description = "The Aave v3 brand."),
+        ("market" = Address, Path, description = "The Aave v3 market."),
     ),
     responses(
         (
             status = 200,
-            description = "A full list of collaterals for the specified Aave v3 brand in the target chain.",
+            description = "A full list of collaterals for the specified Aave v3 brand and market in the target chain.",
             body = GetAaveV3CollateralsResponse
         )
     )
@@ -49,21 +50,20 @@ pub async fn get_collaterals(
     chain_type: ChainType,
     chain_id: i32,
     brand: String,
+    market: Address,
 ) -> Result<impl Reply, Rejection> {
-    let mut brands = HashSet::new();
-    brands.insert(brand.clone());
-
-    let mut raw_collaterals = unwrap_or_api_error!(
+    let raw_collaterals = unwrap_or_api_error!(
         call_context
             .resolver
-            .resolve_all_aave_v3_collaterals_in_chain(chain_type, chain_id, brands)
+            .resolve_aave_v3_collaterals_in_chain_for_brand_and_market(
+                chain_type,
+                chain_id,
+                brand.clone(),
+                market,
+                HashSet::new()
+            )
             .await,
-        "Could not resolve Aave v3 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand}"
-    );
-
-    let raw_collaterals = unwrap_or_api_error!(
-        raw_collaterals.remove(&brand),
-        "No resolved collateral for brand {brand} in chain with type {chain_type} and id {chain_id}"
+        "Could not resolve Aave v3 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand} and market {market}"
     );
 
     let mut resolved_tokens: HashMap<Address, Token> = HashMap::new();

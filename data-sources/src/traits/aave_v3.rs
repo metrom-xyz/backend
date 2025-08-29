@@ -30,6 +30,7 @@ pub trait AaveV3DataSource: Send + Sync + 'static {
     async fn fetch_supply_positions_at_block(
         &self,
         block_number: i64,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions>;
 
@@ -37,12 +38,14 @@ pub trait AaveV3DataSource: Send + Sync + 'static {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 
     async fn fetch_debt_positions_at_block(
         &self,
         block_number: i64,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions>;
 
@@ -50,12 +53,14 @@ pub trait AaveV3DataSource: Send + Sync + 'static {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 
     async fn fetch_net_positions_at_block(
         &self,
         block_number: i64,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions>;
 
@@ -63,11 +68,13 @@ pub trait AaveV3DataSource: Send + Sync + 'static {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
 
     async fn fetch_collaterals(
         &self,
+        market: Address,
         addresses: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, AaveV3Collateral>>;
 }
