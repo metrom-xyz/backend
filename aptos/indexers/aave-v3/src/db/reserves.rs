@@ -170,7 +170,7 @@ impl Db {
                     SET
                         liquidity_index = EXCLUDED.liquidity_index,
                         borrow_index = EXCLUDED.borrow_index,
-                        supply = EXCLUDED.supply
+                        supply = EXCLUDED.supply,
                         debt = EXCLUDED.debt",
                     &[
                         &chain_id,
