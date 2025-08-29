@@ -1,3 +1,4 @@
+pub mod aave_v3;
 pub mod activities;
 pub mod amm_pools;
 pub mod campaigns;
@@ -42,6 +43,7 @@ use crate::types::CallContext;
     liquity_v2::get_collaterals,
     data_hashes::get_data_hashes,
     gmx_v1::get_collaterals,
+    aave_v3::get_collaterals,
 ))]
 pub struct ApiDoc;
 
@@ -205,6 +207,16 @@ pub fn get_routes(
             "/v2/gmx-v1/$chainType/$chainId/$brand/collaterals",
         ));
 
+    let get_aave_v3_collaterals = v2_filter
+        .clone()
+        .and(warp::path!(
+            "aave-v3" / ChainType / i32 / String / "collaterals"
+        ))
+        .and_then(aave_v3::get_collaterals)
+        .with(trace_route_success(
+            "/v2/aave-v3/$chainType/$chainId/$brand/collaterals",
+        ));
+
     get_campaigns
         .or(get_campaign)
         .or(get_amm_pools)
@@ -223,4 +235,5 @@ pub fn get_routes(
         .or(get_liquity_v2_collaterals)
         .or(get_data_hashes)
         .or(get_gmx_v1_collaterals)
+        .or(get_aave_v3_collaterals)
 }
