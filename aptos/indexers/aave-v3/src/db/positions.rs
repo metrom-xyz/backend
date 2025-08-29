@@ -77,7 +77,7 @@ impl Db {
             .query_opt(
                 "SELECT balance
                 FROM position_versions
-                WHERE chain_id = $1 AND id = $2
+                WHERE chain_id = $1 AND position_id = $2
                 ORDER BY block_number DESC
                 LIMIT 1",
                 &[&chain_id, &id],
@@ -119,9 +119,10 @@ impl Db {
             .execute(
                 "INSERT INTO liquidity_changes(
                     chain_id,
-                    token,
+                    reserve_token,
+                    position_id,
                     id,
-                    block_number,
+                    \"timestamp\",
                     debt,
                     account,
                     delta
@@ -132,13 +133,15 @@ impl Db {
                     $4,
                     $5,
                     $6,
-                    $7
+                    $7,
+                    $8
                 ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
                     &reserve_token,
+                    &id,
                     &get_event_id(transaction, event_index),
-                    &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &transaction.timestamp,
                     &debt,
                     &account,
                     &normalized_delta,
