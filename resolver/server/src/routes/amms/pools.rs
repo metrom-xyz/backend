@@ -33,7 +33,7 @@ pub async fn resolve(
 
             futures.push(
                 chain_resolvers
-                    .amms
+                    .amm
                     .resolve_pools(
                         addresses.into_iter().collect(),
                         &chain_resolvers.prices,
@@ -74,7 +74,7 @@ pub async fn get_all_with_usd_tvls(
     Ok(warp::reply::json(&unwrap_or_api_error!(
         chain_context
             .resolvers
-            .amms
+            .amm
             .resolve_all_pools_with_usd_tvl(dex, &chain_context.resolvers.prices)
             .await,
         "Could not resolve all pools with USD TVL"
@@ -104,7 +104,7 @@ pub async fn get_liquidities_by_addresses(
 
             futures.push(
                 chain_resolvers
-                    .amms
+                    .amm
                     .resolve_liquidities_by_addresses(addresses_by_pool_id)
                     .map_ok(move |liquidities| (chain_type, chain_id, liquidities)),
             );

@@ -31,7 +31,7 @@ pub async fn resolve(
 
             futures.push(
                 chain_resolvers
-                    .liquity_v2s
+                    .liquity_v2
                     .resolve_collaterals(
                         brands_and_collaterals
                             .into_iter()

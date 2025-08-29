@@ -27,7 +27,7 @@ pub async fn resolve(
 
             futures.push(
                 chain_resolvers
-                    .amms
+                    .amm
                     .resolve_pools(
                         ids.into_iter().collect(),
                         &chain_resolvers.prices,

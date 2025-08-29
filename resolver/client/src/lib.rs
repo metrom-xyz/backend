@@ -21,7 +21,7 @@ use thiserror::Error;
 
 // reexport this stuff
 pub use metrom_resolver_commons::{
-    AmmPool, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
+    AaveV3Collateral, AmmPool, GmxV1Collateral, LiquityV2Collateral, Token, TokenWithAddress,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -655,6 +655,116 @@ impl ResolverClient {
         }
 
         self.resolve_multiple("gmx-v1/collaterals", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_all_aave_v3_collaterals_in_chain(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brands: HashSet<String>,
+    ) -> Result<HashMap<String, HashMap<Address, AaveV3Collateral>>, ResolveError> {
+        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
+        for brand in brands.into_iter() {
+            selector.insert(brand, HashSet::new());
+        }
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, AaveV3Collateral>>, ()>(
+            "aave-v3/collaterals",
+            chain_type,
+            chain_id,
+            selector,
+            None::<()>,
+        )
+        .await
+    }
+
+    pub async fn resolve_all_aave_v3_collaterals_in_chain_for_brand(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+    ) -> Result<HashMap<Address, AaveV3Collateral>, ResolveError> {
+        let mut selector: HashMap<String, HashSet<Address>> = HashMap::new();
+        selector.insert(brand.clone(), HashSet::new());
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, AaveV3Collateral>>, ()>(
+            "aave-v3/collaterals",
+            chain_type,
+            chain_id,
+            selector,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_aave_v3_collaterals_in_chain_for_brand(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        collaterals: HashSet<Address>,
+    ) -> Result<HashMap<Address, AaveV3Collateral>, ResolveError> {
+        let mut brands: HashMap<String, HashSet<Address>> = HashMap::new();
+        brands.insert(brand.clone(), collaterals);
+
+        self.resolve_single::<_, HashMap<String, HashMap<Address, AaveV3Collateral>>, ()>(
+            "aave-v3/collaterals",
+            chain_type,
+            chain_id,
+            brands,
+            None::<()>,
+        )
+        .await?
+        .remove(&brand)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_all_aave_v3_collaterals(
+        &self,
+        brands: ByChainTypeAndId<HashSet<String>>,
+    ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, AaveV3Collateral>>>, ResolveError>
+    {
+        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_type, brands_by_chain_id) in brands.into_iter() {
+            for (chain_id, brands) in brands_by_chain_id.into_iter() {
+                for brand in brands.into_iter() {
+                    selector
+                        .entry(chain_type)
+                        .or_default()
+                        .entry(chain_id)
+                        .or_default()
+                        .insert(brand, HashSet::new());
+                }
+            }
+        }
+
+        self.resolve_multiple("aave-v3/collaterals", selector, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_aave_v3_collaterals(
+        &self,
+        brands: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
+    ) -> Result<ByChainTypeAndId<HashMap<String, HashMap<Address, AaveV3Collateral>>>, ResolveError>
+    {
+        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
+        for (chain_type, brands_by_chain_id) in brands.into_iter() {
+            for (chain_id, brands) in brands_by_chain_id.into_iter() {
+                for (brand, collaterals) in brands.into_iter() {
+                    selector
+                        .entry(chain_type)
+                        .or_default()
+                        .entry(chain_id)
+                        .or_default()
+                        .insert(brand, collaterals);
+                }
+            }
+        }
+
+        self.resolve_multiple("aave-v3/collaterals", selector, None::<()>)
             .await
     }
 

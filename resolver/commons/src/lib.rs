@@ -76,6 +76,19 @@ pub struct GmxV1Collateral {
     pub usd_price: f64,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AaveV3Collateral {
+    pub decimals: i32,
+    pub symbol: String,
+    pub name: String,
+    pub supply: U256,
+    pub usd_supply: f64,
+    pub debt: U256,
+    pub usd_debt: f64,
+    pub usd_price: f64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveTokensQuery {

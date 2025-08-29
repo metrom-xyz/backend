@@ -18,7 +18,7 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    resolvers::{amms::AmmResolver, prices::PricesResolver},
+    resolvers::{aave_v3::AaveV3Resolver, amms::AmmResolver, prices::PricesResolver},
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
 
@@ -42,6 +42,8 @@ pub async fn start() {
         Duration::from_secs(config.caching.liquity_v2_collaterals_cache_duration_seconds);
     let gmx_v1_collaterals_cache_ttl =
         Duration::from_secs(config.caching.gmx_v1_collaterals_cache_duration_seconds);
+    let aave_v3_collaterals_cache_ttl =
+        Duration::from_secs(config.caching.aave_v3_collaterals_cache_duration_seconds);
     let liquidities_by_addresses_cache_ttl = Duration::from_secs(
         config
             .caching
@@ -72,7 +74,14 @@ pub async fn start() {
         for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
             data_sources_builder
                 .with_gmx_v1(chain_config.r#type, chain_id, brand, source)
-                .expect("Could not GMX v1 data source");
+                .expect("Could not add GMX v1 data source");
+        }
+
+        for (brand, source) in chain_config.data_sources.aave_v3s.into_iter() {
+            data_sources_builder
+                .with_aave_v3(chain_config.r#type, chain_id, brand, source)
+                .await
+                .expect("Could not add Aave v3 data source");
         }
 
         let data_sources = Arc::new(data_sources_builder.build());
@@ -113,6 +122,13 @@ pub async fn start() {
             data_sources.clone(),
         );
 
+        let aave_v3_resolver = AaveV3Resolver::new(
+            chain_config.r#type,
+            chain_id,
+            aave_v3_collaterals_cache_ttl,
+            data_sources.clone(),
+        );
+
         call_context.entry(chain_config.r#type).or_default().insert(
             chain_id,
             ChainCallContext {
@@ -128,9 +144,10 @@ pub async fn start() {
                 }),
                 resolvers: Resolvers {
                     prices: prices_resolver,
-                    amms: amm_resolver,
-                    liquity_v2s: liquity_v2_resolver,
-                    gmx_v1s: gmx_v1_resolver,
+                    amm: amm_resolver,
+                    liquity_v2: liquity_v2_resolver,
+                    gmx_v1: gmx_v1_resolver,
+                    aave_v3: aave_v3_resolver,
                 },
             },
         );
@@ -227,6 +244,17 @@ pub async fn start() {
         .and_then(routes::gmx_v1::collaterals::resolve)
         .with(trace_route_success("/v1/resolvers/gmx-v1/collaterals"));
 
+    let v1_aave_v3_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("aave-v3"));
+
+    let aave_v3_collaterals_resolver = v1_aave_v3_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("collaterals"))
+        .and(warp::body::json())
+        .and_then(routes::aave_v3::collaterals::resolve)
+        .with(trace_route_success("/v1/resolvers/aave-v3/collaterals"));
+
     let latest_safe_blocks_resolver = v1_resolvers_filter
         .clone()
         .and(warp::get())
@@ -254,6 +282,7 @@ pub async fn start() {
             .or(amm_pools_liquidities_by_addresses_resolver)
             .or(liquity_v2_collaterals_resolver)
             .or(gmx_v1_collaterals_resolver)
+            .or(aave_v3_collaterals_resolver)
             .or(latest_safe_blocks_resolver)
             .or(blocks_at_timestamp_resolver)
             .recover(handle_rejection),

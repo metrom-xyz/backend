@@ -7,7 +7,8 @@ use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use serde::Deserialize;
 
 use crate::resolvers::{
-    amms::AmmResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
+    aave_v3::AaveV3Resolver, amms::AmmResolver, gmx_v1::GmxV1Resolver,
+    liquity_v2::LiquityV2Resolver, prices::PricesResolver,
 };
 
 #[derive(Deserialize)]
@@ -34,6 +35,7 @@ pub struct CachingConfig {
     pub liquidity_cache_duration_seconds: u64,
     pub liquity_v2_collaterals_cache_duration_seconds: u64,
     pub gmx_v1_collaterals_cache_duration_seconds: u64,
+    pub aave_v3_collaterals_cache_duration_seconds: u64,
     pub liquidities_by_addresses_cache_duration_seconds: u64,
 }
 
@@ -42,6 +44,7 @@ pub struct DataSourcesConfig {
     pub dexes: HashMap<String, DexDataSourceConfig>,
     pub liquity_v2s: HashMap<String, DataSourceConfig>,
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
+    pub aave_v3s: HashMap<String, DataSourceConfig>,
 }
 
 #[derive(Deserialize)]
@@ -63,9 +66,10 @@ pub struct Config {
 
 pub struct Resolvers {
     pub prices: PricesResolver,
-    pub amms: AmmResolver,
-    pub liquity_v2s: LiquityV2Resolver,
-    pub gmx_v1s: GmxV1Resolver,
+    pub amm: AmmResolver,
+    pub liquity_v2: LiquityV2Resolver,
+    pub gmx_v1: GmxV1Resolver,
+    pub aave_v3: AaveV3Resolver,
 }
 
 pub struct ChainCallContext {

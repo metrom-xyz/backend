@@ -1,3 +1,4 @@
+pub mod aave_v3;
 pub mod amms;
 pub mod blocks;
 pub mod gmx_v1;
