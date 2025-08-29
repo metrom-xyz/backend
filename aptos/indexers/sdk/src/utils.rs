@@ -11,10 +11,10 @@ pub fn native_u64_to_wrapped_u64(value: u64) -> anyhow::Result<U64> {
 }
 
 pub fn get_event_id(transaction: &ProcessableTransaction, index: usize) -> Vec<u8> {
-    let combined: u128 = ((transaction.version as u128) << 40) + (index as u128);
-    let mut out = combined.to_be_bytes().to_vec();
-    out.reverse();
-    out
+    let combined = (((transaction.version as u64) << 40) + (index as u64))
+        .to_be_bytes()
+        .to_vec();
+    combined
 }
 
 pub fn get_event_address(event: &Event) -> anyhow::Result<Address> {

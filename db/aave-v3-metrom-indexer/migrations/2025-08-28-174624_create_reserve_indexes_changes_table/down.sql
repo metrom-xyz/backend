@@ -1,0 +1,1 @@
+DROP TABLE reserve_indexes_changes;

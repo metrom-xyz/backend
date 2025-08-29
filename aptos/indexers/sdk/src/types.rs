@@ -9,11 +9,11 @@ use metrom_commons::types::{address::Address, serde::SerdeB256};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-pub struct IndexerConfig<A> {
+pub struct IndexerConfig<A: Clone> {
     #[serde(flatten)]
     pub base: TransactionStreamConfig,
     #[serde(flatten)]
-    pub additional: A,
+    pub additional_context_data: A,
 }
 
 #[async_trait::async_trait]
@@ -40,7 +40,7 @@ pub struct EventHandlerContext<D: AptosIndexerDb, A> {
     pub chain_id: i32,
     pub db: D,
     pub chain_adapter_client: Arc<ChainAdapterClient>,
-    pub additional_config: A,
+    pub data: A,
     pub transactions: Vec<ProcessableTransaction>,
 }
 

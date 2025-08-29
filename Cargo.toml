@@ -10,6 +10,7 @@ members = [
     "chain-adapters/client",
     "chain-adapters/commons",
     "chain-adapters/evm",
+    "aptos/indexers/aave-v3",
     "aptos/indexers/metrom",
     "aptos/indexers/sdk",
     "data-sources",

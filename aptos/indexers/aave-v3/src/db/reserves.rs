@@ -1,0 +1,189 @@
+use std::sync::Arc;
+
+use alloy::primitives::U256;
+use anyhow::Context;
+use metrom_aptos_indexer_sdk::{
+    types::ProcessableTransaction,
+    utils::{get_event_id, native_u64_to_wrapped_u64},
+};
+use metrom_chain_adapter_client::ChainAdapterClient;
+use metrom_commons::types::address::Address;
+use tracing::Instrument;
+
+use crate::utils::RAY;
+
+use super::Db;
+
+impl Db {
+    pub async fn insert_reserve(
+        &self,
+        chain_id: i32,
+        transaction: &ProcessableTransaction,
+        chain_adapter_client: Arc<ChainAdapterClient>,
+        token: Address,
+        a_token: Address,
+        v_token: Address,
+    ) -> anyhow::Result<()> {
+        self.ensure_tokens_exist(
+            chain_adapter_client,
+            chain_id,
+            vec![token, a_token, v_token],
+        )
+        .in_current_span()
+        .await
+        .context("Could not ensure reserve, a and v tokens existed in the database")?;
+
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
+            .execute(
+                "INSERT INTO reserves(
+                    chain_id,
+                    token,
+                    a_token,
+                    v_token
+                ) VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4
+                ) ON CONFLICT DO NOTHING",
+                &[&chain_id, &token, &a_token, &v_token],
+            )
+            .in_current_span()
+            .await?;
+
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
+            .execute(
+                "INSERT INTO reserve_versions(
+                    chain_id,
+                    token,
+                    block_number,
+                    liquidity_index,
+                    borrow_index
+                ) VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5
+                ) ON CONFLICT DO NOTHING",
+                &[
+                    &chain_id,
+                    &token,
+                    &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &RAY,
+                    &RAY,
+                ],
+            )
+            .in_current_span()
+            .await?;
+
+        Ok(())
+    }
+
+    pub async fn update_reserve_indexes(
+        &self,
+        chain_id: i32,
+        transaction: &ProcessableTransaction,
+        event_index: usize,
+        token: Address,
+        liquidity_index: U256,
+        borrow_index: U256,
+    ) -> anyhow::Result<()> {
+        let row = self
+            .pool
+            .get()
+            .in_current_span()
+            .await?
+            .query_opt(
+                "SELECT liquidity_index, borrow_index
+                FROM reserve_versions
+                WHERE chain_id = $1 AND token = $2
+                ORDER BY block_number DESC
+                LIMIT 1",
+                &[&chain_id, &token],
+            )
+            .in_current_span()
+            .await?;
+
+        if let Some(row) = row {
+            let last_liquidity_index: U256 = row.try_get("liquidity_index")?;
+            let last_borrow_index: U256 = row.try_get("borrow_index")?;
+
+            if last_liquidity_index == liquidity_index && last_borrow_index == borrow_index {
+                return Ok(());
+            }
+        }
+
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
+            .execute(
+                "INSERT INTO reserve_versions(
+                    chain_id,
+                    token,
+                    block_number,
+                    liquidity_index,
+                    borrow_index
+                ) VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5
+                )
+                ON CONFLICT (chain_id, token, block_number)
+                DO UPDATE
+                SET
+                    liquidity_index = EXCLUDED.liquidity_index,
+                    borrow_index = EXCLUDED.borrow_index",
+                &[
+                    &chain_id,
+                    &token,
+                    &native_u64_to_wrapped_u64(transaction.block_number)?,
+                    &liquidity_index,
+                    &borrow_index,
+                ],
+            )
+            .in_current_span()
+            .await?;
+
+        self.pool
+            .get()
+            .in_current_span()
+            .await?
+            .execute(
+                "INSERT INTO reserve_indexes_changes(
+                    chain_id,
+                    token,
+                    id,
+                    liquidity_index,
+                    borrow_index
+                ) VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5
+                )
+                ON CONFLICT (chain_id, id) DO NOTHING",
+                &[
+                    &chain_id,
+                    &token,
+                    &get_event_id(transaction, event_index),
+                    &liquidity_index,
+                    &borrow_index,
+                ],
+            )
+            .in_current_span()
+            .await?;
+
+        Ok(())
+    }
+}

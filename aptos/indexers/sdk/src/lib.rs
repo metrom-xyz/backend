@@ -116,7 +116,7 @@ where
                 let mut context = EventHandlerContext {
                     chain_id,
                     db: db.clone(),
-                    additional_config: indexer_config.additional.clone(),
+                    data: indexer_config.additional_context_data.clone(),
                     chain_adapter_client: chain_adapter_client.clone(),
                     transactions: vec![],
                 };
@@ -171,7 +171,6 @@ where
                 .in_current_span()
                 .await
                 .context("Could not update checkpoint")?;
-                tracing::info!("Indexed batch up to version {}", response.end_version);
             }
             Err(err) => {
                 // TransactionStream closes connections every 5 minutes. We should try to reconnect

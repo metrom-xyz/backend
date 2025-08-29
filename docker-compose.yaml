@@ -32,3 +32,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: aptos-metrom-indexer
+  aptos-aave-v3-indexer-pg:
+    image: postgres:latest
+    ports:
+      - 55437:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aptos-aave-v3-indexer

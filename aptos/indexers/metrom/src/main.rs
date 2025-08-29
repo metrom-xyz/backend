@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
                     chain_name,
                     IndexerConfig {
                         base: config,
-                        additional: (),
+                        additional_context_data: (),
                     },
                 )
             })
