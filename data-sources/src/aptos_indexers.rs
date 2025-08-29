@@ -1,5 +1,6 @@
 use alloy::primitives::U64;
 
+pub mod aave_v3;
 pub mod metrom;
 
 fn wrapped_u64_to_native(value: U64) -> u64 {

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::{
-    aptos_indexers::metrom::MetromAptosIndexerClient,
+    aptos_indexers::{aave_v3::AaveV3AptosIndexerClient, metrom::MetromAptosIndexerClient},
     subgraphs::{
         amms::{
             algebra_integral::{
@@ -31,6 +31,7 @@ use crate::{
         metrom::MetromSubgraphClient,
     },
     traits::{
+        aave_v3::AaveV3DataSource,
         amm::{
             BaseTokenAmmDataSource, CarbonLiquidityProcessableAmmDataSource,
             ConcentratedLiquidityProcessableAmmDataSource,
@@ -104,6 +105,7 @@ pub struct DataSourcesRegistryBuilder {
     dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,
     liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
     gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
+    aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
 }
 
 impl DataSourcesRegistryBuilder {
@@ -348,12 +350,48 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
+    pub async fn with_aave_v3(
+        &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        source: DataSourceConfig,
+    ) -> Result<(), DataSourcesRegistryBuilderError> {
+        self.aave_v3s
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .insert(
+                brand,
+                match source {
+                    DataSourceConfig::AptosIndexer {
+                        db_connection_string,
+                        db_ca_certificate_path,
+                    } => Box::new(
+                        AaveV3AptosIndexerClient::new(
+                            chain_id,
+                            db_connection_string,
+                            db_ca_certificate_path,
+                        )
+                        .await?,
+                    ),
+                    _ => {
+                        return Err(DataSourcesRegistryBuilderError::Unsupported);
+                    }
+                },
+            );
+
+        Ok(())
+    }
+
     pub fn build(self) -> DataSourcesRegistry {
         DataSourcesRegistry {
             metrom: self.metrom,
             dexes: self.dexes,
             liquity_v2s: self.liquity_v2s,
             gmx_v1s: self.gmx_v1s,
+            aave_v3s: self.aave_v3s,
         }
     }
 }
@@ -366,6 +404,8 @@ pub enum DataSourcesRegistryError {
     Dex(String),
     #[error("No {0} Liquity v2 data source is in the registry")]
     LiquityV2(String),
+    #[error("No {0} Aave v3 data source is in the registry")]
+    AaveV3(String),
     #[error("No {0} GMX v1 data source is in the registry")]
     GmxV1(String),
 }
@@ -375,6 +415,7 @@ pub struct DataSourcesRegistry {
     dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,
     liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
     gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
+    aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
 }
 
 impl DataSourcesRegistry {
@@ -454,6 +495,27 @@ impl DataSourcesRegistry {
             LazyLock::new(HashMap::new);
 
         let by_chain_type = if let Some(by_chain_type) = self.gmx_v1s.get(&chain_type) {
+            by_chain_type
+        } else {
+            return &EMPTY;
+        };
+
+        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
+            by_chain_id
+        } else {
+            &EMPTY
+        }
+    }
+
+    pub fn aave_v3s(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> &HashMap<String, Box<dyn AaveV3DataSource>> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn AaveV3DataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        let by_chain_type = if let Some(by_chain_type) = self.aave_v3s.get(&chain_type) {
             by_chain_type
         } else {
             return &EMPTY;
@@ -649,11 +711,28 @@ impl DataSourcesRegistry {
         Ok(self
             .gmx_v1s
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
+            .ok_or(DataSourcesRegistryError::GmxV1(brand.clone()))?
             .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
+            .ok_or(DataSourcesRegistryError::GmxV1(brand.clone()))?
             .get(&brand)
             .ok_or(DataSourcesRegistryError::GmxV1(brand.clone()))?
+            .as_ref())
+    }
+
+    pub fn try_get_aave_v3(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+    ) -> Result<&dyn AaveV3DataSource, DataSourcesRegistryError> {
+        Ok(self
+            .aave_v3s
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
+            .get(&brand)
+            .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
             .as_ref())
     }
 }

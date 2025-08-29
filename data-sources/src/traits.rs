@@ -2,6 +2,7 @@ use alloy::primitives::{Bytes, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::address::Address;
 
+pub mod aave_v3;
 pub mod amm;
 pub mod gmx_v1;
 pub mod liquity_v2;
