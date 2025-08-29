@@ -1,1 +1,1 @@
-DROP TABLE reserves;
+DROP TABLE reserve_versions;

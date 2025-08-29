@@ -1,3 +1,4 @@
+use alloy::primitives::I256;
 use anyhow::Context;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
@@ -22,13 +23,15 @@ pub async fn handle_reserve_data_updated<'a>(
 
     context
         .db
-        .update_reserve_indexes(
+        .update_reserve(
             context.chain_id,
             context.transaction,
             context.event_index,
             event_data.reserve.0,
-            event_data.liquidity_index.0,
-            event_data.variable_borrow_index.0,
+            Some(event_data.liquidity_index.0),
+            Some(event_data.variable_borrow_index.0),
+            I256::ZERO,
+            I256::ZERO,
         )
         .in_current_span()
         .await

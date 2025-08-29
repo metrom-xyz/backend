@@ -1,1 +1,1 @@
-DROP TABLE positions;
+DROP TABLE position_versions;

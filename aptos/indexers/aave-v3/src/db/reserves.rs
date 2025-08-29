@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use alloy::primitives::U256;
+use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::{
     types::ProcessableTransaction,
@@ -38,17 +38,9 @@ impl Db {
             .in_current_span()
             .await?
             .execute(
-                "INSERT INTO reserves(
-                    chain_id,
-                    token,
-                    a_token,
-                    v_token
-                ) VALUES (
-                    $1,
-                    $2,
-                    $3,
-                    $4
-                ) ON CONFLICT DO NOTHING",
+                "INSERT INTO reserves(chain_id, token, a_token, v_token)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT DO NOTHING",
                 &[&chain_id, &token, &a_token, &v_token],
             )
             .in_current_span()
@@ -61,16 +53,20 @@ impl Db {
             .execute(
                 "INSERT INTO reserve_versions(
                     chain_id,
-                    token,
+                    reserve_token,
                     block_number,
                     liquidity_index,
-                    borrow_index
+                    borrow_index,
+                    supply,
+                    debt
                 ) VALUES (
                     $1,
                     $2,
                     $3,
                     $4,
-                    $5
+                    $5,
+                    0,
+                    0
                 ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
@@ -86,14 +82,16 @@ impl Db {
         Ok(())
     }
 
-    pub async fn update_reserve_indexes(
+    pub async fn update_reserve(
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
         event_index: usize,
         token: Address,
-        liquidity_index: U256,
-        borrow_index: U256,
+        liquidity_index: Option<U256>,
+        borrow_index: Option<U256>,
+        normalized_supply_delta: I256,
+        normalized_debt_delta: I256,
     ) -> anyhow::Result<()> {
         let row = self
             .pool
@@ -101,9 +99,13 @@ impl Db {
             .in_current_span()
             .await?
             .query_opt(
-                "SELECT liquidity_index, borrow_index
+                "SELECT
+                    liquidity_index,
+                    borrow_index,
+                    supply,
+                    debt
                 FROM reserve_versions
-                WHERE chain_id = $1 AND token = $2
+                WHERE chain_id = $1 AND reserve_token = $2
                 ORDER BY block_number DESC
                 LIMIT 1",
                 &[&chain_id, &token],
@@ -111,78 +113,110 @@ impl Db {
             .in_current_span()
             .await?;
 
-        if let Some(row) = row {
-            let last_liquidity_index: U256 = row.try_get("liquidity_index")?;
-            let last_borrow_index: U256 = row.try_get("borrow_index")?;
-
-            if last_liquidity_index == liquidity_index && last_borrow_index == borrow_index {
-                return Ok(());
-            }
+        struct Changes {
+            balances: bool,
+            indexes: bool,
+            updated_supply: I256,
+            updated_debt: I256,
         }
 
-        self.pool
-            .get()
-            .in_current_span()
-            .await?
-            .execute(
-                "INSERT INTO reserve_versions(
-                    chain_id,
-                    token,
-                    block_number,
-                    liquidity_index,
-                    borrow_index
-                ) VALUES (
-                    $1,
-                    $2,
-                    $3,
-                    $4,
-                    $5
-                )
-                ON CONFLICT (chain_id, token, block_number)
-                DO UPDATE
-                SET
-                    liquidity_index = EXCLUDED.liquidity_index,
-                    borrow_index = EXCLUDED.borrow_index",
-                &[
-                    &chain_id,
-                    &token,
-                    &native_u64_to_wrapped_u64(transaction.block_number)?,
-                    &liquidity_index,
-                    &borrow_index,
-                ],
-            )
-            .in_current_span()
-            .await?;
+        let changes = if let Some(row) = row {
+            let last_liquidity_index: U256 = row.try_get("liquidity_index")?;
+            let last_borrow_index: U256 = row.try_get("borrow_index")?;
+            let last_supply: I256 = row.try_get("supply")?;
+            let last_debt: I256 = row.try_get("debt")?;
 
-        self.pool
-            .get()
-            .in_current_span()
-            .await?
-            .execute(
-                "INSERT INTO reserve_indexes_changes(
-                    chain_id,
-                    token,
-                    id,
-                    liquidity_index,
-                    borrow_index
-                ) VALUES (
-                    $1,
-                    $2,
-                    $3,
-                    $4,
-                    $5
+            Changes {
+                balances: !normalized_supply_delta.is_zero() || !normalized_supply_delta.is_zero(),
+                indexes: liquidity_index.is_some_and(|index| last_liquidity_index != index)
+                    || borrow_index.is_some_and(|index| last_borrow_index != index),
+                updated_supply: last_supply + normalized_supply_delta,
+                updated_debt: last_debt + normalized_debt_delta,
+            }
+        } else {
+            Changes {
+                balances: true,
+                indexes: true,
+                updated_supply: normalized_supply_delta,
+                updated_debt: normalized_debt_delta,
+            }
+        };
+
+        if changes.balances || changes.indexes {
+            self.pool
+                .get()
+                .in_current_span()
+                .await?
+                .execute(
+                    "INSERT INTO reserve_versions(
+                        chain_id,
+                        reserve_token,
+                        block_number,
+                        liquidity_index,
+                        borrow_index,
+                        supply,
+                        debt
+                    ) VALUES (
+                        $1,
+                        $2,
+                        $3,
+                        $4,
+                        $5,
+                        $6,
+                        $7
+                    )
+                    ON CONFLICT (chain_id, reserve_token, block_number)
+                    DO UPDATE
+                    SET
+                        liquidity_index = EXCLUDED.liquidity_index,
+                        borrow_index = EXCLUDED.borrow_index,
+                        supply = EXCLUDED.supply
+                        debt = EXCLUDED.debt",
+                    &[
+                        &chain_id,
+                        &token,
+                        &native_u64_to_wrapped_u64(transaction.block_number)?,
+                        &liquidity_index,
+                        &borrow_index,
+                        &changes.updated_supply,
+                        &changes.updated_debt,
+                    ],
                 )
-                ON CONFLICT (chain_id, id) DO NOTHING",
-                &[
-                    &chain_id,
-                    &token,
-                    &get_event_id(transaction, event_index),
-                    &liquidity_index,
-                    &borrow_index,
-                ],
-            )
-            .in_current_span()
-            .await?;
+                .in_current_span()
+                .await?;
+        }
+
+        if changes.indexes {
+            self.pool
+                .get()
+                .in_current_span()
+                .await?
+                .execute(
+                    "INSERT INTO reserve_indexes_changes(
+                        chain_id,
+                        reserve_token,
+                        id,
+                        liquidity_index,
+                        borrow_index
+                    ) VALUES (
+                        $1,
+                        $2,
+                        $3,
+                        $4,
+                        $5
+                    )
+                    ON CONFLICT (chain_id, id) DO NOTHING",
+                    &[
+                        &chain_id,
+                        &token,
+                        &get_event_id(transaction, event_index),
+                        &liquidity_index,
+                        &borrow_index,
+                    ],
+                )
+                .in_current_span()
+                .await?;
+        }
 
         Ok(())
     }

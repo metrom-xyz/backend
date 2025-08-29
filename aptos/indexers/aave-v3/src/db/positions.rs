@@ -1,10 +1,13 @@
 use alloy::primitives::I256;
+use anyhow::Context;
 use metrom_aptos_indexer_sdk::{
     types::ProcessableTransaction,
     utils::{get_event_id, native_u64_to_wrapped_u64},
 };
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
+
+use crate::utils::get_position_id;
 
 use super::Db;
 
@@ -16,7 +19,7 @@ impl Db {
         event_index: usize,
         token: Address,
         account: Address,
-        unscaled_delta: I256,
+        normalized_delta: I256,
     ) -> anyhow::Result<()> {
         let row = self
             .pool
@@ -37,6 +40,8 @@ impl Db {
 
         let debt = token == reserve_v_token;
 
+        let id = get_position_id(token, debt, account);
+
         self.pool
             .get()
             .in_current_span()
@@ -44,25 +49,27 @@ impl Db {
             .execute(
                 "INSERT INTO positions(
                     chain_id,
-                    token,
+                    id,
+                    reserve_token,
                     debt,
                     account
                 ) VALUES (
                     $1,
                     $2,
                     $3,
-                    $4
+                    $4,
+                    $5
                 ) ON CONFLICT DO NOTHING",
-                &[&chain_id, &reserve_token, &debt, &account],
+                &[&chain_id, &id, &reserve_token, &debt, &account],
             )
             .in_current_span()
             .await?;
 
-        if unscaled_delta.is_zero() {
+        if normalized_delta.is_zero() {
             return Ok(());
         }
 
-        let last_balance = self
+        let maybe_row = self
             .pool
             .get()
             .in_current_span()
@@ -70,22 +77,19 @@ impl Db {
             .query_opt(
                 "SELECT balance
                 FROM position_versions
-                WHERE chain_id = $1
-                    AND token = $2
-                    AND debt = $3
-                    AND account = $4
+                WHERE chain_id = $1 AND id = $2
                 ORDER BY block_number DESC
                 LIMIT 1",
-                &[&chain_id, &reserve_token, &debt, &account],
+                &[&chain_id, &id],
             )
             .in_current_span()
             .await?;
 
-        let unscaled_delta = if let Some(row) = last_balance {
+        let normalized_new_balance = if let Some(row) = maybe_row {
             let balance: I256 = row.try_get("balance")?;
-            balance + unscaled_delta
+            balance + normalized_delta
         } else {
-            unscaled_delta
+            normalized_delta
         };
 
         self.pool
@@ -93,31 +97,16 @@ impl Db {
             .in_current_span()
             .await?
             .execute(
-                "INSERT INTO position_versions(
-                    chain_id,
-                    token,
-                    debt,
-                    account,
-                    block_number,
-                    balance
-                )
-                VALUES ($1, $2, $3, $4, $5, $6)
-                ON CONFLICT (
-                    chain_id,
-                    token,
-                    debt,
-                    account,
-                    block_number
-                )
+                "INSERT INTO position_versions(chain_id, position_id, block_number, balance)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (chain_id, position_id, block_number)
                 DO UPDATE
                 SET balance = EXCLUDED.balance",
                 &[
                     &chain_id,
-                    &reserve_token,
-                    &debt,
-                    &account,
+                    &id,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
-                    &unscaled_delta,
+                    &normalized_new_balance,
                 ],
             )
             .in_current_span()
@@ -132,6 +121,7 @@ impl Db {
                     chain_id,
                     token,
                     id,
+                    block_number,
                     debt,
                     account,
                     delta
@@ -141,19 +131,40 @@ impl Db {
                     $3,
                     $4,
                     $5,
-                    $6
+                    $6,
+                    $7
                 ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
                     &reserve_token,
                     &get_event_id(transaction, event_index),
+                    &native_u64_to_wrapped_u64(transaction.block_number)?,
                     &debt,
                     &account,
-                    &unscaled_delta,
+                    &normalized_delta,
                 ],
             )
             .in_current_span()
             .await?;
+
+        let (normalized_supply_delta, normalized_debt_delta) = if debt {
+            (I256::ZERO, normalized_delta)
+        } else {
+            (normalized_delta, I256::ZERO)
+        };
+
+        self.update_reserve(
+            chain_id,
+            transaction,
+            event_index,
+            token,
+            None,
+            None,
+            normalized_supply_delta,
+            normalized_debt_delta,
+        )
+        .await
+        .context("Could not update reserves")?;
 
         Ok(())
     }

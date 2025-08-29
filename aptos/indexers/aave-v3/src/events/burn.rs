@@ -4,7 +4,7 @@ use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
 use tracing::Instrument;
 
-use crate::{events::EventHandlerContext, utils::unscale_amount};
+use crate::{events::EventHandlerContext, utils::normalize_amount};
 
 #[derive(Deserialize)]
 struct BurnData {
@@ -20,9 +20,9 @@ pub async fn handle_burn<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
     let event_data: BurnData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for burn event")?;
 
-    let unscaled_positive_delta: I256 = unscale_amount(event_data.value.0, event_data.index.0)
+    let normalized_value: I256 = normalize_amount(event_data.value.0, event_data.index.0)
         .try_into()
-        .context("Could not convert unscaled delta to I256")?;
+        .context("Could not convert unscaled value to I256")?;
 
     context
         .db
@@ -32,7 +32,7 @@ pub async fn handle_burn<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
             context.event_index,
             event_data.token.0,
             event_data.from.0,
-            -unscaled_positive_delta,
+            -normalized_value,
         )
         .in_current_span()
         .await
