@@ -1,0 +1,35 @@
+# This must be run from the root of the workspace as the context
+
+FROM rust:latest AS builder
+
+RUN apt-get update
+RUN apt-get install -y libdw-dev
+
+WORKDIR /metrom
+COPY . .
+WORKDIR /metrom/aptos-aave-v3-indexer
+
+RUN cargo fetch
+RUN cargo build -p metrom-aptos-aave-v3-indexer --release --offline
+
+FROM debian:latest AS runner
+
+RUN apt-get update
+RUN apt-get install -y openssl
+RUN apt-get install -y ca-certificates
+RUN apt-get install -y libdw-dev
+RUN update-ca-certificates
+
+COPY --from=builder /metrom/target/release/metrom-aptos-aave-v3-indexer /aptos-aave-v3-indexer
+
+ARG CONFIG_PATH
+ENV CONFIG_PATH=$CONFIG_PATH
+
+ARG LOG_LEVEL
+ENV LOG_LEVEL=$LOG_LEVEL
+
+RUN groupadd -r aptos-aave-v3-indexer-runners
+RUN useradd -r -g aptos-aave-v3-indexer-runners aptos-aave-v3-indexer-runner
+USER aptos-aave-v3-indexer-runner
+
+CMD ["./aptos-aave-v3-indexer"]

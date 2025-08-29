@@ -1,0 +1,43 @@
+name: Aptos Aave v3 indexer Docker
+on:
+  push:
+    tags:
+      - aptos-aave-v3-indexer/v*
+env:
+  REGISTRY: ghcr.io
+  ORG_NAME: metrom-xyz
+  IMAGE_NAME: aptos-aave-v3-indexer
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract metadata (tags, labels)
+        id: meta
+        uses: docker/metadata-action@v3
+        with:
+          tags: |
+            type=match,pattern=aptos-aave-v3-indexer-(.*),group=1
+            type=sha,prefix=
+          images: ${{ env.REGISTRY }}/${{ env.ORG_NAME }}/${{ env.IMAGE_NAME }}
+      - name: Build and push Docker image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          file: docker/Dockerfile.aptos-aave-v3-indexer
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

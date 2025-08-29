@@ -1,5 +1,5 @@
 [package]
-name = "metrom-aave-v3-indexer"
+name = "metrom-aptos-aave-v3-indexer"
 version = "0.1.0"
 edition = "2024"
 rust-version.workspace = true
