@@ -171,6 +171,7 @@ where
                 .in_current_span()
                 .await
                 .context("Could not update checkpoint")?;
+                tracing::info!("Indexed batch up to version {}", response.end_version);
             }
             Err(err) => {
                 // TransactionStream closes connections every 5 minutes. We should try to reconnect
