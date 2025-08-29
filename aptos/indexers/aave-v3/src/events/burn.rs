@@ -1,5 +1,6 @@
 use alloy::primitives::I256;
 use anyhow::Context;
+use metrom_aptos_indexer_sdk::utils::get_event_address;
 use metrom_commons::types::serde::{SerdeAddress, SerdeU256};
 use serde::Deserialize;
 use tracing::Instrument;
@@ -17,6 +18,8 @@ struct BurnData {
 pub async fn handle_burn<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
     tracing::info!("Processing burn event");
 
+    let pool_address = get_event_address(context.event)?;
+
     let event_data: BurnData = serde_json::from_str(&context.event.data)
         .context("Could not deserialize data for burn event")?;
 
@@ -30,6 +33,7 @@ pub async fn handle_burn<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
             context.chain_id,
             context.transaction,
             context.event_index,
+            pool_address,
             event_data.token.0,
             event_data.from.0,
             -normalized_value,

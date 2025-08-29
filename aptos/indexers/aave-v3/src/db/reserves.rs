@@ -20,6 +20,7 @@ impl Db {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         chain_adapter_client: Arc<ChainAdapterClient>,
+        pool: Address,
         token: Address,
         a_token: Address,
         v_token: Address,
@@ -38,10 +39,10 @@ impl Db {
             .in_current_span()
             .await?
             .execute(
-                "INSERT INTO reserves(chain_id, token, a_token, v_token)
-                VALUES ($1, $2, $3, $4)
+                "INSERT INTO reserves(chain_id, \"pool\", token, a_token, v_token)
+                VALUES ($1, $2, $3, $4, $5)
                 ON CONFLICT DO NOTHING",
-                &[&chain_id, &token, &a_token, &v_token],
+                &[&chain_id, &pool, &token, &a_token, &v_token],
             )
             .in_current_span()
             .await?;
@@ -53,6 +54,7 @@ impl Db {
             .execute(
                 "INSERT INTO reserve_versions(
                     chain_id,
+                    reserve_pool,
                     reserve_token,
                     block_number,
                     liquidity_index,
@@ -65,11 +67,13 @@ impl Db {
                     $3,
                     $4,
                     $5,
+                    $6,
                     0,
                     0
                 ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
+                    &pool,
                     &token,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
                     &RAY,
@@ -87,6 +91,7 @@ impl Db {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         event_index: usize,
+        pool: Address,
         token: Address,
         liquidity_index: Option<U256>,
         borrow_index: Option<U256>,
@@ -105,10 +110,10 @@ impl Db {
                     supply,
                     debt
                 FROM reserve_versions
-                WHERE chain_id = $1 AND reserve_token = $2
+                WHERE chain_id = $1 AND reserve_pool = $2 AND reserve_token = $3
                 ORDER BY block_number DESC
                 LIMIT 1",
-                &[&chain_id, &token],
+                &[&chain_id, &pool, &token],
             )
             .in_current_span()
             .await?;
@@ -158,6 +163,7 @@ impl Db {
                 .execute(
                     "INSERT INTO reserve_versions(
                         chain_id,
+                        reserve_pool,
                         reserve_token,
                         block_number,
                         liquidity_index,
@@ -171,9 +177,10 @@ impl Db {
                         $4,
                         $5,
                         $6,
-                        $7
+                        $7,
+                        $8
                     )
-                    ON CONFLICT (chain_id, reserve_token, block_number)
+                    ON CONFLICT (chain_id, reserve_pool, reserve_token, block_number)
                     DO UPDATE
                     SET
                         liquidity_index = EXCLUDED.liquidity_index,
@@ -182,6 +189,7 @@ impl Db {
                         debt = EXCLUDED.debt",
                     &[
                         &chain_id,
+                        &pool,
                         &token,
                         &native_u64_to_wrapped_u64(transaction.block_number)?,
                         &changes.updated_liquidity_index,
@@ -202,6 +210,7 @@ impl Db {
                 .execute(
                     "INSERT INTO reserve_indexes_changes(
                         chain_id,
+                        reserve_pool,
                         reserve_token,
                         id,
                         liquidity_index,
@@ -211,11 +220,13 @@ impl Db {
                         $2,
                         $3,
                         $4,
-                        $5
+                        $5,
+                        $6
                     )
                     ON CONFLICT (chain_id, id) DO NOTHING",
                     &[
                         &chain_id,
+                        &pool,
                         &token,
                         &get_event_id(transaction, event_index),
                         &liquidity_index,

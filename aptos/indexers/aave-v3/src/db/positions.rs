@@ -17,7 +17,8 @@ impl Db {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         event_index: usize,
-        token: Address,
+        reserve_pool: Address,
+        a_or_v_token: Address,
         account: Address,
         normalized_delta: I256,
     ) -> anyhow::Result<()> {
@@ -27,10 +28,14 @@ impl Db {
             .in_current_span()
             .await?
             .query_one(
-                "SELECT token, v_token
+                "SELECT
+                    token,
+                    v_token
                 FROM reserves
-                WHERE chain_id = $1 AND (a_token = $2 OR v_token = $2)",
-                &[&chain_id, &token],
+                WHERE chain_id = $1
+                    AND \"pool\" = $2
+                    AND (a_token = $3 OR v_token = $3)",
+                &[&chain_id, &reserve_pool, &a_or_v_token],
             )
             .in_current_span()
             .await?;
@@ -38,9 +43,9 @@ impl Db {
         let reserve_token: Address = row.try_get("token")?;
         let reserve_v_token: Address = row.try_get("v_token")?;
 
-        let debt = token == reserve_v_token;
+        let debt = a_or_v_token == reserve_v_token;
 
-        let id = get_position_id(token, debt, account);
+        let id = get_position_id(a_or_v_token, debt, account);
 
         self.pool
             .get()
@@ -50,6 +55,7 @@ impl Db {
                 "INSERT INTO positions(
                     chain_id,
                     id,
+                    reserve_pool,
                     reserve_token,
                     debt,
                     account
@@ -58,9 +64,17 @@ impl Db {
                     $2,
                     $3,
                     $4,
-                    $5
+                    $5,
+                    $6
                 ) ON CONFLICT DO NOTHING",
-                &[&chain_id, &id, &reserve_token, &debt, &account],
+                &[
+                    &chain_id,
+                    &id,
+                    &reserve_pool,
+                    &reserve_token,
+                    &debt,
+                    &account,
+                ],
             )
             .in_current_span()
             .await?;
@@ -119,6 +133,7 @@ impl Db {
             .execute(
                 "INSERT INTO liquidity_changes(
                     chain_id,
+                    reserve_pool,
                     reserve_token,
                     position_id,
                     id,
@@ -134,10 +149,12 @@ impl Db {
                     $5,
                     $6,
                     $7,
-                    $8
+                    $8,
+                    $9
                 ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
+                    &reserve_pool,
                     &reserve_token,
                     &id,
                     &get_event_id(transaction, event_index),
@@ -160,6 +177,7 @@ impl Db {
             chain_id,
             transaction,
             event_index,
+            reserve_pool,
             reserve_token,
             None,
             None,

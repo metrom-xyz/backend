@@ -41,6 +41,7 @@ impl AaveV3AptosIndexerClient {
     async fn fetch_positions_at_block(
         &self,
         block_number: i64,
+        market: Address,
         collateral: Address,
         debt: bool,
     ) -> anyhow::Result<BaseWeightedPositions> {
@@ -58,12 +59,14 @@ impl AaveV3AptosIndexerClient {
                         AND p.id = pv.position_id
                 WHERE pv.chain_id = $1
                     AND p.debt = $2
-                    AND p.reserve_token = $3
-                    AND pv.block_number <= $4
+                    AND p.reserve_pool = $3
+                    AND p.reserve_token = $4
+                    AND pv.block_number <= $5
                 ORDER BY p.account, pv.block_number DESC",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&debt, Type::BOOL),
+                    (&market, Type::BYTEA),
                     (&collateral, Type::BYTEA),
                     (&block_number, Type::INT8),
                 ],
@@ -97,6 +100,7 @@ impl AaveV3AptosIndexerClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        market: Address,
         collateral: Address,
         debt: bool,
     ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
@@ -114,12 +118,14 @@ impl AaveV3AptosIndexerClient {
                     delta
                 FROM liquidity_changes
                 WHERE chain_id = $1
-                    AND reserve_token = $2
-                    AND debt = $3
-                    AND \"timestamp\" > $4
-                    AND \"timestamp\" <= $5",
+                    AND reserve_pool = $2
+                    AND reserve_token = $3
+                    AND debt = $4
+                    AND \"timestamp\" > $5
+                    AND \"timestamp\" <= $6",
                 &[
                     (&self.chain_id, Type::INT4),
+                    (&market, Type::BYTEA),
                     (&collateral, Type::BYTEA),
                     (&debt, Type::BOOL),
                     (&from, Type::TIMESTAMP),
@@ -168,9 +174,10 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
     async fn fetch_supply_positions_at_block(
         &self,
         block_number: i64,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions> {
-        self.fetch_positions_at_block(block_number, collateral, false)
+        self.fetch_positions_at_block(block_number, market, collateral, false)
             .await
     }
 
@@ -178,18 +185,20 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
-        self.fetch_updates_in_range(from, to, collateral, false)
+        self.fetch_updates_in_range(from, to, market, collateral, false)
             .await
     }
 
     async fn fetch_debt_positions_at_block(
         &self,
         block_number: i64,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions> {
-        self.fetch_positions_at_block(block_number, collateral, true)
+        self.fetch_positions_at_block(block_number, market, collateral, true)
             .await
     }
 
@@ -197,15 +206,17 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
-        self.fetch_updates_in_range(from, to, collateral, true)
+        self.fetch_updates_in_range(from, to, market, collateral, true)
             .await
     }
 
     async fn fetch_net_positions_at_block(
         &self,
         block_number: i64,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<BaseWeightedPositions> {
         let rows = self
@@ -224,8 +235,9 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                         ON p.chain_id = pv.chain_id
                             AND p.id = pv.position_id
                     WHERE pv.chain_id = $1
-                        AND p.reserve_token = $2
-                        AND pv.block_number <= $3
+                        AND p.reserve_pool = $2
+                        AND p.reserve_token = $3
+                        AND pv.block_number <= $4
                     ORDER BY pv.position_id, pv.block_number DESC
                 )
                 SELECT
@@ -236,6 +248,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                 GROUP BY s.account",
                 &[
                     (&self.chain_id, Type::INT4),
+                    (&market, Type::BYTEA),
                     (&collateral, Type::BYTEA),
                     (&block_number, Type::INT8),
                 ],
@@ -269,6 +282,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
+        market: Address,
         collateral: Address,
     ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>> {
         let rows = self
@@ -286,11 +300,13 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     debt
                 FROM liquidity_changes
                 WHERE chain_id = $1
-                    AND reserve_token = $2
+                    AND reserve_pool = $2
+                    AND reserve_token = $3
                     AND timestamp > $4
                     AND timestamp <= $5",
                 &[
                     (&self.chain_id, Type::INT4),
+                    (&market, Type::BYTEA),
                     (&collateral, Type::BYTEA),
                     (&from, Type::TIMESTAMP),
                     (&to, Type::TIMESTAMP),
@@ -334,11 +350,13 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
 
     async fn fetch_collaterals(
         &self,
+        market: Address,
         addresses: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, AaveV3Collateral>> {
         let addresses: Vec<Address> = addresses.into_iter().collect();
 
-        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![(&self.chain_id, Type::INT4)];
+        let mut params: Vec<(&(dyn ToSql + Sync), Type)> =
+            vec![(&self.chain_id, Type::INT4), (&market, Type::BYTEA)];
         let mut query: String = "SELECT DISTINCT ON (rv.reserve_token)
             t.address,
             t.name,
@@ -349,7 +367,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         FROM reserve_versions rv JOIN tokens t
             ON rv.chain_id = t.chain_id
                 AND rv.reserve_token = t.address
-        WHERE rv.chain_id = $1"
+        WHERE rv.chain_id = $1 AND rv.reserve_pool = $2"
             .into();
 
         if !addresses.is_empty() {
@@ -357,7 +375,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             query.push_str(&format!(" WHERE l.address = ANY(${}) ", params.len()));
         }
 
-        query.push_str("ORDER BY rv.reserve_token, rv.block_number DESC");
+        query.push_str(" ORDER BY rv.reserve_token, rv.block_number DESC");
 
         let rows = self
             .pool
