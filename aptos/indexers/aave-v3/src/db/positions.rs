@@ -160,7 +160,7 @@ impl Db {
             chain_id,
             transaction,
             event_index,
-            token,
+            reserve_token,
             None,
             None,
             normalized_supply_delta,
