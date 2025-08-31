@@ -33,9 +33,9 @@ impl Db {
                     p.id AS pool_id,
                     lv2t.brand AS liquity_v2_brand,
                     lv2t.collateral_address AS liquity_v2_collateral,
-                    av3.brand AS aave_v3_brand,
-                    av3.market_address AS aave_v3_market,
-                    av3.collateral_address AS aave_v3_collateral,
+                    av3t.brand AS aave_v3_brand,
+                    av3t.market_address AS aave_v3_market,
+                    av3t.collateral_address AS aave_v3_collateral,
                     s.body -> 'kpi' AS kpi_specification
                 FROM campaigns c
                     LEFT JOIN amm_pools p ON c.chain_type = p.chain_type
