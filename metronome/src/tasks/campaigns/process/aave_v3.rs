@@ -1,0 +1,124 @@
+use std::sync::Arc;
+
+use metrom_commons::{
+    constants::U256_1_000_000,
+    types::{
+        address::Address,
+        chain_type::ChainType,
+        specification::{KpiGoal, Specification},
+    },
+};
+use tracing::Instrument;
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+
+use crate::{
+    tasks::campaigns::process::{
+        distribution_period::DistributionPeriod, distributor::ProcessedKpi,
+    },
+    types::campaigns::KpiMeasurement,
+    utils::f64_to_scaled_u256,
+};
+
+pub mod borrow;
+pub mod commons;
+pub mod net_supply;
+pub mod supply;
+
+// TODO: part of this function is the same as the one used for AMM pool liquidity and Liquity v2.
+// Consider extracting the common logic in a third function.
+#[allow(clippy::too_many_arguments)]
+pub async fn process_kpi(
+    db: Arc<Db>,
+    chain_type: ChainType,
+    chain_id: i32,
+    brand: String,
+    market: Address,
+    collateral: Address,
+    distribution_period: DistributionPeriod,
+    specification: Option<&Specification>,
+    supply: bool,
+) -> anyhow::Result<ProcessedKpi> {
+    if let Some(kpi) = specification.and_then(|specification| specification.kpi.as_ref()) {
+        let goal_reached_percentage = reached_goal_percentage(
+            db.clone(),
+            &kpi.goal,
+            chain_type,
+            chain_id,
+            brand,
+            market,
+            collateral,
+            distribution_period,
+            supply,
+        )
+        .in_current_span()
+        .await?;
+
+        let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
+        let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+        let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+        let distributable_percentage =
+            f64_to_scaled_u256(minimum_payout_percentage + kpi_reached_percentage);
+
+        Ok(ProcessedKpi {
+            measurement: Some(KpiMeasurement {
+                from: distribution_period.from,
+                to: distribution_period.to,
+                percentage: goal_reached_percentage,
+            }),
+            distributable_percentage,
+        })
+    } else {
+        Ok(ProcessedKpi {
+            measurement: None,
+            distributable_percentage: U256_1_000_000,
+        })
+    }
+}
+
+// TODO: part of this function is the same as the one used for AMM pool liquidity.
+// Consider extracting the common logic in a third function.
+#[allow(clippy::too_many_arguments)]
+async fn reached_goal_percentage(
+    db: Arc<Db>,
+    goal: &KpiGoal,
+    chain_type: ChainType,
+    chain_id: i32,
+    brand: String,
+    market: Address,
+    collateral: Address,
+    distribution_period: DistributionPeriod,
+    supply: bool,
+) -> anyhow::Result<f64> {
+    Ok(match goal {
+        KpiGoal::RangePoolTvl {
+            lower_usd_target,
+            upper_usd_target,
+        } => {
+            let average_measurements = db
+                .get_average_aave_v3_collateral_measurements_in_range(
+                    chain_type,
+                    chain_id,
+                    brand,
+                    market,
+                    collateral,
+                    distribution_period.from,
+                    distribution_period.to,
+                )
+                .in_current_span()
+                .await?;
+
+            if let Some((average_supply, average_debt)) = average_measurements {
+                let total_range = upper_usd_target - lower_usd_target;
+                let measurement = if supply { average_supply } else { average_debt };
+                let reached_range = measurement - lower_usd_target;
+                reached_range / total_range
+            } else {
+                // Something went wrong here, as there is no average measurement... we
+                // just distribute everything to LPs as a fallback
+                1.0
+            }
+        }
+    })
+}

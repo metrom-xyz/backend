@@ -5,6 +5,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Transaction;
 use metrom_commons::types::{
+    aave_v3::AaveV3Target,
     address::Address,
     campaign_kind::CampaignKind,
     chain_type::ChainType,
@@ -53,6 +54,9 @@ impl Db {
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
                     g.brand AS gv1t_brand,
+                    a.brand AS av3_brand,
+                    a.market_address AS av3_market_address,
+                    a.collateral_address AS av3_collateral_address,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -67,6 +71,9 @@ impl Db {
                     LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
                         AND c.chain_id = g.chain_id
                         AND c.id = g.campaign_id
+                    LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
+                        AND c.chain_id = a.chain_id
+                        AND c.id = a.campaign_id
                     LEFT JOIN rewards r ON c.chain_type = r.chain_type
                         AND c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
@@ -131,6 +138,15 @@ impl Db {
                             ProcessableTarget::GmxV1Liquidity(decode_gmx_v1_target(&row)?)
                         }
                         CampaignKind::Test => ProcessableTarget::Empty,
+                        CampaignKind::AaveV3Supply => {
+                            ProcessableTarget::AaveV3Supply(decode_aave_v3_target(&row)?)
+                        }
+                        CampaignKind::AaveV3Borrow => {
+                            ProcessableTarget::AaveV3Borrow(decode_aave_v3_target(&row)?)
+                        }
+                        CampaignKind::AaveV3NetSupply => {
+                            ProcessableTarget::AaveV3NetSupply(decode_aave_v3_target(&row)?)
+                        }
                     };
 
                     let specification: Option<metrom_commons::types::specification::Specification> =
@@ -320,7 +336,10 @@ impl Db {
             ProcessableTarget::LiquityV2Debt(_)
             | ProcessableTarget::LiquityV2StabilityPool(_)
             | ProcessableTarget::GmxV1Liquidity(_)
-            | ProcessableTarget::Empty => {}
+            | ProcessableTarget::Empty
+            | ProcessableTarget::AaveV3Supply(_)
+            | ProcessableTarget::AaveV3Borrow(_)
+            | ProcessableTarget::AaveV3NetSupply(_) => {}
         }
 
         transaction
@@ -626,5 +645,13 @@ fn decode_liquity_v2_target(row: &Row) -> anyhow::Result<LiquityV2Target> {
 fn decode_gmx_v1_target(row: &Row) -> anyhow::Result<GmxV1Target> {
     Ok(GmxV1Target {
         brand: row.try_get("gv1t_brand")?,
+    })
+}
+
+fn decode_aave_v3_target(row: &Row) -> anyhow::Result<AaveV3Target> {
+    Ok(AaveV3Target {
+        brand: row.try_get("av3_brand")?,
+        market: row.try_get("av3_market_address")?,
+        collateral: row.try_get("av3_collateral_address")?,
     })
 }

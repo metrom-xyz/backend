@@ -16,7 +16,8 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_client::{
-    AmmPoolWithTvlAndLiquidity, GmxV1Collateral, LiquityV2Collateral, PricedToken, Token,
+    AaveV3Collateral, AmmPoolWithTvlAndLiquidity, GmxV1Collateral, LiquityV2Collateral,
+    PricedToken, Token,
 };
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -90,6 +91,33 @@ pub enum ProcessedCampaignTargetPayload {
     GmxV1Liquidity {
         /// The targeted GMX v1 brand
         brand: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    AaveV3Supply {
+        /// The targeted Aave v3 brand
+        brand: String,
+        /// The targeted Aave v3 market
+        market: Address,
+        /// The targeted Aave v3 collateral
+        collateral: Address,
+    },
+    #[serde(rename_all = "camelCase")]
+    AaveV3Borrow {
+        /// The targeted Aave v3 brand
+        brand: String,
+        /// The targeted Aave v3 market
+        market: Address,
+        /// The targeted Aave v3 collateral
+        collateral: Address,
+    },
+    #[serde(rename_all = "camelCase")]
+    AaveV3NetSupply {
+        /// The targeted Aave v3 brand
+        brand: String,
+        /// The targeted Aave v3 market
+        market: Address,
+        /// The targeted Aave v3 collateral
+        collateral: Address,
     },
 }
 
@@ -363,6 +391,8 @@ pub async fn process_campaigns(
         liquity_v2_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
         gmx_v1_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
         liquidities_by_addresses_by_pool_id: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<Address>>>,
+        aave_v3_brands_and_markets_and_collaterals:
+            ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>>,
     }
 
     let selectors = campaigns.iter().fold(
@@ -375,6 +405,7 @@ pub async fn process_campaigns(
             liquity_v2_collaterals_brands: HashMap::new(),
             gmx_v1_collaterals_brands: HashMap::new(),
             liquidities_by_addresses_by_pool_id: HashMap::new(),
+            aave_v3_brands_and_markets_and_collaterals: HashMap::new(),
         },
         |mut acc: ResolverSelectors, campaign| {
             let campaign_ended = campaign.ended();
@@ -470,6 +501,20 @@ pub async fn process_campaigns(
                 CampaignTarget::Empty => {
                     // do nothing
                 }
+                CampaignTarget::AaveV3Supply(ref target)
+                | CampaignTarget::AaveV3Borrow(ref target)
+                | CampaignTarget::AaveV3NetSupply(ref target) => {
+                    acc.aave_v3_brands_and_markets_and_collaterals
+                        .entry(campaign.chain_type)
+                        .or_default()
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .entry(target.brand.clone())
+                        .or_default()
+                        .entry(target.market)
+                        .or_default()
+                        .insert(target.collateral);
+                }
             };
 
             acc
@@ -485,6 +530,7 @@ pub async fn process_campaigns(
         mut resolved_all_liquity_v2_collaterals,
         mut resolved_all_gmx_v1_collaterals,
         mut resolved_liquidities_by_addresses_by_pool_id,
+        mut resolved_all_aave_v3_collaterals,
     ) = try_join!(
         call_context
             .resolver
@@ -518,7 +564,11 @@ pub async fn process_campaigns(
             .resolve_amm_pool_liquidities_by_addresses(
                 selectors.liquidities_by_addresses_by_pool_id
             )
-            .map_err(|err| anyhow::anyhow!("Could not resolve liquidities by addresses: {err:?}"))
+            .map_err(|err| anyhow::anyhow!("Could not resolve liquidities by addresses: {err:?}")),
+        call_context
+            .resolver
+            .resolve_all_aave_v3_collaterals(selectors.aave_v3_brands_and_markets_and_collaterals)
+            .map_err(|err| anyhow::anyhow!("Could not resolve Aave v3 collaterals: {err:?}")),
     )?;
 
     let mut processed_campaigns = vec![];
@@ -553,6 +603,11 @@ pub async fn process_campaigns(
                 .entry(chain_id)
                 .or_default(),
             resolved_liquidities_by_addresses_by_pool_id
+                .entry(chain_type)
+                .or_default()
+                .entry(chain_id)
+                .or_default(),
+            resolved_all_aave_v3_collaterals
                 .entry(chain_type)
                 .or_default()
                 .entry(chain_id)
@@ -690,6 +745,10 @@ fn process_campaign(
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
     resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
+    resolved_aave_v3_collaterals: &HashMap<
+        String,
+        HashMap<Address, HashMap<Address, AaveV3Collateral>>,
+    >,
 ) -> anyhow::Result<ProcessedCampaign> {
     let (distributables, snapshotted_at) = process_distributables(&campaign)?;
     let apr = if campaign.ended() {
@@ -703,6 +762,7 @@ fn process_campaign(
             resolved_liquity_v2_collaterals,
             resolved_gmx_v1_collaterals,
             resolved_liquidities_by_addresses_by_pool_id,
+            resolved_aave_v3_collaterals,
         )?
     };
 
@@ -761,6 +821,33 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::Empty,
         },
+        CampaignTarget::AaveV3Supply(ref target) => ProcessedCampaignTarget {
+            chain_type: campaign.chain_type,
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::AaveV3Supply {
+                brand: target.brand.clone(),
+                market: target.market,
+                collateral: target.collateral,
+            },
+        },
+        CampaignTarget::AaveV3Borrow(ref target) => ProcessedCampaignTarget {
+            chain_type: campaign.chain_type,
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::AaveV3Borrow {
+                brand: target.brand.clone(),
+                market: target.market,
+                collateral: target.collateral,
+            },
+        },
+        CampaignTarget::AaveV3NetSupply(ref target) => ProcessedCampaignTarget {
+            chain_type: campaign.chain_type,
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::AaveV3NetSupply {
+                brand: target.brand.clone(),
+                market: target.market,
+                collateral: target.collateral,
+            },
+        },
     }
 }
 
@@ -817,6 +904,10 @@ fn process_apr(
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
     resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
+    resolved_aave_v3_collaterals: &HashMap<
+        String,
+        HashMap<Address, HashMap<Address, AaveV3Collateral>>,
+    >,
 ) -> anyhow::Result<Option<f64>> {
     let apr = match campaign.distributables {
         CampaignDistributables::Rewards(ref rewards) => {
@@ -845,6 +936,7 @@ fn process_apr(
                 resolved_liquity_v2_collaterals,
                 resolved_gmx_v1_collaterals,
                 resolved_liquidities_by_addresses_by_pool_id,
+                resolved_aave_v3_collaterals,
             )
             .with_context(|| {
                 format!(
@@ -900,6 +992,10 @@ fn process_usd_tvl(
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
     resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
+    resolved_aave_v3_collaterals: &HashMap<
+        String,
+        HashMap<Address, HashMap<Address, AaveV3Collateral>>,
+    >,
 ) -> anyhow::Result<f64> {
     match campaign.target {
         CampaignTarget::AmmPoolLiquidity(ref target) => {
@@ -1011,6 +1107,78 @@ fn process_usd_tvl(
             .iter()
             .fold(0.0, |acc, (_, collateral)| acc + collateral.usd_tvl)),
         CampaignTarget::Empty => Ok(0.0),
+        CampaignTarget::AaveV3Supply(ref target) => Ok(resolved_aave_v3_collaterals
+            .get(&target.brand)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collaterals for brand {} in chain with id {}",
+                    target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.market)
+            .with_context(|| {
+                format!(
+                    "Missing resolved market with address {} for brand {} in chain with id {}",
+                    target.market, target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.collateral)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collateral {} in  market with address {} for brand {} in chain with id {}",
+                    target.collateral, target.market, target.brand, campaign.chain_id
+                )
+            })?
+            .usd_supply),
+        CampaignTarget::AaveV3Borrow(ref target) => Ok(resolved_aave_v3_collaterals
+            .get(&target.brand)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collaterals for brand {} in chain with id {}",
+                    target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.market)
+            .with_context(|| {
+                format!(
+                    "Missing resolved market with address {} for brand {} in chain with id {}",
+                    target.market, target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.collateral)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collateral {} in  market with address {} for brand {} in chain with id {}",
+                    target.collateral, target.market, target.brand, campaign.chain_id
+                )
+            })?
+            .usd_debt),
+        CampaignTarget::AaveV3NetSupply(ref target) => {
+            let collateral = resolved_aave_v3_collaterals
+            .get(&target.brand)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collaterals for brand {} in chain with id {}",
+                    target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.market)
+            .with_context(|| {
+                format!(
+                    "Missing resolved market with address {} for brand {} in chain with id {}",
+                    target.market, target.brand, campaign.chain_id
+                )
+            })?
+            .get(&target.collateral)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collateral {} in  market with address {} for brand {} in chain with id {}",
+                    target.collateral, target.market, target.brand, campaign.chain_id
+                )
+            })?;
+
+            Ok(collateral.usd_supply - collateral.usd_debt)
+        },
     }
 }
 

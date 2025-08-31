@@ -1,5 +1,6 @@
 extern crate serde as serde_extern;
 
+pub mod aave_v3;
 pub mod address;
 pub mod amm;
 pub mod amm_pool_id;

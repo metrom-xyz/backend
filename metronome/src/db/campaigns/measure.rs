@@ -1,11 +1,16 @@
 use chrono::NaiveDateTime;
-use metrom_commons::types::{campaign_kind::CampaignKind, chain_type::ChainType};
-use tokio_postgres::types::Type;
+use metrom_commons::types::{
+    campaign_kind::CampaignKind, chain_type::ChainType, specification::KpiSpecification,
+};
+use tokio_postgres::{Row, types::Type};
 use tracing::Instrument;
 
 use crate::{
     db::Db,
-    types::campaigns::{LiquityV2MeasurableTargetFilter, MeasurableCampaign, MeasurableTarget},
+    types::campaigns::{
+        AaveV3MeasurableTargetFilter, LiquityV2MeasurableTargetFilter, MeasurableCampaign,
+        MeasurableTarget,
+    },
 };
 
 impl Db {
@@ -28,6 +33,9 @@ impl Db {
                     p.id AS pool_id,
                     lv2t.brand AS liquity_v2_brand,
                     lv2t.collateral_address AS liquity_v2_collateral,
+                    av3.brand AS aave_v3_brand,
+                    av3.market_address AS aave_v3_market,
+                    av3.collateral_address AS aave_v3_collateral,
                     s.body -> 'kpi' AS kpi_specification
                 FROM campaigns c
                     LEFT JOIN amm_pools p ON c.chain_type = p.chain_type
@@ -36,6 +44,9 @@ impl Db {
                     LEFT JOIN liquity_v2_targets lv2t ON c.chain_type = lv2t.chain_type
                         AND c.chain_id = lv2t.chain_id
                         AND c.id = lv2t.campaign_id
+                    LEFT JOIN aave_v3_targets av3t ON c.chain_type = av3t.chain_type
+                        AND c.chain_id = av3t.chain_id
+                        AND c.id = av3t.campaign_id
                     LEFT JOIN points po ON c.chain_type = po.chain_type
                         AND c.chain_id = po.chain_id
                         AND c.id = po.campaign_id
@@ -61,22 +72,20 @@ impl Db {
 
         let mut campaigns = vec![];
         for row in rows.into_iter() {
+            let kpi_specification: KpiSpecification = row.try_get("kpi_specification")?;
+
             let campaign_kind: CampaignKind = row.try_get("campaign_kind")?;
             let target = match campaign_kind {
                 CampaignKind::AmmPoolLiquidity => {
                     MeasurableTarget::AmmPoolTvl(row.try_get("pool_id")?)
                 }
-                CampaignKind::LiquityV2Debt => {
-                    MeasurableTarget::LiquityV2Debt(LiquityV2MeasurableTargetFilter {
-                        brand: row.try_get("liquity_v2_brand")?,
-                        collateral: row.try_get("liquity_v2_collateral")?,
-                    })
+                CampaignKind::LiquityV2Debt | CampaignKind::LiquityV2StabilityPool => {
+                    MeasurableTarget::LiquityV2(decode_liquity_v2_measurable_target_filter(row)?)
                 }
-                CampaignKind::LiquityV2StabilityPool => {
-                    MeasurableTarget::LiquityV2StabilityPool(LiquityV2MeasurableTargetFilter {
-                        brand: row.try_get("liquity_v2_brand")?,
-                        collateral: row.try_get("liquity_v2_collateral")?,
-                    })
+                CampaignKind::AaveV3Supply
+                | CampaignKind::AaveV3Borrow
+                | CampaignKind::AaveV3NetSupply => {
+                    MeasurableTarget::AaveV3(decode_aave_v3_measurable_target_filter(row)?)
                 }
                 _ => {
                     continue;
@@ -85,10 +94,29 @@ impl Db {
 
             campaigns.push(MeasurableCampaign {
                 target,
-                kpi_specification: row.try_get("kpi_specification")?,
+                kpi_specification,
             })
         }
 
         Ok(campaigns)
     }
+}
+
+fn decode_liquity_v2_measurable_target_filter(
+    row: Row,
+) -> anyhow::Result<LiquityV2MeasurableTargetFilter> {
+    Ok(LiquityV2MeasurableTargetFilter {
+        brand: row.try_get("liquity_v2_brand")?,
+        collateral: row.try_get("liquity_v2_collateral")?,
+    })
+}
+
+fn decode_aave_v3_measurable_target_filter(
+    row: Row,
+) -> anyhow::Result<AaveV3MeasurableTargetFilter> {
+    Ok(AaveV3MeasurableTargetFilter {
+        brand: row.try_get("aave_v3_brand")?,
+        market: row.try_get("aave_v3_market")?,
+        collateral: row.try_get("aave_v3_collateral")?,
+    })
 }

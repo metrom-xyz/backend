@@ -1,7 +1,8 @@
+use derive_more::Display;
 use num_enum::TryFromPrimitive;
 use postgres_types::{FromSql, ToSql};
 
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, TryFromPrimitive)]
+#[derive(Debug, Display, Clone, Copy, Hash, PartialEq, Eq, TryFromPrimitive)]
 #[repr(i32)]
 pub enum CampaignKind {
     AmmPoolLiquidity = 1,
@@ -9,6 +10,9 @@ pub enum CampaignKind {
     LiquityV2StabilityPool = 3,
     GmxV1Liquidity = 4,
     Test = 5,
+    AaveV3Supply = 6,
+    AaveV3Borrow = 7,
+    AaveV3NetSupply = 8,
 }
 
 impl<'a> FromSql<'a> for CampaignKind {

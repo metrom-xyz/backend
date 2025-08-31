@@ -12,7 +12,7 @@ use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::db::indexing::{
-    IndexedAmmPool, IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
+    IndexedAaveV3Target, IndexedAmmPool, IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
 };
 
 alloy::sol! {
@@ -31,6 +31,12 @@ alloy::sol! {
 
     struct GmxV1Data {
         bytes32 brand;
+    }
+
+    struct AaveV3Data {
+        bytes32 brand;
+        address market;
+        address collateral;
     }
 }
 
@@ -72,6 +78,24 @@ pub async fn extract_target(
                 .context("Could not validate GMX v1 liquidity campaign")?,
         ),
         CampaignKind::Test => IndexedTarget::Empty,
+        CampaignKind::AaveV3Supply => IndexedTarget::AaveV3Supply(
+            validate_aave_v3_campaign(chain_id, resolver_client, data)
+                .in_current_span()
+                .await
+                .context("Could not validate Aave v3 supply campaign")?,
+        ),
+        CampaignKind::AaveV3Borrow => IndexedTarget::AaveV3Borrow(
+            validate_aave_v3_campaign(chain_id, resolver_client, data)
+                .in_current_span()
+                .await
+                .context("Could not validate Aave v3 debt campaign")?,
+        ),
+        CampaignKind::AaveV3NetSupply => IndexedTarget::AaveV3NetSupply(
+            validate_aave_v3_campaign(chain_id, resolver_client, data)
+                .in_current_span()
+                .await
+                .context("Could not validate Aave v3 net supply campaign")?,
+        ),
     })
 }
 
@@ -178,6 +202,49 @@ async fn validate_gmx_v1_campaign(
         .with_context(|| format!("Could not resolve GMX v1 brand {brand}"))?;
 
     Ok(IndexedGmxV1Target { brand })
+}
+
+async fn validate_aave_v3_campaign(
+    chain_id: i32,
+    resolver_client: Arc<ResolverClient>,
+    data: &Bytes,
+) -> anyhow::Result<IndexedAaveV3Target> {
+    let data = AaveV3Data::abi_decode_params_validate(data).context("Could not decode data")?;
+
+    let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
+
+    let market_address: Address = data.market.into();
+    if market_address.is_zero() {
+        anyhow::bail!("Zero address market")
+    }
+
+    let collateral_address: Address = data.collateral.into();
+    if collateral_address.is_zero() {
+        anyhow::bail!("Zero address collateral")
+    }
+
+    let mut collaterals = HashSet::new();
+    collaterals.insert(collateral_address);
+
+    resolver_client
+        .resolve_aave_v3_collaterals_in_chain_for_brand_and_market(
+            ChainType::Evm,
+            chain_id,
+            brand.clone(),
+            market_address,
+            collaterals,
+        )
+        .in_current_span()
+        .await
+        .with_context(|| {
+            format!("Could not resolve collateral for address {collateral_address} in market {market_address}")
+        })?;
+
+    Ok(IndexedAaveV3Target {
+        brand,
+        market_address,
+        collateral_address,
+    })
 }
 
 #[cfg(test)]

@@ -37,12 +37,21 @@ pub struct IndexedGmxV1Target {
     pub brand: String,
 }
 
+pub struct IndexedAaveV3Target {
+    pub brand: String,
+    pub market_address: Address,
+    pub collateral_address: Address,
+}
+
 pub enum IndexedTarget {
     Empty, // Really only used for testing purposes
     AmmPoolLiquidity(IndexedAmmPool),
     LiquityV2Debt(IndexedLiquityV2Target),
     LiquityV2StabilityPool(IndexedLiquityV2Target),
     GmxV1Liquidity(IndexedGmxV1Target),
+    AaveV3Supply(IndexedAaveV3Target),
+    AaveV3Borrow(IndexedAaveV3Target),
+    AaveV3NetSupply(IndexedAaveV3Target),
 }
 
 pub struct IndexedReward {
@@ -106,6 +115,13 @@ struct InsertGmxV1TargetsParams {
     pub brands: Vec<String>,
 }
 
+struct InsertAaveV3TargetsParams {
+    pub campaign_ids: Vec<B256>,
+    pub brands: Vec<String>,
+    pub market_addresses: Vec<Address>,
+    pub collateral_addresses: Vec<Address>,
+}
+
 struct InsertRewardsParams {
     pub campaign_ids: Vec<B256>,
     pub token_addresses: Vec<Address>,
@@ -129,6 +145,7 @@ struct AdvanceIndexingParams {
     pub amm_pools: InsertAmmPoolsParams,
     pub liquity_v2_targets: InsertLiquityV2TargetsParams,
     pub gmx_v1_targets: InsertGmxV1TargetsParams,
+    pub aave_v3_targets: InsertAaveV3TargetsParams,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -197,6 +214,12 @@ impl Db {
                     campaign_ids: vec![],
                     brands: vec![],
                 },
+                aave_v3_targets: InsertAaveV3TargetsParams {
+                    campaign_ids: vec![],
+                    brands: vec![],
+                    market_addresses: vec![],
+                    collateral_addresses: vec![],
+                },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
                     token_addresses: vec![],
@@ -247,6 +270,18 @@ impl Db {
                         IndexedTarget::GmxV1Liquidity(target) => {
                             acc.gmx_v1_targets.campaign_ids.push(bundle.campaign.id);
                             acc.gmx_v1_targets.brands.push(target.brand);
+                        }
+                        IndexedTarget::AaveV3Supply(target)
+                        | IndexedTarget::AaveV3Borrow(target)
+                        | IndexedTarget::AaveV3NetSupply(target) => {
+                            acc.aave_v3_targets.campaign_ids.push(bundle.campaign.id);
+                            acc.aave_v3_targets.brands.push(target.brand);
+                            acc.aave_v3_targets
+                                .market_addresses
+                                .push(target.market_address);
+                            acc.aave_v3_targets
+                                .collateral_addresses
+                                .push(target.collateral_address);
                         }
                     }
                 }
@@ -412,6 +447,27 @@ impl Db {
                     .in_current_span()
                     .await
                     .context("Could not insert new GMX v1 targets")?;
+            }
+
+            if !params.aave_v3_targets.campaign_ids.is_empty() {
+                transaction
+                    .execute(
+                        "INSERT INTO aave_v3_targets(chain_type, chain_id, campaign_id, brand, market_address, collateral_address)
+                        SELECT $1, $2, campaign_id, brand, market_address, collateral_address
+                        FROM UNNEST($3::BYTEA[], $4::VARCHAR[], $5::BYTEA[], $6::BYTEA[])
+                        AS t(campaign_id, brand, market_address, collateral_address)
+                        ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
+                        &[
+                            &chain_type,
+                            &chain_id,
+                            &params.aave_v3_targets.campaign_ids,
+                            &params.aave_v3_targets.brands,
+                            &params.aave_v3_targets.market_addresses,
+                            &params.aave_v3_targets.collateral_addresses,
+                        ],
+                    )
+                    .in_current_span().await
+                    .context("Could not insert new Aave v3 targets")?;
             }
 
             transaction

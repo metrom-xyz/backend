@@ -1,3 +1,4 @@
+pub mod aave_v3_measurements;
 pub mod campaigns;
 pub mod indexing;
 pub mod liquity_v2_measurements;
@@ -12,7 +13,10 @@ use tracing::Instrument;
 
 #[cfg(test)]
 use crate::{
-    db::liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
+    db::{
+        aave_v3_measurements::InsertableAaveV3CollateralMeasurement,
+        liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
+    },
     types::campaigns::{
         Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign,
         SnapshottableCampaign,
@@ -128,6 +132,27 @@ mockall::mock! {
             chain_id: i32,
             brand: String,
             address: Address,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Option<(f64, f64)>>;
+
+        // aave v3 measurements
+
+        pub async fn insert_aave_v3_collateral_measurements(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            measured_at: NaiveDateTime,
+            measurements: Vec<InsertableAaveV3CollateralMeasurement>,
+        ) -> anyhow::Result<()>;
+
+        pub async fn get_average_aave_v3_collateral_measurements_in_range(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            brand: String,
+            market: Address,
+            collateral: Address,
             from: NaiveDateTime,
             to: NaiveDateTime,
         ) -> anyhow::Result<Option<(f64, f64)>>;

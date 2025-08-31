@@ -738,21 +738,25 @@ impl ResolverClient {
 
     pub async fn resolve_all_aave_v3_collaterals(
         &self,
-        brands: ByChainTypeAndId<HashMap<String, HashSet<Address>>>,
+        brands_and_markets: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>>,
     ) -> Result<
         ByChainTypeAndId<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>>,
         ResolveError,
     > {
-        let mut selector: ByChainTypeAndId<HashMap<String, HashSet<Address>>> = HashMap::new();
-        for (chain_type, brands_by_chain_id) in brands.into_iter() {
+        let mut selector: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>> =
+            HashMap::new();
+        for (chain_type, brands_and_markets) in brands_and_markets.into_iter() {
             let by_chain_type = selector.entry(chain_type).or_default();
-            for (chain_id, brands) in brands_by_chain_id.into_iter() {
+            for (chain_id, brands) in brands_and_markets.into_iter() {
                 let by_chain_id = by_chain_type.entry(chain_id).or_default();
                 for (brand, markets) in brands.into_iter() {
-                    by_chain_id
-                        .entry(brand)
-                        .or_default()
-                        .extend(markets.into_iter());
+                    let by_brand = by_chain_id.entry(brand.clone()).or_default();
+                    for (market, collaterals) in markets {
+                        by_brand
+                            .entry(market)
+                            .or_default()
+                            .extend(collaterals.into_iter());
+                    }
                 }
             }
         }

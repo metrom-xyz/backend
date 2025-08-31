@@ -766,7 +766,7 @@ dependencies = [
  "autometrics",
  "axum",
  "backtrace",
- "bcs",
+ "bcs 0.1.4",
  "bigdecimal",
  "chrono",
  "clap",
@@ -1722,6 +1722,15 @@ dependencies = [
  "futures-util",
  "parking_lot 0.12.3",
  "tokio",
+]
+
+[[package]]
+name = "bcs"
+version = "0.1.3"
+source = "git+https://github.com/aptos-labs/bcs.git?rev=174354d917d0ed0ad5cac5b75135ad34ed2ae80a#174354d917d0ed0ad5cac5b75135ad34ed2ae80a"
+dependencies = [
+ "serde",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -4499,6 +4508,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "backoff",
+ "bcs 0.1.3",
  "chrono",
  "cron",
  "deadpool-postgres",
@@ -4627,6 +4637,7 @@ dependencies = [
  "aws-credential-types",
  "aws-sdk-s3",
  "aws-smithy-types",
+ "bcs 0.1.3",
  "chrono",
  "cynic",
  "deadpool-postgres",

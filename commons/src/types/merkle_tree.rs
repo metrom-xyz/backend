@@ -1,5 +1,3 @@
-use std::array::TryFromSliceError;
-
 use alloy::{
     primitives::{B256, Bytes, U256, keccak256, ruint::FromUintError},
     sol_types::{
@@ -7,6 +5,8 @@ use alloy::{
         sol_data::{Address as SolAddress, Uint as SolUint},
     },
 };
+use bcs::to_bytes;
+use serde::Serialize;
 use thiserror::Error;
 
 use crate::types::{address::Address, chain_type::ChainType};
@@ -47,64 +47,45 @@ fn abi_encode_reward_assignment(
 
 #[derive(Error, Debug)]
 pub enum BcsEncodeRewardAssignmentError {
-    #[error("Could not BCS encode account {0}")]
-    Account(Address, #[source] BcsEncodeAddressError),
-    #[error("Could not BCS encode token address {0}")]
-    TokenAddress(Address, #[source] BcsEncodeAddressError),
+    #[error("Invalid address length for Aptos chain {0}")]
+    AddressFormat(#[source] anyhow::Error),
     #[error("Could not BCS encode amount {0}")]
-    Amount(U256, #[source] BcsEncodeU64Error),
+    Amount(U256, #[source] FromUintError<u64>),
+    #[error("Could not BCS encode data")]
+    ToBytes(#[source] bcs::Error),
 }
 
 fn bcs_encode_reward_assignment(
     reward_assignment: &RewardAssignment,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error + Sync + Send>> {
-    let mut encoded = [0u8; 32 + 32 + 8];
-    encoded[0..32].copy_from_slice(
-        &bcs_encode_address(reward_assignment.account).map_err(|err| {
-            BcsEncodeRewardAssignmentError::Account(reward_assignment.account, err)
-        })?,
-    );
-    encoded[32..64].copy_from_slice(
-        &bcs_encode_address(reward_assignment.token_address).map_err(|err| {
-            BcsEncodeRewardAssignmentError::Account(reward_assignment.token_address, err)
-        })?,
-    );
-    encoded[64..72]
-        .copy_from_slice(&bcs_encode_u64(reward_assignment.amount).map_err(|err| {
-            BcsEncodeRewardAssignmentError::Amount(reward_assignment.amount, err)
-        })?);
-    Ok(encoded.to_vec())
-}
+    #[derive(Serialize)]
+    struct Encoded {
+        account: [u8; 32],
+        token_address: [u8; 32],
+        amount: u64,
+    }
 
-#[derive(Error, Debug)]
-pub enum BcsEncodeAddressError {
-    #[error("Not a BCS compatible address: {0}")]
-    Incompatible(Address),
-    #[error("Error while trying to fit the address in 32 bytes: {0}")]
-    Length(TryFromSliceError),
-}
+    let encoded = to_bytes(&Encoded {
+        account: reward_assignment
+            .account
+            .as_b256()
+            .map_err(BcsEncodeRewardAssignmentError::AddressFormat)?
+            .0
+            .0,
+        token_address: reward_assignment
+            .token_address
+            .as_b256()
+            .map_err(BcsEncodeRewardAssignmentError::AddressFormat)?
+            .0
+            .0,
+        amount: reward_assignment
+            .amount
+            .try_into()
+            .map_err(|err| BcsEncodeRewardAssignmentError::Amount(reward_assignment.amount, err))?,
+    })
+    .map_err(BcsEncodeRewardAssignmentError::ToBytes)?;
 
-fn bcs_encode_address(address: Address) -> Result<[u8; 32], BcsEncodeAddressError> {
-    let address = address
-        .as_b256()
-        .map_err(|_| BcsEncodeAddressError::Incompatible(address))?;
-    let address = address.as_slice();
-    address.try_into().map_err(BcsEncodeAddressError::Length)
-}
-
-#[derive(Error, Debug)]
-pub enum BcsEncodeU64Error {
-    #[error("Not a u64: {0}")]
-    Incompatible(U256, #[source] FromUintError<u64>),
-    #[error("Error while trying to fit the address in 32 bytes: {0}")]
-    Length(TryFromSliceError),
-}
-
-fn bcs_encode_u64(value: U256) -> Result<[u8; 8], BcsEncodeU64Error> {
-    let value: u64 = value
-        .try_into()
-        .map_err(|err| BcsEncodeU64Error::Incompatible(value, err))?;
-    Ok(value.to_le_bytes())
+    Ok(encoded)
 }
 
 fn encode_reward_assignment(
@@ -242,6 +223,8 @@ impl MerkleTree {
 
 #[cfg(test)]
 mod test {
+    use alloy::hex::ToHexExt;
+
     use super::*;
 
     #[test]
@@ -565,5 +548,25 @@ mod test {
         );
     }
 
-    // TODO: test BCS encoding and proving
+    #[test]
+    fn test_bcs_reward_assignment_encode() {
+        assert_eq!(
+            encode_reward_assignment(
+                ChainType::Aptos,
+                &RewardAssignment {
+                    account: "0x0000000000000000000000000000000000000000000000000000000000000001"
+                        .parse::<Address>()
+                        .unwrap(),
+                    token_address:
+                        "0x0000000000000000000000000000000000000000000000000000000000000002"
+                            .parse::<Address>()
+                            .unwrap(),
+                    amount: U256::from(10),
+                }
+            )
+            .unwrap()
+            .encode_hex_with_prefix(),
+            "0x000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000020a00000000000000"
+        );
+    }
 }

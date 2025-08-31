@@ -1,3 +1,4 @@
+mod aave_v3;
 mod amm_pool_liquidity;
 mod distribution_period;
 mod distributor;
@@ -23,7 +24,14 @@ use tokio::task::JoinSet;
 use tracing::Instrument;
 
 use crate::{
-    tasks::campaigns::process::empty::process_empty_campaign,
+    tasks::campaigns::process::{
+        aave_v3::{
+            borrow::process_aave_v3_borrow_campaign,
+            net_supply::process_aave_v3_net_supply_campaign,
+            supply::process_aave_v3_supply_campaign,
+        },
+        empty::process_empty_campaign,
+    },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
@@ -232,5 +240,101 @@ pub async fn process_campaign(
         )
         .await
         .with_context(|| format!("Could not process empty campaign with id {}", campaign.id)),
+        ProcessableTarget::AaveV3Supply(target) => {
+            let data_source = data_sources_registry.try_get_aave_v3(
+                chain_type,
+                chain_id,
+                target.brand.clone(),
+            )?;
+            process_aave_v3_supply_campaign(
+                chain_type,
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                ProcessableTargetedCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                resolver_client.clone(),
+                data_source,
+            )
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not process Aave v3 supply campaign with id {}",
+                    campaign.id,
+                )
+            })
+        }
+        ProcessableTarget::AaveV3Borrow(target) => {
+            let data_source = data_sources_registry.try_get_aave_v3(
+                chain_type,
+                chain_id,
+                target.brand.clone(),
+            )?;
+            process_aave_v3_borrow_campaign(
+                chain_type,
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                ProcessableTargetedCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                resolver_client.clone(),
+                data_source,
+            )
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not process Aave v3 borrow campaign with id {}",
+                    campaign.id,
+                )
+            })
+        }
+        ProcessableTarget::AaveV3NetSupply(target) => {
+            let data_source = data_sources_registry.try_get_aave_v3(
+                chain_type,
+                chain_id,
+                target.brand.clone(),
+            )?;
+            process_aave_v3_net_supply_campaign(
+                chain_type,
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                ProcessableTargetedCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                resolver_client.clone(),
+                data_source,
+            )
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not process Aave v3 net supply campaign with id {}",
+                    campaign.id,
+                )
+            })
+        }
     }
 }

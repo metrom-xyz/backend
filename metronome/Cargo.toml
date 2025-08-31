@@ -20,6 +20,7 @@ aws-credential-types = { version = "1.2.1", features = [
 ] }
 aws-sdk-s3 = { version = "1.71.0", features = ["behavior-version-latest"] }
 aws-smithy-types = "1.2.12"
+bcs = { git = "https://github.com/aptos-labs/bcs.git", rev = "174354d917d0ed0ad5cac5b75135ad34ed2ae80a" }
 chrono = "0.4.41"
 cynic = "3.11.0"
 deadpool-postgres = "0.14.1"

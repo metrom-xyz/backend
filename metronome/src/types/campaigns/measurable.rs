@@ -9,10 +9,17 @@ pub struct LiquityV2MeasurableTargetFilter {
 }
 
 #[derive(Clone, Debug)]
+pub struct AaveV3MeasurableTargetFilter {
+    pub brand: String,
+    pub market: Address,
+    pub collateral: Address,
+}
+
+#[derive(Clone, Debug)]
 pub enum MeasurableTarget {
     AmmPoolTvl(AmmPoolId),
-    LiquityV2Debt(LiquityV2MeasurableTargetFilter),
-    LiquityV2StabilityPool(LiquityV2MeasurableTargetFilter),
+    LiquityV2(LiquityV2MeasurableTargetFilter),
+    AaveV3(AaveV3MeasurableTargetFilter),
 }
 
 #[derive(Clone, Debug)]

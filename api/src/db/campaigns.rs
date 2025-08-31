@@ -4,6 +4,7 @@ use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::Utc;
 use metrom_commons::types::{
+    aave_v3::AaveV3Target,
     address::Address,
     amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
@@ -77,6 +78,9 @@ pub enum CampaignTarget {
     LiquityV2Debt(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
     GmxV1Liquidity(GmxV1Target),
+    AaveV3Supply(AaveV3Target),
+    AaveV3Borrow(AaveV3Target),
+    AaveV3NetSupply(AaveV3Target),
 }
 
 pub struct Campaign {
@@ -125,6 +129,9 @@ impl Db {
                 l.brand AS lv2t_brand,
                 l.collateral_address AS lv2t_collateral_address,
                 g.brand AS gv1t_brand,
+                a.brand AS av3_brand,
+                a.market_address AS av3_market_address,
+                a.collateral_address AS av3_collateral_address,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -140,6 +147,9 @@ impl Db {
                 LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
                     AND c.chain_id = g.chain_id
                     AND c.id = g.campaign_id
+                LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
+                    AND c.chain_id = a.chain_id
+                    AND c.id = a.campaign_id
                 LEFT JOIN rewards r ON r.chain_type = c.chain_type
                     AND r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
@@ -224,6 +234,9 @@ impl Db {
                     l.brand AS lv2t_brand,
                     l.collateral_address AS lv2t_collateral_address,
                     g.brand AS gv1t_brand,
+                    a.brand AS av3_brand,
+                    a.market_address AS av3_market_address,
+                    a.collateral_address AS av3_collateral_address,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -239,6 +252,9 @@ impl Db {
                     LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
                         AND c.chain_id = g.chain_id
                         AND c.id = g.campaign_id
+                    LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
+                        AND c.chain_id = a.chain_id
+                        AND c.id = a.campaign_id
                     LEFT JOIN rewards r ON r.chain_type = c.chain_type
                         AND r.chain_id = c.chain_id
                         AND c.id = r.campaign_id
@@ -296,6 +312,9 @@ impl Db {
                         l.brand AS lv2t_brand,
                         l.collateral_address AS lv2t_collateral_address,
                         g.brand AS gv1t_brand,
+                        a.brand AS av3_brand,
+                        a.market_address AS av3_market_address,
+                        a.collateral_address AS av3_collateral_address,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -311,6 +330,9 @@ impl Db {
                         LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
                             AND c.chain_id = g.chain_id
                             AND c.id = g.campaign_id
+                        LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
+                            AND c.chain_id = a.chain_id
+                            AND c.id = a.campaign_id
                         LEFT JOIN rewards r ON r.chain_type = c.chain_type
                             AND r.chain_id = c.chain_id
                             AND c.id = r.campaign_id
@@ -389,6 +411,15 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                         CampaignTarget::GmxV1Liquidity(decode_gmx_v1_target(&row)?)
                     }
                     CampaignKind::Test => CampaignTarget::Empty,
+                    CampaignKind::AaveV3Supply => {
+                        CampaignTarget::AaveV3Supply(decode_aave_v3_target(&row)?)
+                    }
+                    CampaignKind::AaveV3Borrow => {
+                        CampaignTarget::AaveV3Borrow(decode_aave_v3_target(&row)?)
+                    }
+                    CampaignKind::AaveV3NetSupply => {
+                        CampaignTarget::AaveV3NetSupply(decode_aave_v3_target(&row)?)
+                    }
                 };
 
                 entry.insert(Campaign {
@@ -453,5 +484,13 @@ fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres
 fn decode_gmx_v1_target(row: &Row) -> Result<GmxV1Target, tokio_postgres::error::Error> {
     Ok(GmxV1Target {
         brand: row.try_get("gv1t_brand")?,
+    })
+}
+
+fn decode_aave_v3_target(row: &Row) -> Result<AaveV3Target, tokio_postgres::error::Error> {
+    Ok(AaveV3Target {
+        brand: row.try_get("av3_brand")?,
+        market: row.try_get("av3_market_address")?,
+        collateral: row.try_get("av3_collateral_address")?,
     })
 }

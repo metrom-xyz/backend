@@ -1,7 +1,7 @@
 use alloy::primitives::{B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    address::Address, amm::Amm, amm_pool_id::AmmPoolId, gmx_v1::GmxV1Target,
+    aave_v3::AaveV3Target, address::Address, amm::Amm, amm_pool_id::AmmPoolId, gmx_v1::GmxV1Target,
     liquity_v2::LiquityV2Target, merkle_tree::RewardAssignment, specification::Specification,
 };
 
@@ -21,6 +21,9 @@ pub enum ProcessableTarget {
     LiquityV2Debt(LiquityV2Target),
     LiquityV2StabilityPool(LiquityV2Target),
     GmxV1Liquidity(GmxV1Target),
+    AaveV3Supply(AaveV3Target),
+    AaveV3Borrow(AaveV3Target),
+    AaveV3NetSupply(AaveV3Target),
 }
 
 #[derive(Debug)]
