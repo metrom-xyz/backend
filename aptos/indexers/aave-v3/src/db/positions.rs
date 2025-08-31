@@ -176,7 +176,6 @@ impl Db {
         self.update_reserve(
             chain_id,
             transaction,
-            event_index,
             reserve_pool,
             reserve_token,
             None,

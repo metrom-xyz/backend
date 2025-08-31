@@ -2,15 +2,10 @@ use std::sync::Arc;
 
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
-use metrom_aptos_indexer_sdk::{
-    types::ProcessableTransaction,
-    utils::{get_event_id, native_u64_to_wrapped_u64},
-};
+use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::types::address::Address;
+use metrom_commons::{constants::U256_AAVE_V3_RAY, types::address::Address};
 use tracing::Instrument;
-
-use crate::utils::RAY;
 
 use super::Db;
 
@@ -76,8 +71,8 @@ impl Db {
                     &pool,
                     &token,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
-                    &RAY,
-                    &RAY,
+                    &U256_AAVE_V3_RAY,
+                    &U256_AAVE_V3_RAY,
                 ],
             )
             .in_current_span()
@@ -90,7 +85,6 @@ impl Db {
         &self,
         chain_id: i32,
         transaction: &ProcessableTransaction,
-        event_index: usize,
         pool: Address,
         token: Address,
         liquidity_index: Option<U256>,

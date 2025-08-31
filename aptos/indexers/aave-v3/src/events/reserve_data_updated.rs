@@ -29,7 +29,6 @@ pub async fn handle_reserve_data_updated<'a>(
         .update_reserve(
             context.chain_id,
             context.transaction,
-            context.event_index,
             pool_address,
             event_data.reserve.0,
             Some(event_data.liquidity_index.0),
