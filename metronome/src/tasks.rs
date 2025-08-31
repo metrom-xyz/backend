@@ -39,12 +39,18 @@ async fn get_data_sources(
         builder.with_dex(chain_type, chain_id, dex.clone(), source)?;
     }
 
-    for (brand, endpoint) in data_sources.liquity_v2s.into_iter() {
-        builder.with_liquity_v2(chain_type, chain_id, brand, endpoint)?;
+    for (brand, source) in data_sources.liquity_v2s.into_iter() {
+        builder.with_liquity_v2(chain_type, chain_id, brand, source)?;
     }
 
-    for (brand, endpoint) in data_sources.gmx_v1s.into_iter() {
-        builder.with_gmx_v1(chain_type, chain_id, brand, endpoint)?;
+    for (brand, source) in data_sources.gmx_v1s.into_iter() {
+        builder.with_gmx_v1(chain_type, chain_id, brand, source)?;
+    }
+
+    for (brand, source) in data_sources.aave_v3s.into_iter() {
+        builder
+            .with_aave_v3(chain_type, chain_id, brand, source)
+            .await?;
     }
 
     Ok(builder.build())
