@@ -116,46 +116,27 @@ impl Db {
                 &[&chain_id, &pool, &token],
             )
             .in_current_span()
-            .await?;
+            .await?
+            .context("Tried to update a non existing reserve")?;
 
-        struct Changes {
-            balances: bool,
-            indexes: bool,
-            updated_liquidity_index: U256,
-            updated_borrow_index: U256,
-            updated_supply: I256,
-            updated_debt: I256,
-        }
+        let last_liquidity_index: U256 = row.try_get("liquidity_index")?;
+        let last_borrow_index: U256 = row.try_get("borrow_index")?;
+        let last_supply: I256 = row.try_get("supply")?;
+        let last_debt: I256 = row.try_get("debt")?;
 
-        let changes = if let Some(row) = row {
-            let last_liquidity_index: U256 = row.try_get("liquidity_index")?;
-            let last_borrow_index: U256 = row.try_get("borrow_index")?;
-            let last_supply: I256 = row.try_get("supply")?;
-            let last_debt: I256 = row.try_get("debt")?;
+        let balances_updated =
+            !normalized_supply_delta.is_zero() || !normalized_debt_delta.is_zero();
 
-            Changes {
-                balances: !normalized_supply_delta.is_zero() || !normalized_supply_delta.is_zero(),
-                indexes: liquidity_index.is_some_and(|index| last_liquidity_index != index)
-                    || borrow_index.is_some_and(|index| last_borrow_index != index),
-                updated_liquidity_index: liquidity_index.unwrap_or(last_liquidity_index),
-                updated_borrow_index: borrow_index.unwrap_or(last_borrow_index),
-                updated_supply: last_supply + normalized_supply_delta,
-                updated_debt: last_debt + normalized_debt_delta,
-            }
-        } else {
-            Changes {
-                balances: true,
-                indexes: true,
-                updated_liquidity_index: liquidity_index
-                    .context("No liquidity index provided for first version")?,
-                updated_borrow_index: borrow_index
-                    .context("No borrow index provided for first version")?,
-                updated_supply: normalized_supply_delta,
-                updated_debt: normalized_debt_delta,
-            }
-        };
+        let indexes_updated = liquidity_index.is_some_and(|index| last_liquidity_index != index)
+            || borrow_index.is_some_and(|index| last_borrow_index != index);
 
-        if changes.balances || changes.indexes {
+        let new_liquidity_index = liquidity_index.unwrap_or(last_liquidity_index);
+        let new_borrow_index = borrow_index.unwrap_or(last_borrow_index);
+
+        let new_supply = last_supply + normalized_supply_delta;
+        let new_debt = last_debt + normalized_debt_delta;
+
+        if balances_updated || indexes_updated {
             self.pool
                 .get()
                 .in_current_span()
@@ -192,17 +173,17 @@ impl Db {
                         &pool,
                         &token,
                         &native_u64_to_wrapped_u64(transaction.block_number)?,
-                        &changes.updated_liquidity_index,
-                        &changes.updated_borrow_index,
-                        &changes.updated_supply,
-                        &changes.updated_debt,
+                        &new_liquidity_index,
+                        &new_borrow_index,
+                        &new_supply,
+                        &new_debt,
                     ],
                 )
                 .in_current_span()
                 .await?;
         }
 
-        if changes.indexes {
+        if indexes_updated {
             self.pool
                 .get()
                 .in_current_span()
@@ -229,8 +210,8 @@ impl Db {
                         &pool,
                         &token,
                         &get_event_id(transaction, event_index),
-                        &liquidity_index,
-                        &borrow_index,
+                        &new_liquidity_index,
+                        &new_borrow_index,
                     ],
                 )
                 .in_current_span()
