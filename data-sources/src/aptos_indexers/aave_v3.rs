@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
+use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
 use metrom_commons::{
+    constants::U256_AAVE_V3_RAY,
     db::DbConnectError,
     types::{
         address::Address,
@@ -362,6 +364,8 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             t.name,
             t.symbol,
             t.decimals,
+            rv.liquidity_index,
+            rv.borrow_index,
             rv.supply,
             rv.debt
         FROM reserve_versions rv JOIN tokens t
@@ -396,14 +400,23 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         for row in rows {
             let address: Address = row.try_get("address")?;
 
+            let liquidity_index: U256 = row.try_get("liquidity_index")?;
+            let supply: U256 = row.try_get("supply")?;
+
+            let borrow_index: U256 = row.try_get("borrow_index")?;
+            let debt: U256 = row.try_get("debt")?;
+
+            let supply = supply * liquidity_index / U256_AAVE_V3_RAY;
+            let debt = debt * borrow_index / U256_AAVE_V3_RAY;
+
             collaterals.insert(
                 address,
                 AaveV3Collateral {
                     name: row.try_get("name")?,
                     symbol: row.try_get("symbol")?,
                     decimals: row.try_get("decimals")?,
-                    supply: row.try_get("supply")?,
-                    debt: row.try_get("debt")?,
+                    supply,
+                    debt,
                 },
             );
         }
