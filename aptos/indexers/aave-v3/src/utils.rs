@@ -1,10 +1,8 @@
-use alloy::primitives::{B256, U256, keccak256, ruint};
-use metrom_commons::types::address::Address;
-
-pub const RAY: U256 = ruint::uint!(1_000_000_000_000_000_000_000_000_000_U256);
+use alloy::primitives::{B256, U256, keccak256};
+use metrom_commons::{constants::U256_AAVE_V3_RAY, types::address::Address};
 
 pub fn normalize_amount(amount: U256, index: U256) -> U256 {
-    amount * RAY / index
+    amount * U256_AAVE_V3_RAY / index
 }
 
 pub fn get_position_id(token: Address, debt: bool, account: Address) -> B256 {
