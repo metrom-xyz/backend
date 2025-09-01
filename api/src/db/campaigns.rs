@@ -312,9 +312,9 @@ impl Db {
                         l.brand AS lv2t_brand,
                         l.collateral_address AS lv2t_collateral_address,
                         g.brand AS gv1t_brand,
-                        a.brand AS av3_brand,
-                        a.market_address AS av3_market_address,
-                        a.collateral_address AS av3_collateral_address,
+                        av3t.brand AS av3_brand,
+                        av3t.market_address AS av3_market_address,
+                        av3t.collateral_address AS av3_collateral_address,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -330,9 +330,9 @@ impl Db {
                         LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
                             AND c.chain_id = g.chain_id
                             AND c.id = g.campaign_id
-                        LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
-                            AND c.chain_id = a.chain_id
-                            AND c.id = a.campaign_id
+                        LEFT JOIN aave_v3_targets av3t ON c.chain_type = av3t.chain_type
+                            AND c.chain_id = av3t.chain_id
+                            AND c.id = av3t.campaign_id
                         LEFT JOIN rewards r ON r.chain_type = c.chain_type
                             AND r.chain_id = c.chain_id
                             AND c.id = r.campaign_id
