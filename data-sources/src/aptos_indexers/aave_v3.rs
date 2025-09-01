@@ -376,7 +376,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
 
         if !addresses.is_empty() {
             params.push((&addresses, Type::BYTEA_ARRAY));
-            query.push_str(&format!(" AND l.address = ANY(${}) ", params.len()));
+            query.push_str(&format!(" AND t.address = ANY(${}) ", params.len()));
         }
 
         query.push_str(" ORDER BY rv.reserve_token, rv.block_number DESC");
