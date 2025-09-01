@@ -53,7 +53,8 @@ impl AaveV3AptosIndexerClient {
             .in_current_span()
             .await?
             .query_typed(
-                "SELECT DISTINCT ON (p.account)
+                "SELECT DISTINCT ON (pv.position_id)
+                    pv.position_id,
                     p.account,
                     pv.balance
                 FROM position_versions pv JOIN positions p
@@ -64,7 +65,7 @@ impl AaveV3AptosIndexerClient {
                     AND p.reserve_pool = $3
                     AND p.reserve_token = $4
                     AND pv.block_number <= $5
-                ORDER BY p.account, pv.block_number DESC",
+                ORDER BY pv.position_id, pv.block_number DESC",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&debt, Type::BOOL),
