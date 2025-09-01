@@ -30,7 +30,9 @@ use crate::{
         Campaign, CampaignDistributables, CampaignStatus, CampaignTarget,
         SpecificationWithKpiMeasurement,
     },
-    types::{AmmPool, CallContext, LiquityV2CollateralWithoutAddress},
+    types::{
+        AaveV3CollateralWithoutAddress, AmmPool, CallContext, LiquityV2CollateralWithoutAddress,
+    },
 };
 
 #[derive(Deserialize, IntoParams)]
@@ -194,6 +196,11 @@ pub struct CampaignsResponse {
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<String, LiquityV2CollateralWithoutAddress>>>>)]
     pub resolved_liquity_v2_collaterals:
         ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
+    /// The resolved Aave v3 collaterals
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>>>)]
+    pub resolved_aave_v3_collaterals: ByChainTypeAndId<
+        HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
+    >,
     /// The campaigns
     pub campaigns: Vec<ProcessedCampaign>,
 }
@@ -276,6 +283,7 @@ pub async fn get_campaigns_internal(
             resolved_priced_tokens: HashMap::new(),
             resolved_amm_pools: HashMap::new(),
             resolved_liquity_v2_collaterals: HashMap::new(),
+            resolved_aave_v3_collaterals: HashMap::new(),
             campaigns: vec![],
         })
     } else {
@@ -299,6 +307,11 @@ pub struct CampaignResponse {
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<String, LiquityV2CollateralWithoutAddress>>>>)]
     pub resolved_liquity_v2_collaterals:
         ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
+    /// The resolved Aave v3 collaterals
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>>>)]
+    pub resolved_aave_v3_collaterals: ByChainTypeAndId<
+        HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
+    >,
     /// The campaign
     pub campaign: ProcessedCampaign,
 }
@@ -366,6 +379,7 @@ pub async fn get_campaign_internal(
         resolved_priced_tokens: response.resolved_priced_tokens,
         resolved_amm_pools: response.resolved_amm_pools,
         resolved_liquity_v2_collaterals: response.resolved_liquity_v2_collaterals,
+        resolved_aave_v3_collaterals: response.resolved_aave_v3_collaterals,
         campaign: response.campaigns.pop().unwrap(),
     })
 }
@@ -680,6 +694,35 @@ pub async fn process_campaigns(
         }
     }
 
+    let mut final_resolved_aave_v3_collaterals: ByChainTypeAndId<
+        HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
+    > = HashMap::new();
+    for (chain_type, chains) in resolved_all_aave_v3_collaterals.into_iter() {
+        let by_chain_type = final_resolved_aave_v3_collaterals
+            .entry(chain_type)
+            .or_default();
+        for (chain_id, brands) in chains.into_iter() {
+            let by_chain_id = by_chain_type.entry(chain_id).or_default();
+            for (brand, markets) in brands.into_iter() {
+                let by_brand = by_chain_id.entry(brand).or_default();
+                for (market, collaterals) in markets.into_iter() {
+                    let by_market = by_brand.entry(market).or_default();
+                    for (address, collateral) in collaterals.into_iter() {
+                        by_market.insert(
+                            address,
+                            AaveV3CollateralWithoutAddress {
+                                supply: collateral.supply.into(),
+                                usd_supply: collateral.usd_supply,
+                                debt: collateral.debt.into(),
+                                usd_debt: collateral.usd_debt,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     let mut final_resolved_tokens = resolved_tokens;
     let mut final_resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>> =
         HashMap::new();
@@ -733,6 +776,7 @@ pub async fn process_campaigns(
         resolved_priced_tokens: final_resolved_priced_tokens,
         resolved_amm_pools: final_resolved_amm_pools,
         resolved_liquity_v2_collaterals: final_resolved_liquity_v2_collaterals,
+        resolved_aave_v3_collaterals: final_resolved_aave_v3_collaterals,
         campaigns: processed_campaigns,
     })
 }

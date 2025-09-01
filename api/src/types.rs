@@ -222,3 +222,18 @@ pub struct AaveV3CollateralWithAddress {
     /// The collateral USD debt
     pub usd_debt: f64,
 }
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AaveV3CollateralWithoutAddress {
+    #[schema(value_type = String, example = "10000000")]
+    /// The collateral supply
+    pub supply: SerdeU256,
+    /// The collateral USD supply
+    pub usd_supply: f64,
+    #[schema(value_type = String, example = "10000000")]
+    /// The collateral debt
+    pub debt: SerdeU256,
+    /// The collateral USD debt
+    pub usd_debt: f64,
+}
