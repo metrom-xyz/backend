@@ -694,35 +694,6 @@ pub async fn process_campaigns(
         }
     }
 
-    let mut final_resolved_aave_v3_collaterals: ByChainTypeAndId<
-        HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
-    > = HashMap::new();
-    for (chain_type, chains) in resolved_all_aave_v3_collaterals.into_iter() {
-        let by_chain_type = final_resolved_aave_v3_collaterals
-            .entry(chain_type)
-            .or_default();
-        for (chain_id, brands) in chains.into_iter() {
-            let by_chain_id = by_chain_type.entry(chain_id).or_default();
-            for (brand, markets) in brands.into_iter() {
-                let by_brand = by_chain_id.entry(brand).or_default();
-                for (market, collaterals) in markets.into_iter() {
-                    let by_market = by_brand.entry(market).or_default();
-                    for (address, collateral) in collaterals.into_iter() {
-                        by_market.insert(
-                            address,
-                            AaveV3CollateralWithoutAddress {
-                                supply: collateral.supply.into(),
-                                usd_supply: collateral.usd_supply,
-                                debt: collateral.debt.into(),
-                                usd_debt: collateral.usd_debt,
-                            },
-                        );
-                    }
-                }
-            }
-        }
-    }
-
     let mut final_resolved_tokens = resolved_tokens;
     let mut final_resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>> =
         HashMap::new();
@@ -767,6 +738,45 @@ pub async fn process_campaigns(
                     );
                 }
                 pools_by_chain_id.insert(pool_id, pool.into());
+            }
+        }
+    }
+
+    let mut final_resolved_aave_v3_collaterals: ByChainTypeAndId<
+        HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
+    > = HashMap::new();
+    for (chain_type, chains) in resolved_all_aave_v3_collaterals.into_iter() {
+        let tokens_by_chain_type = final_resolved_tokens.entry(chain_type).or_default();
+        let collaterals_by_chain_type = final_resolved_aave_v3_collaterals
+            .entry(chain_type)
+            .or_default();
+        for (chain_id, brands) in chains.into_iter() {
+            let tokens_by_chain_id = tokens_by_chain_type.entry(chain_id).or_default();
+            let collaterals_by_chain_id = collaterals_by_chain_type.entry(chain_id).or_default();
+            for (brand, markets) in brands.into_iter() {
+                let collaterals_by_brand = collaterals_by_chain_id.entry(brand).or_default();
+                for (market, collaterals) in markets.into_iter() {
+                    let collaterals_by_market = collaterals_by_brand.entry(market).or_default();
+                    for (address, collateral) in collaterals.into_iter() {
+                        tokens_by_chain_id.insert(
+                            address,
+                            Token {
+                                decimals: collateral.decimals,
+                                name: collateral.name,
+                                symbol: collateral.symbol,
+                            },
+                        );
+                        collaterals_by_market.insert(
+                            address,
+                            AaveV3CollateralWithoutAddress {
+                                supply: collateral.supply.into(),
+                                usd_supply: collateral.usd_supply,
+                                debt: collateral.debt.into(),
+                                usd_debt: collateral.usd_debt,
+                            },
+                        );
+                    }
+                }
             }
         }
     }
