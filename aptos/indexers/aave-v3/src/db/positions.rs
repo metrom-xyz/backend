@@ -20,7 +20,7 @@ impl Db {
         reserve_pool: Address,
         a_or_v_token: Address,
         account: Address,
-        normalized_delta: I256,
+        scaled_delta: I256,
     ) -> anyhow::Result<()> {
         let row = self
             .pool
@@ -79,7 +79,7 @@ impl Db {
             .in_current_span()
             .await?;
 
-        if normalized_delta.is_zero() {
+        if scaled_delta.is_zero() {
             return Ok(());
         }
 
@@ -101,9 +101,9 @@ impl Db {
 
         let normalized_new_balance = if let Some(row) = maybe_row {
             let balance: I256 = row.try_get("balance")?;
-            balance + normalized_delta
+            balance + scaled_delta
         } else {
-            normalized_delta
+            scaled_delta
         };
 
         self.pool
@@ -161,16 +161,16 @@ impl Db {
                     &transaction.timestamp,
                     &debt,
                     &account,
-                    &normalized_delta,
+                    &scaled_delta,
                 ],
             )
             .in_current_span()
             .await?;
 
         let (normalized_supply_delta, normalized_debt_delta) = if debt {
-            (I256::ZERO, normalized_delta)
+            (I256::ZERO, scaled_delta)
         } else {
-            (normalized_delta, I256::ZERO)
+            (scaled_delta, I256::ZERO)
         };
 
         self.update_reserve(
