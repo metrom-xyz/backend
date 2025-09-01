@@ -379,7 +379,7 @@ impl MetromDataSource for MetromAptosIndexerClient {
                     c.token_address,
                     c.amount,
                     c.receiver
-                FROM claims c
+                FROM claim_events c
                     JOIN transactions t on c.chain_id = t.chain_id
                         AND c.transaction_version = t.version
                 WHERE c.chain_id = $1
