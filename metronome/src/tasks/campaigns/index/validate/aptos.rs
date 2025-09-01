@@ -57,7 +57,7 @@ async fn validate_aave_v3_campaign(
 
     resolver_client
         .resolve_aave_v3_collaterals_in_chain_for_brand_and_market(
-            ChainType::Evm,
+            ChainType::Aptos,
             chain_id,
             target.brand.clone(),
             target.market_address,
