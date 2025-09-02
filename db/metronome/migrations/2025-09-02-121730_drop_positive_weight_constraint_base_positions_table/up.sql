@@ -1,0 +1,1 @@
+ALTER TABLE base_weighted_positions DROP CONSTRAINT positive_weight;
