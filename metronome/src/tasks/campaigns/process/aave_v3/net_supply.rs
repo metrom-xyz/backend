@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use alloy::primitives::Bytes;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     aave_v3::AaveV3Target,
@@ -62,23 +63,21 @@ impl UpdatesProcessor<AaveV3Target, BaseWeightedPosition, AaveV3UpdateEvent> for
 
         match update.event {
             AaveV3UpdateEvent::LiquidityChange {
-                position_id,
+                position_id: _,
                 owner,
                 delta,
                 debt,
             } => {
+                let id: Bytes = owner.as_slice().to_vec().into();
                 let delta = if debt { -delta } else { delta };
 
-                match positions.base_position_by_id(&position_id) {
+                match positions.base_position_by_id(&id) {
                     Some(position) => {
                         position.apply_weight_delta_allowing_negative_weight(delta);
                     }
                     None => {
                         positions.insert_base(BaseWeightedPosition::new_maybe_negative(
-                            position_id,
-                            owner,
-                            delta,
-                            None,
+                            id, owner, delta, None,
                         ));
                     }
                 };
