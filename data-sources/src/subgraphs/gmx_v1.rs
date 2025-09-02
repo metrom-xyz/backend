@@ -296,14 +296,14 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_base(BaseWeightedPosition {
-                    id: initial_position.id.0.into(),
-                    owner: initial_position.id.0,
-                    weight: initial_position.scaled_usd_value.0,
-                    tokenized_vault_id: initial_position
+                positions.insert_base(BaseWeightedPosition::new_non_negative(
+                    initial_position.id.0.into(),
+                    initial_position.id.0,
+                    initial_position.scaled_usd_value.0,
+                    initial_position
                         .tokenized_vault
                         .map(|vault| vault.id.0.0.into()),
-                });
+                ));
             }
 
             if last_id.is_zero() {

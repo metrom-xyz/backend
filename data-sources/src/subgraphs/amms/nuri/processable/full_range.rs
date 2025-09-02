@@ -62,12 +62,12 @@ impl FullRangeLiquidityProcessableAmmDataSource for NuriSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.push(BaseWeightedPosition {
-                    id: initial_position.owner.0.into(),
-                    owner: initial_position.owner.0,
-                    weight: initial_position.liquidity.0,
-                    tokenized_vault_id: None,
-                });
+                positions.push(BaseWeightedPosition::new_non_negative(
+                    initial_position.owner.0.into(),
+                    initial_position.owner.0,
+                    initial_position.liquidity.0,
+                    None,
+                ));
             }
 
             if last_id.is_empty() {

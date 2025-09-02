@@ -127,12 +127,12 @@ impl Db {
         for row in rows.into_iter() {
             let id: Vec<u8> = row.try_get("id")?;
 
-            positions.push(BaseWeightedPosition {
-                id: id.into(),
-                owner: row.try_get("owner")?,
-                weight: row.try_get("weight")?,
-                tokenized_vault_id: None,
-            })
+            positions.push(BaseWeightedPosition::new_maybe_negative(
+                id.into(),
+                row.try_get("owner")?,
+                row.try_get("weight")?,
+                None,
+            ));
         }
 
         Ok(positions.into())

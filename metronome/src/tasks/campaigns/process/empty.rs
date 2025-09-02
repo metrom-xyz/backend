@@ -30,7 +30,7 @@ impl DistributablePosition<()> for BaseWeightedPosition {
     }
 
     fn active_weight(&self, _campaign: &ProcessableTargetedCampaign<()>) -> anyhow::Result<U256> {
-        Ok(self.weight)
+        Ok(self.virtual_weight())
     }
 }
 

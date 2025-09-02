@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use alloy::primitives::U256;
+use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
@@ -38,7 +38,7 @@ impl DistributablePosition<GmxV1Target> for BaseWeightedPosition {
         &self,
         _campaign: &ProcessableTargetedCampaign<GmxV1Target>,
     ) -> anyhow::Result<U256> {
-        Ok(self.weight)
+        Ok(self.virtual_weight())
     }
 }
 
@@ -83,35 +83,24 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
                 tokenized_vault_id,
             } => match positions.base_position_by_id(&position_id) {
                 Some(position) => {
-                    let absolute_delta: U256 = delta.abs().try_into()?;
-                    if delta.is_negative() {
-                        position.weight = position
-                            .weight
-                            .checked_sub(absolute_delta)
-                            .with_context(|| {
-                                format!(
-                                    "Tried to burn more than allowed on position with id {}",
-                                    position.id
-                                )
-                            })?;
-                    } else {
-                        position.weight += absolute_delta;
-                    }
+                    position.apply_weight_delta_no_negative_weight(delta)?;
                 }
                 None => {
                     let resolved_delta: U256 = delta
                         .try_into()
                         .context("Negative delta for new position")?;
 
-                    positions.insert_base(BaseWeightedPosition {
-                        id: position_id,
+                    positions.insert_base(BaseWeightedPosition::new_non_negative(
+                        position_id,
                         owner,
-                        weight: resolved_delta,
+                        resolved_delta,
                         tokenized_vault_id,
-                    });
+                    ));
                 }
             },
             BaseUpdateEvent::LiquidityTransfer { from, to, amount } => {
+                let signed_amount = I256::from_raw(amount);
+
                 match positions.base_position_by_id(&from.into()) {
                     None => {
                         return Err(anyhow::anyhow!(
@@ -119,19 +108,20 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
                         ));
                     }
                     Some(position) => {
-                        position.weight -= amount;
+                        position.apply_weight_delta_no_negative_weight(-signed_amount)?;
                     }
                 }
 
                 let to_bytes = to.into();
                 match positions.base_position_by_id(&to_bytes) {
-                    Some(position) => position.weight += amount,
-                    None => positions.insert_base(BaseWeightedPosition {
-                        id: to_bytes,
-                        owner: to,
-                        weight: amount,
-                        tokenized_vault_id: None,
-                    }),
+                    Some(position) => {
+                        position.apply_weight_delta_no_negative_weight(signed_amount)?;
+                    }
+                    None => {
+                        positions.insert_base(BaseWeightedPosition::new_non_negative(
+                            to_bytes, to, amount, None,
+                        ));
+                    }
                 };
             }
             BaseUpdateEvent::TokenizedVaultLiquidityChange {

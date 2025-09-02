@@ -26,7 +26,7 @@ impl DistributablePosition<AaveV3Target> for BaseWeightedPosition {
     }
 
     fn active_weight(&self, _: &ProcessableTargetedCampaign<AaveV3Target>) -> anyhow::Result<U256> {
-        Ok(self.weight)
+        Ok(self.virtual_weight())
     }
 }
 
@@ -69,15 +69,7 @@ impl UpdatesProcessor<AaveV3Target, BaseWeightedPosition, AaveV3UpdateEvent> for
             } => {
                 match positions.base_position_by_id(&position_id) {
                     Some(position) => {
-                        let absolute_delta: U256 = delta.abs().try_into()?;
-                        if delta.is_negative() {
-                            position.weight = position
-                                .weight
-                                .checked_sub(absolute_delta)
-                                .context("Negative delta")?;
-                        } else {
-                            position.weight += absolute_delta;
-                        }
+                        position.apply_weight_delta_no_negative_weight(delta)?;
                     }
                     None => {
                         let resolved_delta: U256 = delta.try_into().with_context(|| {
@@ -86,12 +78,12 @@ impl UpdatesProcessor<AaveV3Target, BaseWeightedPosition, AaveV3UpdateEvent> for
                             )
                         })?;
 
-                        positions.insert_base(BaseWeightedPosition {
-                            id: position_id,
+                        positions.insert_base(BaseWeightedPosition::new_non_negative(
+                            position_id,
                             owner,
-                            weight: resolved_delta,
-                            tokenized_vault_id: None,
-                        });
+                            resolved_delta,
+                            None,
+                        ));
                     }
                 };
             }

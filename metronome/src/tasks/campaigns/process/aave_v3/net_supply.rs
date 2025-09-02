@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use alloy::primitives::U256;
-use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     aave_v3::AaveV3Target,
@@ -73,29 +71,15 @@ impl UpdatesProcessor<AaveV3Target, BaseWeightedPosition, AaveV3UpdateEvent> for
 
                 match positions.base_position_by_id(&position_id) {
                     Some(position) => {
-                        let absolute_delta: U256 = delta.abs().try_into()?;
-                        if delta.is_negative() {
-                            position.weight = position
-                                .weight
-                                .checked_sub(absolute_delta)
-                                .context("Negative delta")?;
-                        } else {
-                            position.weight += absolute_delta;
-                        }
+                        position.apply_weight_delta_allowing_negative_weight(delta);
                     }
                     None => {
-                        let resolved_delta: U256 = delta.try_into().with_context(|| {
-                            format!(
-                                "Negative delta for new position with id {position_id} for owner {owner}",
-                            )
-                        })?;
-
-                        positions.insert_base(BaseWeightedPosition {
-                            id: position_id,
+                        positions.insert_base(BaseWeightedPosition::new_maybe_negative(
+                            position_id,
                             owner,
-                            weight: resolved_delta,
-                            tokenized_vault_id: None,
-                        });
+                            delta,
+                            None,
+                        ));
                     }
                 };
             }

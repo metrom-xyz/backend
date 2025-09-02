@@ -87,13 +87,12 @@ impl AaveV3AptosIndexerClient {
         for row in rows {
             let id: Vec<u8> = row.try_get("position_id")?;
 
-            positions.push(BaseWeightedPosition {
-                id: id.into(),
-                owner: row.try_get("account")?,
-                weight: row.try_get("balance")?,
-                // no support for tokenized vaults
-                tokenized_vault_id: None,
-            });
+            positions.push(BaseWeightedPosition::new_non_negative(
+                id.into(),
+                row.try_get("account")?,
+                row.try_get("balance")?,
+                None,
+            ));
         }
 
         Ok(positions.into())
@@ -269,13 +268,12 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
         for row in rows {
             let id: Vec<u8> = row.try_get("account")?;
 
-            positions.push(BaseWeightedPosition {
-                id: id.into(),
-                owner: row.try_get("account")?,
-                weight: row.try_get("net_balance")?,
-                // no support for tokenized vaults
-                tokenized_vault_id: None,
-            });
+            positions.push(BaseWeightedPosition::new_maybe_negative(
+                id.into(),
+                row.try_get("account")?,
+                row.try_get("net_balance")?,
+                None,
+            ));
         }
 
         Ok(positions.into())

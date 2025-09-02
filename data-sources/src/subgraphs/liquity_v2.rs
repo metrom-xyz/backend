@@ -299,12 +299,12 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                positions.push(BaseWeightedPosition {
-                    id: subgraph_position.id.0,
-                    owner: subgraph_position.owner.0,
-                    weight: subgraph_position.minted_debt.0,
-                    tokenized_vault_id: None,
-                });
+                positions.push(BaseWeightedPosition::new_non_negative(
+                    subgraph_position.id.0,
+                    subgraph_position.owner.0,
+                    subgraph_position.minted_debt.0,
+                    None,
+                ));
             }
 
             if last_id.is_empty() {
@@ -435,12 +435,12 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                positions.push(BaseWeightedPosition {
-                    id: subgraph_position.id.0,
-                    owner: subgraph_position.owner.0,
-                    weight: subgraph_position.tvl.0,
-                    tokenized_vault_id: None,
-                });
+                positions.push(BaseWeightedPosition::new_non_negative(
+                    subgraph_position.id.0,
+                    subgraph_position.owner.0,
+                    subgraph_position.tvl.0,
+                    None,
+                ));
             }
 
             if last_id.is_empty() {

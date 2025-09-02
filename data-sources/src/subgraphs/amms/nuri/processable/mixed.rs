@@ -107,12 +107,7 @@ impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
 
 impl From<InitialFullRangePosition> for BaseWeightedPosition {
     fn from(value: InitialFullRangePosition) -> Self {
-        Self {
-            id: value.owner.0.into(),
-            owner: value.owner.0,
-            weight: value.liquidity.0,
-            tokenized_vault_id: None,
-        }
+        Self::new_non_negative(value.owner.0.into(), value.owner.0, value.liquidity.0, None)
     }
 }
 

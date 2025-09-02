@@ -1,6 +1,6 @@
 use std::collections::{HashMap, hash_map::Entry};
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::{B256, I256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Transaction;
@@ -496,7 +496,7 @@ async fn update_base_weighted_positions(
         struct UpdateBaseWeightedPositionsParams<'a> {
             pub ids: Vec<&'a [u8]>,
             pub owners: Vec<Address>,
-            pub weights: Vec<U256>,
+            pub weights: Vec<I256>,
         }
 
         let params = updates.iter().fold(
@@ -508,7 +508,7 @@ async fn update_base_weighted_positions(
             |mut acc, position| {
                 acc.ids.push(&*position.id);
                 acc.owners.push(position.owner);
-                acc.weights.push(position.weight);
+                acc.weights.push(position.weight());
                 acc
             },
         );
