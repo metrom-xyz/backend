@@ -272,7 +272,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             positions.push(BaseWeightedPosition {
                 id: id.into(),
                 owner: row.try_get("account")?,
-                weight: row.try_get("balance")?,
+                weight: row.try_get("net_balance")?,
                 // no support for tokenized vaults
                 tokenized_vault_id: None,
             });
