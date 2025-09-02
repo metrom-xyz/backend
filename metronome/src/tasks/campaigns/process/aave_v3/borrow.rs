@@ -8,7 +8,7 @@ use tracing::Instrument;
 
 use crate::{
     db::UpdatedPositions,
-    tasks::campaigns::process::aave_v3::{commons::BaseProcessor, process_kpi},
+    tasks::campaigns::process::aave_v3::{AaveV3Action, commons::BaseProcessor, process_kpi},
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
@@ -71,7 +71,7 @@ pub async fn process_aave_v3_borrow_campaign(
         collateral_address,
         distribution_period,
         campaign.specification.as_ref(),
-        false,
+        AaveV3Action::Borrow,
     )
     .in_current_span()
     .await?;

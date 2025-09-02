@@ -26,6 +26,12 @@ pub mod commons;
 pub mod net_supply;
 pub mod supply;
 
+pub enum AaveV3Action {
+    Supply,
+    Borrow,
+    NetSupply,
+}
+
 // TODO: part of this function is the same as the one used for AMM pool liquidity and Liquity v2.
 // Consider extracting the common logic in a third function.
 #[allow(clippy::too_many_arguments)]
@@ -38,7 +44,7 @@ pub async fn process_kpi(
     collateral: Address,
     distribution_period: DistributionPeriod,
     specification: Option<&Specification>,
-    supply: bool,
+    action: AaveV3Action,
 ) -> anyhow::Result<ProcessedKpi> {
     if let Some(kpi) = specification.and_then(|specification| specification.kpi.as_ref()) {
         let goal_reached_percentage = reached_goal_percentage(
@@ -50,7 +56,7 @@ pub async fn process_kpi(
             market,
             collateral,
             distribution_period,
-            supply,
+            action,
         )
         .in_current_span()
         .await?;
@@ -89,7 +95,7 @@ async fn reached_goal_percentage(
     market: Address,
     collateral: Address,
     distribution_period: DistributionPeriod,
-    supply: bool,
+    action: AaveV3Action,
 ) -> anyhow::Result<f64> {
     Ok(match goal {
         KpiGoal::RangePoolTvl {
@@ -111,7 +117,11 @@ async fn reached_goal_percentage(
 
             if let Some((average_supply, average_debt)) = average_measurements {
                 let total_range = upper_usd_target - lower_usd_target;
-                let measurement = if supply { average_supply } else { average_debt };
+                let measurement = match action {
+                    AaveV3Action::Supply => average_supply,
+                    AaveV3Action::Borrow => average_debt,
+                    AaveV3Action::NetSupply => (average_supply - average_debt).max(0.0),
+                };
                 let reached_range = measurement - lower_usd_target;
                 reached_range / total_range
             } else {

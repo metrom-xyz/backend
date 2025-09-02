@@ -17,7 +17,7 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        aave_v3::process_kpi,
+        aave_v3::{process_kpi, AaveV3Action},
         distribution_period::DistributionPeriod,
         distributor::{Distributor, FinalizedDistributionsBundle, ProcessedKpi},
     },
@@ -153,7 +153,7 @@ pub async fn process_aave_v3_net_supply_campaign(
         collateral_address,
         distribution_period,
         campaign.specification.as_ref(),
-        true,
+        AaveV3Action::NetSupply,
     )
     .in_current_span()
     .await?;
