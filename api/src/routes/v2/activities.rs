@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::B256;
 use chrono::DateTime;
 use metrom_commons::{
     api_error,
@@ -34,7 +34,7 @@ pub struct Query {
 #[serde(untagged)]
 pub enum TransactionId {
     Hash(B256),
-    Numeric(U256),
+    Numeric(SerdeU256),
 }
 
 #[derive(Serialize, ToSchema)]
@@ -214,7 +214,7 @@ pub async fn get_activities(
             transaction: Transaction {
                 id: match raw_activity.transaction.id {
                     ActivityTransactionId::Hash(value) => TransactionId::Hash(value),
-                    ActivityTransactionId::Numeric(value) => TransactionId::Numeric(value),
+                    ActivityTransactionId::Numeric(value) => TransactionId::Numeric(value.into()),
                 },
                 timestamp: raw_activity.transaction.timestamp.and_utc().timestamp() as i32,
             },
