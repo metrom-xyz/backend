@@ -41,36 +41,31 @@ pub async fn start() {
         .expect("Could not get database connection pool");
 
     let mut chain_context: ByChainTypeAndId<ChainContext> = HashMap::new();
-    for (chain_id, chain_config) in config.chains.into_iter() {
-        let mut data_sources_builder = DataSourcesRegistry::builder();
+    for (chain_type, chains) in config.chains.into_iter() {
+        for (chain_id, chain_config) in chains.into_iter() {
+            let mut data_sources_builder = DataSourcesRegistry::builder();
 
-        data_sources_builder
-            .with_metrom(
-                chain_config.r#type,
-                chain_id,
-                chain_config.data_sources.metrom,
-            )
-            .await
-            .expect("Could not initialize Metrom data source");
-
-        for (brand, source) in chain_config.data_sources.tick_enabled_dexes.into_iter() {
             data_sources_builder
-                .with_dex(chain_config.r#type, chain_id, brand, source)
-                .expect("Could not initialize dex data source");
-        }
+                .with_metrom(chain_type, chain_id, chain_config.data_sources.metrom)
+                .await
+                .expect("Could not initialize Metrom data source");
 
-        let data_sources = Arc::new(data_sources_builder.build());
+            for (brand, source) in chain_config.data_sources.tick_enabled_dexes.into_iter() {
+                data_sources_builder
+                    .with_dex(chain_type, chain_id, brand, source)
+                    .expect("Could not initialize dex data source");
+            }
 
-        chain_context
-            .entry(chain_config.r#type)
-            .or_default()
-            .insert(
+            let data_sources = Arc::new(data_sources_builder.build());
+
+            chain_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainContext {
                     pools_minimum_usd_tvl: chain_config.pools_minimum_usd_tvl,
                     data_sources,
                 },
             );
+        }
     }
 
     let call_context = Arc::new(CallContext {

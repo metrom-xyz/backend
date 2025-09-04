@@ -57,6 +57,7 @@ async fn get_data_sources(
 }
 
 pub struct StartTasksParams {
+    pub chain_type: ChainType,
     pub chain_id: i32,
     pub db: Arc<Db>,
     pub s3: Arc<S3Client>,
@@ -68,7 +69,7 @@ pub struct StartTasksParams {
 pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     let data_sources = Arc::new(
         get_data_sources(
-            params.config.r#type,
+            params.chain_type,
             params.chain_id,
             params.config.data_sources,
         )
@@ -86,7 +87,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     let snapshot_campaigns_task = CronScheduler::new(
         params.config.schedules.campaign_snapshot,
         Arc::new(SnapshotCampaignsParams {
-            chain_type: params.config.r#type,
+            chain_type: params.chain_type,
             chain_id: params.chain_id,
             db: params.db.clone(),
             data_manager: params.data_manager.clone(),
@@ -111,7 +112,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
     let update_campaigns_task = CronScheduler::new(
         params.config.schedules.campaigns_update,
         Arc::new(UpdateCampaignsParams {
-            chain_type: params.config.r#type,
+            chain_type: params.chain_type,
             chain_id: params.chain_id,
             db: params.db.clone(),
             s3: params.s3.clone(),
@@ -143,7 +144,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         CronScheduler::start(
             params.config.schedules.measurements,
             MeasureParams {
-                chain_type: params.config.r#type,
+                chain_type: params.chain_type,
                 chain_id: params.chain_id,
                 db: params.db.clone(),
                 resolver: params.resolver.clone(),
@@ -181,7 +182,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         CronScheduler::start(
             params.config.schedules.rates_update,
             UpdateTokenRatesParams {
-                chain_type: params.config.r#type,
+                chain_type: params.chain_type,
                 chain_id: params.chain_id,
                 chain_adapter_client: chain_adapter_client.clone(),
                 reward_tokens: Arc::new(params.config.whitelisted_tokens.rewards),

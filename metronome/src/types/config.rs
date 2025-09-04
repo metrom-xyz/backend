@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::types::{ByChainTypeAndId, address::Address};
 use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use serde::Deserialize;
 
@@ -72,7 +72,6 @@ pub struct WhitelistedTokensConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
-    pub r#type: ChainType,
     pub name: String,
     pub chain_adapter_url: String,
     pub schedules: SchedulesConfig,
@@ -86,5 +85,5 @@ pub struct Config {
     pub data_manager: DataManagerConfig,
     pub s3: S3Config,
     pub resolver_endpoint: String,
-    pub chains: HashMap<i32, ChainConfig>,
+    pub chains: ByChainTypeAndId<ChainConfig>,
 }

@@ -9,9 +9,9 @@ pub mod utils;
 
 use std::sync::Arc;
 
-use futures::stream::{FuturesUnordered, StreamExt};
 use metrom_resolver_client::ResolverClient;
 use tasks::StartTasksParams;
+use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
 
 use crate::{constants::RESOLVER_TIMEOUT, types::config::Config};
@@ -40,24 +40,27 @@ pub async fn start() {
 
     let s3 = Arc::new(S3Client::new(config.s3));
 
-    let mut tasks: FuturesUnordered<_> = config
-        .chains
-        .into_iter()
-        .map(|(id, config)| {
-            let chain = config.name.clone();
-            tasks::start(StartTasksParams {
-                chain_id: id,
-                db: db.clone(),
-                s3: s3.clone(),
-                resolver: resolver_client.clone(),
-                data_manager: data_manager_client.clone(),
-                config,
-            })
-            .instrument(error_span!("chain-tasks", chain))
-        })
-        .collect();
+    let mut tasks = JoinSet::new();
 
-    while let Some(res) = tasks.next().await {
+    for (chain_type, chains) in config.chains.into_iter() {
+        for (id, chain_config) in chains.into_iter() {
+            let chain = chain_config.name.clone();
+            tasks.spawn(
+                tasks::start(StartTasksParams {
+                    chain_type,
+                    chain_id: id,
+                    db: db.clone(),
+                    s3: s3.clone(),
+                    resolver: resolver_client.clone(),
+                    data_manager: data_manager_client.clone(),
+                    config: chain_config,
+                })
+                .instrument(error_span!("chain-tasks", chain)),
+            );
+        }
+    }
+
+    while let Some(res) = tasks.join_next().await {
         tracing::error!("A task unexpectedly stopped, address immediately: {res:?}");
     }
 }

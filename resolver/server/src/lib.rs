@@ -56,101 +56,103 @@ pub async fn start() {
     );
 
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
-    for (chain_id, chain_config) in config.chains.into_iter() {
-        let mut data_sources_builder = DataSourcesRegistry::builder();
+    for (chain_type, chains) in config.chains.into_iter() {
+        for (chain_id, chain_config) in chains.into_iter() {
+            let mut data_sources_builder = DataSourcesRegistry::builder();
 
-        for (dex, config) in chain_config.data_sources.dexes.into_iter() {
-            data_sources_builder
-                .with_dex(chain_config.r#type, chain_id, dex, config)
-                .expect("Could not add dex data source");
-        }
+            for (dex, config) in chain_config.data_sources.dexes.into_iter() {
+                data_sources_builder
+                    .with_dex(chain_type, chain_id, dex, config)
+                    .expect("Could not add dex data source");
+            }
 
-        for (brand, source) in chain_config.data_sources.liquity_v2s.into_iter() {
-            data_sources_builder
-                .with_liquity_v2(chain_config.r#type, chain_id, brand, source)
-                .expect("Could not add Liquity v2 data source");
-        }
+            for (brand, source) in chain_config.data_sources.liquity_v2s.into_iter() {
+                data_sources_builder
+                    .with_liquity_v2(chain_type, chain_id, brand, source)
+                    .expect("Could not add Liquity v2 data source");
+            }
 
-        for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
-            data_sources_builder
-                .with_gmx_v1(chain_config.r#type, chain_id, brand, source)
-                .expect("Could not add GMX v1 data source");
-        }
+            for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
+                data_sources_builder
+                    .with_gmx_v1(chain_type, chain_id, brand, source)
+                    .expect("Could not add GMX v1 data source");
+            }
 
-        for (brand, source) in chain_config.data_sources.aave_v3s.into_iter() {
-            data_sources_builder
-                .with_aave_v3(chain_config.r#type, chain_id, brand, source)
-                .await
-                .expect("Could not add Aave v3 data source");
-        }
+            for (brand, source) in chain_config.data_sources.aave_v3s.into_iter() {
+                data_sources_builder
+                    .with_aave_v3(chain_type, chain_id, brand, source)
+                    .await
+                    .expect("Could not add Aave v3 data source");
+            }
 
-        let data_sources = Arc::new(data_sources_builder.build());
+            let data_sources = Arc::new(data_sources_builder.build());
 
-        let amm_resolver = AmmResolver::new(
-            chain_config.r#type,
-            chain_id,
-            db.clone(),
-            data_sources.clone(),
-            chain_config.base_tokens.keys().copied().collect(),
-            prices_cache_ttl,
-            tvl_cache_ttl,
-            liquidity_cache_ttl,
-            liquidities_by_addresses_cache_ttl,
-            chain_config.pricing.minimum_base_token_usd_liquidity,
-        );
+            let amm_resolver = AmmResolver::new(
+                chain_type,
+                chain_id,
+                db.clone(),
+                data_sources.clone(),
+                chain_config.base_tokens.keys().copied().collect(),
+                prices_cache_ttl,
+                tvl_cache_ttl,
+                liquidity_cache_ttl,
+                liquidities_by_addresses_cache_ttl,
+                chain_config.pricing.minimum_base_token_usd_liquidity,
+            );
 
-        let prices_resolver = PricesResolver::new(
-            chain_config.r#type,
-            chain_id,
-            prices_cache_ttl,
-            chain_config.base_tokens,
-            defillama_client.clone(),
-            data_sources.clone(),
-        );
+            let prices_resolver = PricesResolver::new(
+                chain_type,
+                chain_id,
+                prices_cache_ttl,
+                chain_config.base_tokens,
+                defillama_client.clone(),
+                data_sources.clone(),
+            );
 
-        let liquity_v2_resolver = LiquityV2Resolver::new(
-            chain_config.r#type,
-            chain_id,
-            liquity_v2_collaterals_cache_ttl,
-            data_sources.clone(),
-        );
+            let liquity_v2_resolver = LiquityV2Resolver::new(
+                chain_type,
+                chain_id,
+                liquity_v2_collaterals_cache_ttl,
+                data_sources.clone(),
+            );
 
-        let gmx_v1_resolver = GmxV1Resolver::new(
-            chain_config.r#type,
-            chain_id,
-            gmx_v1_collaterals_cache_ttl,
-            data_sources.clone(),
-        );
+            let gmx_v1_resolver = GmxV1Resolver::new(
+                chain_type,
+                chain_id,
+                gmx_v1_collaterals_cache_ttl,
+                data_sources.clone(),
+            );
 
-        let aave_v3_resolver = AaveV3Resolver::new(
-            chain_config.r#type,
-            chain_id,
-            aave_v3_collaterals_cache_ttl,
-            data_sources.clone(),
-        );
+            let aave_v3_resolver = AaveV3Resolver::new(
+                chain_type,
+                chain_id,
+                aave_v3_collaterals_cache_ttl,
+                data_sources.clone(),
+            );
 
-        call_context.entry(chain_config.r#type).or_default().insert(
-            chain_id,
-            ChainCallContext {
-                chain_adapter_client: ChainAdapterClient::new(
-                    chain_id,
-                    chain_config.chain_adapter_url,
-                    CHAIN_ADAPTER_TIMEOUT,
-                )
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "Could not build chain adapter client for chain with id {chain_id}: {err:?}"
+            call_context.entry(chain_type).or_default().insert(
+                chain_id,
+                ChainCallContext {
+                    chain_adapter_client: ChainAdapterClient::new(
+                        chain_id,
+                        chain_config.chain_adapter_url,
+                        CHAIN_ADAPTER_TIMEOUT,
                     )
-                }),
-                resolvers: Resolvers {
-                    prices: prices_resolver,
-                    amm: amm_resolver,
-                    liquity_v2: liquity_v2_resolver,
-                    gmx_v1: gmx_v1_resolver,
-                    aave_v3: aave_v3_resolver,
+                    .unwrap_or_else(|err| {
+                        panic!(
+                            "Could not build chain adapter client for chain with id {chain_id}: {err:?}"
+                        )
+                    }),
+                    resolvers: Resolvers {
+                        prices: prices_resolver,
+                        amm: amm_resolver,
+                        liquity_v2: liquity_v2_resolver,
+                        gmx_v1: gmx_v1_resolver,
+                        aave_v3: aave_v3_resolver,
+                    },
                 },
-            },
-        );
+            );
+        }
     }
     let call_context = Arc::new(CallContext::new(call_context));
 

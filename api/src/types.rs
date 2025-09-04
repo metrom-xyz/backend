@@ -63,7 +63,6 @@ pub struct DataSourcesConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
-    pub r#type: ChainType,
     pub pools_minimum_usd_tvl: f64,
     pub data_sources: DataSourcesConfig,
 }
@@ -73,7 +72,7 @@ pub struct Config {
     pub db: DbConfig,
     pub resolver_endpoint: String,
     pub api: ApiConfig,
-    pub chains: HashMap<i32, ChainConfig>,
+    pub chains: ByChainTypeAndId<ChainConfig>,
 }
 
 #[derive(Serialize, ToSchema)]
