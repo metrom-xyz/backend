@@ -35,7 +35,7 @@ pub async fn handle_mint<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         .try_into()
         .context("Could not convert balance increase to I256")?;
 
-    let scaled_delta: I256 = if signed_value - signed_balance_increase < I256::ZERO {
+    let scaled_delta: I256 = if signed_balance_increase > signed_value {
         // Here we are dealing with a mint generated from a burn call. This happens when the
         // balance increase due to accrued interests since the last time the position was updated
         // exceed the burnt amount
