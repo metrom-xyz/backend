@@ -10,6 +10,7 @@ use crate::events::EventHandlerContext;
 struct DistributeRewardEventData {
     campaign_id: SerdeB256,
     root: SerdeB256,
+    data_hash: SerdeB256,
 }
 
 pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> anyhow::Result<()> {
@@ -29,6 +30,7 @@ pub async fn handle_distribute_reward<'a>(context: EventHandlerContext<'a>) -> a
             metrom_address,
             event_data.campaign_id.0,
             event_data.root.0,
+            event_data.data_hash.0,
         )
         .in_current_span()
         .await

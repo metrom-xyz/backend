@@ -5,6 +5,7 @@ CREATE TABLE distribute_reward_events(
     metrom_address BYTEA NOT NULL,
     campaign_id BYTEA NOT NULL,
     "root" BYTEA NOT NULL,
+    data_hash BYTEA NOT NULL,
     PRIMARY KEY (chain_id, id),
     CONSTRAINT fk_transaction FOREIGN KEY (chain_id, transaction_version) REFERENCES transactions(chain_id, "version"),
     CONSTRAINT fk_metrom FOREIGN KEY (chain_id, metrom_address) REFERENCES metroms(chain_id, "address"),

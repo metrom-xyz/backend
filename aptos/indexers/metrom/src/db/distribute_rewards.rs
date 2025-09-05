@@ -18,6 +18,7 @@ impl Db {
         metrom_address: Address,
         campaign_id: B256,
         root: B256,
+        data_hash: B256,
     ) -> anyhow::Result<()> {
         self.insert_transaction(chain_id, transacton)
             .in_current_span()
@@ -35,14 +36,16 @@ impl Db {
                     transaction_version,
                     metrom_address,
                     campaign_id,
-                    \"root\"
+                    \"root\",
+                    data_hash
                 ) VALUES (
                     $1,
                     $2,
                     $3,
                     $4,
                     $5,
-                    $6
+                    $6,
+                    $7
                 )",
                 &[
                     &chain_id,
@@ -51,6 +54,7 @@ impl Db {
                     &metrom_address,
                     &campaign_id,
                     &root,
+                    &data_hash,
                 ],
             )
             .in_current_span()
