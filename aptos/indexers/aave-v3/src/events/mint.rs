@@ -41,7 +41,7 @@ pub async fn handle_mint<'a>(context: EventHandlerContext<'a>) -> anyhow::Result
         // exceed the burnt amount
 
         let burnt_delta = signed_value - signed_balance_increase;
-        let positive_net_burnt_value: U256 = -burnt_delta
+        let positive_net_burnt_value: U256 = (-burnt_delta)
             .try_into()
             .context("Could not convert signed value back to unsigned")?;
 
