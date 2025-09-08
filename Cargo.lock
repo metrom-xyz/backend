@@ -4552,6 +4552,7 @@ dependencies = [
  "cynic",
  "cynic-codegen",
  "deadpool-postgres",
+ "futures",
  "governor",
  "metrom-commons",
  "mockall 0.13.1",

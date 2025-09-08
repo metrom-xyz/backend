@@ -13,7 +13,7 @@ use metrom_commons::types::{
     },
 };
 
-use crate::traits::{BaseUpdateEvent, Update};
+use crate::traits::{BaseUpdateEvent, Update, alm::TokenizedVaultUpdateEvent};
 
 #[derive(Debug)]
 pub enum ConcentratedAmmPoolUpdateEvent {
@@ -33,17 +33,7 @@ pub enum ConcentratedAmmPoolUpdateEvent {
         tick: i32,
         sqrt_price_x96: U256,
     },
-    TokenizedVaultLiquidityChange {
-        vault_id: Bytes,
-        owner: Address,
-        delta: I256,
-    },
-    TokenizedVaultLiquidityTransfer {
-        vault_id: Bytes,
-        owner: Address,
-        to: Address,
-        amount: U256,
-    },
+    TokenizedVault(TokenizedVaultUpdateEvent),
 }
 
 #[derive(Debug, Default)]
@@ -80,13 +70,13 @@ macro_rules! define_campaigns_processable_amm_data_source_client_trait {
     ($name:ident, $positions:ty, $updates:ty, [$($additional_traits:ident),*]) => {
         #[async_trait::async_trait]
         pub trait $name: Send + Sync + 'static $(+ $additional_traits)* {
-            async fn fetch_initial_campaign_positions(
+            async fn fetch_positions_at_block(
                 &self,
                 block_number: i64,
                 pool_id: AmmPoolId,
             ) -> anyhow::Result<$positions>;
 
-            async fn fetch_pool_updates_in_range(
+            async fn fetch_updates_in_range(
                 &self,
                 pool_id: AmmPoolId,
                 from: NaiveDateTime,
@@ -125,13 +115,13 @@ pub trait MixedLiquidityProcessableAmmDataSource:
     + ConcentratedLiquidityProcessableAmmDataSource
     + FullRangeLiquidityProcessableAmmDataSource
 {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<MixedAmmPoolLiquidityPositions>;
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,

@@ -19,6 +19,10 @@ impl<U> SortableUpdate<U> {
             update,
         })
     }
+
+    pub fn new_raw(id: U256, update: U) -> anyhow::Result<Self> {
+        Ok(Self { id, update })
+    }
 }
 
 macro_rules! impl_humanize_amount {

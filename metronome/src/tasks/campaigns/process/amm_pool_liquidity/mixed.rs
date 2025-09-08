@@ -82,7 +82,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             .await?;
 
         let positions =
-            <dyn MixedLiquidityProcessableAmmDataSource as MixedLiquidityProcessableAmmDataSource>::fetch_initial_campaign_positions(
+            <dyn MixedLiquidityProcessableAmmDataSource as MixedLiquidityProcessableAmmDataSource>::fetch_positions_at_block(
                 data_source,
                 campaign_activation_block.number,
                 campaign.target.id,

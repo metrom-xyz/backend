@@ -22,6 +22,7 @@ use crate::{
     subgraphs::{PAGE_SIZE, amms::velodrome::VelodromeSubgraphClient},
     traits::{
         BaseUpdateEvent, Update,
+        alm::TokenizedVaultUpdateEvent,
         amm::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource,
             FullRangeLiquidityProcessableAmmDataSource, MixedLiquidityAmmPoolUpdateEvents,
@@ -105,12 +106,14 @@ impl TryFrom<AlmStrategyLiquidityTransfer> for Update<ConcentratedAmmPoolUpdateE
     fn try_from(value: AlmStrategyLiquidityTransfer) -> anyhow::Result<Self> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
-                owner: value.from.0,
-                to: value.to.0,
-                amount: value.amount.0,
-                vault_id: value.strategy.id.0,
-            },
+            event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(
+                TokenizedVaultUpdateEvent::LiquidityTransfer {
+                    owner: value.from.0,
+                    to: value.to.0,
+                    amount: value.amount.0,
+                    vault_id: value.strategy.id.0,
+                },
+            ),
         })
     }
 }
@@ -121,11 +124,13 @@ impl TryFrom<AlmStrategyLiquidityChange> for Update<ConcentratedAmmPoolUpdateEve
     fn try_from(value: AlmStrategyLiquidityChange) -> anyhow::Result<Self> {
         Ok(Self {
             timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
-                vault_id: value.strategy.id.0,
-                owner: value.position.owner.0,
-                delta: value.delta.0,
-            },
+            event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(
+                TokenizedVaultUpdateEvent::LiquidityChange {
+                    vault_id: value.strategy.id.0,
+                    owner: value.position.owner.0,
+                    delta: value.delta.0,
+                },
+            ),
         })
     }
 }
@@ -604,7 +609,7 @@ impl VelodromeSubgraphClient {
 
 #[async_trait::async_trait]
 impl MixedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -647,7 +652,7 @@ impl MixedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
         }
     }
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,

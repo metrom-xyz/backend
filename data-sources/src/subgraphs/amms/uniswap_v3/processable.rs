@@ -1,13 +1,21 @@
+use std::collections::HashMap;
+
 use alloy::{
     hex::ToHexExt,
     primitives::{Bytes, U256},
 };
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
+use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{
+        address::Address,
         amm_pool_id::AmmPoolId,
-        positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
+        positions::{
+            ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
+            TokenizedVaultPosition,
+        },
         serde::{SerdeAddress, SerdeBytes, SerdeI256, SerdeU256},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -29,16 +37,17 @@ use super::UniswapV3SubgraphClient;
 
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Position")]
-struct InitialCampaignPosition {
+struct PositionAtBlock {
     id: SerdeBytes,
     owner: SerdeAddress,
     lower_tick: i32,
     upper_tick: i32,
     liquidity: SerdeU256,
+    direct: bool,
 }
 
 #[derive(QueryVariables, Debug)]
-struct InitialCampaignPositionsVariables {
+struct PositionsAtBlockVariables {
     block: i32,
     page_size: i32,
     pool: String,
@@ -50,22 +59,15 @@ struct InitialCampaignPositionsVariables {
 #[cynic(
     schema = "uniswap-v3-amm-subgraph",
     graphql_type = "Query",
-    variables = "InitialCampaignPositionsVariables"
+    variables = "PositionsAtBlockVariables"
 )]
-struct InitialCampaignPositionsQuery {
+struct PositionsAtBlockQuery {
     #[arguments(
         block: { number: $block },
         first: $page_size,
-        where: {
-            pool: $pool,
-            id_gt: $last_id,
-            liquidity_gt: $liquidity_gt,
-            // FIXME: for now direct positions are ignored, address this once direct
-            // positions are supported
-            direct: false
-        }
+        where: { pool: $pool, id_gt: $last_id, liquidity_gt: $liquidity_gt }
     )]
-    positions: Vec<InitialCampaignPosition>,
+    positions: Vec<PositionAtBlock>,
 }
 
 // pool updates in range query struct
@@ -174,44 +176,64 @@ struct PoolEventsInRangeQuery {
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
+        let mut alm_positions: HashMap<Address, TokenizedVaultPosition> = HashMap::new();
 
-        let mut positions = vec![];
+        let mut futures = self
+            .alms
+            .iter()
+            .map(|alm| alm.fetch_positions_at_block(block_number, pool_id))
+            .collect::<FuturesUnordered<_>>();
+
+        while let Some(result) = futures.next().await {
+            alm_positions.extend(result.context("Could not fetch ALM positions")?.into_iter());
+        }
+
+        let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
+
         loop {
-            let initial_positions = self
+            let subgraph_positions = self
                 .client
-                .query(InitialCampaignPositionsQuery::build(
-                    InitialCampaignPositionsVariables {
-                        block: block_number as i32,
-                        page_size: PAGE_SIZE as i32,
-                        pool: pool_id.encode_hex_with_prefix(),
-                        last_id: Some(last_id.into()),
-                        liquidity_gt: Some(U256::ZERO.into()),
-                    },
-                ))
+                .query(PositionsAtBlockQuery::build(PositionsAtBlockVariables {
+                    block: block_number as i32,
+                    page_size: PAGE_SIZE as i32,
+                    pool: pool_id.encode_hex_with_prefix(),
+                    last_id: Some(last_id.into()),
+                    liquidity_gt: Some(U256::ZERO.into()),
+                }))
                 .in_current_span()
                 .await?
                 .positions;
 
-            last_id = if initial_positions.len() < PAGE_SIZE {
+            last_id = if subgraph_positions.len() < PAGE_SIZE {
                 Bytes::new()
             } else {
-                initial_positions.last().unwrap().id.0.clone()
+                subgraph_positions.last().unwrap().id.0.clone()
             };
 
-            for initial_position in initial_positions.into_iter() {
-                positions.push(ConcentratedAmmPoolLiquidityPosition {
-                    id: initial_position.id.0,
-                    owner: initial_position.owner.0,
-                    liquidity: initial_position.liquidity.0,
-                    lower_tick: initial_position.lower_tick,
-                    upper_tick: initial_position.upper_tick,
-                    tokenized_vault_id: None,
+            for subgraph_position in subgraph_positions.into_iter() {
+                positions.insert_base(ConcentratedAmmPoolLiquidityPosition {
+                    id: subgraph_position.id.0,
+                    owner: subgraph_position.owner.0,
+                    liquidity: subgraph_position.liquidity.0,
+                    lower_tick: subgraph_position.lower_tick,
+                    upper_tick: subgraph_position.upper_tick,
+                    tokenized_vault_id: if subgraph_position.direct {
+                        // We only accept direct positions that are owned by verified and
+                        // supported ALM vaults, the rest we ignore
+                        if !alm_positions.contains_key(&subgraph_position.owner.0) {
+                            continue;
+                        }
+
+                        Some(subgraph_position.owner.0.into())
+                    } else {
+                        None
+                    },
                 });
             }
 
@@ -220,10 +242,14 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
             }
         }
 
-        Ok(positions.into())
+        for alm_position in alm_positions.into_values() {
+            positions.insert_tokenized_vault(alm_position)?;
+        }
+
+        Ok(positions)
     }
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
@@ -231,6 +257,26 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
         if to <= from {
             anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
+        }
+
+        let mut updates = vec![];
+
+        let mut futures = self
+            .alms
+            .iter()
+            .map(|alm| alm.fetch_updates_in_range(pool_id, from, to))
+            .collect::<FuturesUnordered<_>>();
+
+        while let Some(result) = futures.next().await {
+            for update in result.context("Could not fetch ALM events")?.into_iter() {
+                updates.extend(SortableUpdate::new_raw(
+                    update.id,
+                    Update {
+                        timestamp: update.update.timestamp,
+                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(update.update.event),
+                    },
+                ));
+            }
         }
 
         let page_size = PAGE_SIZE / 4;
@@ -242,14 +288,13 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         let mut last_liquidity_change_id = Bytes::new();
         let mut last_swap_change_id = Bytes::new();
 
-        let mut updates = vec![];
         loop {
             let response = self
                 .client
                 .query(PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
                     from,
                     to,
-                    page_size: PAGE_SIZE as i32,
+                    page_size: page_size as i32,
                     pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
@@ -407,9 +452,9 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let updates = UniswapV3SubgraphClient::new(mock_server.uri())
+        let updates = UniswapV3SubgraphClient::new(mock_server.uri(), vec![])
             .unwrap()
-            .fetch_pool_updates_in_range(
+            .fetch_updates_in_range(
                 Address::ZERO_B160.into(),
                 Utc::now().naive_utc(),
                 Utc::now().naive_utc(),

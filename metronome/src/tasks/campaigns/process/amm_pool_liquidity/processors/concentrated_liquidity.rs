@@ -20,6 +20,7 @@ use metrom_data_sources::{
     encode_carbon_order_id,
     traits::{
         Update,
+        alm::TokenizedVaultUpdateEvent,
         amm::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent},
     },
 };
@@ -557,16 +558,17 @@ impl
                 target.tick = Some(tick);
                 target.sqrt_price_x96 = Some(sqrt_price_x96);
             }
-            ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
-                vault_id,
-                owner,
-                delta,
-            } => {
-                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
-                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
-                        let absolute_delta: U256 = delta.abs().try_into()?;
-                        if delta.is_negative() {
-                            position.shares = position
+            ConcentratedAmmPoolUpdateEvent::TokenizedVault(update) => match update {
+                TokenizedVaultUpdateEvent::LiquidityChange {
+                    vault_id,
+                    owner,
+                    delta,
+                } => {
+                    if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                        if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                            let absolute_delta: U256 = delta.abs().try_into()?;
+                            if delta.is_negative() {
+                                position.shares = position
                                 .shares
                                 .checked_sub(absolute_delta)
                                 .with_context(|| {
@@ -574,50 +576,51 @@ impl
                                         "Tried to burn more than allowed on tokenized vault position for owner {owner}"
                                     )
                                 })?;
+                            } else {
+                                position.shares += absolute_delta;
+                            }
                         } else {
-                            position.shares += absolute_delta;
-                        }
-                    } else {
-                        let resolved_delta: U256 = delta.try_into().with_context(|| {
+                            let resolved_delta: U256 = delta.try_into().with_context(|| {
                             format!(
                                 "Negative delta for new tokenized vault position for owner {owner}"
                             )
                         })?;
 
-                        tokenized_vault.insert_position(TokenizedVaultPosition {
-                            owner,
-                            shares: resolved_delta,
-                            vault_id,
-                        });
+                            tokenized_vault.insert_position(TokenizedVaultPosition {
+                                owner,
+                                shares: resolved_delta,
+                                vault_id,
+                            });
+                        }
                     }
                 }
-            }
-            ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
-                vault_id,
-                owner,
-                to,
-                amount,
-            } => {
-                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
-                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
-                        position.shares -= amount;
-                    } else {
-                        return Err(anyhow::anyhow!(
-                            "No source position owned by {owner} while processing a liquidity transfer event"
-                        ));
-                    }
+                TokenizedVaultUpdateEvent::LiquidityTransfer {
+                    vault_id,
+                    owner,
+                    to,
+                    amount,
+                } => {
+                    if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                        if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                            position.shares -= amount;
+                        } else {
+                            return Err(anyhow::anyhow!(
+                                "No source position owned by {owner} while processing a liquidity transfer event"
+                            ));
+                        }
 
-                    if let Some(position) = tokenized_vault.position_by_owner(&to) {
-                        position.shares += amount;
-                    } else {
-                        tokenized_vault.insert_position(TokenizedVaultPosition {
-                            owner: to,
-                            shares: amount,
-                            vault_id,
-                        });
+                        if let Some(position) = tokenized_vault.position_by_owner(&to) {
+                            position.shares += amount;
+                        } else {
+                            tokenized_vault.insert_position(TokenizedVaultPosition {
+                                owner: to,
+                                shares: amount,
+                                vault_id,
+                            });
+                        }
                     }
                 }
-            }
+            },
         };
 
         Ok(())

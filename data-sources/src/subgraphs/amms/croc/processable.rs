@@ -135,7 +135,7 @@ struct PoolEventsInRangeQuery {
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -184,7 +184,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
         Ok(positions.into())
     }
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
@@ -209,7 +209,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
                 .query(PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
                     from,
                     to,
-                    page_size: PAGE_SIZE as i32,
+                    page_size: page_size as i32,
                     pool: pool_id.encode_hex_with_prefix(),
                     concentrated_delta_not: Some(U256::ZERO.into()),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
@@ -330,7 +330,7 @@ mod test {
 
         let updates = CrocSubgraphClient::new(mock_server.uri())
             .unwrap()
-            .fetch_pool_updates_in_range(
+            .fetch_updates_in_range(
                 Address::ZERO_B160.into(),
                 Utc::now().naive_utc(),
                 Utc::now().naive_utc(),

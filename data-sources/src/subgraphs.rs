@@ -1,3 +1,4 @@
+pub mod alm;
 pub mod amms;
 pub mod client;
 pub mod gmx_v1;
@@ -41,6 +42,9 @@ pub mod metrom_subgraph_schema {}
 #[cynic::schema("gmx-v1-subgraph")]
 pub mod gmx_v1_subgraph_schema {}
 
+#[cynic::schema("steer-alm-subgraph")]
+pub mod steer_subgraph_schema {}
+
 #[macro_export]
 macro_rules! impl_subgraph_scalars {
     ($($mod:ident),*) => {
@@ -66,3 +70,4 @@ impl_subgraph_scalars!(velodrome_amm_subgraph_schema);
 impl_subgraph_scalars!(liquity_v2_subgraph_schema);
 impl_subgraph_scalars!(metrom_subgraph_schema);
 impl_subgraph_scalars!(gmx_v1_subgraph_schema);
+impl_subgraph_scalars!(steer_subgraph_schema);

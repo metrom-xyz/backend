@@ -21,6 +21,7 @@ use crate::{
     subgraphs::{PAGE_SIZE, amms::velodrome::VelodromeSubgraphClient},
     traits::{
         Update,
+        alm::TokenizedVaultUpdateEvent,
         amm::{ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource},
     },
     utils::SortableUpdate,
@@ -34,7 +35,7 @@ use super::commons::{
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -122,7 +123,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
         Ok(positions)
     }
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
@@ -132,7 +133,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
             anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
         }
 
-        let page_size = PAGE_SIZE / 3;
+        let page_size = PAGE_SIZE / 5;
 
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
@@ -151,7 +152,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                     ConcentratedPoolEventsInRangeVariables {
                         from,
                         to,
-                        page_size: PAGE_SIZE as i32,
+                        page_size: page_size as i32,
                         pool: pool_id.encode_hex_with_prefix(),
                         last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                         last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
@@ -227,11 +228,13 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                     liquidity_change.id.0,
                     Update {
                         timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityChange {
-                            vault_id: liquidity_change.strategy.id.0,
-                            owner: liquidity_change.position.owner.0,
-                            delta: liquidity_change.delta.0,
-                        },
+                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(
+                            TokenizedVaultUpdateEvent::LiquidityChange {
+                                vault_id: liquidity_change.strategy.id.0,
+                                owner: liquidity_change.position.owner.0,
+                                delta: liquidity_change.delta.0,
+                            },
+                        ),
                     },
                 )?);
             }
@@ -241,12 +244,14 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                     liquidity_transfer.id.0,
                     Update {
                         timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVaultLiquidityTransfer {
-                            vault_id: liquidity_transfer.strategy.id.0,
-                            owner: liquidity_transfer.from.0,
-                            to: liquidity_transfer.to.0,
-                            amount: liquidity_transfer.amount.0,
-                        },
+                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(
+                            TokenizedVaultUpdateEvent::LiquidityTransfer {
+                                vault_id: liquidity_transfer.strategy.id.0,
+                                owner: liquidity_transfer.from.0,
+                                to: liquidity_transfer.to.0,
+                                amount: liquidity_transfer.amount.0,
+                            },
+                        ),
                     },
                 )?);
             }

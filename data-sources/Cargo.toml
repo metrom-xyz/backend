@@ -12,6 +12,7 @@ backoff = { version = "0.4.0", features = ["tokio"] }
 chrono = "0.4.41"
 cynic = "3.11.0"
 deadpool-postgres = "0.14.1"
+futures = "0.3.31"
 governor = "0.10.0"
 metrom-commons = { path = "../commons" }
 mockall = "0.13.1"

@@ -86,7 +86,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
         campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
 
         let positions = data_source
-            .fetch_initial_campaign_positions(campaign_activation_block.number, campaign.target.id)
+            .fetch_positions_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await?;
 
@@ -126,7 +126,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     .await;
 
     let updates = data_source
-        .fetch_pool_updates_in_range(
+        .fetch_updates_in_range(
             campaign_pool_id,
             distribution_period.from,
             distribution_period.to,

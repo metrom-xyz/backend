@@ -469,7 +469,7 @@ impl NuriSubgraphClient {
 
 #[async_trait::async_trait]
 impl MixedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -512,7 +512,7 @@ impl MixedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
         }
     }
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,

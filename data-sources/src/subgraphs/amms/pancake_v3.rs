@@ -16,42 +16,42 @@ use crate::{
         client::SubgraphClientError,
     },
     traits::{
-        Update,
-        amm::{
+        alm::AlmDataSource, amm::{
             ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedAmmPoolUpdateEvent,
             ConcentratedLiquidityPoolState, ConcentratedLiquidityProcessableAmmDataSource,
             PriceableAmmDataSource, PriceableAmmPool, PriceableToken, Tick, TicksAmmDataSource,
-        },
+        }, Update
     },
 };
 
 pub struct PancakeV3SubgraphClient(UniswapV3SubgraphClient);
 
 impl PancakeV3SubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
-        Ok(Self(UniswapV3SubgraphClient::new(url)?))
+    pub fn new(
+        url: String,
+        alms: Vec<Box<dyn AlmDataSource>>,
+    ) -> Result<Self, SubgraphClientError> {
+        Ok(Self(UniswapV3SubgraphClient::new(url, alms)?))
     }
 }
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for PancakeV3SubgraphClient {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
-        self.0
-            .fetch_initial_campaign_positions(block_number, pool_id)
-            .await
+        self.0.fetch_positions_at_block(block_number, pool_id).await
     }
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
-        self.0.fetch_pool_updates_in_range(pool_id, from, to).await
+        self.0.fetch_updates_in_range(pool_id, from, to).await
     }
 }
 

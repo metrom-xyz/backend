@@ -441,7 +441,7 @@ impl MetromDataSource for MetromSubgraphClient {
                     NewCampaignsInRangeVariables {
                         from_block: Some(SerdeU256(U256::from(from_block))),
                         to_block: Some(SerdeU256(U256::from(to_block))),
-                        page_size: PAGE_SIZE as i32,
+                        page_size: page_size as i32,
                         last_rewards_campaigns_id: Some(SerdeB256(last_rewards_campaigns_id)),
                         last_points_campaigns_id: Some(SerdeB256(last_points_campaigns_id)),
                     },

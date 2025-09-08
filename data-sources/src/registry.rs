@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::LazyLock};
 use metrom_commons::{
     db::DbConnectError,
     types::{
-        ByChainTypeAndId, amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm,
+        ByChainTypeAndId, alm::Alm, amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm,
         chain_type::ChainType,
     },
 };
@@ -13,6 +13,7 @@ use thiserror::Error;
 use crate::{
     aptos_indexers::{aave_v3::AaveV3AptosIndexerClient, metrom::MetromAptosIndexerClient},
     subgraphs::{
+        alm::steer::SteerSubgraphClient,
         amms::{
             algebra_integral::{
                 AlgebraIntegralPriceableSubgraphClient, AlgebraIntegralSubgraphClient,
@@ -32,6 +33,7 @@ use crate::{
     },
     traits::{
         aave_v3::AaveV3DataSource,
+        alm::AlmDataSource,
         amm::{
             BaseTokenAmmDataSource, CarbonLiquidityProcessableAmmDataSource,
             ConcentratedLiquidityProcessableAmmDataSource,
@@ -72,6 +74,7 @@ pub struct DexDataSourceConfig {
     pub source: DataSourceConfig,
     #[serde[flatten]]
     pub priceable: Option<PriceableDexDataSourceConfig>,
+    pub alms: Option<HashMap<Alm, DataSourceConfig>>,
 }
 
 #[derive(Error, Debug)]
@@ -158,11 +161,27 @@ impl DataSourcesRegistryBuilder {
             .entry(chain_id)
             .or_default();
 
+        let mut alms: Vec<Box<dyn AlmDataSource>> = vec![];
+        if let Some(sources) = source.alms {
+            for (alm, source) in sources.into_iter() {
+                let url = match source {
+                    DataSourceConfig::Subgraph { url } => url,
+                    _ => {
+                        return Err(DataSourcesRegistryBuilderError::Unsupported);
+                    }
+                };
+
+                alms.push(match alm {
+                    Alm::Steer => Box::new(SteerSubgraphClient::new(url)?),
+                });
+            }
+        }
+
         match source.amm {
             Amm::UniswapV3 => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(UniswapV3SubgraphClient::new(url.clone())?),
+                    Box::new(UniswapV3SubgraphClient::new(url.clone(), alms)?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
@@ -180,7 +199,7 @@ impl DataSourcesRegistryBuilder {
             Amm::AlgebraIntegral => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(AlgebraIntegralSubgraphClient::new(url.clone())?),
+                    Box::new(AlgebraIntegralSubgraphClient::new(url.clone(), alms)?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(
@@ -278,7 +297,7 @@ impl DataSourcesRegistryBuilder {
             Amm::PancakeV3 => {
                 dexes.processable.concentrated_liquidity.insert(
                     dex.clone(),
-                    Box::new(PancakeV3SubgraphClient::new(url.clone())?),
+                    Box::new(PancakeV3SubgraphClient::new(url.clone(), alms)?),
                 );
                 if let Some(config) = source.priceable {
                     dexes.priceable.insert(

@@ -124,7 +124,7 @@ struct PoolEventsInRangeQuery {
 
 #[async_trait::async_trait]
 impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
-    async fn fetch_initial_campaign_positions(
+    async fn fetch_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -171,7 +171,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
         Ok(positions.into())
     }
 
-    async fn fetch_pool_updates_in_range(
+    async fn fetch_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
@@ -181,7 +181,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
             anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
         }
 
-        let page_size = PAGE_SIZE / 3;
+        let page_size = PAGE_SIZE / 2;
 
         let from = Some(SerdeU256(naive_date_time_to_u256(from)));
         let to = Some(SerdeU256(naive_date_time_to_u256(to)));
@@ -196,7 +196,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
                 .query(PoolEventsInRangeQuery::build(PoolEventsInRangeVariables {
                     from,
                     to,
-                    page_size: PAGE_SIZE as i32,
+                    page_size: page_size as i32,
                     pool: pool_id.encode_hex_with_prefix(),
                     last_liquidity_change_id: Some(last_liquidity_change_id.clone().into()),
                     last_liquidity_transfer_id: Some(last_liquidity_transfer_id.clone().into()),
