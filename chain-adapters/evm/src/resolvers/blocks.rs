@@ -15,6 +15,7 @@ use std::{num::NonZeroU32, sync::Arc, time::Duration};
 use crate::types::contracts::RpcProvider;
 
 const AVERAGE_BLOCK_TIME_MILLIS_RANGE: u64 = 100;
+const DESIRED_PRECISION_MILLIS: u64 = 1000; // as long as we are 1s or less away from the desired timestamp it's fine
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -88,7 +89,9 @@ impl BlocksResolver {
             for block in blocks.iter().rev() {
                 if block.header.timestamp <= timestamp_unix {
                     let millis_since_timestamp = (timestamp_unix - block.header.timestamp) * 1_000;
-                    if millis_since_timestamp <= average_block_time_millis {
+                    if millis_since_timestamp
+                        <= average_block_time_millis.max(DESIRED_PRECISION_MILLIS)
+                    {
                         let block = BlockNumberAndTimestamp {
                             number: block.header.number as i64,
                             timestamp: DateTime::from_timestamp(block.header.timestamp as i64, 0)
