@@ -600,7 +600,7 @@ async fn update_tokenized_vault_positions(
                     shares,
                     vault_id
                 FROM UNNEST (
-                    $4:BYTEA[],
+                    $4::BYTEA[],
                     $5::NUMERIC[],
                     $6::BYTEA[]
                 ) AS t(
