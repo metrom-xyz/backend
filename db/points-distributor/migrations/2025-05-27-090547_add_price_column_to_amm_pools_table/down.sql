@@ -1,0 +1,1 @@
+ALTER TABLE concentrated_liquidity_amm_pools DROP COLUMN price;

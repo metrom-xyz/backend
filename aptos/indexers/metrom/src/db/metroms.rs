@@ -3,7 +3,6 @@ use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_
 use metrom_commons::types::address::Address;
 use tracing::Instrument;
 
-
 use super::Db;
 
 impl Db {

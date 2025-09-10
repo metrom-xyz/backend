@@ -1,0 +1,2 @@
+ALTER TABLE amm_pool_liquidity_targets
+DROP COLUMN weight_target_token;

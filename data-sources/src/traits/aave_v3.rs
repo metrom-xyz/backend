@@ -25,6 +25,7 @@ pub struct AaveV3Collateral {
     pub debt: U256,
 }
 
+#[mockall::automock]
 #[async_trait::async_trait]
 pub trait AaveV3DataSource: Send + Sync + 'static {
     async fn fetch_supply_positions_at_block(

@@ -8,7 +8,7 @@ use tracing::Instrument;
 
 use crate::{
     db::UpdatedPositions,
-    tasks::campaigns::process::aave_v3::{commons::BaseProcessor, process_kpi, AaveV3Action},
+    tasks::campaigns::process::aave_v3::{AaveV3Action, commons::BaseProcessor, process_kpi},
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 

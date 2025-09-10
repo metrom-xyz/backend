@@ -3,8 +3,8 @@ use std::{collections::HashMap, sync::LazyLock};
 use metrom_commons::{
     db::DbConnectError,
     types::{
-        ByChainTypeAndId, alm::Alm, amm::Amm, amm_pool_id_algorithm::AmmPoolIdAlgorithm,
-        chain_type::ChainType,
+        ByChainTypeAndId, alm::Alm, amm::Amm, amm_pool_id::AmmPoolId,
+        amm_pool_id_algorithm::AmmPoolIdAlgorithm, chain_type::ChainType,
     },
 };
 use serde::Deserialize;
@@ -23,6 +23,7 @@ use crate::{
             curve::{CurveBaseTokenSubgraphClient, CurveSubgraphClient},
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
+            swaps::SwapsSubgraphClient,
             uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
@@ -35,10 +36,11 @@ use crate::{
         aave_v3::AaveV3DataSource,
         alm::AlmDataSource,
         amm::{
-            BaseTokenAmmDataSource, CarbonLiquidityProcessableAmmDataSource,
-            ConcentratedLiquidityProcessableAmmDataSource,
-            FullRangeLiquidityProcessableAmmDataSource, MixedLiquidityProcessableAmmDataSource,
-            PriceableAmmDataSource, TicksAmmDataSource,
+            BaseTokenAmmDataSource, PriceableAmmDataSource, SwapsAmmDataSource,
+            carbon_liquidity::CarbonLiquidityProcessableAmmDataSource,
+            concentrated_liquidity::ConcentratedLiquidityProcessableAmmDataSource,
+            full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+            mixed_liquidity::MixedLiquidityProcessableAmmDataSource, ticks::TicksAmmDataSource,
         },
         gmx_v1::GmxV1DataSource,
         liquity_v2::LiquityV2DataSource,
@@ -89,17 +91,19 @@ pub enum DataSourcesRegistryBuilderError {
 
 #[derive(Default)]
 pub struct ProcessableDexesDataSourcesRegistry {
-    concentrated_liquidity: HashMap<String, Box<dyn ConcentratedLiquidityProcessableAmmDataSource>>,
-    full_range_liquidity: HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>,
-    carbon_liquidity: HashMap<String, Box<dyn CarbonLiquidityProcessableAmmDataSource>>,
-    mixed_liquidity: HashMap<String, Box<dyn MixedLiquidityProcessableAmmDataSource>>,
+    pub concentrated_liquidity:
+        HashMap<String, Box<dyn ConcentratedLiquidityProcessableAmmDataSource>>,
+    pub full_range_liquidity: HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>,
+    pub carbon_liquidity: HashMap<String, Box<dyn CarbonLiquidityProcessableAmmDataSource>>,
+    pub mixed_liquidity: HashMap<String, Box<dyn MixedLiquidityProcessableAmmDataSource>>,
 }
 
 #[derive(Default)]
 pub struct DexesDataSourcesRegistry {
-    processable: ProcessableDexesDataSourcesRegistry,
-    priceable: HashMap<String, Box<dyn PriceableAmmDataSource>>,
-    base_tokens: HashMap<String, Box<dyn BaseTokenAmmDataSource>>,
+    pub processable: ProcessableDexesDataSourcesRegistry,
+    pub priceable: HashMap<String, Box<dyn PriceableAmmDataSource>>,
+    pub base_tokens: HashMap<String, Box<dyn BaseTokenAmmDataSource>>,
+    pub swaps: HashMap<AmmPoolId, Box<dyn SwapsAmmDataSource>>,
 }
 
 #[derive(Default)]
@@ -317,6 +321,31 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
+    pub fn with_swaps(
+        &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+        source: DataSourceConfig,
+    ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let url = match source {
+            DataSourceConfig::Subgraph { url } => url,
+            _ => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
+        self.dexes
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .swaps
+            .insert(pool_id, Box::new(SwapsSubgraphClient::new(url)?));
+
+        Ok(())
+    }
+
     pub fn with_liquity_v2(
         &mut self,
         chain_type: ChainType,
@@ -421,6 +450,8 @@ pub enum DataSourcesRegistryError {
     Metrom,
     #[error("No {0} dex data source with specified type is in the registry")]
     Dex(String),
+    #[error("No swaps dex data source for pool {0} is in the registry")]
+    SwapsDex(AmmPoolId),
     #[error("No {0} Liquity v2 data source is in the registry")]
     LiquityV2(String),
     #[error("No {0} Aave v3 data source is in the registry")]
@@ -438,6 +469,22 @@ pub struct DataSourcesRegistry {
 }
 
 impl DataSourcesRegistry {
+    pub fn new(
+        metrom: ByChainTypeAndId<Option<Box<dyn MetromDataSource>>>,
+        dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,
+        liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
+        gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
+        aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
+    ) -> Self {
+        Self {
+            metrom,
+            dexes,
+            liquity_v2s,
+            gmx_v1s,
+            aave_v3s,
+        }
+    }
+
     pub fn builder() -> DataSourcesRegistryBuilder {
         DataSourcesRegistryBuilder::default()
     }
@@ -704,11 +751,29 @@ impl DataSourcesRegistry {
             .as_ref())
     }
 
+    pub fn try_get_swaps_dex(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+    ) -> Result<&dyn SwapsAmmDataSource, DataSourcesRegistryError> {
+        Ok(self
+            .dexes
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::SwapsDex(pool_id))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::SwapsDex(pool_id))?
+            .swaps
+            .get(&pool_id)
+            .ok_or(DataSourcesRegistryError::SwapsDex(pool_id))?
+            .as_ref())
+    }
+
     pub fn try_get_liquity_v2(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        brand: String,
+        brand: &String,
     ) -> Result<&dyn LiquityV2DataSource, DataSourcesRegistryError> {
         Ok(self
             .liquity_v2s
@@ -716,7 +781,7 @@ impl DataSourcesRegistry {
             .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
             .get(&chain_id)
             .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
-            .get(&brand)
+            .get(brand)
             .ok_or(DataSourcesRegistryError::LiquityV2(brand.clone()))?
             .as_ref())
     }
@@ -725,7 +790,7 @@ impl DataSourcesRegistry {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        brand: String,
+        brand: &String,
     ) -> Result<&dyn GmxV1DataSource, DataSourcesRegistryError> {
         Ok(self
             .gmx_v1s
@@ -733,7 +798,7 @@ impl DataSourcesRegistry {
             .ok_or(DataSourcesRegistryError::GmxV1(brand.clone()))?
             .get(&chain_id)
             .ok_or(DataSourcesRegistryError::GmxV1(brand.clone()))?
-            .get(&brand)
+            .get(brand)
             .ok_or(DataSourcesRegistryError::GmxV1(brand.clone()))?
             .as_ref())
     }
@@ -742,7 +807,7 @@ impl DataSourcesRegistry {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-        brand: String,
+        brand: &String,
     ) -> Result<&dyn AaveV3DataSource, DataSourcesRegistryError> {
         Ok(self
             .aave_v3s
@@ -750,7 +815,7 @@ impl DataSourcesRegistry {
             .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
             .get(&chain_id)
             .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
-            .get(&brand)
+            .get(brand)
             .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
             .as_ref())
     }

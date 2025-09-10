@@ -21,7 +21,10 @@ use metrom_data_sources::{
     traits::{
         Update,
         alm::TokenizedVaultUpdateEvent,
-        amm::{CarbonAmmPoolUpdateEvent, ConcentratedAmmPoolUpdateEvent},
+        amm::{
+            carbon_liquidity::CarbonAmmPoolUpdateEvent,
+            concentrated_liquidity::ConcentratedAmmPoolUpdateEvent,
+        },
     },
 };
 use tracing::Instrument;

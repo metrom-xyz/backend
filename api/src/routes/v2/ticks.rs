@@ -9,7 +9,7 @@ use metrom_commons::{
     },
     unwrap_or_api_error,
 };
-use metrom_data_sources::traits::amm::ActiveTickAndLiquidityInRange;
+use metrom_data_sources::traits::amm::ticks::ActiveTickAndLiquidityInRange;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};

@@ -19,14 +19,32 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    subgraphs::{PAGE_SIZE, amms::velodrome::VelodromeSubgraphClient},
+    humanize_u256,
+    subgraphs::{
+        PAGE_SIZE,
+        amms::velodrome::{
+            VelodromeSubgraphClient,
+            processable::commons::{
+                MixedPoolInformationAtBlockQuery, PoolInformationAtBlockVariables,
+            },
+        },
+    },
     traits::{
         BaseUpdateEvent, Update,
         alm::TokenizedVaultUpdateEvent,
         amm::{
-            ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource,
-            FullRangeLiquidityProcessableAmmDataSource, MixedLiquidityAmmPoolUpdateEvents,
-            MixedLiquidityProcessableAmmDataSource,
+            concentrated_liquidity::{
+                ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
+                ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
+            },
+            full_range_liquidity::{
+                FullRangeLiquidityAmmPool, FullRangeLiquidityProcessableAmmDataSource,
+                TokenAddressWithTvl,
+            },
+            mixed_liquidity::{
+                MixedLiquidityAmmPool, MixedLiquidityAmmPoolUpdateEvents,
+                MixedLiquidityProcessableAmmDataSource,
+            },
         },
     },
     utils::SortableUpdate,
@@ -609,7 +627,59 @@ impl VelodromeSubgraphClient {
 
 #[async_trait::async_trait]
 impl MixedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
-    async fn fetch_positions_at_block(
+    async fn fetch_mixed_pool_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<MixedLiquidityAmmPool> {
+        let response = self
+            .client
+            .query(MixedPoolInformationAtBlockQuery::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool_id.encode_hex_with_prefix().into(),
+                    block: block_number as i32,
+                },
+            ))
+            .in_current_span()
+            .await?;
+
+        if let Some(pool) = response.concentrated_pool {
+            Ok(MixedLiquidityAmmPool::Concentrated(
+                ConcentratedLiquidityAmmPool {
+                    token0: TokenAddressWithDecimals {
+                        address: pool.token0.id.0,
+                        decimals: pool.token0.decimals,
+                    },
+                    token1: TokenAddressWithDecimals {
+                        address: pool.token1.id.0,
+                        decimals: pool.token1.decimals,
+                    },
+                    tick: pool.tick,
+                    sqrt_price_x96: pool.sqrt_price_x96.0, // will be scaled later
+                },
+            ))
+        } else if let Some(pool) = response.full_range_pool {
+            let token0 = TokenAddressWithTvl {
+                address: pool.token0.id.0,
+                tvl: humanize_u256(pool.token0_tvl.0, pool.token0.decimals as u8)?,
+            };
+            let token1 = TokenAddressWithTvl {
+                address: pool.token1.id.0,
+                tvl: humanize_u256(pool.token1_tvl.0, pool.token1.decimals as u8)?,
+            };
+
+            Ok(MixedLiquidityAmmPool::FullRange(
+                FullRangeLiquidityAmmPool {
+                    tokens: vec![token0, token1],
+                    liquidity: pool.liquidity.0,
+                },
+            ))
+        } else {
+            anyhow::bail!("No pool with id {pool_id} was found")
+        }
+    }
+
+    async fn fetch_mixed_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -652,7 +722,7 @@ impl MixedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
         }
     }
 
-    async fn fetch_updates_in_range(
+    async fn fetch_mixed_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,

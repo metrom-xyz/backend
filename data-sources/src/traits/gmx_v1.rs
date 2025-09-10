@@ -15,6 +15,7 @@ pub struct GmxV1Collateral {
     pub usd_tvl: f64,
 }
 
+#[mockall::automock]
 #[async_trait::async_trait]
 pub trait GmxV1DataSource: Send + Sync + 'static {
     async fn fetch_positions_at_block(

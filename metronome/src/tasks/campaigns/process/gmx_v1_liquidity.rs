@@ -9,7 +9,9 @@ use metrom_commons::types::{
     gmx_v1::GmxV1Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
 };
-use metrom_data_sources::traits::{BaseUpdateEvent, Update, gmx_v1::GmxV1DataSource};
+use metrom_data_sources::traits::{
+    BaseUpdateEvent, Update, alm::TokenizedVaultUpdateEvent, gmx_v1::GmxV1DataSource,
+};
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
@@ -124,65 +126,67 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
                     }
                 };
             }
-            BaseUpdateEvent::TokenizedVaultLiquidityChange {
-                vault_id,
-                owner,
-                delta,
-            } => {
-                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
-                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
-                        let absolute_delta: U256 = delta.abs().try_into()?;
-                        if delta.is_negative() {
-                            position.shares = position
-                                .shares
-                                .checked_sub(absolute_delta)
-                                .with_context(|| {
-                                    format!(
-                                        "Tried to burn more than allowed on tokenized vault position for owner {owner}"
-                                    )
-                                })?;
+            BaseUpdateEvent::TokenizedVault(event) => match event {
+                TokenizedVaultUpdateEvent::LiquidityChange {
+                    vault_id,
+                    owner,
+                    delta,
+                } => {
+                    if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                        if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                            let absolute_delta: U256 = delta.abs().try_into()?;
+                            if delta.is_negative() {
+                                position.shares = position
+                                        .shares
+                                        .checked_sub(absolute_delta)
+                                        .with_context(|| {
+                                            format!(
+                                                "Tried to burn more than allowed on tokenized vault position for owner {owner}"
+                                            )
+                                        })?;
+                            } else {
+                                position.shares += absolute_delta;
+                            }
                         } else {
-                            position.shares += absolute_delta;
+                            let resolved_delta: U256 = delta.try_into().with_context(|| {
+                                format!("Negative delta for new ALM position for owner {owner}")
+                            })?;
+
+                            tokenized_vault.insert_position(TokenizedVaultPosition {
+                                owner,
+                                shares: resolved_delta,
+                                vault_id,
+                            });
                         }
-                    } else {
-                        let resolved_delta: U256 = delta.try_into().with_context(|| {
-                            format!("Negative delta for new ALM position for owner {owner}")
-                        })?;
-
-                        tokenized_vault.insert_position(TokenizedVaultPosition {
-                            owner,
-                            shares: resolved_delta,
-                            vault_id,
-                        });
                     }
                 }
-            }
-            BaseUpdateEvent::TokenizedVaultLiquidityTransfer {
-                vault_id,
-                owner,
-                to,
-                amount,
-            } => {
-                if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
-                    if let Some(position) = tokenized_vault.position_by_owner(&owner) {
-                        position.shares -= amount;
-                    } else {
-                        return Err(anyhow::anyhow!(
-                            "No source position owned by {owner} while processing a liquidity transfer event"
-                        ));
-                    }
+                TokenizedVaultUpdateEvent::LiquidityTransfer {
+                    vault_id,
+                    owner,
+                    to,
+                    amount,
+                } => {
+                    if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                        if let Some(position) = tokenized_vault.position_by_owner(&owner) {
+                            position.shares -= amount;
+                        } else {
+                            return Err(anyhow::anyhow!(
+                                "No source position owned by {owner} while processing a liquidity transfer event"
+                            ));
+                        }
 
-                    if let Some(position) = tokenized_vault.position_by_owner(&to) {
-                        position.shares += amount;
-                    } else {
-                        tokenized_vault.insert_position(TokenizedVaultPosition {
-                            owner: to,
-                            shares: amount,
-                            vault_id,
-                        });
+                        if let Some(position) = tokenized_vault.position_by_owner(&to) {
+                            position.shares += amount;
+                        } else {
+                            tokenized_vault.insert_position(TokenizedVaultPosition {
+                                owner: to,
+                                shares: amount,
+                                vault_id,
+                            });
+                        }
                     }
                 }
-            }
+            },
         }
 
         Ok(())

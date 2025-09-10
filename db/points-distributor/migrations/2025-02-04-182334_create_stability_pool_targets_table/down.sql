@@ -1,0 +1,1 @@
+DROP TABLE stability_pool_targets;

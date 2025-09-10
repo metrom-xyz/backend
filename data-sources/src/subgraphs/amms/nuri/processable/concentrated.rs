@@ -2,6 +2,7 @@ use alloy::{
     hex::ToHexExt,
     primitives::{Bytes, U256},
 };
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::QueryBuilder;
 use metrom_commons::{
@@ -21,20 +22,66 @@ use crate::{
             NuriSubgraphClient,
             processable::commons::{
                 ConcentratedPoolEventsInRangeQuery, ConcentratedPoolEventsInRangeVariables,
+                ConcentratedPoolInformation, ConcentratedPoolInformationAtBlockQuery,
                 InitialConcentratedPositionsQuery, InitialConcentratedPositionsVariables,
+                PoolInformationAtBlockVariables,
             },
         },
     },
     traits::{
         Update,
-        amm::{ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource},
+        amm::concentrated_liquidity::{
+            ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
+            ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
+        },
     },
     utils::SortableUpdate,
 };
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
-    async fn fetch_positions_at_block(
+    async fn fetch_concentrated_pool_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<ConcentratedLiquidityAmmPool> {
+        let pool = pool_id.encode_hex_with_prefix();
+
+        let ConcentratedPoolInformation {
+            tick,
+            sqrt_price_x96: sqrt_price_x64,
+            token0,
+            token1,
+        } = self
+            .client
+            .query(ConcentratedPoolInformationAtBlockQuery::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool.into(),
+                    block: block_number as i32,
+                },
+            ))
+            .in_current_span()
+            .await?
+            .concentrated_pool
+            .with_context(|| {
+                format!("No pool with id {pool_id} on Croc at block number {block_number}")
+            })?;
+
+        Ok(ConcentratedLiquidityAmmPool {
+            token0: TokenAddressWithDecimals {
+                address: token0.id.0,
+                decimals: token0.decimals,
+            },
+            token1: TokenAddressWithDecimals {
+                address: token1.id.0,
+                decimals: token1.decimals,
+            },
+            tick,
+            sqrt_price_x96: sqrt_price_x64.0, // will be scaled later
+        })
+    }
+
+    async fn fetch_concentrated_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -83,7 +130,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
         Ok(positions.into())
     }
 
-    async fn fetch_updates_in_range(
+    async fn fetch_concentrated_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,

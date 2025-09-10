@@ -1,0 +1,2 @@
+ALTER TABLE amm_pool_liquidity_targets
+ADD COLUMN weight_target_token BYTEA;

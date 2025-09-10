@@ -1,0 +1,149 @@
+use std::{collections::HashMap, sync::Arc};
+
+use metrom_commons::{api_error, types::address::Address, unwrap_or_api_error};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use warp::{Rejection, Reply};
+
+use crate::db::{Db, Leaderboard, PointsBreakdown};
+
+const MAX_PAGE_SIZE: usize = 20;
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserPointsResponse {
+    pub breakdown: Vec<PointsBreakdown>,
+    pub total: f64,
+}
+
+/// Gets a points breakdown.
+///
+/// Gets a points breakdown for a user.
+#[utoipa::path(
+    get,
+    path = "/points/users/{user}",
+    tag = "Points",
+    params(
+        ("user" = Address, Path, description = "The address of the user for which to fetch the points amount."),
+    ),
+    responses(
+        (status = 200, description = "The amount of points the user has accrued along with a sources breakdown.", body = UserPointsResponse)
+    )
+)]
+pub async fn get_user_points(
+    db: Arc<Db>,
+    brand: String,
+    user: Address,
+) -> Result<impl Reply, Rejection> {
+    let breakdown = unwrap_or_api_error!(
+        db.get_user_distribution_breakdown(brand.clone(), user)
+            .await,
+        "Could not get points breakdown for brand {brand} and user {user}"
+    );
+
+    let total = breakdown
+        .iter()
+        .fold(0.0, |total, item| total + item.amount);
+
+    Ok(warp::reply::json(&UserPointsResponse { breakdown, total }))
+}
+
+#[derive(Serialize, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetCampaignPointsQuery {
+    /// The ids of the campaign for which to fetch the points list, separated by a comma.
+    pub ids: String,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignPointsResponse {
+    pub distributions: HashMap<Address, f64>,
+}
+
+/// Gets a list of distributed points for a given campaigns.
+///
+/// Gets a list of distributed points for a given campaigns.
+#[utoipa::path(
+    get,
+    path = "/points/campaigns",
+    tag = "Points",
+    params(GetCampaignPointsQuery),
+    responses(
+        (status = 200, description = "The list of users that accrued points for the given campaign, along with the accrued points.", body = CampaignPointsResponse)
+    )
+)]
+pub async fn get_campaign_distributions(
+    db: Arc<Db>,
+    brand: String,
+    query: GetCampaignPointsQuery,
+) -> Result<impl Reply, Rejection> {
+    let mut ids = vec![];
+    for id in query.ids.split(",") {
+        ids.push(unwrap_or_api_error!(
+            id.parse::<i32>(),
+            "Could not parse {} to i32",
+            id
+        ));
+    }
+
+    let distributions = unwrap_or_api_error!(
+        db.get_campaign_distributions(brand.clone(), &ids).await,
+        "Could not get distributions list for campaign with ids {:?} on brand {}",
+        ids,
+        brand
+    );
+
+    Ok(warp::reply::json(&CampaignPointsResponse { distributions }))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetLeaderboardQuery {
+    /// The page index.
+    pub page: usize,
+    /// The page size.
+    pub page_size: usize,
+    /// Optionally enables fetching the leaderboard's position for a specific account.
+    pub account: Option<Address>,
+}
+
+/// Paginated leaderboard.
+///
+/// Gets a paginated points leaderboard.
+#[utoipa::path(
+    get,
+    path = "/points/leaderboard",
+    tag = "Points",
+    params(GetLeaderboardQuery),
+    responses(
+        (status = 200, description = "The leaderboard.", body = Leaderboard)
+    )
+)]
+pub async fn get_leaderboard(
+    db: Arc<Db>,
+    brand: String,
+    query: GetLeaderboardQuery,
+) -> Result<impl Reply, Rejection> {
+    if query.page_size > MAX_PAGE_SIZE {
+        api_error!(
+            "{} exceeds the maximum allowed page size ({})",
+            query.page_size,
+            MAX_PAGE_SIZE
+        );
+    }
+
+    let response = unwrap_or_api_error!(
+        db.get_points_leaderboard(brand.clone(), query.page, query.page_size, query.account)
+            .await,
+        "Could not get points leaderboard for brand {} at page {} with size {} and with specific account {:?}",
+        brand,
+        query.page,
+        query.page_size,
+        query.account
+    );
+
+    Ok(warp::reply::json(&response))
+}

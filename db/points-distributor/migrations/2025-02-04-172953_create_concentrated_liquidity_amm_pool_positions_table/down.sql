@@ -1,0 +1,1 @@
+DROP TABLE concentrated_liquidity_amm_pool_positions;

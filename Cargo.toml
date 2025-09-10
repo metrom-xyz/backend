@@ -13,6 +13,9 @@ members = [
     "aptos/indexers/aave-v3",
     "aptos/indexers/metrom",
     "aptos/indexers/sdk",
+    "points/api",
+    "points/commons",
+    "points/distributor",
     "data-sources",
 ]
 

@@ -7,7 +7,8 @@ use metrom_commons::types::{
     positions::{ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions},
 };
 use metrom_data_sources::traits::amm::{
-    CarbonAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource,
+    carbon_liquidity::CarbonAmmPoolUpdateEvent,
+    concentrated_liquidity::ConcentratedLiquidityProcessableAmmDataSource,
 };
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -94,7 +95,10 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
 
         let positions = data_source
-            .fetch_positions_at_block(campaign_activation_block.number, campaign.target.id)
+            .fetch_concentrated_positions_at_block(
+                campaign_activation_block.number,
+                campaign.target.id,
+            )
             .in_current_span()
             .await
             .with_context(|| {
@@ -165,7 +169,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     .await;
 
     let updates = data_source
-        .fetch_updates_in_range(
+        .fetch_concentrated_updates_in_range(
             campaign_pool_id,
             distribution_period.from,
             distribution_period.to,

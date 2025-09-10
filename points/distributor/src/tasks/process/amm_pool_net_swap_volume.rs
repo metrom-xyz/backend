@@ -1,0 +1,404 @@
+use std::{collections::HashMap, sync::Arc};
+
+use anyhow::Context;
+use chrono::NaiveDateTime;
+use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId};
+use metrom_data_sources::registry::DataSourcesRegistry;
+use tracing::Instrument;
+
+use crate::{
+    distributor::Distributor,
+    types::{
+        campaign::{Campaign, ProcessedCampaign},
+        positions::{
+            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
+            Positions,
+        },
+    },
+};
+
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+
+#[allow(clippy::too_many_arguments)]
+pub async fn process_amm_pool_net_swap_volume_campaign(
+    db: Arc<Db>,
+    data_sources_registry: Arc<DataSourcesRegistry>,
+    campaign: &Campaign,
+    resolved_token_prices: Arc<HashMap<Address, f64>>,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    target_pool_id: AmmPoolId,
+    target_token_address: Address,
+    target_token_decimals: i32,
+) -> anyhow::Result<ProcessedCampaign> {
+    let target_token_usd_price = resolved_token_prices
+        .get(&target_token_address)
+        .with_context(|| {
+            format!("Could not get USD price for target token with address {target_token_address}")
+        })?;
+
+    let data_source = data_sources_registry.try_get_swaps_dex(
+        campaign.chain_type,
+        campaign.chain_id,
+        target_pool_id,
+    )?;
+
+    let mut distributor = Distributor::from_base_positions(
+        campaign,
+        db.get_campaign_base_positions(campaign.chain_type, campaign.chain_id, campaign.id)
+            .in_current_span()
+            .await?,
+        None,
+        true,
+    );
+
+    let swaps = data_source
+        .fetch_swaps_in_range(from, to, target_token_decimals)
+        .in_current_span()
+        .await?;
+
+    for swap in swaps.into_iter() {
+        distributor.distribute_points(swap.timestamp)?;
+
+        let (positions, _) = distributor.positions_with_data_mut();
+
+        let volume_delta = swap.token_delta * target_token_usd_price;
+
+        if let Some(position) = positions.base_position_by_id(&swap.from.into()) {
+            position.weight += volume_delta;
+            position.minimum_weight += volume_delta;
+        } else {
+            positions.insert_base_position(BasePosition {
+                id: swap.from.into(),
+                owner: swap.from,
+                last_accrued_at: swap.timestamp,
+                weight: volume_delta,
+                minimum_weight: volume_delta,
+                tokenized_vault_id: None,
+            });
+        }
+    }
+
+    let finalized_bundle = distributor.finalize(to)?;
+
+    Ok(ProcessedCampaign {
+        concentrated_liquidity_amm_pool: None,
+        full_range_liquidity_amm_pool: None,
+        base_positions: finalized_bundle.positions,
+        concentrated_liquidity_amm_pool_positions:
+            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
+        full_range_liquidity_amm_pool_positions:
+            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
+        point_distributions: finalized_bundle.distributions,
+        point_distribution_snapshots: finalized_bundle.distribution_snapshots,
+    })
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    use crate::{
+        timestamp,
+        types::campaign::{AmmPoolNetSwapVolumeTarget, CampaignTarget},
+    };
+
+    use metrom_data_sources::{
+        registry::DexesDataSourcesRegistry,
+        traits::amm::{AmmPoolSwap, MockSwapsAmmDataSource},
+    };
+
+    macro_rules! test_scenario {
+        ({
+            campaign: {
+                from: $campaign_from:expr,
+                to: $campaign_to:expr,
+                interval_seconds: $campaign_interval_seconds:expr,
+                multiplier: $campaign_multiplier:expr,
+                target_token_address: $campaign_target_token_address:expr
+            },
+            positions: [$({
+                owner: $position_owner:expr,
+                weight: $position_weight:expr,
+                minimum_weight: $position_minimum_weight:expr
+            }),*],
+            updates: [$($update:expr),*],
+            distributions: [$({
+                account: $distribution_account_assertion:expr,
+                amount: $distribution_amount_assertion:expr
+            }),*]
+        }) => {
+            let chain_type = metrom_commons::types::chain_type::ChainType::Evm;
+            let chain_id = 1;
+            let campaign_id = 1;
+            let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
+            let to = chrono::DateTime::from_timestamp($campaign_to, 0).unwrap().naive_utc();
+
+            let mut positions = Positions::<BasePosition>::default();
+            $(
+                let id = alloy::primitives::B256::random().0;
+                positions.insert_base_position(BasePosition {
+                    id: id.into(),
+                    owner: $position_owner,
+                    last_accrued_at: chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc(),
+                    weight: $position_weight,
+                    minimum_weight: $position_minimum_weight,
+                    tokenized_vault_id: None
+                });
+            )*
+
+            let mut db = Db::default();
+            db.expect_get_campaign_base_positions()
+                .times(1)
+                .withf(move |arg_chain_type, arg_chain_id, arg_campaign_id| {
+                    assert_eq!(*arg_chain_type, chain_type);
+                    assert_eq!(*arg_chain_id, chain_id);
+                    assert_eq!(*arg_campaign_id, campaign_id);
+                    true
+                })
+                .return_once(move |_, _, _| Ok(positions));
+
+            let mut data_source = MockSwapsAmmDataSource::default();
+            data_source.expect_fetch_swaps_in_range()
+                .times(1)
+                .withf(move |arg_from, arg_to, _| {
+                    assert_eq!(*arg_from, from);
+                    assert_eq!(*arg_to, to);
+                    true
+                })
+                .return_once(move |_, _, _| Ok(vec![$($update),*]));
+
+            let pool_id: AmmPoolId = Address::random().into();
+
+            let mut dexes_in_chain = DexesDataSourcesRegistry::default();
+            dexes_in_chain.swaps.insert(pool_id, Box::new(data_source));
+
+            let mut dexes: HashMap<metrom_commons::types::chain_type::ChainType, HashMap<i32, DexesDataSourcesRegistry>> = HashMap::new();
+            dexes.entry(chain_type).or_default().insert(chain_id, dexes_in_chain);
+
+            let data_sources_registry = DataSourcesRegistry::new(
+                HashMap::new(),
+                dexes,
+                HashMap::new(),
+                HashMap::new(),
+                HashMap::new(),
+            );
+
+            let mut resolved_token_prices = HashMap::new();
+            resolved_token_prices.insert($campaign_target_token_address, 1.0);
+
+            #[allow(unused_mut)]
+            let mut _processed_campaign = process_amm_pool_net_swap_volume_campaign(
+                Arc::new(db),
+                Arc::new(data_sources_registry),
+                &Campaign {
+                    chain_type,
+                    chain_id,
+                    id: campaign_id,
+                    brand: "foo".into(),
+                    from,
+                    to,
+                    updated_at: Some(chrono::DateTime::from_timestamp(0, 0).unwrap().naive_utc()),
+                    target: CampaignTarget::AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget {
+                        pool_id,
+                        token_address: $campaign_target_token_address,
+                        token_decimals: 18
+                    }),
+                    interval_seconds: $campaign_interval_seconds,
+                    multiplier: $campaign_multiplier,
+                },
+                Arc::new(resolved_token_prices),
+                from,
+                to,
+                pool_id,
+                $campaign_target_token_address,
+                18
+            )
+            .in_current_span()
+            .await
+            .unwrap();
+
+            $(
+                assert_eq!(
+                    _processed_campaign.point_distributions.remove(&$distribution_account_assertion).unwrap(),
+                    $distribution_amount_assertion
+                );
+            )*
+        };
+    }
+
+    #[tokio::test]
+    async fn test_single_position() {
+        let position_owner = Address::random();
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 7,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                target_token_address: Address::ZERO_B160
+            },
+            positions: [{
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: [],
+            distributions: [{ account: position_owner, amount: 1000.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                target_token_address: Address::ZERO_B160
+            },
+            positions: [{
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: [],
+            distributions: [{ account: position_owner, amount: 1000.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                target_token_address: Address::ZERO_B160
+            },
+            positions: [{
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0
+            }],
+            updates: [],
+            distributions: [{ account: position_owner, amount: 1000.0 }]
+        });
+
+        let target_token_address = Address::random();
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                target_token_address: target_token_address
+            },
+            positions: [{
+                owner: position_owner,
+                weight: 0.0,
+                minimum_weight: 0.0
+            }],
+            updates: [
+                AmmPoolSwap {
+                    timestamp: timestamp!(0),
+                    from: position_owner,
+                    token_delta: 10.0
+                },
+                AmmPoolSwap {
+                    timestamp: timestamp!(5),
+                    from: position_owner,
+                    token_delta: 20.0
+                }
+            ],
+            distributions: [{ account: position_owner, amount: 30.0 }]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 10,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                target_token_address: target_token_address
+            },
+            positions: [{
+                owner: position_owner,
+                weight: 0.0,
+                minimum_weight: 0.0
+            }],
+            updates: [
+                AmmPoolSwap {
+                    timestamp: timestamp!(0),
+                    from: position_owner,
+                    token_delta: -10.0
+                },
+                AmmPoolSwap {
+                    timestamp: timestamp!(5),
+                    from: position_owner,
+                    token_delta: -20.0
+                }
+            ],
+            distributions: []
+
+        });
+    }
+
+    #[tokio::test]
+    async fn test_multiple_position() {
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 7,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                target_token_address: Address::ZERO_B160
+            },
+            positions: [
+                {
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0
+                },
+                {
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0
+                }
+            ],
+            updates: [],
+            distributions: [
+                { account: first_owner, amount: 1000.0 },
+                { account: second_owner, amount: 500.0 }
+            ]
+        });
+
+        test_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                target_token_address: Address::ZERO_B160
+            },
+            positions: [
+                {
+                    owner: first_owner,
+                    weight: 1000.0,
+                    minimum_weight: 1000.0
+                },
+                {
+                    owner: second_owner,
+                    weight: 500.0,
+                    minimum_weight: 500.0
+                }
+            ],
+            updates: [],
+            distributions: [
+                { account: first_owner, amount: 1000.0 },
+                { account: second_owner, amount: 500.0 }
+            ]
+        });
+    }
+}

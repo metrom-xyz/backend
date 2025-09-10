@@ -36,6 +36,7 @@ pub struct LiquityV2Collateral {
     pub stability_pool_debt: f64,
 }
 
+#[mockall::automock]
 #[async_trait::async_trait]
 pub trait LiquityV2DataSource: Send + Sync + 'static {
     async fn fetch_minted_debt_positions_at_block(

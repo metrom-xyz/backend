@@ -1,0 +1,2 @@
+ALTER TABLE concentrated_liquidity_amm_pools
+ADD COLUMN price DOUBLE PRECISION;

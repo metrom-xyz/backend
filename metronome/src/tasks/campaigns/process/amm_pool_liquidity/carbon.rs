@@ -5,7 +5,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::{
     chain_type::ChainType, positions::ConcentratedAmmPoolLiquidityPosition,
 };
-use metrom_data_sources::traits::amm::{
+use metrom_data_sources::traits::amm::carbon_liquidity::{
     CarbonAmmPoolUpdateEvent, CarbonLiquidityProcessableAmmDataSource,
 };
 use metrom_resolver_client::ResolverClient;
@@ -86,7 +86,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
         campaign.target.sqrt_price_x96 = Some(pool_state.sqrt_price_x96);
 
         let positions = data_source
-            .fetch_positions_at_block(campaign_activation_block.number, campaign.target.id)
+            .fetch_carbon_positions_at_block(campaign_activation_block.number, campaign.target.id)
             .in_current_span()
             .await?;
 
@@ -126,7 +126,7 @@ pub async fn process_carbon_amm_pool_liquidity_campaign(
     .await;
 
     let updates = data_source
-        .fetch_updates_in_range(
+        .fetch_carbon_updates_in_range(
             campaign_pool_id,
             distribution_period.from,
             distribution_period.to,

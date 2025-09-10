@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::NaiveDateTime;
 use metrom_commons::types::{chain_type::ChainType, positions::BaseWeightedPositions};
-use metrom_data_sources::traits::amm::FullRangeLiquidityProcessableAmmDataSource;
+use metrom_data_sources::traits::amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
@@ -41,7 +41,10 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
             .await?;
 
         let positions = data_source
-            .fetch_positions_at_block(campaign_activation_block.number, campaign.target.id)
+            .fetch_full_range_positions_at_block(
+                campaign_activation_block.number,
+                campaign.target.id,
+            )
             .in_current_span()
             .await?;
 
@@ -102,7 +105,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     .await;
 
     let updates = data_source
-        .fetch_updates_in_range(
+        .fetch_full_range_updates_in_range(
             campaign_pool_id,
             distribution_period.from,
             distribution_period.to,

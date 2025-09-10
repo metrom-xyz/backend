@@ -19,9 +19,15 @@ use crate::{
         Update,
         alm::AlmDataSource,
         amm::{
-            ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedAmmPoolUpdateEvent,
-            ConcentratedLiquidityPoolState, ConcentratedLiquidityProcessableAmmDataSource,
-            PriceableAmmDataSource, PriceableAmmPool, PriceableToken, Tick, TicksAmmDataSource,
+            PriceableAmmDataSource, PriceableAmmPool, PriceableToken,
+            concentrated_liquidity::{
+                ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
+                ConcentratedLiquidityProcessableAmmDataSource,
+            },
+            ticks::{
+                ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState, Tick,
+                TicksAmmDataSource,
+            },
         },
     },
 };
@@ -39,21 +45,35 @@ impl AlgebraIntegralSubgraphClient {
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for AlgebraIntegralSubgraphClient {
-    async fn fetch_positions_at_block(
+    async fn fetch_concentrated_pool_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<ConcentratedLiquidityAmmPool> {
+        self.0
+            .fetch_concentrated_pool_at_block(block_number, pool_id)
+            .await
+    }
+
+    async fn fetch_concentrated_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
-        self.0.fetch_positions_at_block(block_number, pool_id).await
+        self.0
+            .fetch_concentrated_positions_at_block(block_number, pool_id)
+            .await
     }
 
-    async fn fetch_updates_in_range(
+    async fn fetch_concentrated_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<ConcentratedAmmPoolUpdateEvent>>> {
-        self.0.fetch_updates_in_range(pool_id, from, to).await
+        self.0
+            .fetch_concentrated_updates_in_range(pool_id, from, to)
+            .await
     }
 }
 

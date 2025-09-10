@@ -1,0 +1,143 @@
+use std::{collections::HashMap, sync::Arc};
+
+use anyhow::Context;
+use metrom_commons::{
+    constants::U256_Q32, types::address::Address,
+    utils::uniswap_v3_concentrated_liquidity_token_tvls,
+};
+use metrom_data_sources::{
+    humanize_u256,
+    traits::amm::{
+        concentrated_liquidity::ConcentratedLiquidityAmmPool,
+        full_range_liquidity::FullRangeLiquidityAmmPool,
+    },
+};
+use metrom_points_commons::SupportedAmm;
+
+use crate::{
+    constants::{BIPS_SCALE, POINTS_SCALE},
+    types::positions::{ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition},
+};
+
+pub struct ConcentratedAmmPoolPositionWeightData {
+    pub amm: SupportedAmm,
+    pub amm_pool: ConcentratedLiquidityAmmPool,
+    pub invert_tokens: bool,
+    pub weight_target_token: Option<Address>,
+    pub resolved_token_prices: Arc<HashMap<Address, f64>>,
+}
+
+pub fn concentrated_amm_pool_position_weight(
+    position: &ConcentratedLiquidityAmmPoolPosition,
+    data: &ConcentratedAmmPoolPositionWeightData,
+) -> anyhow::Result<f64> {
+    let token0_usd_price = *data
+        .resolved_token_prices
+        .get(&data.amm_pool.token0.address)
+        .with_context(|| {
+            format!(
+                "Could not get USD token price for token 0 {}",
+                data.amm_pool.token0.address
+            )
+        })?;
+    let token1_usd_price = *data
+        .resolved_token_prices
+        .get(&data.amm_pool.token1.address)
+        .with_context(|| {
+            format!(
+                "Could not get USD token price for token 1 {}",
+                data.amm_pool.token1.address
+            )
+        })?;
+
+    let sqrt_price_x96 = match data.amm {
+        // croc works with q64, not q96
+        SupportedAmm::Croc => data.amm_pool.sqrt_price_x96 * U256_Q32,
+        _ => data.amm_pool.sqrt_price_x96,
+    };
+
+    let (token0_tvl, token1_tvl) = uniswap_v3_concentrated_liquidity_token_tvls(
+        position.lower_tick,
+        position.upper_tick,
+        position.liquidity,
+        data.amm_pool.tick,
+        sqrt_price_x96,
+    )?;
+
+    let token0_tvl = humanize_u256(
+        token0_tvl,
+        if data.invert_tokens {
+            data.amm_pool.token1.decimals
+        } else {
+            data.amm_pool.token0.decimals
+        } as u8,
+    )?;
+    let token1_tvl = humanize_u256(
+        token1_tvl,
+        if data.invert_tokens {
+            data.amm_pool.token0.decimals
+        } else {
+            data.amm_pool.token1.decimals
+        } as u8,
+    )?;
+
+    let token0_usd_tvl = token0_tvl * token0_usd_price;
+    let token1_usd_tvl = token1_tvl * token1_usd_price;
+
+    if let Some(weight_target_token) = data.weight_target_token {
+        if weight_target_token == data.amm_pool.token0.address {
+            Ok(token0_usd_tvl)
+        } else if weight_target_token == data.amm_pool.token1.address {
+            Ok(token1_usd_tvl)
+        } else {
+            anyhow::bail!(
+                "A weight target token was specified ({}) but it's not in the targeted pool, which contains {} and {}",
+                weight_target_token,
+                data.amm_pool.token0.address,
+                data.amm_pool.token1.address
+            );
+        }
+    } else {
+        Ok(token0_usd_tvl + token1_usd_tvl)
+    }
+}
+
+pub struct FullRangeAmmPoolPositionWeightData {
+    pub amm_pool: FullRangeLiquidityAmmPool,
+    pub resolved_token_prices: Arc<HashMap<Address, f64>>,
+    pub weight_target_token: Option<Address>,
+}
+
+pub fn full_range_amm_pool_position_weight(
+    position: &FullRangeLiquidityAmmPoolPosition,
+    data: &FullRangeAmmPoolPositionWeightData,
+) -> anyhow::Result<f64> {
+    let multiplier = position.liquidity * BIPS_SCALE / data.amm_pool.liquidity;
+    let multiplier: i32 = multiplier.try_into()?;
+    let multiplier = (multiplier as f64) / 10_000.0;
+
+    let mut weight = 0.0;
+    for token in data.amm_pool.tokens.iter() {
+        let usd_price = data
+            .resolved_token_prices
+            .get(&token.address)
+            .with_context(|| {
+                format!(
+                    "Could not get resolved token price for token {}",
+                    token.address
+                )
+            })?;
+        if data
+            .weight_target_token
+            .is_none_or(|address| address == token.address)
+        {
+            weight += token.tvl * multiplier * usd_price;
+        }
+    }
+
+    Ok(weight)
+}
+
+pub fn scale_points(amount: f64) -> f64 {
+    (amount * POINTS_SCALE).round() / POINTS_SCALE
+}

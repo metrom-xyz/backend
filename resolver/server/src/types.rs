@@ -50,9 +50,14 @@ pub struct DataSourcesConfig {
 #[derive(Deserialize)]
 pub struct ChainConfig {
     pub pricing: PricingConfig,
-    pub chain_adapter_url: String,
     pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,
+}
+
+#[derive(Deserialize)]
+pub struct ChainTypeConfig {
+    pub chain_adapter_url: String,
+    pub configs: HashMap<i32, ChainConfig>,
 }
 
 #[derive(Deserialize)]
@@ -60,7 +65,7 @@ pub struct Config {
     pub db: DbConfig,
     pub api: ApiConfig,
     pub caching: CachingConfig,
-    pub chains: ByChainTypeAndId<ChainConfig>,
+    pub chains: HashMap<ChainType, ChainTypeConfig>,
 }
 
 pub struct Resolvers {

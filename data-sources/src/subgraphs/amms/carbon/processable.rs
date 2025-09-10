@@ -1,4 +1,8 @@
-use alloy::{hex::ToHexExt, primitives::Bytes};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{Bytes, U256},
+};
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -16,14 +20,51 @@ use crate::{
     traits::{
         Update,
         amm::{
-            CarbonAmmPoolLiquidityPositionOrder, CarbonAmmPoolUpdateEvent,
-            CarbonLiquidityProcessableAmmDataSource,
+            carbon_liquidity::{
+                CarbonAmmPoolLiquidityPositionOrder, CarbonAmmPoolUpdateEvent,
+                CarbonLiquidityProcessableAmmDataSource,
+            },
+            concentrated_liquidity::{ConcentratedLiquidityAmmPool, TokenAddressWithDecimals},
         },
     },
     utils::{SortableUpdate, encode_carbon_order_id},
 };
 
 use super::CarbonSubgraphClient;
+
+// pool information query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "Token")]
+struct Token {
+    id: SerdeAddress,
+    decimals: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "carbon-amm-subgraph", graphql_type = "Pool")]
+struct PoolInformation {
+    tick: i32,
+    token0: Token,
+    token1: Token,
+}
+
+#[derive(QueryVariables, Debug)]
+struct PoolInformationAtBlockVariables {
+    pool: cynic::Id,
+    block: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "carbon-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+struct PoolInformationAtBlockQuery {
+    #[arguments(id: $pool, block: { number: $block })]
+    pool: Option<PoolInformation>,
+}
 
 // initial campaign positions query struct
 
@@ -169,7 +210,48 @@ struct PoolEventsInRangeQuery {
 
 #[async_trait::async_trait]
 impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
-    async fn fetch_positions_at_block(
+    async fn fetch_carbon_pool_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<ConcentratedLiquidityAmmPool> {
+        let pool = pool_id.encode_hex_with_prefix();
+
+        let PoolInformation {
+            tick,
+            token0,
+            token1,
+        } = self
+            .client
+            .query(PoolInformationAtBlockQuery::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool.into(),
+                    block: block_number as i32,
+                },
+            ))
+            .in_current_span()
+            .await?
+            .pool
+            .with_context(|| {
+                format!("No pool with id {pool_id} on Croc at block number {block_number}")
+            })?;
+
+        Ok(ConcentratedLiquidityAmmPool {
+            token0: TokenAddressWithDecimals {
+                address: token0.id.0,
+                decimals: token0.decimals,
+            },
+            token1: TokenAddressWithDecimals {
+                address: token1.id.0,
+                decimals: token1.decimals,
+            },
+            tick,
+            // FIXME: actually fetch this, or implement it in the subgraph
+            sqrt_price_x96: U256::ZERO,
+        })
+    }
+
+    async fn fetch_carbon_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -228,7 +310,7 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
         Ok(positions.into())
     }
 
-    async fn fetch_updates_in_range(
+    async fn fetch_carbon_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,

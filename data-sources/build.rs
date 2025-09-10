@@ -42,4 +42,8 @@ fn main() {
     cynic_codegen::register_schema("steer-alm-subgraph")
         .from_sdl_file("subgraph-schemas/alms/steer.graphql")
         .unwrap();
+
+    cynic_codegen::register_schema("swaps-subgraph")
+        .from_sdl_file("subgraph-schemas/amms/swaps.graphql")
+        .unwrap();
 }

@@ -40,3 +40,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: aptos-aave-v3-indexer
+  points-distributor-pg:
+    image: postgres:latest
+    ports:
+      - 55438:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: points-distributor

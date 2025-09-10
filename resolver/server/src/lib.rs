@@ -57,7 +57,7 @@ pub async fn start() {
 
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_type, chains) in config.chains.into_iter() {
-        for (chain_id, chain_config) in chains.into_iter() {
+        for (chain_id, chain_config) in chains.configs.into_iter() {
             let mut data_sources_builder = DataSourcesRegistry::builder();
 
             for (dex, config) in chain_config.data_sources.dexes.into_iter() {
@@ -135,7 +135,7 @@ pub async fn start() {
                 ChainCallContext {
                     chain_adapter_client: ChainAdapterClient::new(
                         chain_id,
-                        chain_config.chain_adapter_url,
+                        chains.chain_adapter_url.clone(),
                         CHAIN_ADAPTER_TIMEOUT,
                     )
                     .unwrap_or_else(|err| {

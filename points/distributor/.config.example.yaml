@@ -1,0 +1,48 @@
+db:
+  connection_string: postgresql://user:password@localhost:5432/points-backend
+  # ca_certificate_path: /foo/bar
+update_schedule: "*/30 * * * * *"
+resolver_url: http://foo.bar
+chains:
+  evm:
+    chain_adapter_url: http://foo.bar
+    configs:
+      11155111:
+        data_sources:
+          liquity_v2s:
+            liquity:
+              type: subgraph
+              url: https://api.studio.thegraph.com/query/68570/metrom-liquity-sepolia/version/latest
+          dexes:
+        defillama_ids:
+        campaigns:
+          - id: 1
+            brand: liquity
+            from: 1738540800
+            to: 1738627200
+            target:
+              type: stability-pool
+              collateral: "0x8116d0a0e8d4f0197b428c520953f302adca0b50"
+            interval_seconds: 300
+            multiplier: 1
+      534352:
+        data_sources:
+          liquity_v2s:
+          dexes:
+            ambient:
+              amm: croc
+              type: subgraph
+              url: https://api.studio.thegraph.com/query/68570/metrom-croc-scroll/version/latest
+        defillama_ids:
+        campaigns:
+          - id: 2
+            brand: liquity
+            from: 1738540800
+            to: 1738627200
+            target:
+              type: amm-pool-liquidity
+              amm: croc
+              dex: ambient
+              pool_id: "0x8d1b0660185af3fea984846dd30f1a2c011856e7f1226367105e9983aa600461"
+            interval_seconds: 300
+            multiplier: 2

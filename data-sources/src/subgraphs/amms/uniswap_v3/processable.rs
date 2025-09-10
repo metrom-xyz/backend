@@ -26,12 +26,50 @@ use crate::{
     subgraphs::{PAGE_SIZE, uniswap_v3_amm_subgraph_schema as schema},
     traits::{
         Update,
-        amm::{ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityProcessableAmmDataSource},
+        amm::concentrated_liquidity::{
+            ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
+            ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
+        },
     },
     utils::SortableUpdate,
 };
 
 use super::UniswapV3SubgraphClient;
+
+// pool information query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Token")]
+struct Token {
+    id: SerdeAddress,
+    decimals: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "uniswap-v3-amm-subgraph", graphql_type = "Pool")]
+struct PoolInformation {
+    tick: i32,
+    sqrt_price_x96: SerdeU256,
+    token0: Token,
+    token1: Token,
+}
+
+#[derive(QueryVariables, Debug)]
+struct PoolInformationAtBlockVariables {
+    pool: cynic::Id,
+    block: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "uniswap-v3-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+struct PoolInformationAtBlockQuery {
+    #[arguments(id: $pool, block: { number: $block })]
+    pool: Option<PoolInformation>,
+}
 
 // initial campaign positions query struct
 
@@ -176,7 +214,48 @@ struct PoolEventsInRangeQuery {
 
 #[async_trait::async_trait]
 impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
-    async fn fetch_positions_at_block(
+    async fn fetch_concentrated_pool_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<ConcentratedLiquidityAmmPool> {
+        let pool = pool_id.encode_hex_with_prefix();
+
+        let PoolInformation {
+            tick,
+            sqrt_price_x96,
+            token0,
+            token1,
+        } = self
+            .client
+            .query(PoolInformationAtBlockQuery::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool.into(),
+                    block: block_number as i32,
+                },
+            ))
+            .in_current_span()
+            .await?
+            .pool
+            .with_context(|| {
+                format!("No pool with id {pool_id} on Uniswap v3 at block number {block_number}")
+            })?;
+
+        Ok(ConcentratedLiquidityAmmPool {
+            token0: TokenAddressWithDecimals {
+                address: token0.id.0,
+                decimals: token0.decimals,
+            },
+            token1: TokenAddressWithDecimals {
+                address: token1.id.0,
+                decimals: token1.decimals,
+            },
+            tick,
+            sqrt_price_x96: sqrt_price_x96.0,
+        })
+    }
+
+    async fn fetch_concentrated_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -249,7 +328,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         Ok(positions)
     }
 
-    async fn fetch_updates_in_range(
+    async fn fetch_concentrated_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,
@@ -454,7 +533,7 @@ mod test {
 
         let updates = UniswapV3SubgraphClient::new(mock_server.uri(), vec![])
             .unwrap()
-            .fetch_updates_in_range(
+            .fetch_concentrated_updates_in_range(
                 Address::ZERO_B160.into(),
                 Utc::now().naive_utc(),
                 Utc::now().naive_utc(),

@@ -15,7 +15,7 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::uniswap_v3_amm_subgraph_schema as schema,
-    traits::amm::{
+    traits::amm::ticks::{
         ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState,
         LiquidityInRange, Tick, TicksAmmDataSource,
     },

@@ -6,6 +6,39 @@ use crate::subgraphs::velodrome_amm_subgraph_schema as schema;
 // concentrated
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-amm-subgraph", graphql_type = "Token")]
+pub struct Token {
+    pub id: SerdeAddress,
+    pub decimals: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-amm-subgraph", graphql_type = "ConcentratedPool")]
+pub struct ConcentratedPoolInformation {
+    pub tick: i32,
+    pub sqrt_price_x96: SerdeU256,
+    pub token0: Token,
+    pub token1: Token,
+}
+
+#[derive(QueryVariables, Debug)]
+pub struct PoolInformationAtBlockVariables {
+    pub pool: cynic::Id,
+    pub block: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "nuri-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+pub struct ConcentratedPoolInformationAtBlockQuery {
+    #[arguments(id: $pool, block: { number: $block })]
+    pub concentrated_pool: Option<ConcentratedPoolInformation>,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "velodrome-amm-subgraph", graphql_type = "AlmStrategy")]
 pub struct WrappedAlmStrategyId {
     pub id: SerdeBytes,
@@ -251,6 +284,27 @@ pub struct ConcentratedPoolEventsInRangeQuery {
 // full range
 
 #[derive(QueryFragment, Debug)]
+#[cynic(schema = "nuri-amm-subgraph", graphql_type = "FullRangePool")]
+pub struct FullRangePoolInformation {
+    pub token0: Token,
+    pub token1: Token,
+    pub token0_tvl: SerdeU256,
+    pub token1_tvl: SerdeU256,
+    pub liquidity: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "nuri-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+pub struct FullRangePoolInformationAtBlockQuery {
+    #[arguments(id: $pool, block: { number: $block })]
+    pub full_range_pool: Option<FullRangePoolInformation>,
+}
+
+#[derive(QueryFragment, Debug)]
 #[cynic(schema = "velodrome-amm-subgraph", graphql_type = "FullRangePosition")]
 pub struct InitialFullRangePosition {
     pub id: SerdeBytes,
@@ -354,6 +408,19 @@ pub struct FullRangePoolEventsInRangeQuery {
 }
 
 // mixed queries
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "nuri-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+pub struct MixedPoolInformationAtBlockQuery {
+    #[arguments(id: $pool, block: { number: $block })]
+    pub concentrated_pool: Option<ConcentratedPoolInformation>,
+    #[arguments(id: $pool, block: { number: $block })]
+    pub full_range_pool: Option<FullRangePoolInformation>,
+}
 
 #[derive(QueryVariables, Debug)]
 pub struct InitialMixedPositionsVariables {

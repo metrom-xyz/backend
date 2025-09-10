@@ -1,4 +1,4 @@
 #[tokio::main]
 async fn main() {
-    api::start().await;
+    metrom_api::start().await;
 }

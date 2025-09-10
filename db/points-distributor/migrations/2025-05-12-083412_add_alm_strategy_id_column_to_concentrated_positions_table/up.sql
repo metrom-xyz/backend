@@ -1,0 +1,2 @@
+ALTER TABLE concentrated_liquidity_amm_pool_positions
+ADD COLUMN alm_strategy_id BYTEA;

@@ -1,0 +1,1 @@
+ALTER TABLE amm_pool_net_swap_volume_targets DROP COLUMN pool_id;

@@ -1,13 +1,21 @@
 # This must be run from the root of the workspace as the context
+FROM rust:latest AS chef
+RUN cargo install cargo-chef --locked
 
-FROM rust:latest AS builder
-
-WORKDIR /metrom
+FROM chef AS planner
 COPY . .
-WORKDIR /metrom/simple-http-authenticator
+RUN cargo chef prepare --recipe-path recipe.json
 
-RUN cargo fetch
-RUN cargo build -p simple-http-authenticator --release --offline
+FROM chef AS builder
+
+RUN apt-get update
+RUN apt-get install -y libdw-dev
+
+COPY --from=planner /recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json
+
+COPY . .
+RUN cargo build -p metrom-simple-http-authenticator --release
 
 FROM debian:latest AS runner
 
@@ -16,7 +24,7 @@ RUN apt-get install -y openssl
 RUN apt-get install -y ca-certificates
 RUN update-ca-certificates
 
-COPY --from=builder /metrom/target/release/simple-http-authenticator /simple-http-authenticator
+COPY --from=builder /target/release/metrom-simple-http-authenticator /simple-http-authenticator
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH

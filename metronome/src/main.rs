@@ -1,4 +1,4 @@
 #[tokio::main]
 async fn main() {
-    metronome::start().await;
+    metrom_metronome::start().await;
 }

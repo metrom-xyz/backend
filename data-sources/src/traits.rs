@@ -2,6 +2,8 @@ use alloy::primitives::{Bytes, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::address::Address;
 
+use crate::traits::alm::TokenizedVaultUpdateEvent;
+
 pub mod aave_v3;
 pub mod alm;
 pub mod amm;
@@ -28,15 +30,5 @@ pub enum BaseUpdateEvent {
         to: Address,
         amount: U256,
     },
-    TokenizedVaultLiquidityChange {
-        vault_id: Bytes,
-        owner: Address,
-        delta: I256,
-    },
-    TokenizedVaultLiquidityTransfer {
-        vault_id: Bytes,
-        owner: Address,
-        to: Address,
-        amount: U256,
-    },
+    TokenizedVault(TokenizedVaultUpdateEvent),
 }

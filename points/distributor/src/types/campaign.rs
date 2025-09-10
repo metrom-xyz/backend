@@ -1,0 +1,82 @@
+use std::collections::HashMap;
+
+use chrono::NaiveDateTime;
+use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType};
+use metrom_data_sources::traits::amm::{
+    concentrated_liquidity::ConcentratedLiquidityAmmPool,
+    full_range_liquidity::FullRangeLiquidityAmmPool,
+};
+use metrom_points_commons::SupportedAmm;
+use serde::Deserialize;
+
+use crate::types::positions::{ConcentratedLiquidityAmmPoolPosition, Positions};
+
+use super::positions::{BasePosition, FullRangeLiquidityAmmPoolPosition};
+
+#[derive(Debug, Deserialize)]
+pub struct LiquityCollateralTarget {
+    pub collateral: Address,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AmmPoolLiquidityTarget {
+    pub amm: SupportedAmm,
+    pub dex: String,
+    pub pool_id: AmmPoolId,
+    pub invert_tokens: bool,
+    pub weight_target_token: Option<Address>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AmmPoolNetSwapVolumeTarget {
+    pub pool_id: AmmPoolId,
+    pub token_address: Address,
+    pub token_decimals: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GmxV1Target {
+    pub brand: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[serde(tag = "type")]
+pub enum CampaignTarget {
+    LiquityV2Debt(LiquityCollateralTarget),
+    LiquityV2StabilityPool(LiquityCollateralTarget),
+    AmmPoolLiquidity(AmmPoolLiquidityTarget),
+    AmmPoolNetSwapVolume(AmmPoolNetSwapVolumeTarget),
+    GmxV1Liquidity(GmxV1Target),
+}
+
+#[derive(Debug)]
+pub struct Campaign {
+    pub chain_type: ChainType,
+    pub chain_id: i32,
+    pub id: i32,
+    pub brand: String,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub updated_at: Option<NaiveDateTime>,
+    pub target: CampaignTarget,
+    pub interval_seconds: i32,
+    pub multiplier: f64,
+}
+
+#[derive(Debug)]
+pub struct DistributionSnapshot {
+    pub timestamp: NaiveDateTime,
+    pub account: Address,
+    pub amount: f64,
+}
+
+pub struct ProcessedCampaign {
+    pub concentrated_liquidity_amm_pool: Option<ConcentratedLiquidityAmmPool>,
+    pub full_range_liquidity_amm_pool: Option<FullRangeLiquidityAmmPool>,
+    pub base_positions: Positions<BasePosition>,
+    pub concentrated_liquidity_amm_pool_positions: Positions<ConcentratedLiquidityAmmPoolPosition>,
+    pub full_range_liquidity_amm_pool_positions: Positions<FullRangeLiquidityAmmPoolPosition>,
+    pub point_distributions: HashMap<Address, f64>,
+    pub point_distribution_snapshots: Vec<DistributionSnapshot>,
+}

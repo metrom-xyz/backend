@@ -1,0 +1,1 @@
+DROP TABLE alm_strategy_positions;

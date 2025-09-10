@@ -1,0 +1,14 @@
+[package]
+name = "metrom-points-commons"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+
+[dependencies]
+alloy = "1.0.22"
+anyhow = "1.0.98"
+chrono = "0.4.41"
+metrom-commons = { path = "../../commons" }
+postgres-types = "0.2.9"
+serde = { version = "1.0.219", features = ["derive"] }
+utoipa = "5.4.0"

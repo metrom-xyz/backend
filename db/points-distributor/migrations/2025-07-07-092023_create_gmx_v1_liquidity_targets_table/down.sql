@@ -1,0 +1,1 @@
+DROP TABLE gmx_v1_liquidity_targets;

@@ -23,6 +23,7 @@ pub enum TokenizedVaultUpdateEvent {
     },
 }
 
+#[mockall::automock]
 #[async_trait::async_trait]
 pub trait AlmDataSource: Send + Sync + 'static {
     async fn fetch_positions_at_block(

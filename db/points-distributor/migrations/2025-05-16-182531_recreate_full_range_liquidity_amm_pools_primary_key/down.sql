@@ -1,0 +1,3 @@
+ALTER TABLE full_range_liquidity_amm_pool_tokens DROP CONSTRAINT full_range_liquidity_amm_pool_tokens_pkey;
+ALTER TABLE full_range_liquidity_amm_pool_tokens
+ADD CONSTRAINT full_range_liquidity_amm_pool_tokens_pkey PRIMARY KEY (chain_id, campaign_id);

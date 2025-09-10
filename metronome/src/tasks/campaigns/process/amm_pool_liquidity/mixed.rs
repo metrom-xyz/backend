@@ -3,7 +3,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{chain_type::ChainType, positions::MixedAmmPoolLiquidityPositions};
-use metrom_data_sources::traits::amm::MixedLiquidityProcessableAmmDataSource;
+use metrom_data_sources::traits::amm::mixed_liquidity::MixedLiquidityProcessableAmmDataSource;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
@@ -82,7 +82,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             .await?;
 
         let positions =
-            <dyn MixedLiquidityProcessableAmmDataSource as MixedLiquidityProcessableAmmDataSource>::fetch_positions_at_block(
+            <dyn MixedLiquidityProcessableAmmDataSource as MixedLiquidityProcessableAmmDataSource>::fetch_mixed_positions_at_block(
                 data_source,
                 campaign_activation_block.number,
                 campaign.target.id,

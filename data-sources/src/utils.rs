@@ -1,5 +1,5 @@
 use alloy::primitives::{
-    Bytes, U256,
+    Bytes, I256, U256,
     bytes::{BufMut, BytesMut},
     utils::format_units,
 };
@@ -34,6 +34,7 @@ macro_rules! impl_humanize_amount {
 }
 
 impl_humanize_amount!(humanize_u256, U256);
+impl_humanize_amount!(humanize_i256, I256);
 
 pub fn encode_carbon_order_id(strategy_id: Bytes, order_index: u8) -> Bytes {
     let mut id = BytesMut::from(&strategy_id[..]);

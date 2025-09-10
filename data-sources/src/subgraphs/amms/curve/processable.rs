@@ -2,6 +2,7 @@ use alloy::{
     hex::ToHexExt,
     primitives::{Bytes, U256},
 };
+use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
@@ -15,12 +16,53 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
+    humanize_u256,
     subgraphs::{PAGE_SIZE, curve_amm_subgraph_schema as schema},
-    traits::{BaseUpdateEvent, Update, amm::FullRangeLiquidityProcessableAmmDataSource},
+    traits::{
+        BaseUpdateEvent, Update,
+        amm::full_range_liquidity::{
+            FullRangeLiquidityAmmPool, FullRangeLiquidityProcessableAmmDataSource,
+            TokenAddressWithTvl,
+        },
+    },
     utils::SortableUpdate,
 };
 
 use super::CurveSubgraphClient;
+
+// pool information query structs
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "curve-amm-subgraph", graphql_type = "Token")]
+struct Token {
+    id: SerdeAddress,
+    decimals: SerdeU256,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(schema = "curve-amm-subgraph", graphql_type = "Pool")]
+struct PoolInformation {
+    tokens: Vec<Token>,
+    tvls: Vec<SerdeU256>,
+    liquidity: SerdeU256,
+}
+
+#[derive(QueryVariables, Debug)]
+struct PoolInformationAtBlockVariables {
+    pool: cynic::Id,
+    block: i32,
+}
+
+#[derive(QueryFragment, Debug)]
+#[cynic(
+    schema = "curve-amm-subgraph",
+    graphql_type = "Query",
+    variables = "PoolInformationAtBlockVariables"
+)]
+struct PoolInformationAtBlockQuery {
+    #[arguments(id: $pool)]
+    pool: Option<PoolInformation>,
+}
 
 // initial campaign positions query struct
 
@@ -124,7 +166,53 @@ struct PoolEventsInRangeQuery {
 
 #[async_trait::async_trait]
 impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
-    async fn fetch_positions_at_block(
+    async fn fetch_full_range_pool_at_block(
+        &self,
+        block_number: i64,
+        pool_id: AmmPoolId,
+    ) -> anyhow::Result<FullRangeLiquidityAmmPool> {
+        let pool = pool_id.encode_hex_with_prefix();
+
+        let PoolInformation {
+            tokens,
+            tvls,
+            liquidity,
+        } = self
+            .client
+            .query(PoolInformationAtBlockQuery::build(
+                PoolInformationAtBlockVariables {
+                    pool: pool.into(),
+                    block: block_number as i32,
+                },
+            ))
+            .in_current_span()
+            .await?
+            .pool
+            .with_context(|| format!("No pool with id {pool_id} at block number {block_number}"))?;
+
+        let mut resolved_tokens = vec![];
+
+        let mut tvls_iter = tvls.into_iter();
+        for token in tokens {
+            let tvl = tvls_iter.next().context("No TVL for token")?;
+            let decimals: u8 = token
+                .decimals
+                .0
+                .try_into()
+                .context("Token decimals do not fit into u8")?;
+            resolved_tokens.push(TokenAddressWithTvl {
+                address: token.id.0,
+                tvl: humanize_u256(tvl.0, decimals)?,
+            });
+        }
+
+        Ok(FullRangeLiquidityAmmPool {
+            tokens: resolved_tokens,
+            liquidity: liquidity.0,
+        })
+    }
+
+    async fn fetch_full_range_positions_at_block(
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
@@ -171,7 +259,7 @@ impl FullRangeLiquidityProcessableAmmDataSource for CurveSubgraphClient {
         Ok(positions.into())
     }
 
-    async fn fetch_updates_in_range(
+    async fn fetch_full_range_updates_in_range(
         &self,
         pool_id: AmmPoolId,
         from: NaiveDateTime,

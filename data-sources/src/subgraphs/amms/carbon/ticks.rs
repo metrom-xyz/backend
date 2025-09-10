@@ -15,7 +15,7 @@ use tracing::Instrument;
 
 use crate::{
     subgraphs::carbon_amm_subgraph_schema as schema,
-    traits::amm::{
+    traits::amm::ticks::{
         ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState,
         LiquidityInRange, Tick, TicksAmmDataSource,
     },

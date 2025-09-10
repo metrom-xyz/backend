@@ -17,7 +17,7 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        aave_v3::{process_kpi, AaveV3Action},
+        aave_v3::{AaveV3Action, process_kpi},
         distribution_period::DistributionPeriod,
         distributor::{Distributor, FinalizedDistributionsBundle, ProcessedKpi},
     },

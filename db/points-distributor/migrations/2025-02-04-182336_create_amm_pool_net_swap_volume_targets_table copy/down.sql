@@ -1,0 +1,1 @@
+DROP TABLE amm_pool_net_swap_volume_targets;

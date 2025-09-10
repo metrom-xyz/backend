@@ -21,6 +21,7 @@ use crate::{
     },
     traits::{
         BaseUpdateEvent, Update,
+        alm::TokenizedVaultUpdateEvent,
         gmx_v1::{GmxV1Collateral, GmxV1DataSource},
     },
     utils::SortableUpdate,
@@ -448,11 +449,13 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                         timestamp: u256_to_naive_date_time(
                             tokenized_vault_position_change.timestamp.0,
                         )?,
-                        event: BaseUpdateEvent::TokenizedVaultLiquidityChange {
-                            vault_id: tokenized_vault_position_change.tokenized_vault_id.0,
-                            owner: tokenized_vault_position_change.owner.0,
-                            delta: tokenized_vault_position_change.delta.0,
-                        },
+                        event: BaseUpdateEvent::TokenizedVault(
+                            TokenizedVaultUpdateEvent::LiquidityChange {
+                                vault_id: tokenized_vault_position_change.tokenized_vault_id.0,
+                                owner: tokenized_vault_position_change.owner.0,
+                                delta: tokenized_vault_position_change.delta.0,
+                            },
+                        ),
                     },
                 )?);
             }
@@ -466,12 +469,14 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                         timestamp: u256_to_naive_date_time(
                             tokenized_vault_position_transfer.timestamp.0,
                         )?,
-                        event: BaseUpdateEvent::TokenizedVaultLiquidityTransfer {
-                            vault_id: tokenized_vault_position_transfer.tokenized_vault_id.0,
-                            owner: tokenized_vault_position_transfer.from.0,
-                            to: tokenized_vault_position_transfer.to.0,
-                            amount: tokenized_vault_position_transfer.amount.0,
-                        },
+                        event: BaseUpdateEvent::TokenizedVault(
+                            TokenizedVaultUpdateEvent::LiquidityTransfer {
+                                vault_id: tokenized_vault_position_transfer.tokenized_vault_id.0,
+                                owner: tokenized_vault_position_transfer.from.0,
+                                to: tokenized_vault_position_transfer.to.0,
+                                amount: tokenized_vault_position_transfer.amount.0,
+                            },
+                        ),
                     },
                 )?);
             }

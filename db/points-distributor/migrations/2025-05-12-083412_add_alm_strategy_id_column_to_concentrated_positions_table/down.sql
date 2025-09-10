@@ -1,0 +1,1 @@
+ALTER TABLE concentrated_liquidity_amm_pool_positions DROP COLUMN alm_strategy_id;

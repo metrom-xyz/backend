@@ -1,16 +1,22 @@
 # This must be run from the root of the workspace as the context
 
-FROM rust:latest AS builder
+FROM rust:latest AS chef
+RUN cargo install cargo-chef --locked
+
+FROM chef AS planner
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS builder
 
 RUN apt-get update
 RUN apt-get install -y libdw-dev
 
-WORKDIR /metrom
-COPY . .
-WORKDIR /metrom/aptos-aave-v3-indexer
+COPY --from=planner /recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json
 
-RUN cargo fetch
-RUN cargo build -p metrom-aptos-aave-v3-indexer --release --offline
+COPY . .
+RUN cargo build -p metrom-aptos-aave-v3-indexer --release
 
 FROM debian:latest AS runner
 
@@ -20,7 +26,7 @@ RUN apt-get install -y ca-certificates
 RUN apt-get install -y libdw-dev
 RUN update-ca-certificates
 
-COPY --from=builder /metrom/target/release/metrom-aptos-aave-v3-indexer /aptos-aave-v3-indexer
+COPY --from=builder /target/release/metrom-aptos-aave-v3-indexer /aptos-aave-v3-indexer
 
 ARG CONFIG_PATH
 ENV CONFIG_PATH=$CONFIG_PATH
