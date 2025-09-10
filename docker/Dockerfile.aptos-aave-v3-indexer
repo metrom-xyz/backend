@@ -20,6 +20,8 @@ RUN cargo build -p metrom-aptos-aave-v3-indexer --release
 
 FROM debian:latest AS runner
 
+RUN apt-get update && apt-get install -y ca-certificates && update-ca-certificates
+
 RUN apt-get update
 RUN apt-get install -y openssl
 RUN apt-get install -y ca-certificates
