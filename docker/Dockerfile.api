@@ -20,11 +20,6 @@ RUN cargo build -p metrom-api --release
 
 FROM debian:latest AS runner
 
-RUN apt-get update
-RUN apt-get install -y openssl
-RUN apt-get install -y ca-certificates
-RUN update-ca-certificates
-
 COPY --from=builder /target/release/metrom-api /api
 
 ARG CONFIG_PATH

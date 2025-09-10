@@ -43,7 +43,7 @@ pub async fn start() {
     let mut tasks = JoinSet::new();
 
     for (chain_type, chains) in config.chains.into_iter() {
-        for (id, chain_config) in chains.into_iter() {
+        for (id, chain_config) in chains.configs.into_iter() {
             let chain = chain_config.name.clone();
             tasks.spawn(
                 tasks::start(StartTasksParams {
@@ -53,6 +53,7 @@ pub async fn start() {
                     s3: s3.clone(),
                     resolver: resolver_client.clone(),
                     data_manager: data_manager_client.clone(),
+                    chain_adapter_url: chains.chain_adapter_url.clone(),
                     config: chain_config,
                 })
                 .instrument(error_span!("chain-tasks", chain)),

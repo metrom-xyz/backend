@@ -63,6 +63,7 @@ pub struct StartTasksParams {
     pub s3: Arc<S3Client>,
     pub resolver: Arc<ResolverClient>,
     pub data_manager: Arc<DataManagerClient>,
+    pub chain_adapter_url: String,
     pub config: ChainConfig,
 }
 
@@ -78,7 +79,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
 
     let chain_adapter_client = ChainAdapterClient::new(
         params.chain_id,
-        params.config.chain_adapter_url,
+        params.chain_adapter_url,
         CHAIN_ADAPTER_TIMEOUT,
     )
     .map(Arc::new)
