@@ -45,7 +45,7 @@ pub async fn start() {
             let mut liquidity_land_configs = HashMap::new();
             let mut data_sources_registry_builder = DataSourcesRegistry::builder();
 
-            for (brand, config) in chain_config.protocols.liquity_v2s {
+            for (brand, config) in chain_config.data_sources.liquity_v2s {
                 if let Some(config) = config.liquidity_land {
                     liquidity_land_configs.insert(brand.clone(), config);
                 }
@@ -64,7 +64,7 @@ pub async fn start() {
                     });
             }
 
-            for (pool_id, source) in chain_config.protocols.swaps.into_iter() {
+            for (pool_id, source) in chain_config.data_sources.swaps.into_iter() {
                 data_sources_registry_builder
                     .with_swaps(chain_type, chain_id, pool_id, source)
                     .unwrap_or_else(|err| {
@@ -74,7 +74,7 @@ pub async fn start() {
                     });
             }
 
-            for (brand, config) in chain_config.protocols.dexes.into_iter() {
+            for (brand, config) in chain_config.data_sources.dexes.into_iter() {
                 let amm = config.amm;
                 data_sources_registry_builder
                     .with_dex(chain_type, chain_id, brand.clone(), config)
@@ -85,7 +85,7 @@ pub async fn start() {
                     });
             }
 
-            for (brand, source) in chain_config.protocols.gmx_v1s.into_iter() {
+            for (brand, source) in chain_config.data_sources.gmx_v1s.into_iter() {
                 data_sources_registry_builder
                     .with_gmx_v1(chain_type, chain_id, brand.clone(), source)
                     .unwrap_or_else(|err| {

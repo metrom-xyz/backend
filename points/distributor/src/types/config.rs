@@ -26,7 +26,7 @@ pub struct LiquityV2ProtocolConfig {
 }
 
 #[derive(Deserialize)]
-pub struct ProtocolsConfig {
+pub struct DataSourcesConfig {
     pub liquity_v2s: HashMap<String, LiquityV2ProtocolConfig>,
     pub dexes: HashMap<String, DexDataSourceConfig>,
     pub swaps: HashMap<AmmPoolId, DataSourceConfig>,
@@ -46,7 +46,7 @@ pub struct CampaignConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
-    pub protocols: ProtocolsConfig,
+    pub data_sources: DataSourcesConfig,
     pub defillama_ids: HashMap<String, Address>,
     pub campaigns: Vec<CampaignConfig>,
 }
