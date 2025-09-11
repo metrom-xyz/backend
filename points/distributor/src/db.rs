@@ -31,6 +31,61 @@ use crate::{
     },
 };
 
+#[cfg_attr(test, mockall::automock)]
+#[async_trait::async_trait]
+pub trait Queryable: Send + Sync + 'static {
+    async fn store_campaigns(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaigns: Vec<CampaignConfig>,
+    ) -> anyhow::Result<u64>;
+
+    async fn get_processable_campaigns(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        update_time: &NaiveDateTime,
+    ) -> anyhow::Result<Vec<Campaign>>;
+
+    async fn get_campaign_base_positions(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaign_id: i32,
+    ) -> anyhow::Result<Positions<BasePosition>>;
+
+    async fn get_campaign_concentrated_liquidity_amm_pool_and_positions(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaign_id: i32,
+    ) -> anyhow::Result<
+        Option<(
+            ConcentratedLiquidityAmmPool,
+            Positions<ConcentratedLiquidityAmmPoolPosition>,
+        )>,
+    >;
+
+    async fn get_campaign_full_range_liquidity_amm_pool_and_positions(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaign_id: i32,
+    ) -> anyhow::Result<
+        Option<(
+            FullRangeLiquidityAmmPool,
+            Positions<FullRangeLiquidityAmmPoolPosition>,
+        )>,
+    >;
+
+    async fn save_processed_campaign(
+        &self,
+        updated_campaign: Campaign,
+        processed_campaign: ProcessedCampaign,
+    ) -> anyhow::Result<()>;
+}
+
 pub struct Db(deadpool_postgres::Pool);
 
 impl Db {
@@ -44,8 +99,11 @@ impl Db {
                 .await?,
         ))
     }
+}
 
-    pub async fn store_campaigns(
+#[async_trait::async_trait]
+impl Queryable for Db {
+    async fn store_campaigns(
         &self,
         chain_type: ChainType,
         chain_id: i32,
@@ -415,7 +473,7 @@ impl Db {
         Ok(stored)
     }
 
-    pub async fn get_processable_campaigns(
+    async fn get_processable_campaigns(
         &self,
         chain_type: ChainType,
         chain_id: i32,
@@ -540,7 +598,7 @@ impl Db {
         Ok(campaigns)
     }
 
-    pub async fn get_campaign_base_positions(
+    async fn get_campaign_base_positions(
         &self,
         chain_type: ChainType,
         chain_id: i32,
@@ -640,7 +698,7 @@ impl Db {
         Ok(positions)
     }
 
-    pub async fn get_campaign_concentrated_liquidity_amm_pool_and_positions(
+    async fn get_campaign_concentrated_liquidity_amm_pool_and_positions(
         &self,
         chain_type: ChainType,
         chain_id: i32,
@@ -789,7 +847,7 @@ impl Db {
         Ok(Some((amm_pool, positions)))
     }
 
-    pub async fn get_campaign_full_range_liquidity_amm_pool_and_positions(
+    async fn get_campaign_full_range_liquidity_amm_pool_and_positions(
         &self,
         chain_type: ChainType,
         chain_id: i32,
@@ -891,7 +949,7 @@ impl Db {
         Ok(Some((amm_pool, positions)))
     }
 
-    pub async fn save_processed_campaign(
+    async fn save_processed_campaign(
         &self,
         updated_campaign: Campaign,
         processed_campaign: ProcessedCampaign,
@@ -1538,66 +1596,5 @@ impl Db {
             .context("Could not commit transaction")?;
 
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mockall::mock! {
-    pub Db {
-        pub async fn connect(
-            connection_string: String,
-            ca_certificate_path: Option<String>
-        ) -> Result<Self, DbConnectError>;
-
-        pub async fn store_campaigns(
-            &self,
-            chain_type: ChainType,
-            chain_id: i32,
-            campaigns: Vec<CampaignConfig>,
-        ) -> anyhow::Result<u64>;
-
-        pub async fn get_processable_campaigns(
-            &self,
-            chain_type: ChainType,
-            chain_id: i32,
-            update_time: &NaiveDateTime,
-        ) -> anyhow::Result<Vec<Campaign>>;
-
-        pub async fn get_campaign_base_positions(
-            &self,
-            chain_type: ChainType,
-            chain_id: i32,
-            campaign_id: i32,
-        ) -> anyhow::Result<Positions<BasePosition>>;
-
-        pub async fn get_campaign_concentrated_liquidity_amm_pool_and_positions(
-            &self,
-            chain_type: ChainType,
-            chain_id: i32,
-            campaign_id: i32,
-        ) -> anyhow::Result<
-            Option<(
-                ConcentratedLiquidityAmmPool,
-                Positions<ConcentratedLiquidityAmmPoolPosition>,
-            )>,
-        >;
-
-        pub async fn get_campaign_full_range_liquidity_amm_pool_and_positions(
-            &self,
-            chain_type: ChainType,
-            chain_id: i32,
-            campaign_id: i32,
-        ) -> anyhow::Result<
-            Option<(
-                FullRangeLiquidityAmmPool,
-                Positions<FullRangeLiquidityAmmPoolPosition>,
-            )>,
-        >;
-
-        pub async fn save_processed_campaign(
-            &self,
-            updated_campaign: Campaign,
-            processed_campaign: ProcessedCampaign,
-        ) -> anyhow::Result<()>;
     }
 }

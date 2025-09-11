@@ -17,10 +17,11 @@ use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tracing::{Instrument, error_span};
 
-use crate::{tasks::UpdateCampaignsParams, types::config::Config};
-
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
+use crate::{
+    db::{Db, Queryable},
+    tasks::UpdateCampaignsParams,
+    types::config::Config,
+};
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");

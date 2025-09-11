@@ -20,6 +20,7 @@ use tokio::task::JoinSet;
 use tracing::Instrument;
 
 use crate::{
+    db::Queryable,
     distributor::Booster,
     tasks::process::gmx_v1_liquidity::process_gmx_v1_liquidity_campaign,
     types::{
@@ -28,12 +29,9 @@ use crate::{
     },
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
-
 #[derive(Clone)]
 pub struct UpdateCampaignsParams {
-    pub db: Arc<Db>,
+    pub db: Arc<dyn Queryable>,
     pub chain_type: ChainType,
     pub chain_id: i32,
     pub defillama_ids: HashMap<String, Address>,
@@ -128,7 +126,7 @@ pub async fn update_campaigns_in_chain_for_brand(
 }
 
 async fn update_campaign(
-    db: Arc<Db>,
+    db: Arc<dyn Queryable>,
     chain_type: ChainType,
     chain_id: i32,
     resolver: Arc<ResolverClient>,

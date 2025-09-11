@@ -9,6 +9,7 @@ use metrom_points_commons::SupportedAmm;
 use tracing::Instrument;
 
 use crate::{
+    db::Queryable,
     tasks::process::amm_pool_liquidity::{
         concentrated_liquidity::process_initialized_concentrated_amm_pool_liquidity_campaign,
         full_range_liquidity::process_initialized_full_range_amm_pool_liquidity_campaign,
@@ -22,12 +23,9 @@ use crate::{
     utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_mixed_amm_pool_liquidity_campaign(
-    db: Arc<Db>,
+    db: Arc<dyn Queryable>,
     data_source: &dyn MixedLiquidityProcessableAmmDataSource,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,

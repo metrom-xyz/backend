@@ -7,6 +7,7 @@ use metrom_data_sources::registry::DataSourcesRegistry;
 use tracing::Instrument;
 
 use crate::{
+    db::Queryable,
     distributor::Distributor,
     types::{
         campaign::{Campaign, ProcessedCampaign},
@@ -17,12 +18,9 @@ use crate::{
     },
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_amm_pool_net_swap_volume_campaign(
-    db: Arc<Db>,
+    db: Arc<dyn Queryable>,
     data_sources_registry: Arc<DataSourcesRegistry>,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
@@ -148,7 +146,7 @@ mod test {
                 });
             )*
 
-            let mut db = Db::default();
+            let mut db = crate::db::MockQueryable::default();
             db.expect_get_campaign_base_positions()
                 .times(1)
                 .withf(move |arg_chain_type, arg_chain_id, arg_campaign_id| {

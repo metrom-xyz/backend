@@ -12,6 +12,7 @@ use metrom_data_sources::{
 use tracing::Instrument;
 
 use crate::{
+    db::Queryable,
     distributor::Distributor,
     types::{
         campaign::{Campaign, ProcessedCampaign},
@@ -22,12 +23,9 @@ use crate::{
     },
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_gmx_v1_liquidity_campaign(
-    db: Arc<Db>,
+    db: Arc<dyn Queryable>,
     chain_type: ChainType,
     chain_id: i32,
     data_sources_registry: Arc<DataSourcesRegistry>,

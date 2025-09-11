@@ -10,6 +10,7 @@ use metrom_data_sources::{
 };
 
 use crate::{
+    db::Queryable,
     distributor::{Booster, Distributor},
     types::{
         campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
@@ -20,12 +21,9 @@ use crate::{
     },
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_base_campaign(
-    db: Arc<Db>,
+    db: Arc<dyn Queryable>,
     chain_type: ChainType,
     chain_id: i32,
     data_sources_registry: Arc<DataSourcesRegistry>,
@@ -341,7 +339,7 @@ mod test {
                 });
             )*
 
-            let mut db = Db::default();
+            let mut db = crate::db::MockQueryable::default();
             db.expect_get_campaign_base_positions()
                 .times(1)
                 .withf(move |arg_chain_type, arg_chain_id, arg_campaign_id| {

@@ -15,6 +15,7 @@ use tokio::try_join;
 use tracing::Instrument;
 
 use crate::{
+    db::Queryable,
     distributor::Distributor,
     types::{
         campaign::{Campaign, ProcessedCampaign},
@@ -26,12 +27,9 @@ use crate::{
     utils::ConcentratedAmmPoolPositionWeightData,
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_concentrated_amm_pool_liquidity_campaign(
-    db: Arc<Db>,
+    db: Arc<dyn Queryable>,
     data_source: &dyn ConcentratedLiquidityProcessableAmmDataSource,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,

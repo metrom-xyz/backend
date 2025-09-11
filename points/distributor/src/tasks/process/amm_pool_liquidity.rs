@@ -12,6 +12,7 @@ use metrom_points_commons::SupportedAmm;
 use tracing::Instrument;
 
 use crate::{
+    db::Queryable,
     tasks::process::amm_pool_liquidity::{
         concentrated_liquidity::process_concentrated_amm_pool_liquidity_campaign,
         full_range_liquidity::process_full_range_amm_pool_liquidity_campaign,
@@ -20,12 +21,9 @@ use crate::{
     types::campaign::{Campaign, ProcessedCampaign},
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
-
 #[allow(clippy::too_many_arguments)]
 pub async fn process_amm_pool_liquidity_campaign(
-    db: Arc<Db>,
+    db: Arc<dyn Queryable>,
     data_sources_registry: Arc<DataSourcesRegistry>,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
@@ -227,7 +225,7 @@ mod test {
             resolved_token_prices.insert($amm_pool_token1_address, 1.0);
             let resolved_token_prices = Arc::new(resolved_token_prices);
 
-            let mut db = Db::default();
+            let mut db = crate::db::MockQueryable::default();
             db.expect_get_campaign_concentrated_liquidity_amm_pool_and_positions()
                 .times(1)
                 .withf(move |arg_chain_type, arg_chain_id, arg_campaign_id| {
