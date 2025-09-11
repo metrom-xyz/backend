@@ -50,6 +50,7 @@ impl Db {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn get_average_aave_v3_collateral_measurements_in_range(
         &self,
         chain_type: ChainType,

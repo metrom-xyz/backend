@@ -52,6 +52,7 @@ pub async fn resolve(
         }
     }
 
+    #[allow(clippy::type_complexity)]
     let mut collaterals: ByChainTypeAndId<
         HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>,
     > = HashMap::new();

@@ -10,6 +10,7 @@ use tracing::Instrument;
 use super::Db;
 
 impl Db {
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_reserve(
         &self,
         chain_id: i32,
@@ -81,6 +82,7 @@ impl Db {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_reserve(
         &self,
         chain_id: i32,

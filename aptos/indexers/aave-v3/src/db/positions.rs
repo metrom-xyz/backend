@@ -12,6 +12,7 @@ use crate::utils::get_position_id;
 use super::Db;
 
 impl Db {
+    #[allow(clippy::too_many_arguments)]
     pub async fn upsert_position(
         &self,
         chain_id: i32,

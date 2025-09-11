@@ -222,8 +222,8 @@ impl AlmDataSource for SteerSubgraphClient {
                     to,
                     page_size: page_size as i32,
                     pool: pool_id.encode_hex_with_prefix(),
-                    last_deposit_id: Some(last_deposit_id.clone().into()),
-                    last_withdraw_id: Some(last_withdraw_id.clone().into()),
+                    last_deposit_id: Some(last_deposit_id.clone()),
+                    last_withdraw_id: Some(last_withdraw_id.clone()),
                 }))
                 .in_current_span()
                 .await?;

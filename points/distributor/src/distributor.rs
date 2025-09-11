@@ -59,14 +59,13 @@ impl<P: TokenizedVaultUnderlyingPosition> Distributor<'_, P> {
                 let new_accrual_time = position.last_accrued_at()
                     + Duration::from_secs(self.campaign.interval_seconds as u64);
 
-                if let Some(booster) = self.booster {
-                    if booster
+                if let Some(booster) = self.booster
+                    && booster
                         .positions
                         .get(&position.owner())
                         .is_some_and(|activation_date| activation_date <= &new_accrual_time)
-                    {
-                        accrued_in_interval *= booster.multiplier;
-                    }
+                {
+                    accrued_in_interval *= booster.multiplier;
                 }
 
                 self.distribution_snapshots.push(DistributionSnapshot {

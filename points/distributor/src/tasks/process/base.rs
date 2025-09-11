@@ -110,18 +110,12 @@ pub async fn process_base_campaign(
     );
 
     if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
-        fetch_and_process_debt_updates(
-            Box::new(data_source),
-            from,
-            to,
-            target.collateral,
-            &mut distributor,
-        )
-        .await
-        .context("Could not fetch and process the campaign's debt updates")?;
+        fetch_and_process_debt_updates(data_source, from, to, target.collateral, &mut distributor)
+            .await
+            .context("Could not fetch and process the campaign's debt updates")?;
     } else {
         fetch_and_process_stability_pool_updates(
-            Box::new(data_source),
+            data_source,
             from,
             to,
             target.collateral,
@@ -147,7 +141,7 @@ pub async fn process_base_campaign(
 }
 
 async fn fetch_and_process_debt_updates(
-    liquity_v2_data_source: Box<&dyn LiquityV2DataSource>,
+    liquity_v2_data_source: &dyn LiquityV2DataSource,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
@@ -218,7 +212,7 @@ async fn fetch_and_process_debt_updates(
 }
 
 async fn fetch_and_process_stability_pool_updates(
-    data_source: Box<&dyn LiquityV2DataSource>,
+    data_source: &dyn LiquityV2DataSource,
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,

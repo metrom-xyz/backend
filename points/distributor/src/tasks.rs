@@ -125,6 +125,7 @@ pub async fn update_campaigns_in_chain_for_brand(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn update_campaign(
     db: Arc<dyn Queryable>,
     chain_type: ChainType,

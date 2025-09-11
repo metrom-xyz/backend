@@ -10,6 +10,7 @@ use tracing::Instrument;
 use super::Db;
 
 impl Db {
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_distribute_reward_event(
         &self,
         chain_id: i32,

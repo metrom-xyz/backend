@@ -198,6 +198,7 @@ pub struct CampaignsResponse {
         ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
     /// The resolved Aave v3 collaterals
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>>>)]
+    #[allow(clippy::type_complexity)]
     pub resolved_aave_v3_collaterals: ByChainTypeAndId<
         HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
     >,
@@ -309,6 +310,7 @@ pub struct CampaignResponse {
         ByChainTypeAndId<HashMap<String, HashMap<Address, LiquityV2CollateralWithoutAddress>>>,
     /// The resolved Aave v3 collaterals
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>>>)]
+    #[allow(clippy::type_complexity)]
     pub resolved_aave_v3_collaterals: ByChainTypeAndId<
         HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
     >,
@@ -742,6 +744,7 @@ pub async fn process_campaigns(
         }
     }
 
+    #[allow(clippy::type_complexity)]
     let mut final_resolved_aave_v3_collaterals: ByChainTypeAndId<
         HashMap<String, HashMap<Address, HashMap<Address, AaveV3CollateralWithoutAddress>>>,
     > = HashMap::new();
@@ -791,6 +794,7 @@ pub async fn process_campaigns(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn process_campaign(
     campaign: Campaign,
     resolved_priced_tokens: &HashMap<Address, PricedToken>,
@@ -950,6 +954,7 @@ fn process_distributables(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn process_apr(
     campaign: &Campaign,
     resolved_priced_tokens: &HashMap<Address, PricedToken>,

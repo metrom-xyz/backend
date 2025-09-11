@@ -10,6 +10,6 @@ pub fn scale_amount(amount: U256, index: U256) -> U256 {
 pub fn get_position_id(token: Address, debt: bool, account: Address) -> B256 {
     let mut bytes = token.as_slice().to_vec();
     bytes.push(debt as u8);
-    bytes.extend(account.as_slice().into_iter());
+    bytes.extend(account.as_slice());
     keccak256(bytes)
 }
