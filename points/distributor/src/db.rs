@@ -86,9 +86,9 @@ impl Db {
             brands: Vec<String>,
         }
 
-        struct StoreBlacklistsParams {
-            campaign_ids: Vec<i32>,
-            items: Vec<Vec<Address>>,
+        struct StoreBlacklistParams {
+            campaign_id: i32,
+            items: Vec<Address>,
         }
 
         struct StoreParams {
@@ -98,7 +98,7 @@ impl Db {
             amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams,
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
             gmx_v1_targets: StoreGmxV1TargetsParams,
-            blacklists: StoreBlacklistsParams,
+            blacklists: Vec<StoreBlacklistParams>,
         }
 
         let mut params = StoreParams {
@@ -136,10 +136,7 @@ impl Db {
                 campaign_ids: vec![],
                 brands: vec![],
             },
-            blacklists: StoreBlacklistsParams {
-                campaign_ids: vec![],
-                items: vec![],
-            },
+            blacklists: vec![],
         };
 
         for campaign in campaigns.into_iter() {
@@ -160,6 +157,13 @@ impl Db {
                 .interval_seconds
                 .push(campaign.interval_seconds);
             params.campaigns.multipliers.push(campaign.multiplier);
+
+            if let Some(items) = campaign.blacklist {
+                params.blacklists.push(StoreBlacklistParams {
+                    campaign_id: campaign.id,
+                    items,
+                });
+            }
 
             match campaign.target {
                 CampaignTarget::LiquityV2Debt(target) => {
@@ -384,23 +388,23 @@ impl Db {
             .await
             .context("Could not store GMX v1 liquidity targets")?;
 
-        transaction
-            .execute(
-                "INSERT INTO blacklists(chain_type, chain_id, campaign_id, items)
-                SELECT $1, $2, campaign_id, items
-                FROM UNNEST($3::INTEGER[], $4::BYTEA[])
-                AS t(campaign_id, items)
-                ON CONFLICT (chain_type, chain_id, campaign_id, items) DO NOTHING",
-                &[
-                    &chain_type,
-                    &chain_id,
-                    &params.blacklists.campaign_ids,
-                    &params.blacklists.items,
-                ],
-            )
-            .in_current_span()
-            .await
-            .context("Could not store blacklist")?;
+        for blacklist in params.blacklists {
+            transaction
+                .execute(
+                    "INSERT INTO blacklists(chain_type, chain_id, campaign_id, items)
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
+                    &[
+                        &chain_type,
+                        &chain_id,
+                        &blacklist.campaign_id,
+                        &blacklist.items,
+                    ],
+                )
+                .in_current_span()
+                .await
+                .context("Could not store blacklist")?;
+        }
 
         transaction
             .commit()
