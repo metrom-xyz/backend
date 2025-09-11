@@ -387,7 +387,7 @@ impl Db {
         transaction
             .execute(
                 "INSERT INTO blacklists(chain_type, chain_id, campaign_id, items)
-                SELECT $1, $2, id, items
+                SELECT $1, $2, campaign_id, items
                 FROM UNNEST($3::INTEGER[], $4::BYTEA[])
                 AS t(campaign_id, items)
                 ON CONFLICT (chain_type, chain_id, campaign_id, items) DO NOTHING",
