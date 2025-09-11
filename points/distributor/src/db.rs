@@ -86,6 +86,11 @@ impl Db {
             brands: Vec<String>,
         }
 
+        struct StoreBlacklistsParams {
+            campaign_ids: Vec<i32>,
+            items: Vec<Vec<Address>>,
+        }
+
         struct StoreParams {
             campaigns: StoreCampaignsParams,
             liquity_v2_debt_targets: StoreBaseTargetsParams,
@@ -93,6 +98,7 @@ impl Db {
             amm_pool_liquidity_targets: StoreAmmPoolLiquidityTargetsParams,
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams,
             gmx_v1_targets: StoreGmxV1TargetsParams,
+            blacklists: StoreBlacklistsParams,
         }
 
         let mut params = StoreParams {
@@ -129,6 +135,10 @@ impl Db {
             gmx_v1_targets: StoreGmxV1TargetsParams {
                 campaign_ids: vec![],
                 brands: vec![],
+            },
+            blacklists: StoreBlacklistsParams {
+                campaign_ids: vec![],
+                items: vec![],
             },
         };
 
@@ -373,6 +383,24 @@ impl Db {
             .in_current_span()
             .await
             .context("Could not store GMX v1 liquidity targets")?;
+
+        transaction
+            .execute(
+                "INSERT INTO blacklists(chain_type, chain_id, campaign_id, items)
+                SELECT $1, $2, id, items
+                FROM UNNEST($3::INTEGER[], $4::BYTEA[])
+                AS t(campaign_id, items)
+                ON CONFLICT (chain_type, chain_id, campaign_id, items) DO NOTHING",
+                &[
+                    &chain_type,
+                    &chain_id,
+                    &params.blacklists.campaign_ids,
+                    &params.blacklists.items,
+                ],
+            )
+            .in_current_span()
+            .await
+            .context("Could not store blacklist")?;
 
         transaction
             .commit()

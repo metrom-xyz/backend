@@ -42,6 +42,7 @@ pub struct CampaignConfig {
     pub target: CampaignTarget,
     pub interval_seconds: i32,
     pub multiplier: f64,
+    pub blacklist: Option<Vec<Address>>,
 }
 
 #[derive(Deserialize)]

@@ -96,7 +96,12 @@ impl Db {
                     LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.chain_type = gv1lt.chain_type
                         AND c.chain_id = gv1lt.chain_id
                         AND c.id = gv1lt.campaign_id
-                WHERE c.brand = $1 AND d.account = $2
+                    LEFT JOIN blacklists b ON c.chain_type = b.chain_type
+                        AND c.chain_id = b.chain_id
+                        AND c.id = b.campaign_id
+                WHERE c.brand = $1
+                    AND d.account = $2
+                    AND (b.items IS NULL OR NOT (d.account = ANY(b.items)))
                 GROUP BY
                     lv2dt.collateral_address,
                     lv2st.collateral_address,
@@ -160,7 +165,12 @@ impl Db {
                     JOIN distributions d ON c.chain_type = d.chain_type
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
-                WHERE c.brand = $1 AND c.id IN (SELECT UNNEST($2::INTEGER[]))
+                    LEFT JOIN blacklists b ON c.chain_type = b.chain_type
+                        AND c.chain_id = b.chain_id
+                        AND c.id = b.campaign_id
+                WHERE c.brand = $1
+                    AND c.id IN (SELECT UNNEST($2::INTEGER[]))
+                    AND (b.items IS NULL OR NOT (d.account = ANY(b.items)))
                 GROUP BY d.account",
                 &[(&brand, Type::VARCHAR), (&ids, Type::INT4_ARRAY)],
             )
@@ -199,7 +209,11 @@ impl Db {
                         JOIN campaigns c ON c.chain_type = d.chain_type
                             AND c.chain_id = d.chain_id
                             AND c.id = d.campaign_id
+                        LEFT JOIN blacklists b ON c.chain_type = b.chain_type
+                            AND c.chain_id = b.chain_id
+                            AND c.id = b.campaign_id
                         WHERE c.brand = $1
+                            AND (b.items IS NULL OR NOT (d.account = ANY(b.items)))
                     ),
                     total_points AS (SELECT SUM(amount) AS total_amount FROM valid_distributions),
                     aggregated_distributions AS (
