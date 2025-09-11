@@ -1,6 +1,6 @@
 [package]
 name = "metrom-points-distributor"
-version = "2.4.0"
+version = "2.4.1"
 edition.workspace = true
 rust-version.workspace = true
 
