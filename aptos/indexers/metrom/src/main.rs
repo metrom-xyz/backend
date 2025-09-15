@@ -51,8 +51,9 @@ async fn main() -> Result<()> {
         indexer_configs.insert(
             chain_id,
             IndexerConfig {
-                base: indexer_config,
+                base: indexer_config.base,
                 additional_context_data: Arc::new(ContextData {
+                    metrom_address: indexer_config.additional_context_data.metrom_address.0,
                     chain_adapter_client,
                 }),
             },
@@ -77,42 +78,54 @@ async fn main() -> Result<()> {
                         event,
                     };
 
-                    if event_type.contains("metrom::Initialize") {
+                    if event_type == context.data.metrom_event("metrom::Initialize") {
                         handle_initialize(handler_context)
                             .in_current_span()
                             .await
                             .context("Could not process initialize event")?;
-                    } else if event_type.contains("metrom::CreateRewardsCampaign") {
+                    } else if event_type
+                        == context.data.metrom_event("metrom::CreateRewardsCampaign")
+                    {
                         handle_create_rewards_campaign(handler_context)
                             .in_current_span()
                             .await
                             .context("Could not process create rewards campaign event")?;
-                    } else if event_type.contains("metrom::CreatePointsCampaign") {
+                    } else if event_type
+                        == context.data.metrom_event("metrom::CreatePointsCampaign")
+                    {
                         handle_create_points_campaign(handler_context)
                             .in_current_span()
                             .await
                             .context("Could not process create points campaign event")?;
-                    } else if event_type.contains("metrom::SetMinimumRewardTokenRate") {
+                    } else if event_type
+                        == context
+                            .data
+                            .metrom_event("metrom::SetMinimumRewardTokenRate")
+                    {
                         handle_set_minimum_token_rate(handler_context, true)
                             .in_current_span()
                             .await
                             .context("Could not process set minimum reward token rate event")?;
-                    } else if event_type.contains("metrom::SetMinimumFeeTokenRate") {
+                    } else if event_type
+                        == context.data.metrom_event("metrom::SetMinimumFeeTokenRate")
+                    {
                         handle_set_minimum_token_rate(handler_context, false)
                             .in_current_span()
                             .await
                             .context("Could not process set minimum fee token rate event")?;
-                    } else if event_type.contains("metrom::AcceptCampaignOwnership") {
+                    } else if event_type
+                        == context.data.metrom_event("metrom::AcceptCampaignOwnership")
+                    {
                         handle_accept_campaign_ownership(handler_context)
                             .in_current_span()
                             .await
                             .context("Could not process accept campaign ownership event")?;
-                    } else if event_type.contains("metrom::ClaimReward") {
+                    } else if event_type == context.data.metrom_event("metrom::ClaimReward") {
                         handle_claim_reward(handler_context)
                             .in_current_span()
                             .await
                             .context("Could not process claim reward event")?;
-                    } else if event_type.contains("metrom::DistributeReward") {
+                    } else if event_type == context.data.metrom_event("metrom::DistributeReward") {
                         handle_distribute_reward(handler_context)
                             .in_current_span()
                             .await
