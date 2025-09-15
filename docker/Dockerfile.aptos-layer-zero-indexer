@@ -1,0 +1,43 @@
+# This must be run from the root of the workspace as the context
+
+FROM rust:latest AS chef
+RUN cargo install cargo-chef --locked
+
+FROM chef AS planner
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS builder
+
+RUN apt-get update
+RUN apt-get install -y libdw-dev
+
+COPY --from=planner /recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json
+
+COPY . .
+RUN cargo build -p metrom-aptos-layer-zero-indexer --release
+
+FROM debian:latest AS runner
+
+RUN apt-get update && apt-get install -y ca-certificates && update-ca-certificates
+
+RUN apt-get update
+RUN apt-get install -y openssl
+RUN apt-get install -y ca-certificates
+RUN apt-get install -y libdw-dev
+RUN update-ca-certificates
+
+COPY --from=builder /target/release/metrom-aptos-layer-zero-indexer /metrom-aptos-layer-zero-indexer
+
+ARG CONFIG_PATH
+ENV CONFIG_PATH=$CONFIG_PATH
+
+ARG LOG_LEVEL
+ENV LOG_LEVEL=$LOG_LEVEL
+
+RUN groupadd -r aptos-lz-indexer-runners
+RUN useradd -r -g aptos-lz-indexer-runners aptos-lz-indexer-runner
+USER aptos-lz-indexer-runner
+
+CMD ["./metrom-aptos-layer-zero-indexer"]
