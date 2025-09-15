@@ -53,6 +53,12 @@ async fn get_data_sources(
             .await?;
     }
 
+    for (brand, source) in data_sources.bridges.into_iter() {
+        builder
+            .with_bridge(chain_type, chain_id, brand, source)
+            .await?;
+    }
+
     Ok(builder.build())
 }
 
