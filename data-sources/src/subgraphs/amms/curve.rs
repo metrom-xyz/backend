@@ -1,28 +1,28 @@
-use crate::subgraphs::client::{SubgraphClient, SubgraphClientError};
+use crate::clients::gql::{GqlClient, GqlClientError};
 
 pub struct CurveSubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl CurveSubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }
 
 pub struct CurveBaseTokenSubgraphClient {
     dex: String,
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl CurveBaseTokenSubgraphClient {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(dex: String, url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(dex: String, url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
             dex,
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }

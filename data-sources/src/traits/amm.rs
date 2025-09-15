@@ -13,6 +13,8 @@ use metrom_commons::types::{
     amm_pool_liquidity_type::AmmPoolLiquidityType,
 };
 
+use crate::traits::Update;
+
 #[derive(Debug)]
 pub struct PriceableAmmPool<T> {
     pub id: AmmPoolId,
@@ -93,7 +95,6 @@ pub trait BaseTokenAmmDataSource: Send + Sync + 'static {
 
 #[derive(Debug)]
 pub struct AmmPoolSwap {
-    pub timestamp: NaiveDateTime,
     pub from: Address,
     pub token_delta: f64,
 }
@@ -106,5 +107,5 @@ pub trait SwapsAmmDataSource: Sync + Send + 'static {
         from: NaiveDateTime,
         to: NaiveDateTime,
         token_decimals: i32,
-    ) -> anyhow::Result<Vec<AmmPoolSwap>>;
+    ) -> anyhow::Result<Vec<Update<AmmPoolSwap>>>;
 }

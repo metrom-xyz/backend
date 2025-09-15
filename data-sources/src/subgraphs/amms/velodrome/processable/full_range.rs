@@ -34,7 +34,6 @@ use crate::{
             TokenAddressWithTvl,
         },
     },
-    utils::SortableUpdate,
 };
 
 use super::commons::{
@@ -178,30 +177,26 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
                 && response.full_range_liquidity_transfers.len() < page_size;
 
             for liquidity_change in response.full_range_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: BaseUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.owner.0.into(),
-                            owner: liquidity_change.position.owner.0,
-                            delta: liquidity_change.delta.0,
-                            tokenized_vault_id: None,
-                        },
+                    u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                    BaseUpdateEvent::LiquidityChange {
+                        position_id: liquidity_change.position.owner.0.into(),
+                        owner: liquidity_change.position.owner.0,
+                        delta: liquidity_change.delta.0,
+                        tokenized_vault_id: None,
                     },
                 )?);
             }
 
             for liquidity_transfer in response.full_range_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_transfer.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                        event: BaseUpdateEvent::LiquidityTransfer {
-                            from: liquidity_transfer.from.0,
-                            to: liquidity_transfer.to.0,
-                            amount: liquidity_transfer.amount.0,
-                        },
+                    u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                    BaseUpdateEvent::LiquidityTransfer {
+                        from: liquidity_transfer.from.0,
+                        to: liquidity_transfer.to.0,
+                        amount: liquidity_transfer.amount.0,
                     },
                 )?);
             }
@@ -213,9 +208,6 @@ impl FullRangeLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 }

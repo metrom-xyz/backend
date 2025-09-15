@@ -5,7 +5,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Transaction;
 use metrom_commons::types::{
-    aave_v3::AaveV3Target,
+    aave_v3::{AaveV3BridgeAndSupplyTarget, AaveV3Target},
     address::Address,
     campaign_kind::CampaignKind,
     chain_type::ChainType,
@@ -57,6 +57,10 @@ impl Db {
                     a.brand AS av3_brand,
                     a.market_address AS av3_market_address,
                     a.collateral_address AS av3_collateral_address,
+                    abs.bridge_brand AS abs_bridge_brand,
+                    abs.aave_v3_brand AS abs_aave_v3_brand,
+                    abs.aave_v3_market_address AS abs_aave_v3_market_address,
+                    abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -74,6 +78,9 @@ impl Db {
                     LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
                         AND c.chain_id = a.chain_id
                         AND c.id = a.campaign_id
+                    LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
+                        AND c.chain_id = abs.chain_id
+                        AND c.id = abs.campaign_id
                     LEFT JOIN rewards r ON c.chain_type = r.chain_type
                         AND c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
@@ -146,6 +153,15 @@ impl Db {
                         }
                         CampaignKind::AaveV3NetSupply => {
                             ProcessableTarget::AaveV3NetSupply(decode_aave_v3_target(&row)?)
+                        }
+                        CampaignKind::AaveV3BridgeAndSupply => {
+                            ProcessableTarget::AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget {
+                                bridge_brand: row.try_get("abs_bridge_brand")?,
+                                aave_v3_brand: row.try_get("abs_aave_v3_brand")?,
+                                aave_v3_market: row.try_get("abs_aave_v3_market_address")?,
+                                aave_v3_collateral: row
+                                    .try_get("abs_aave_v3_collateral_address")?,
+                            })
                         }
                     };
 
@@ -339,7 +355,8 @@ impl Db {
             | ProcessableTarget::Empty
             | ProcessableTarget::AaveV3Supply(_)
             | ProcessableTarget::AaveV3Borrow(_)
-            | ProcessableTarget::AaveV3NetSupply(_) => {}
+            | ProcessableTarget::AaveV3NetSupply(_)
+            | ProcessableTarget::AaveV3BridgeAndSupply(_) => {}
         }
 
         transaction

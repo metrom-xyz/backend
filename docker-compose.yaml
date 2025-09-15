@@ -48,3 +48,11 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: points-distributor
+  aptos-layer-zero-indexer-pg:
+    image: postgres:latest
+    ports:
+      - 55439:5432
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aptos-layer-zero-indexer

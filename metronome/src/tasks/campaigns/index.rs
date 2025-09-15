@@ -2,7 +2,7 @@ mod validate;
 
 use anyhow::Context;
 use metrom_commons::types::chain_type::ChainType;
-use metrom_data_sources::traits::metrom::MetromDataSource;
+use metrom_data_sources::{registry::DataSourcesRegistry, traits::metrom::MetromDataSource};
 use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
 use tokio::task::JoinSet;
@@ -19,10 +19,16 @@ pub async fn index_campaigns(
     s3: Arc<S3Client>,
     data_manager: Arc<DataManagerClient>,
     to_block: i64,
-    metrom_data_source: &dyn MetromDataSource,
+    data_sources_registry: Arc<DataSourcesRegistry>,
     resolver: Arc<ResolverClient>,
 ) -> anyhow::Result<()> {
     tracing::info!("Indexing new campaigns");
+
+    let metrom_data_source = data_sources_registry
+        .try_get_metrom(chain_type, chain_id)
+        .with_context(|| {
+            format!("No Metrom data source for chain with type {chain_type} and id {chain_id}")
+        })?;
 
     let from_block = resolve_from_block(chain_type, chain_id, db.clone(), metrom_data_source)
         .in_current_span()
@@ -43,6 +49,7 @@ pub async fn index_campaigns(
             validate::validate(
                 chain_type,
                 chain_id,
+                data_sources_registry.clone(),
                 resolver.clone(),
                 s3.clone(),
                 data_manager.clone(),
@@ -129,10 +136,18 @@ mod test {
     #[tokio::test]
     async fn test_index_resolve_from_block_error() {
         let mut mocked_db = Db::default();
+        let chain_id = 1i32;
         let mocked_resolver = ResolverClient::new("mocked".into(), Duration::from_secs(0)).unwrap();
         let mocked_s3 = S3Client::default();
         let mocked_metrom_data_source = MockMetromDataSource::default();
         let mocked_data_manager = DataManagerClient::default();
+
+        let mut data_sources_registry = DataSourcesRegistry::builder().build();
+        data_sources_registry
+            .metrom
+            .entry(ChainType::Evm)
+            .or_default()
+            .insert(chain_id, Some(Box::new(mocked_metrom_data_source)));
 
         mocked_db
             .expect_get_checkpoint_block_number()
@@ -142,12 +157,12 @@ mod test {
         assert!(
             index_campaigns(
                 ChainType::Evm,
-                1i32,
+                chain_id,
                 Arc::new(mocked_db),
                 Arc::new(mocked_s3),
                 Arc::new(mocked_data_manager),
                 0,
-                &mocked_metrom_data_source,
+                Arc::new(data_sources_registry),
                 Arc::new(mocked_resolver),
             )
             .await
@@ -177,6 +192,13 @@ mod test {
             .times(1)
             .return_once(|_, _| Err(anyhow::anyhow!("Foo")));
 
+        let mut data_sources_registry = DataSourcesRegistry::builder().build();
+        data_sources_registry
+            .metrom
+            .entry(ChainType::Evm)
+            .or_default()
+            .insert(chain_id, Some(Box::new(mocked_metrom_data_source)));
+
         assert!(
             index_campaigns(
                 ChainType::Evm,
@@ -185,7 +207,7 @@ mod test {
                 Arc::new(mocked_s3),
                 Arc::new(mocked_data_manager),
                 to_block,
-                &mocked_metrom_data_source,
+                Arc::new(data_sources_registry),
                 Arc::new(mocked_resolver),
             )
             .await

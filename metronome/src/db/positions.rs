@@ -2,7 +2,7 @@ use alloy::primitives::{B256, Bytes};
 use metrom_commons::types::{
     chain_type::ChainType,
     positions::{
-        BaseWeightedPosition, BaseWeightedPositions, ConcentratedAmmPoolLiquidityPosition,
+        BaseWeightedPosition, ConcentratedAmmPoolLiquidityPosition,
         ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition,
     },
 };
@@ -104,7 +104,7 @@ impl Db {
         chain_type: ChainType,
         chain_id: i32,
         campaign_id: B256,
-    ) -> anyhow::Result<BaseWeightedPositions> {
+    ) -> anyhow::Result<Vec<BaseWeightedPosition>> {
         let rows = self
             .0
             .get()
@@ -135,6 +135,6 @@ impl Db {
             ));
         }
 
-        Ok(positions.into())
+        Ok(positions)
     }
 }

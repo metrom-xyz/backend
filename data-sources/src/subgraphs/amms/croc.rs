@@ -1,15 +1,15 @@
 use metrom_commons::types::amm_pool_id_algorithm::AmmPoolIdAlgorithm;
 
-use crate::subgraphs::client::{SubgraphClient, SubgraphClientError};
+use crate::clients::gql::{GqlClient, GqlClientError};
 
 pub struct CrocSubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl CrocSubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }
@@ -19,7 +19,7 @@ pub struct CrocPriceableSubgraphClient {
     supports_get_all_pools_with_tvl: bool,
     pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
     fee_unit: Option<u32>,
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl CrocPriceableSubgraphClient {
@@ -30,13 +30,13 @@ impl CrocPriceableSubgraphClient {
         supports_get_all_pools_with_tvl: bool,
         pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
-    ) -> Result<Self, SubgraphClientError> {
+    ) -> Result<Self, GqlClientError> {
         Ok(Self {
             dex,
             supports_get_all_pools_with_tvl,
             pool_id_algorithm,
             fee_unit,
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }

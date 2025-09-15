@@ -61,15 +61,15 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
 
         let (positions, _) = distributor.positions_with_data_mut();
 
-        let volume_delta = swap.token_delta * target_token_usd_price;
+        let volume_delta = swap.event.token_delta * target_token_usd_price;
 
-        if let Some(position) = positions.base_position_by_id(&swap.from.into()) {
+        if let Some(position) = positions.base_position_by_id(&swap.event.from.into()) {
             position.weight += volume_delta;
             position.minimum_weight += volume_delta;
         } else {
             positions.insert_base_position(BasePosition {
-                id: swap.from.into(),
-                owner: swap.from,
+                id: swap.event.from.into(),
+                owner: swap.event.from,
                 last_accrued_at: swap.timestamp,
                 weight: volume_delta,
                 minimum_weight: volume_delta,
@@ -102,9 +102,13 @@ mod test {
         types::campaign::{AmmPoolNetSwapVolumeTarget, CampaignTarget},
     };
 
+    use alloy::primitives::U256;
     use metrom_data_sources::{
         registry::DexesDataSourcesRegistry,
-        traits::amm::{AmmPoolSwap, MockSwapsAmmDataSource},
+        traits::{
+            Update,
+            amm::{AmmPoolSwap, MockSwapsAmmDataSource},
+        },
     };
 
     macro_rules! test_scenario {
@@ -178,6 +182,7 @@ mod test {
             let data_sources_registry = DataSourcesRegistry::new(
                 HashMap::new(),
                 dexes,
+                HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
@@ -296,15 +301,21 @@ mod test {
                 minimum_weight: 0.0
             }],
             updates: [
-                AmmPoolSwap {
+                Update {
+                    id: U256::ZERO,
                     timestamp: timestamp!(0),
-                    from: position_owner,
-                    token_delta: 10.0
+                    event: AmmPoolSwap {
+                        from: position_owner,
+                        token_delta: 10.0
+                    }
                 },
-                AmmPoolSwap {
+                Update {
+                    id: U256::ONE,
                     timestamp: timestamp!(5),
-                    from: position_owner,
-                    token_delta: 20.0
+                    event: AmmPoolSwap {
+                        from: position_owner,
+                        token_delta: 20.0
+                    }
                 }
             ],
             distributions: [{ account: position_owner, amount: 30.0 }]
@@ -324,15 +335,21 @@ mod test {
                 minimum_weight: 0.0
             }],
             updates: [
-                AmmPoolSwap {
+                Update {
+                    id: U256::ZERO,
                     timestamp: timestamp!(0),
-                    from: position_owner,
-                    token_delta: -10.0
+                    event: AmmPoolSwap {
+                        from: position_owner,
+                        token_delta: -10.0
+                    }
                 },
-                AmmPoolSwap {
+                Update {
+                    id: U256::ONE,
                     timestamp: timestamp!(5),
-                    from: position_owner,
-                    token_delta: -20.0
+                    event: AmmPoolSwap {
+                        from: position_owner,
+                        token_delta: -20.0
+                    }
                 }
             ],
             distributions: []

@@ -27,6 +27,7 @@ use crate::{
     tasks::campaigns::process::{
         aave_v3::{
             borrow::process_aave_v3_borrow_campaign,
+            bridge_and_supply::process_aave_v3_bridge_and_supply_campaign,
             net_supply::process_aave_v3_net_supply_campaign,
             supply::process_aave_v3_supply_campaign,
         },
@@ -317,6 +318,40 @@ pub async fn process_campaign(
             .with_context(|| {
                 format!(
                     "Could not process Aave v3 net supply campaign with id {}",
+                    campaign.id,
+                )
+            })
+        }
+        ProcessableTarget::AaveV3BridgeAndSupply(target) => {
+            let bridge_data_source =
+                data_sources_registry.try_get_bridge(chain_type, chain_id, &target.bridge_brand)?;
+            let aave_v3_data_source = data_sources_registry.try_get_aave_v3(
+                chain_type,
+                chain_id,
+                &target.aave_v3_brand,
+            )?;
+            process_aave_v3_bridge_and_supply_campaign(
+                chain_type,
+                chain_id,
+                db.clone(),
+                to_timestamp,
+                ProcessableTargetedCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                bridge_data_source,
+                aave_v3_data_source,
+            )
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not process Aave v3 bridge and supply campaign with id {}",
                     campaign.id,
                 )
             })

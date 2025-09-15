@@ -12,7 +12,7 @@ use alloy::{
 use chrono::NaiveDateTime;
 use metrom_chain_adapter_commons::UpdateWhitelistedTokenRatesRequestBody;
 use metrom_commons::{
-    clients::get_retryable_http_client,
+    clients::{RetryableReqwestClient, get_retryable_http_client},
     types::{BlockNumberAndTimestamp, address::Address},
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -37,7 +37,7 @@ pub enum ChainAdapterError {
 
 pub struct ChainAdapterClient {
     base_url: String,
-    client: reqwest_middleware::ClientWithMiddleware,
+    client: RetryableReqwestClient,
 }
 
 impl ChainAdapterClient {

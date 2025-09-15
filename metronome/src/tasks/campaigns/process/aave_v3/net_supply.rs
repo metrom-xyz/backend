@@ -5,7 +5,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::{
     aave_v3::AaveV3Target,
     chain_type::ChainType,
-    positions::{BaseWeightedPosition, BaseWeightedPositions},
+    positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
 };
 use metrom_data_sources::traits::{
     Update,
@@ -111,10 +111,11 @@ pub async fn process_aave_v3_net_supply_campaign(
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn AaveV3DataSource,
 ) -> anyhow::Result<()> {
-    let positions = if campaign.updated_at.is_some() {
+    let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?
+            .into()
     } else {
         let campaign_activation_block = resolver_client
             .resolve_block_at(chain_type, chain_id, campaign.from)

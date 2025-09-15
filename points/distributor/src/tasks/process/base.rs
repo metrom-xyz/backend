@@ -273,7 +273,7 @@ async fn fetch_and_process_stability_pool_updates(
 
 #[cfg(test)]
 mod test {
-    use alloy::primitives::{bytes, utils::parse_units};
+    use alloy::primitives::{bytes, utils::parse_units, U256};
     use metrom_data_sources::traits::{
         Update,
         liquity_v2::{LiquityV2StabilityPoolUpdateEvent, MockLiquityV2DataSource},
@@ -393,6 +393,7 @@ mod test {
                 HashMap::new(),
                 HashMap::new(),
                 liquity_v2s,
+                HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
             );
@@ -591,6 +592,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -622,6 +624,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -653,6 +656,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -684,6 +688,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -715,6 +720,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -723,6 +729,7 @@ mod test {
                         }
                     },
                     Update {
+                        id: U256::ONE,
                         timestamp: timestamp!(7),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -749,6 +756,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(7),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -775,6 +783,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(5),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -806,6 +815,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
                             position_id: bytes!("0x01"),
@@ -836,6 +846,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -844,6 +855,7 @@ mod test {
                         }
                     },
                     Update {
+                        id: U256::ONE,
                         timestamp: timestamp!(14),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -875,6 +887,7 @@ mod test {
             updates: MockedUpdates::LiquityV2Debt(
                 vec![
                     Update {
+                        id: U256::ZERO,
                         timestamp: timestamp!(3),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -883,6 +896,7 @@ mod test {
                         }
                     },
                     Update {
+                        id: U256::ONE,
                         timestamp: timestamp!(16),
                         event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                             position_id: bytes!("0x01"),
@@ -1026,6 +1040,7 @@ mod test {
             ],
             updates: MockedUpdates::LiquityV2Debt(vec![
                 Update {
+                    id: U256::ZERO,
                     timestamp: timestamp!(7),
                     event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
                         position_id: bytes!("0x02"),

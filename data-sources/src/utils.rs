@@ -3,27 +3,6 @@ use alloy::primitives::{
     bytes::{BufMut, BytesMut},
     utils::format_units,
 };
-use anyhow::Context;
-
-#[derive(Debug)]
-pub struct SortableUpdate<U> {
-    pub id: U256,
-    pub update: U,
-}
-
-impl<U> SortableUpdate<U> {
-    pub fn new(id: Bytes, update: U) -> anyhow::Result<Self> {
-        Ok(Self {
-            id: U256::try_from_be_slice(&id.0)
-                .with_context(|| format!("Could not convert bytes {id} to U256"))?,
-            update,
-        })
-    }
-
-    pub fn new_raw(id: U256, update: U) -> anyhow::Result<Self> {
-        Ok(Self { id, update })
-    }
-}
 
 macro_rules! impl_humanize_amount {
     ($name:ident, $type:ty) => {

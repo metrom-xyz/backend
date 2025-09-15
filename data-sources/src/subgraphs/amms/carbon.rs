@@ -1,20 +1,20 @@
-use crate::subgraphs::client::{SubgraphClient, SubgraphClientError};
+use crate::clients::gql::{GqlClient, GqlClientError};
 
 pub struct CarbonSubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl CarbonSubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }
 
 pub struct CarbonPriceableSubgraphClient {
     dex: String,
-    client: SubgraphClient,
+    client: GqlClient,
     supports_get_all_pools_with_tvl: bool,
 }
 
@@ -23,10 +23,10 @@ impl CarbonPriceableSubgraphClient {
         dex: String,
         url: String,
         supports_get_all_pools_with_tvl: bool,
-    ) -> Result<Self, SubgraphClientError> {
+    ) -> Result<Self, GqlClientError> {
         Ok(Self {
             dex,
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
             supports_get_all_pools_with_tvl,
         })
     }

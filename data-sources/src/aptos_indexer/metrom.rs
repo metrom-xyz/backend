@@ -12,7 +12,7 @@ use tokio_postgres::types::Type;
 use tracing::Instrument;
 
 use crate::{
-    aptos_indexers::wrapped_u64_to_native,
+    aptos_indexer::wrapped_u64_to_native,
     traits::metrom::{
         ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
         DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward, MetromDataSource,

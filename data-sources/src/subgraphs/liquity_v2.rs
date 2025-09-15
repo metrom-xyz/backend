@@ -17,11 +17,8 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    subgraphs::{
-        PAGE_SIZE,
-        client::{SubgraphClient, SubgraphClientError},
-        liquity_v2_subgraph_schema as schema,
-    },
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::{PAGE_SIZE, liquity_v2_subgraph_schema as schema},
     traits::{
         Update,
         liquity_v2::{
@@ -29,7 +26,6 @@ use crate::{
             LiquityV2StabilityPoolUpdateEvent,
         },
     },
-    utils::SortableUpdate,
 };
 
 // common query structs
@@ -255,13 +251,13 @@ struct CollateralsByAddressQuery {
 }
 
 pub struct LiquityV2SubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl LiquityV2SubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }
@@ -365,28 +361,24 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
                 minted_debt_changes.len() < page_size && trove_transfers.len() < page_size;
 
             for minted_debt_change in minted_debt_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     minted_debt_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(minted_debt_change.timestamp.0)?,
-                        event: LiquityV2MintedDebtUpdateEvent::DebtChange {
-                            position_id: minted_debt_change.trove_id.0,
-                            owner: minted_debt_change.owner.0,
-                            delta: minted_debt_change.delta.0,
-                        },
+                    u256_to_naive_date_time(minted_debt_change.timestamp.0)?,
+                    LiquityV2MintedDebtUpdateEvent::DebtChange {
+                        position_id: minted_debt_change.trove_id.0,
+                        owner: minted_debt_change.owner.0,
+                        delta: minted_debt_change.delta.0,
                     },
                 )?);
             }
 
             for trove_transfer in trove_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     trove_transfer.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)?,
-                        event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
-                            position_id: trove_transfer.trove_id.0,
-                            to: trove_transfer.to.0,
-                        },
+                    u256_to_naive_date_time(trove_transfer.timestamp.0)?,
+                    LiquityV2MintedDebtUpdateEvent::TroveTransfer {
+                        position_id: trove_transfer.trove_id.0,
+                        to: trove_transfer.to.0,
                     },
                 )?);
             }
@@ -398,10 +390,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 
     async fn fetch_stability_pool_positions_at_block(
@@ -492,15 +481,13 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             };
 
             for stability_pool_debt_change in stability_pool_debt_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     stability_pool_debt_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)?,
-                        event: LiquityV2StabilityPoolUpdateEvent {
-                            position_id: stability_pool_debt_change.position_id.0,
-                            owner: stability_pool_debt_change.owner.0,
-                            delta: stability_pool_debt_change.delta.0,
-                        },
+                    u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)?,
+                    LiquityV2StabilityPoolUpdateEvent {
+                        position_id: stability_pool_debt_change.position_id.0,
+                        owner: stability_pool_debt_change.owner.0,
+                        delta: stability_pool_debt_change.delta.0,
                     },
                 )?);
             }
@@ -512,10 +499,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 
     async fn fetch_collaterals(

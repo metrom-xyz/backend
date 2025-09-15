@@ -71,7 +71,8 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             MixedAmmPoolLiquidityPositions::FullRange(
                 db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
                     .in_current_span()
-                    .await?,
+                    .await?
+                    .into(),
             )
         }
     } else {

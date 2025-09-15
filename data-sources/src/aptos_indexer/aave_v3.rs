@@ -15,12 +15,9 @@ use metrom_commons::{
 use tokio_postgres::types::{ToSql, Type};
 use tracing::Instrument;
 
-use crate::{
-    traits::{
-        Update,
-        aave_v3::{AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},
-    },
-    utils::SortableUpdate,
+use crate::traits::{
+    Update,
+    aave_v3::{AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},
 };
 
 pub struct AaveV3AptosIndexerClient {
@@ -148,26 +145,21 @@ impl AaveV3AptosIndexerClient {
             let id: Vec<u8> = row.try_get("id")?;
             let position_id: Vec<u8> = row.try_get("position_id")?;
 
-            updates.push(SortableUpdate::new(
+            updates.push(Update::new(
                 id.into(),
-                Update {
-                    timestamp: row.try_get("timestamp")?,
-                    event: AaveV3UpdateEvent::LiquidityChange {
-                        position_id: position_id.into(),
-                        owner: row.try_get("account")?,
-                        delta: row.try_get("delta")?,
-                        debt,
-                    },
+                row.try_get("timestamp")?,
+                AaveV3UpdateEvent::LiquidityChange {
+                    position_id: position_id.into(),
+                    owner: row.try_get("account")?,
+                    delta: row.try_get("delta")?,
+                    debt,
                 },
             )?);
         }
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 }
 
@@ -327,26 +319,21 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             let id: Vec<u8> = row.try_get("id")?;
             let position_id: Vec<u8> = row.try_get("position_id")?;
 
-            updates.push(SortableUpdate::new(
+            updates.push(Update::new(
                 id.into(),
-                Update {
-                    timestamp: row.try_get("timestamp")?,
-                    event: AaveV3UpdateEvent::LiquidityChange {
-                        position_id: position_id.into(),
-                        owner: row.try_get("account")?,
-                        delta: row.try_get("delta")?,
-                        debt: row.try_get("debt")?,
-                    },
+                row.try_get("timestamp")?,
+                AaveV3UpdateEvent::LiquidityChange {
+                    position_id: position_id.into(),
+                    owner: row.try_get("account")?,
+                    delta: row.try_get("delta")?,
+                    debt: row.try_get("debt")?,
                 },
             )?);
         }
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 
     async fn fetch_collaterals(

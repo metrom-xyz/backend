@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use chrono::NaiveDateTime;
-use metrom_commons::types::{chain_type::ChainType, positions::BaseWeightedPositions};
+use metrom_commons::types::{
+    chain_type::ChainType,
+    positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
+};
 use metrom_data_sources::traits::amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
@@ -29,10 +32,11 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
 ) -> anyhow::Result<()> {
-    let positions = if campaign.updated_at.is_some() {
+    let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?
+            .into()
     } else {
         tracing::info!("Activating campaign with id {}", campaign.id);
 

@@ -11,7 +11,11 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::{
-    aptos_indexers::{aave_v3::AaveV3AptosIndexerClient, metrom::MetromAptosIndexerClient},
+    aptos_indexer::{
+        aave_v3::AaveV3AptosIndexerClient, layer_zero::LayerZeroAptosIndexerClient,
+        metrom::MetromAptosIndexerClient,
+    },
+    clients::gql::GqlClientError,
     subgraphs::{
         alm::steer::SteerSubgraphClient,
         amms::{
@@ -27,7 +31,6 @@ use crate::{
             uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
-        client::SubgraphClientError,
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
         metrom::MetromSubgraphClient,
@@ -42,6 +45,7 @@ use crate::{
             full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
             mixed_liquidity::MixedLiquidityProcessableAmmDataSource, ticks::TicksAmmDataSource,
         },
+        bridge::BridgeDataSource,
         gmx_v1::GmxV1DataSource,
         liquity_v2::LiquityV2DataSource,
         metrom::MetromDataSource,
@@ -52,10 +56,10 @@ use crate::{
 #[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum DataSourceConfig {
-    Subgraph {
+    Url {
         url: String,
     },
-    AptosIndexer {
+    Database {
         db_connection_string: String,
         db_ca_certificate_path: Option<String>,
     },
@@ -83,8 +87,8 @@ pub struct DexDataSourceConfig {
 pub enum DataSourcesRegistryBuilderError {
     #[error("Unsupported data source type")]
     Unsupported,
-    #[error("Could not build subgraph client")]
-    SubgraphClient(#[from] SubgraphClientError),
+    #[error("Could not build GQL client")]
+    GqlClient(#[from] GqlClientError),
     #[error("Could not build DB client")]
     Db(#[from] DbConnectError),
 }
@@ -113,6 +117,7 @@ pub struct DataSourcesRegistryBuilder {
     liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
     gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
     aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
+    bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
 }
 
 impl DataSourcesRegistryBuilder {
@@ -125,10 +130,8 @@ impl DataSourcesRegistryBuilder {
         self.metrom.entry(chain_type).or_default().insert(
             chain_id,
             match source {
-                DataSourceConfig::Subgraph { url } => {
-                    Some(Box::new(MetromSubgraphClient::new(url)?))
-                }
-                DataSourceConfig::AptosIndexer {
+                DataSourceConfig::Url { url } => Some(Box::new(MetromSubgraphClient::new(url)?)),
+                DataSourceConfig::Database {
                     db_connection_string,
                     db_ca_certificate_path,
                 } => Some(Box::new(
@@ -152,7 +155,7 @@ impl DataSourcesRegistryBuilder {
         source: DexDataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source.source {
-            DataSourceConfig::Subgraph { url } => url,
+            DataSourceConfig::Url { url } => url,
             _ => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
@@ -169,7 +172,7 @@ impl DataSourcesRegistryBuilder {
         if let Some(sources) = source.alms {
             for (alm, source) in sources.into_iter() {
                 let url = match source {
-                    DataSourceConfig::Subgraph { url } => url,
+                    DataSourceConfig::Url { url } => url,
                     _ => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
@@ -329,7 +332,7 @@ impl DataSourcesRegistryBuilder {
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source {
-            DataSourceConfig::Subgraph { url } => url,
+            DataSourceConfig::Url { url } => url,
             _ => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
@@ -361,9 +364,7 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand.clone(),
                 match source {
-                    DataSourceConfig::Subgraph { url } => {
-                        Box::new(LiquityV2SubgraphClient::new(url)?)
-                    }
+                    DataSourceConfig::Url { url } => Box::new(LiquityV2SubgraphClient::new(url)?),
                     _ => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
@@ -388,7 +389,7 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand.clone(),
                 match source {
-                    DataSourceConfig::Subgraph { url } => Box::new(GmxV1SubgraphClient::new(url)?),
+                    DataSourceConfig::Url { url } => Box::new(GmxV1SubgraphClient::new(url)?),
                     _ => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
@@ -413,7 +414,7 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand,
                 match source {
-                    DataSourceConfig::AptosIndexer {
+                    DataSourceConfig::Database {
                         db_connection_string,
                         db_ca_certificate_path,
                     } => Box::new(
@@ -433,6 +434,45 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
+    pub async fn with_bridge(
+        &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: String,
+        source: DataSourceConfig,
+    ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let bridges = self
+            .bridges
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default();
+
+        match source {
+            DataSourceConfig::Database {
+                db_connection_string,
+                db_ca_certificate_path,
+            } => {
+                bridges.insert(
+                    brand.clone(),
+                    Box::new(
+                        LayerZeroAptosIndexerClient::new(
+                            chain_id,
+                            db_connection_string,
+                            db_ca_certificate_path,
+                        )
+                        .await?,
+                    ),
+                );
+            }
+            DataSourceConfig::Url { .. } => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
+        Ok(())
+    }
+
     pub fn build(self) -> DataSourcesRegistry {
         DataSourcesRegistry {
             metrom: self.metrom,
@@ -440,6 +480,7 @@ impl DataSourcesRegistryBuilder {
             liquity_v2s: self.liquity_v2s,
             gmx_v1s: self.gmx_v1s,
             aave_v3s: self.aave_v3s,
+            bridges: self.bridges,
         }
     }
 }
@@ -456,16 +497,19 @@ pub enum DataSourcesRegistryError {
     LiquityV2(String),
     #[error("No {0} Aave v3 data source is in the registry")]
     AaveV3(String),
+    #[error("No {0} bridge data source is in the registry")]
+    Bridge(String),
     #[error("No {0} GMX v1 data source is in the registry")]
     GmxV1(String),
 }
 
 pub struct DataSourcesRegistry {
-    metrom: ByChainTypeAndId<Option<Box<dyn MetromDataSource>>>,
-    dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,
-    liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
-    gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
-    aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
+    pub metrom: ByChainTypeAndId<Option<Box<dyn MetromDataSource>>>,
+    pub dexes: ByChainTypeAndId<DexesDataSourcesRegistry>,
+    pub liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
+    pub gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
+    pub aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
+    pub bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
 }
 
 impl DataSourcesRegistry {
@@ -475,6 +519,7 @@ impl DataSourcesRegistry {
         liquity_v2s: ByChainTypeAndId<HashMap<String, Box<dyn LiquityV2DataSource>>>,
         gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
         aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
+        bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
     ) -> Self {
         Self {
             metrom,
@@ -482,6 +527,7 @@ impl DataSourcesRegistry {
             liquity_v2s,
             gmx_v1s,
             aave_v3s,
+            bridges,
         }
     }
 
@@ -582,6 +628,27 @@ impl DataSourcesRegistry {
             LazyLock::new(HashMap::new);
 
         let by_chain_type = if let Some(by_chain_type) = self.aave_v3s.get(&chain_type) {
+            by_chain_type
+        } else {
+            return &EMPTY;
+        };
+
+        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
+            by_chain_id
+        } else {
+            &EMPTY
+        }
+    }
+
+    pub fn bridges(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> &HashMap<String, Box<dyn BridgeDataSource>> {
+        static EMPTY: LazyLock<HashMap<String, Box<dyn BridgeDataSource>>> =
+            LazyLock::new(HashMap::new);
+
+        let by_chain_type = if let Some(by_chain_type) = self.bridges.get(&chain_type) {
             by_chain_type
         } else {
             return &EMPTY;
@@ -817,6 +884,23 @@ impl DataSourcesRegistry {
             .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
             .get(brand)
             .ok_or(DataSourcesRegistryError::AaveV3(brand.clone()))?
+            .as_ref())
+    }
+
+    pub fn try_get_bridge(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        brand: &String,
+    ) -> Result<&dyn BridgeDataSource, DataSourcesRegistryError> {
+        Ok(self
+            .bridges
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
+            .get(brand)
+            .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
             .as_ref())
     }
 }

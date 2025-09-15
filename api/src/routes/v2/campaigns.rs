@@ -121,6 +121,17 @@ pub enum ProcessedCampaignTargetPayload {
         /// The targeted Aave v3 collateral
         collateral: Address,
     },
+    #[serde(rename_all = "camelCase")]
+    AaveV3BridgeAndSupply {
+        /// The targeted bridge brand
+        bridge_brand: String,
+        /// The targeted Aave v3 brand
+        aave_v3_brand: String,
+        /// The targeted Aave v3 market
+        aave_v3_market: Address,
+        /// The targeted Aave v3 collateral
+        aave_v3_collateral: Address,
+    },
 }
 
 #[derive(Serialize, ToSchema)]
@@ -531,6 +542,18 @@ pub async fn process_campaigns(
                         .or_default()
                         .insert(target.collateral);
                 }
+                CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
+                    acc.aave_v3_brands_and_markets_and_collaterals
+                        .entry(campaign.chain_type)
+                        .or_default()
+                        .entry(campaign.chain_id)
+                        .or_default()
+                        .entry(target.aave_v3_brand.clone())
+                        .or_default()
+                        .entry(target.aave_v3_market)
+                        .or_default()
+                        .insert(target.aave_v3_collateral);
+                }
             };
 
             acc
@@ -906,6 +929,16 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
                 collateral: target.collateral,
             },
         },
+        CampaignTarget::AaveV3BridgeAndSupply(ref target) => ProcessedCampaignTarget {
+            chain_type: campaign.chain_type,
+            chain_id: campaign.chain_id,
+            payload: ProcessedCampaignTargetPayload::AaveV3BridgeAndSupply {
+                bridge_brand: target.bridge_brand.clone(),
+                aave_v3_brand: target.aave_v3_brand.clone(),
+                aave_v3_market: target.aave_v3_market,
+                aave_v3_collateral: target.aave_v3_collateral,
+            },
+        },
     }
 }
 
@@ -1237,6 +1270,32 @@ fn process_usd_tvl(
             })?;
 
             Ok(collateral.usd_supply - collateral.usd_debt)
+        },
+        CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
+            let collateral = resolved_aave_v3_collaterals
+            .get(&target.aave_v3_brand)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collaterals for brand {} in chain with id {}",
+                    target.aave_v3_brand, campaign.chain_id
+                )
+            })?
+            .get(&target.aave_v3_market)
+            .with_context(|| {
+                format!(
+                    "Missing resolved market with address {} for brand {} in chain with id {}",
+                    target.aave_v3_market, target.aave_v3_brand, campaign.chain_id
+                )
+            })?
+            .get(&target.aave_v3_collateral)
+            .with_context(|| {
+                format!(
+                    "Missing resolved collateral {} in  market with address {} for brand {} in chain with id {}",
+                    target.aave_v3_collateral, target.aave_v3_market, target.aave_v3_brand, campaign.chain_id
+                )
+            })?;
+
+            Ok(collateral.usd_supply)
         },
     }
 }

@@ -38,7 +38,7 @@ impl BaseProcessor {
         campaign: ProcessableTargetedCampaign<AaveV3Target>,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
-        processed_kpi: ProcessedKpi,
+        processed_kpi: Option<ProcessedKpi>,
     ) -> Self {
         Self(
             Distributor::new(
@@ -46,7 +46,7 @@ impl BaseProcessor {
                 campaign,
                 distribution_period,
                 positions,
-                Some(processed_kpi),
+                processed_kpi,
             )
             .in_current_span()
             .await,

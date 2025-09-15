@@ -1,4 +1,5 @@
 mod aptos;
+mod commons;
 mod evm;
 
 use std::sync::Arc;
@@ -7,7 +8,9 @@ use alloy::primitives::B256;
 use metrom_commons::types::{
     campaign_kind::CampaignKind, chain_type::ChainType, specification::Specification,
 };
-use metrom_data_sources::traits::metrom::IndexedCampaign as RawIndexedCampaign;
+use metrom_data_sources::{
+    registry::DataSourcesRegistry, traits::metrom::IndexedCampaign as RawIndexedCampaign,
+};
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
@@ -23,6 +26,7 @@ use crate::{data_manager::DataManagerClient, s3::S3Client};
 pub async fn validate(
     chain_type: ChainType,
     chain_id: i32,
+    data_sources_registry: Arc<DataSourcesRegistry>,
     resolver_client: Arc<ResolverClient>,
     s3: Arc<S3Client>,
     data_manager_client: Arc<DataManagerClient>,
@@ -74,6 +78,7 @@ pub async fn validate(
         match chain_type {
             ChainType::Evm =>
                 evm::extract_target(
+                    data_sources_registry.clone(),
                     resolver_client.clone(),
                     chain_id,
                     specification.as_ref(),
@@ -83,6 +88,7 @@ pub async fn validate(
                 .await,
             ChainType::Aptos =>
                 aptos::extract_target(
+                    data_sources_registry.clone(),
                     resolver_client.clone(),
                     chain_id,
                     &indexed_campaign.data,

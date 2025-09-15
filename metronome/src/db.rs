@@ -33,7 +33,7 @@ use metrom_commons::types::{
     address::Address,
     amm_pool_id::AmmPoolId,
     chain_type::ChainType,
-    merkle_tree::{MerkleTree, RewardAssignment},
+    merkle_tree::{MerkleTree, RewardAssignment}, positions::BaseWeightedPosition,
 };
 
 #[derive(Debug)]
@@ -95,7 +95,7 @@ mockall::mock! {
             chain_type: ChainType,
             chain_id: i32,
             campaign_id: B256,
-        ) -> anyhow::Result<BaseWeightedPositions>;
+        ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
 
         // tvl measurements
 

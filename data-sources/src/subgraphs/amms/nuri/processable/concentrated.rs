@@ -35,7 +35,6 @@ use crate::{
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
         },
     },
-    utils::SortableUpdate,
 };
 
 #[async_trait::async_trait]
@@ -182,44 +181,38 @@ impl ConcentratedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
                 && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.concentrated_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.id.0,
-                            owner: liquidity_change.position.owner.0,
-                            lower_tick: liquidity_change.position.lower_tick,
-                            upper_tick: liquidity_change.position.upper_tick,
-                            delta: liquidity_change.delta.0,
-                            tokenized_vault_id: None,
-                        },
+                    u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                    ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: liquidity_change.position.id.0,
+                        owner: liquidity_change.position.owner.0,
+                        lower_tick: liquidity_change.position.lower_tick,
+                        upper_tick: liquidity_change.position.upper_tick,
+                        delta: liquidity_change.delta.0,
+                        tokenized_vault_id: None,
                     },
                 )?);
             }
 
             for liquidity_transfer in response.concentrated_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_transfer.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
-                            position_id: liquidity_transfer.position.id.0,
-                            to: liquidity_transfer.to.0,
-                        },
+                    u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                    ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+                        position_id: liquidity_transfer.position.id.0,
+                        to: liquidity_transfer.to.0,
                     },
                 )?);
             }
 
             for swap_change in response.swap_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     swap_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(swap_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::SwapChange {
-                            tick: swap_change.tick,
-                            sqrt_price_x96: swap_change.sqrt_price_x96.0,
-                        },
+                    u256_to_naive_date_time(swap_change.timestamp.0)?,
+                    ConcentratedAmmPoolUpdateEvent::SwapChange {
+                        tick: swap_change.tick,
+                        sqrt_price_x96: swap_change.sqrt_price_x96.0,
                     },
                 )?);
             }
@@ -231,9 +224,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for NuriSubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 }

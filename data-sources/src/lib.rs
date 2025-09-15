@@ -1,4 +1,5 @@
-mod aptos_indexers;
+mod aptos_indexer;
+mod clients;
 pub mod registry;
 mod subgraphs;
 pub mod traits;

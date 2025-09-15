@@ -7,7 +7,7 @@ use metrom_commons::types::{
     address::Address,
     chain_type::ChainType,
     gmx_v1::GmxV1Target,
-    positions::{BaseWeightedPosition, BaseWeightedPositions, TokenizedVaultPosition},
+    positions::{BaseWeightedPosition, BaseWeightedPositions, Positions, TokenizedVaultPosition},
 };
 use metrom_data_sources::traits::{
     BaseUpdateEvent, Update, alm::TokenizedVaultUpdateEvent, gmx_v1::GmxV1DataSource,
@@ -208,10 +208,11 @@ pub async fn process_gmx_v1_liquidity_campaign(
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn GmxV1DataSource,
 ) -> anyhow::Result<()> {
-    let positions = if campaign.updated_at.is_some() {
+    let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?
+            .into()
     } else {
         tracing::info!("Activating campaign with id {}", campaign.id);
 

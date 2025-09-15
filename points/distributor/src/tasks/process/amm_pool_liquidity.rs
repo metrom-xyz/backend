@@ -265,6 +265,7 @@ mod test {
                 HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
+                HashMap::new(),
             );
 
             let mut processed = process_amm_pool_liquidity_campaign(

@@ -15,7 +15,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RPS: u32 = 5;
 
 #[derive(Error, Debug)]
-pub enum SubgraphClientError {
+pub enum GqlClientError {
     #[error("Could not build HTTP client")]
     HttpClient(#[source] reqwest::Error),
     #[error("Could not parse URL")]
@@ -23,7 +23,7 @@ pub enum SubgraphClientError {
 }
 
 #[derive(Error, Debug)]
-pub enum SubgraphQueryError {
+pub enum GqlQueryError {
     #[error("Network error")]
     Network(#[source] reqwest::Error),
     #[error("Failed to deserialize response")]
@@ -34,21 +34,21 @@ pub enum SubgraphQueryError {
     NoData,
 }
 
-pub struct SubgraphClient {
+pub struct GqlClient {
     http: reqwest::Client,
     url: reqwest::Url,
     rate_limiter: DefaultDirectRateLimiter,
     backoff: ExponentialBackoff,
 }
 
-impl SubgraphClient {
-    pub fn new<U: IntoUrl>(url: U) -> Result<Self, SubgraphClientError> {
+impl GqlClient {
+    pub fn new<U: IntoUrl>(url: U) -> Result<Self, GqlClientError> {
         Ok(Self {
             http: reqwest::Client::builder()
                 .timeout(TIMEOUT)
                 .build()
-                .map_err(SubgraphClientError::HttpClient)?,
-            url: url.into_url().map_err(SubgraphClientError::Url)?,
+                .map_err(GqlClientError::HttpClient)?,
+            url: url.into_url().map_err(GqlClientError::Url)?,
             rate_limiter: RateLimiter::direct(Quota::per_second(NonZeroU32::new(MAX_RPS).unwrap())),
             backoff: ExponentialBackoffBuilder::new()
                 .with_initial_interval(RETRY_POLICY_MIN_RETRY_BOUND_SECONDS)
@@ -64,7 +64,7 @@ impl SubgraphClient {
     >(
         &self,
         query: Operation<Q, V>,
-    ) -> Result<Q, SubgraphQueryError> {
+    ) -> Result<Q, GqlQueryError> {
         backoff::future::retry(self.backoff.clone(), || async {
             self.rate_limiter.until_ready().await;
             let response = self
@@ -74,25 +74,25 @@ impl SubgraphClient {
                 .send()
                 .await
                 .map_err(|err| backoff::Error::Transient {
-                    err: SubgraphQueryError::Network(err),
+                    err: GqlQueryError::Network(err),
                     retry_after: None,
                 })?
                 .json::<GraphQlResponse<Q>>()
                 .await
                 .map_err(|err| backoff::Error::Transient {
-                    err: SubgraphQueryError::Deserialize(err),
+                    err: GqlQueryError::Deserialize(err),
                     retry_after: None,
                 })?;
 
             if let Some(errors) = response.errors {
                 Err(backoff::Error::Transient {
-                    err: SubgraphQueryError::Errors(errors),
+                    err: GqlQueryError::Errors(errors),
                     retry_after: None,
                 })?
             }
 
             response.data.ok_or(backoff::Error::Transient {
-                err: SubgraphQueryError::NoData,
+                err: GqlQueryError::NoData,
                 retry_after: None,
             })
         })

@@ -11,10 +11,8 @@ use metrom_commons::types::{
 };
 
 use crate::{
-    subgraphs::{
-        amms::uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
-        client::SubgraphClientError,
-    },
+    clients::gql::GqlClientError,
+    subgraphs::amms::uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
     traits::{
         Update,
         alm::AlmDataSource,
@@ -35,10 +33,7 @@ use crate::{
 pub struct AlgebraIntegralSubgraphClient(UniswapV3SubgraphClient);
 
 impl AlgebraIntegralSubgraphClient {
-    pub fn new(
-        url: String,
-        alms: Vec<Box<dyn AlmDataSource>>,
-    ) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String, alms: Vec<Box<dyn AlmDataSource>>) -> Result<Self, GqlClientError> {
         Ok(Self(UniswapV3SubgraphClient::new(url, alms)?))
     }
 }
@@ -126,7 +121,7 @@ impl AlgebraIntegralPriceableSubgraphClient {
         supports_get_all_pools_with_tvl: bool,
         pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
-    ) -> Result<Self, SubgraphClientError> {
+    ) -> Result<Self, GqlClientError> {
         Ok(Self(UniswapV3PriceableSubgraphClient::new(
             dex,
             url,

@@ -9,6 +9,8 @@ use chrono::NaiveDateTime;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use serde::Deserialize;
 
+use crate::clients::RetryableReqwestClient;
+
 use super::get_retryable_http_client;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -28,7 +30,7 @@ struct TokenPricesResponse {
 
 pub struct DefiLlamaClient {
     base_url: String,
-    client: reqwest_middleware::ClientWithMiddleware,
+    client: RetryableReqwestClient,
     rate_limiter: DefaultDirectRateLimiter,
 }
 

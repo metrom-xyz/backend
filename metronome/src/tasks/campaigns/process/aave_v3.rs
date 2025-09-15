@@ -22,6 +22,7 @@ use crate::{
 };
 
 pub mod borrow;
+pub mod bridge_and_supply;
 pub mod commons;
 pub mod net_supply;
 pub mod supply;

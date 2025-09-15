@@ -31,7 +31,6 @@ use crate::{
             ConcentratedLiquidityProcessableAmmDataSource, TokenAddressWithDecimals,
         },
     },
-    utils::SortableUpdate,
 };
 
 use super::UniswapV3SubgraphClient;
@@ -348,13 +347,11 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
 
         while let Some(result) = futures.next().await {
             for update in result.context("Could not fetch ALM events")?.into_iter() {
-                updates.extend(SortableUpdate::new_raw(
-                    update.id,
-                    Update {
-                        timestamp: update.update.timestamp,
-                        event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(update.update.event),
-                    },
-                ));
+                updates.push(Update {
+                    id: update.id,
+                    timestamp: update.timestamp,
+                    event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(update.event),
+                });
             }
         }
 
@@ -397,44 +394,38 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
                 && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.position.id.0,
-                            owner: liquidity_change.position.owner.0,
-                            lower_tick: liquidity_change.position.lower_tick,
-                            upper_tick: liquidity_change.position.upper_tick,
-                            delta: liquidity_change.delta.0,
-                            tokenized_vault_id: None,
-                        },
+                    u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                    ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: liquidity_change.position.id.0,
+                        owner: liquidity_change.position.owner.0,
+                        lower_tick: liquidity_change.position.lower_tick,
+                        upper_tick: liquidity_change.position.upper_tick,
+                        delta: liquidity_change.delta.0,
+                        tokenized_vault_id: None,
                     },
                 )?);
             }
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_transfer.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
-                            position_id: liquidity_transfer.position.id.0,
-                            to: liquidity_transfer.to.0,
-                        },
+                    u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                    ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+                        position_id: liquidity_transfer.position.id.0,
+                        to: liquidity_transfer.to.0,
                     },
                 )?);
             }
 
             for tick_change in response.swap_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     tick_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
-                        event: ConcentratedAmmPoolUpdateEvent::SwapChange {
-                            tick: tick_change.tick,
-                            sqrt_price_x96: tick_change.sqrt_price_x96.0,
-                        },
+                    u256_to_naive_date_time(tick_change.timestamp.0)?,
+                    ConcentratedAmmPoolUpdateEvent::SwapChange {
+                        tick: tick_change.tick,
+                        sqrt_price_x96: tick_change.sqrt_price_x96.0,
                     },
                 )?);
             }
@@ -446,10 +437,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 }
 

@@ -1,22 +1,19 @@
 use metrom_commons::types::amm_pool_id_algorithm::AmmPoolIdAlgorithm;
 
 use crate::{
-    subgraphs::client::{SubgraphClient, SubgraphClientError},
+    clients::gql::{GqlClient, GqlClientError},
     traits::alm::AlmDataSource,
 };
 
 pub struct UniswapV3SubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
     alms: Vec<Box<dyn AlmDataSource>>,
 }
 
 impl UniswapV3SubgraphClient {
-    pub fn new(
-        url: String,
-        alms: Vec<Box<dyn AlmDataSource>>,
-    ) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String, alms: Vec<Box<dyn AlmDataSource>>) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
             alms,
         })
     }
@@ -27,7 +24,7 @@ pub struct UniswapV3PriceableSubgraphClient {
     supports_get_all_pools_with_tvl: bool,
     pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
     fee_unit: Option<u32>,
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl UniswapV3PriceableSubgraphClient {
@@ -38,13 +35,13 @@ impl UniswapV3PriceableSubgraphClient {
         supports_get_all_pools_with_tvl: bool,
         pool_id_algorithm: Option<AmmPoolIdAlgorithm>,
         fee_unit: Option<u32>,
-    ) -> Result<Self, SubgraphClientError> {
+    ) -> Result<Self, GqlClientError> {
         Ok(Self {
             dex,
             supports_get_all_pools_with_tvl,
             pool_id_algorithm,
             fee_unit,
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }

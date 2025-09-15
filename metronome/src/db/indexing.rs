@@ -43,6 +43,13 @@ pub struct IndexedAaveV3Target {
     pub collateral_address: Address,
 }
 
+pub struct IndexedAaveV3BridgeAndSupplyTarget {
+    pub bridge_brand: String,
+    pub aave_v3_brand: String,
+    pub aave_v3_market_address: Address,
+    pub aave_v3_collateral_address: Address,
+}
+
 pub enum IndexedTarget {
     Empty, // Really only used for testing purposes
     AmmPoolLiquidity(IndexedAmmPool),
@@ -52,6 +59,7 @@ pub enum IndexedTarget {
     AaveV3Supply(IndexedAaveV3Target),
     AaveV3Borrow(IndexedAaveV3Target),
     AaveV3NetSupply(IndexedAaveV3Target),
+    AaveV3BridgeAndSupply(IndexedAaveV3BridgeAndSupplyTarget),
 }
 
 pub struct IndexedReward {
@@ -122,6 +130,14 @@ struct InsertAaveV3TargetsParams {
     pub collateral_addresses: Vec<Address>,
 }
 
+struct InsertAaveV3BridgeAndSupplyTargetsParams {
+    pub campaign_ids: Vec<B256>,
+    pub bridge_brands: Vec<String>,
+    pub aave_v3_brands: Vec<String>,
+    pub aave_v3_market_addresses: Vec<Address>,
+    pub aave_v3_collateral_addresses: Vec<Address>,
+}
+
 struct InsertRewardsParams {
     pub campaign_ids: Vec<B256>,
     pub token_addresses: Vec<Address>,
@@ -146,6 +162,7 @@ struct AdvanceIndexingParams {
     pub liquity_v2_targets: InsertLiquityV2TargetsParams,
     pub gmx_v1_targets: InsertGmxV1TargetsParams,
     pub aave_v3_targets: InsertAaveV3TargetsParams,
+    pub aave_v3_bridge_and_supply_targets: InsertAaveV3BridgeAndSupplyTargetsParams,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -220,6 +237,13 @@ impl Db {
                     market_addresses: vec![],
                     collateral_addresses: vec![],
                 },
+                aave_v3_bridge_and_supply_targets: InsertAaveV3BridgeAndSupplyTargetsParams {
+                    campaign_ids: vec![],
+                    bridge_brands: vec![],
+                    aave_v3_brands: vec![],
+                    aave_v3_market_addresses: vec![],
+                    aave_v3_collateral_addresses: vec![],
+                },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
                     token_addresses: vec![],
@@ -282,6 +306,23 @@ impl Db {
                             acc.aave_v3_targets
                                 .collateral_addresses
                                 .push(target.collateral_address);
+                        }
+                        IndexedTarget::AaveV3BridgeAndSupply(target) => {
+                            acc.aave_v3_bridge_and_supply_targets
+                                .campaign_ids
+                                .push(bundle.campaign.id);
+                            acc.aave_v3_bridge_and_supply_targets
+                                .bridge_brands
+                                .push(target.bridge_brand);
+                            acc.aave_v3_bridge_and_supply_targets
+                                .aave_v3_brands
+                                .push(target.aave_v3_brand);
+                            acc.aave_v3_bridge_and_supply_targets
+                                .aave_v3_market_addresses
+                                .push(target.aave_v3_market_address);
+                            acc.aave_v3_bridge_and_supply_targets
+                                .aave_v3_collateral_addresses
+                                .push(target.aave_v3_collateral_address);
                         }
                     }
                 }
@@ -468,6 +509,63 @@ impl Db {
                     )
                     .in_current_span().await
                     .context("Could not insert new Aave v3 targets")?;
+            }
+
+            if !params.aave_v3_targets.campaign_ids.is_empty() {
+                transaction
+                    .execute(
+                        "INSERT INTO aave_v3_bridge_and_supply_targets(
+                            chain_type,
+                            chain_id,
+                            campaign_id,
+                            bridge_brand,
+                            aave_v3_brand,
+                            aave_v3_market_address,
+                            aave_v3_collateral_address
+                        )
+                        SELECT
+                            $1,
+                            $2,
+                            campaign_id,
+                            bridge_brand,
+                            aave_v3_brand,
+                            aave_v3_market_address,
+                            aave_v3_collateral_address
+                        FROM UNNEST(
+                            $3::BYTEA[],
+                            $4::VARCHAR[],
+                            $5::VARCHAR[],
+                            $6::BYTEA[],
+                            $7::BYTEA[]
+                        )
+                        AS t(
+                            campaign_id,
+                            brand,
+                            market_address,
+                            collateral_address
+                        )
+                        ON CONFLICT (
+                            chain_type,
+                            chain_id,
+                            campaign_id
+                        ) DO NOTHING",
+                        &[
+                            &chain_type,
+                            &chain_id,
+                            &params.aave_v3_bridge_and_supply_targets.campaign_ids,
+                            &params.aave_v3_bridge_and_supply_targets.bridge_brands,
+                            &params.aave_v3_bridge_and_supply_targets.aave_v3_brands,
+                            &params
+                                .aave_v3_bridge_and_supply_targets
+                                .aave_v3_market_addresses,
+                            &params
+                                .aave_v3_bridge_and_supply_targets
+                                .aave_v3_collateral_addresses,
+                        ],
+                    )
+                    .in_current_span()
+                    .await
+                    .context("Could not insert new Aave v3 bridge and build targets")?;
             }
 
             transaction

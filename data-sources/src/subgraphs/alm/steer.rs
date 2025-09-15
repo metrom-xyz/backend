@@ -15,16 +15,12 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    subgraphs::{
-        PAGE_SIZE,
-        client::{SubgraphClient, SubgraphClientError},
-        steer_subgraph_schema as schema,
-    },
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::{PAGE_SIZE, steer_subgraph_schema as schema},
     traits::{
         Update,
         alm::{AlmDataSource, TokenizedVaultUpdateEvent},
     },
-    utils::SortableUpdate,
 };
 
 // positions at block query struct
@@ -132,13 +128,13 @@ struct EventsInRangeQuery {
 }
 
 pub struct SteerSubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl SteerSubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }
@@ -199,7 +195,7 @@ impl AlmDataSource for SteerSubgraphClient {
         pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> anyhow::Result<Vec<SortableUpdate<Update<TokenizedVaultUpdateEvent>>>> {
+    ) -> anyhow::Result<Vec<Update<TokenizedVaultUpdateEvent>>> {
         if to <= from {
             anyhow::bail!("Invalid range given: to ({to}) is befor or same of from ({from})");
         }
@@ -239,29 +235,25 @@ impl AlmDataSource for SteerSubgraphClient {
                 && response.vault_withdraws.len() < page_size;
 
             for change in response.vault_deposits.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     change.id.inner().parse()?,
-                    Update {
-                        timestamp: u256_to_naive_date_time(change.timestamp.0)?,
-                        event: TokenizedVaultUpdateEvent::LiquidityChange {
-                            vault_id: change.vault.id.inner().parse()?,
-                            owner: change.sender.parse()?,
-                            delta: change.shares.0,
-                        },
+                    u256_to_naive_date_time(change.timestamp.0)?,
+                    TokenizedVaultUpdateEvent::LiquidityChange {
+                        vault_id: change.vault.id.inner().parse()?,
+                        owner: change.sender.parse()?,
+                        delta: change.shares.0,
                     },
                 )?);
             }
 
             for change in response.vault_withdraws.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     change.id.inner().parse()?,
-                    Update {
-                        timestamp: u256_to_naive_date_time(change.timestamp.0)?,
-                        event: TokenizedVaultUpdateEvent::LiquidityChange {
-                            vault_id: change.vault.id.inner().parse()?,
-                            owner: change.sender.parse()?,
-                            delta: -change.shares.0,
-                        },
+                    u256_to_naive_date_time(change.timestamp.0)?,
+                    TokenizedVaultUpdateEvent::LiquidityChange {
+                        vault_id: change.vault.id.inner().parse()?,
+                        owner: change.sender.parse()?,
+                        delta: -change.shares.0,
                     },
                 )?);
             }

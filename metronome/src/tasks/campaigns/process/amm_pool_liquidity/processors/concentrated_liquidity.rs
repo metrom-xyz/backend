@@ -812,6 +812,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -876,6 +877,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -939,6 +941,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -951,6 +954,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1018,6 +1022,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1030,6 +1035,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1103,6 +1109,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1115,6 +1122,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1208,6 +1216,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1220,6 +1229,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1303,6 +1313,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1315,6 +1326,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1403,6 +1415,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1415,6 +1428,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1498,6 +1512,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1510,6 +1525,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1599,6 +1615,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1611,6 +1628,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1690,6 +1708,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1702,6 +1721,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1786,6 +1806,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1798,6 +1819,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1882,6 +1904,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1894,6 +1917,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -1983,6 +2007,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -1995,6 +2020,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -2094,6 +2120,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -2106,6 +2133,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -2215,6 +2243,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -2227,6 +2256,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -2326,6 +2356,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: Bytes::new(),
@@ -2338,6 +2369,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: "0x02".parse().unwrap(),
@@ -2447,6 +2479,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -2460,6 +2493,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -2550,6 +2584,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -2563,6 +2598,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -2653,6 +2689,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -2666,6 +2703,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -2766,6 +2804,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 0 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -2779,6 +2818,7 @@ mod test {
                 },
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ONE,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {
@@ -3065,6 +3105,7 @@ mod test {
             updates: [
                 // simulate a full liq removal at second 5 for the second position
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         ConcentratedAmmPoolUpdateEvent::LiquidityChange {

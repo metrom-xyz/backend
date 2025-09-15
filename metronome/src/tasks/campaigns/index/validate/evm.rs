@@ -8,11 +8,18 @@ use metrom_commons::types::{
     amm_pool_liquidity_type::AmmPoolLiquidityType, campaign_kind::CampaignKind,
     chain_type::ChainType, specification::Specification,
 };
+use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
-use crate::db::indexing::{
-    IndexedAaveV3Target, IndexedAmmPool, IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
+use crate::{
+    db::indexing::{
+        IndexedAaveV3BridgeAndSupplyTarget, IndexedAaveV3Target, IndexedAmmPool,
+        IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
+    },
+    tasks::campaigns::index::validate::commons::{
+        validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
+    },
 };
 
 alloy::sol! {
@@ -38,9 +45,17 @@ alloy::sol! {
         address market;
         address collateral;
     }
+
+    struct AaveV3BridgeAndSupplyData {
+        bytes32 bridge_brand;
+        bytes32 aave_v3_brand;
+        address aave_v3_market;
+        address aave_v3_collateral;
+    }
 }
 
 pub async fn extract_target(
+    data_sources_registry: Arc<DataSourcesRegistry>,
     resolver_client: Arc<ResolverClient>,
     chain_id: i32,
     specification: Option<&Specification>,
@@ -95,6 +110,17 @@ pub async fn extract_target(
                 .in_current_span()
                 .await
                 .context("Could not validate Aave v3 net supply campaign")?,
+        ),
+        CampaignKind::AaveV3BridgeAndSupply => IndexedTarget::AaveV3BridgeAndSupply(
+            validate_aave_v3_bridge_and_supply_campaign(
+                chain_id,
+                data_sources_registry,
+                resolver_client,
+                data,
+            )
+            .in_current_span()
+            .await
+            .context("Could not validate Aave v3 net supply campaign")?,
         ),
     })
 }
@@ -211,40 +237,56 @@ async fn validate_aave_v3_campaign(
 ) -> anyhow::Result<IndexedAaveV3Target> {
     let data = AaveV3Data::abi_decode_params_validate(data).context("Could not decode data")?;
 
-    let brand: String = str::from_utf8(&data.brand.0)?.trim_end_matches('\0').into();
+    validate_aave_v3_data(
+        ChainType::Evm,
+        chain_id,
+        resolver_client,
+        str::from_utf8(&data.brand.0)
+            .context("Could not decode brand from raw bytes to UTF-8")?
+            .trim_end_matches('\0')
+            .into(),
+        data.market.into(),
+        data.collateral.into(),
+    )
+    .await
+    .context("Could not validate Aave v3 data")
+}
 
-    let market_address: Address = data.market.into();
-    if market_address.is_zero() {
-        anyhow::bail!("Zero address market")
-    }
+async fn validate_aave_v3_bridge_and_supply_campaign(
+    chain_id: i32,
+    data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
+    data: &Bytes,
+) -> anyhow::Result<IndexedAaveV3BridgeAndSupplyTarget> {
+    let data = AaveV3BridgeAndSupplyData::abi_decode_params_validate(data)
+        .context("Could not decode data")?;
 
-    let collateral_address: Address = data.collateral.into();
-    if collateral_address.is_zero() {
-        anyhow::bail!("Zero address collateral")
-    }
+    let aave_v3_data = validate_aave_v3_data(
+        ChainType::Evm,
+        chain_id,
+        resolver_client.clone(),
+        str::from_utf8(&data.aave_v3_brand.0)
+            .context("Could not decode Aave v3 brand from raw bytes to UTF-8")?
+            .trim_end_matches('\0')
+            .into(),
+        data.aave_v3_market.into(),
+        data.aave_v3_collateral.into(),
+    )
+    .await
+    .context("Could not validate Aave v3 data")?;
 
-    let mut collaterals = HashSet::new();
-    collaterals.insert(collateral_address);
-
-    resolver_client
-        .resolve_aave_v3_collaterals_in_chain_for_brand_and_market(
-            ChainType::Evm,
-            chain_id,
-            brand.clone(),
-            market_address,
-            collaterals,
-        )
-        .in_current_span()
-        .await
-        .with_context(|| {
-            format!("Could not resolve collateral for address {collateral_address} in market {market_address}")
-        })?;
-
-    Ok(IndexedAaveV3Target {
-        brand,
-        market_address,
-        collateral_address,
-    })
+    validate_aave_v3_bridge_and_supply_data(
+        ChainType::Evm,
+        chain_id,
+        data_sources_registry,
+        str::from_utf8(&data.bridge_brand.0)
+            .context("Could not decode bridge brand from raw bytes to UTF-8")?
+            .trim_end_matches('\0')
+            .into(),
+        aave_v3_data,
+    )
+    .await
+    .context("Could not validate Aave v3 bridge and supply data")
 }
 
 #[cfg(test)]

@@ -54,7 +54,6 @@ use crate::{
             },
         },
     },
-    utils::SortableUpdate,
 };
 
 impl From<InitialConcentratedPosition> for ConcentratedAmmPoolLiquidityPosition {
@@ -74,13 +73,14 @@ impl TryFrom<ConcentratedLiquidityTransfer> for Update<ConcentratedAmmPoolUpdate
     type Error = anyhow::Error;
 
     fn try_from(value: ConcentratedLiquidityTransfer) -> anyhow::Result<Self> {
-        Ok(Self {
-            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+        Self::new(
+            value.id.0,
+            u256_to_naive_date_time(value.timestamp.0)?,
+            ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
                 position_id: value.position.id.0,
                 to: value.to.0,
             },
-        })
+        )
     }
 }
 
@@ -88,9 +88,10 @@ impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEv
     type Error = anyhow::Error;
 
     fn try_from(value: ConcentratedLiquidityChange) -> anyhow::Result<Self> {
-        Ok(Self {
-            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+        Self::new(
+            value.id.0,
+            u256_to_naive_date_time(value.timestamp.0)?,
+            ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                 position_id: value.position.id.0,
                 owner: value.position.owner.0,
                 lower_tick: value.position.lower_tick,
@@ -98,7 +99,7 @@ impl TryFrom<ConcentratedLiquidityChange> for Update<ConcentratedAmmPoolUpdateEv
                 delta: value.delta.0,
                 tokenized_vault_id: None,
             },
-        })
+        )
     }
 }
 
@@ -106,13 +107,14 @@ impl TryFrom<SwapChange> for Update<ConcentratedAmmPoolUpdateEvent> {
     type Error = anyhow::Error;
 
     fn try_from(value: SwapChange) -> anyhow::Result<Self> {
-        Ok(Self {
-            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: ConcentratedAmmPoolUpdateEvent::SwapChange {
+        Self::new(
+            value.id.0,
+            u256_to_naive_date_time(value.timestamp.0)?,
+            ConcentratedAmmPoolUpdateEvent::SwapChange {
                 tick: value.tick,
                 sqrt_price_x96: value.sqrt_price_x96.0,
             },
-        })
+        )
     }
 }
 
@@ -126,14 +128,15 @@ impl TryFrom<FullRangeLiquidityTransfer> for Update<BaseUpdateEvent> {
     type Error = anyhow::Error;
 
     fn try_from(value: FullRangeLiquidityTransfer) -> anyhow::Result<Self> {
-        Ok(Self {
-            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: BaseUpdateEvent::LiquidityTransfer {
+        Self::new(
+            value.id.0,
+            u256_to_naive_date_time(value.timestamp.0)?,
+            BaseUpdateEvent::LiquidityTransfer {
                 from: value.from.0,
                 to: value.to.0,
                 amount: value.amount.0,
             },
-        })
+        )
     }
 }
 
@@ -141,15 +144,16 @@ impl TryFrom<FullRangeLiquidityChange> for Update<BaseUpdateEvent> {
     type Error = anyhow::Error;
 
     fn try_from(value: FullRangeLiquidityChange) -> anyhow::Result<Self> {
-        Ok(Self {
-            timestamp: u256_to_naive_date_time(value.timestamp.0)?,
-            event: BaseUpdateEvent::LiquidityChange {
+        Self::new(
+            value.id.0,
+            u256_to_naive_date_time(value.timestamp.0)?,
+            BaseUpdateEvent::LiquidityChange {
                 position_id: value.position.owner.0.into(),
                 owner: value.position.owner.0,
                 delta: value.delta.0,
                 tokenized_vault_id: None,
             },
-        })
+        )
     }
 }
 
@@ -224,32 +228,20 @@ impl NuriSubgraphClient {
             liquidity_changes_first_page.last().unwrap().id.0.clone();
         let mut last_swap_change_id = swap_changes_first_page.last().unwrap().id.0.clone();
 
-        let mut updates: Vec<SortableUpdate<Update<ConcentratedAmmPoolUpdateEvent>>> = vec![];
+        let mut updates: Vec<Update<ConcentratedAmmPoolUpdateEvent>> = vec![];
         for update in liquidity_transfers_first_page.into_iter() {
-            updates.push(SortableUpdate::new(
-                update.id.0.clone(),
-                update.try_into()?,
-            )?);
+            updates.push(update.try_into()?);
         }
         for update in liquidity_changes_first_page.into_iter() {
-            updates.push(SortableUpdate::new(
-                update.id.0.clone(),
-                update.try_into()?,
-            )?);
+            updates.push(update.try_into()?);
         }
         for update in swap_changes_first_page.into_iter() {
-            updates.push(SortableUpdate::new(
-                update.id.0.clone(),
-                update.try_into()?,
-            )?);
+            updates.push(update.try_into()?);
         }
 
         if should_break {
             updates.sort_by_key(|update| update.id);
-            return Ok(updates
-                .into_iter()
-                .map(|sortable| sortable.update)
-                .collect());
+            return Ok(updates);
         }
 
         loop {
@@ -299,22 +291,13 @@ impl NuriSubgraphClient {
                 && swap_changes.len() < page_size;
 
             for update in concentrated_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
-                    update.id.0.clone(),
-                    update.try_into()?,
-                )?);
+                updates.push(update.try_into()?);
             }
             for update in concentrated_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(
-                    update.id.0.clone(),
-                    update.try_into()?,
-                )?);
+                updates.push(update.try_into()?);
             }
             for update in swap_changes.into_iter() {
-                updates.push(SortableUpdate::new(
-                    update.id.0.clone(),
-                    update.try_into()?,
-                )?);
+                updates.push(update.try_into()?);
             }
 
             if should_break {
@@ -323,10 +306,7 @@ impl NuriSubgraphClient {
         }
 
         updates.sort_by_key(|update| update.id);
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 
     async fn fetch_full_range_initial_campaign_positions(
@@ -395,27 +375,17 @@ impl NuriSubgraphClient {
         let mut last_liquidity_change_id =
             liquidity_changes_first_page.last().unwrap().id.0.clone();
 
-        let mut updates: Vec<SortableUpdate<Update<BaseUpdateEvent>>> = vec![];
+        let mut updates: Vec<Update<BaseUpdateEvent>> = vec![];
         for update in liquidity_transfers_first_page.into_iter() {
-            updates.push(SortableUpdate::new(
-                update.id.0.clone(),
-                update.try_into()?,
-            )?);
+            updates.push(update.try_into()?);
         }
         for update in liquidity_changes_first_page.into_iter() {
-            updates.push(SortableUpdate::new(
-                update.id.0.clone(),
-                update.try_into()?,
-            )?);
+            updates.push(update.try_into()?);
         }
 
         if should_break {
             updates.sort_by_key(|update| update.id);
-
-            return Ok(updates
-                .into_iter()
-                .map(|sortable| sortable.update)
-                .collect());
+            return Ok(updates);
         }
 
         loop {
@@ -452,16 +422,10 @@ impl NuriSubgraphClient {
                 && full_range_liquidity_changes.len() < page_size;
 
             for update in full_range_liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
-                    update.id.0.clone(),
-                    update.try_into()?,
-                )?);
+                updates.push(update.try_into()?);
             }
             for update in full_range_liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(
-                    update.id.0.clone(),
-                    update.try_into()?,
-                )?);
+                updates.push(update.try_into()?);
             }
 
             if should_break {
@@ -471,10 +435,7 @@ impl NuriSubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 }
 

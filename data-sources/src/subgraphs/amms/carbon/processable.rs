@@ -27,7 +27,7 @@ use crate::{
             concentrated_liquidity::{ConcentratedLiquidityAmmPool, TokenAddressWithDecimals},
         },
     },
-    utils::{SortableUpdate, encode_carbon_order_id},
+    utils::encode_carbon_order_id,
 };
 
 use super::CarbonSubgraphClient;
@@ -366,62 +366,52 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
                 && response.tick_changes.len() < page_size;
 
             for strategy_change in response.strategy_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     strategy_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(strategy_change.timestamp.0)?,
-                        event: CarbonAmmPoolUpdateEvent::StrategyChange {
-                            id: strategy_change.strategy_id.0,
-                            owner: strategy_change.owner.0,
-                            order0: CarbonAmmPoolLiquidityPositionOrder {
-                                lower_tick: strategy_change.order0.lower_tick,
-                                upper_tick: strategy_change.order0.upper_tick,
-                                liquidity: strategy_change.order0.liquidity.0,
-                                active: strategy_change.order0.active,
-                            },
-                            order1: CarbonAmmPoolLiquidityPositionOrder {
-                                lower_tick: strategy_change.order1.lower_tick,
-                                upper_tick: strategy_change.order1.upper_tick,
-                                liquidity: strategy_change.order1.liquidity.0,
-                                active: strategy_change.order1.active,
-                            },
+                    u256_to_naive_date_time(strategy_change.timestamp.0)?,
+                    CarbonAmmPoolUpdateEvent::StrategyChange {
+                        id: strategy_change.strategy_id.0,
+                        owner: strategy_change.owner.0,
+                        order0: CarbonAmmPoolLiquidityPositionOrder {
+                            lower_tick: strategy_change.order0.lower_tick,
+                            upper_tick: strategy_change.order0.upper_tick,
+                            liquidity: strategy_change.order0.liquidity.0,
+                            active: strategy_change.order0.active,
+                        },
+                        order1: CarbonAmmPoolLiquidityPositionOrder {
+                            lower_tick: strategy_change.order1.lower_tick,
+                            upper_tick: strategy_change.order1.upper_tick,
+                            liquidity: strategy_change.order1.liquidity.0,
+                            active: strategy_change.order1.active,
                         },
                     },
                 )?);
             }
 
             for strategy_transfer in response.strategy_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     strategy_transfer.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(strategy_transfer.timestamp.0)?,
-                        event: CarbonAmmPoolUpdateEvent::StrategyTransfer {
-                            id: strategy_transfer.strategy_id.0,
-                            to: strategy_transfer.to.0,
-                        },
+                    u256_to_naive_date_time(strategy_transfer.timestamp.0)?,
+                    CarbonAmmPoolUpdateEvent::StrategyTransfer {
+                        id: strategy_transfer.strategy_id.0,
+                        to: strategy_transfer.to.0,
                     },
                 )?);
             }
 
             for strategy_delete in response.strategy_deletes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     strategy_delete.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(strategy_delete.timestamp.0)?,
-                        event: CarbonAmmPoolUpdateEvent::StrategyDelete(
-                            strategy_delete.strategy_id.0,
-                        ),
-                    },
+                    u256_to_naive_date_time(strategy_delete.timestamp.0)?,
+                    CarbonAmmPoolUpdateEvent::StrategyDelete(strategy_delete.strategy_id.0),
                 )?);
             }
 
             for tick_change in response.tick_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     tick_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
-                        event: CarbonAmmPoolUpdateEvent::TickChange(tick_change.new_tick),
-                    },
+                    u256_to_naive_date_time(tick_change.timestamp.0)?,
+                    CarbonAmmPoolUpdateEvent::TickChange(tick_change.new_tick),
                 )?);
             }
 
@@ -432,9 +422,6 @@ impl CarbonLiquidityProcessableAmmDataSource for CarbonSubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 }

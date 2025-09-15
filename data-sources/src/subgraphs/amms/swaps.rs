@@ -7,13 +7,13 @@ use metrom_commons::{
 };
 
 use crate::{
-    subgraphs::{
-        PAGE_SIZE,
-        client::{SubgraphClient, SubgraphClientError},
-        swaps_subgraph_schema as schema,
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::{PAGE_SIZE, swaps_subgraph_schema as schema},
+    traits::{
+        Update,
+        amm::{AmmPoolSwap, SwapsAmmDataSource},
     },
-    traits::amm::{AmmPoolSwap, SwapsAmmDataSource},
-    utils::{SortableUpdate, humanize_i256},
+    utils::humanize_i256,
 };
 
 // swaps in range query struct
@@ -50,13 +50,13 @@ struct PoolSwapsInRangeQuery {
 }
 
 pub struct SwapsSubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl SwapsSubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }
@@ -68,7 +68,7 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
         from: NaiveDateTime,
         to: NaiveDateTime,
         token_decimals: i32,
-    ) -> anyhow::Result<Vec<AmmPoolSwap>> {
+    ) -> anyhow::Result<Vec<Update<AmmPoolSwap>>> {
         if to <= from {
             anyhow::bail!("Invalid range {to} <= {from}");
         }
@@ -103,10 +103,10 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
             };
 
             for subgraph_swap in subgraph_swaps.into_iter() {
-                swaps.push(SortableUpdate::new(
+                swaps.push(Update::new(
                     subgraph_swap.id.0,
+                    u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
                     AmmPoolSwap {
-                        timestamp: u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
                         from: subgraph_swap.from.0,
                         token_delta: humanize_i256(
                             subgraph_swap.token_delta.0,
@@ -123,6 +123,6 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
 
         swaps.sort_by_key(|update| update.id);
 
-        Ok(swaps.into_iter().map(|sortable| sortable.update).collect())
+        Ok(swaps)
     }
 }

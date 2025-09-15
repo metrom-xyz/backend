@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use alloy::primitives::B256;
 use anyhow::Context;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
-use metrom_commons::clients::get_retryable_http_client;
+use metrom_commons::clients::{RetryableReqwestClient, get_retryable_http_client};
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
 use tracing::Instrument;
@@ -18,7 +18,7 @@ struct WrappedHash {
 pub struct DataManagerClient {
     url: reqwest::Url,
     bearer: String,
-    inner: reqwest_middleware::ClientWithMiddleware,
+    inner: RetryableReqwestClient,
     rate_limiter: DefaultDirectRateLimiter,
 }
 

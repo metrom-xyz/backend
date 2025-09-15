@@ -42,19 +42,6 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
         }
     };
 
-    let metrom_data_source = match params
-        .data_sources
-        .try_get_metrom(params.chain_type, params.chain_id)
-    {
-        Ok(data_source) => data_source,
-        Err(err) => {
-            tracing::error!(
-                "Could not get Metrom data source, skipping indexing/processing task: {err:?}"
-            );
-            return;
-        }
-    };
-
     if let Err(err) = try_join!(
         index::index_campaigns(
             params.chain_type,
@@ -63,7 +50,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.s3.clone(),
             params.data_manager.clone(),
             latest_valid_block.number,
-            metrom_data_source,
+            params.data_sources.clone(),
             params.resolver.clone(),
         )
         .in_current_span(),

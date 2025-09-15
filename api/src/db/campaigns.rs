@@ -4,7 +4,7 @@ use alloy::primitives::{B256, U256};
 use anyhow::Context;
 use chrono::Utc;
 use metrom_commons::types::{
-    aave_v3::AaveV3Target,
+    aave_v3::{AaveV3BridgeAndSupplyTarget, AaveV3Target},
     address::Address,
     amm_pool_id::AmmPoolId,
     campaign_kind::CampaignKind,
@@ -81,6 +81,7 @@ pub enum CampaignTarget {
     AaveV3Supply(AaveV3Target),
     AaveV3Borrow(AaveV3Target),
     AaveV3NetSupply(AaveV3Target),
+    AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
 }
 
 pub struct Campaign {
@@ -132,6 +133,10 @@ impl Db {
                 a.brand AS av3_brand,
                 a.market_address AS av3_market_address,
                 a.collateral_address AS av3_collateral_address,
+                abs.bridge_brand AS abs_bridge_brand,
+                abs.aave_v3_brand AS abs_aave_v3_brand,
+                abs.aave_v3_market_address AS abs_aave_v3_market_address,
+                abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -150,6 +155,9 @@ impl Db {
                 LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
                     AND c.chain_id = a.chain_id
                     AND c.id = a.campaign_id
+                LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
+                    AND c.chain_id = abs.chain_id
+                    AND c.id = abs.campaign_id
                 LEFT JOIN rewards r ON r.chain_type = c.chain_type
                     AND r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
@@ -237,6 +245,10 @@ impl Db {
                     a.brand AS av3_brand,
                     a.market_address AS av3_market_address,
                     a.collateral_address AS av3_collateral_address,
+                    abs.bridge_brand AS abs_bridge_brand,
+                    abs.aave_v3_brand AS abs_aave_v3_brand,
+                    abs.aave_v3_market_address AS abs_aave_v3_market_address,
+                    abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -255,6 +267,9 @@ impl Db {
                     LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
                         AND c.chain_id = a.chain_id
                         AND c.id = a.campaign_id
+                    LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
+                        AND c.chain_id = abs.chain_id
+                        AND c.id = abs.campaign_id
                     LEFT JOIN rewards r ON r.chain_type = c.chain_type
                         AND r.chain_id = c.chain_id
                         AND c.id = r.campaign_id
@@ -315,6 +330,10 @@ impl Db {
                         av3t.brand AS av3_brand,
                         av3t.market_address AS av3_market_address,
                         av3t.collateral_address AS av3_collateral_address,
+                        abs.bridge_brand AS abs_bridge_brand,
+                        abs.aave_v3_brand AS abs_aave_v3_brand,
+                        abs.aave_v3_market_address AS abs_aave_v3_market_address,
+                        abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -333,6 +352,9 @@ impl Db {
                         LEFT JOIN aave_v3_targets av3t ON c.chain_type = av3t.chain_type
                             AND c.chain_id = av3t.chain_id
                             AND c.id = av3t.campaign_id
+                        LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
+                            AND c.chain_id = abs.chain_id
+                            AND c.id = abs.campaign_id
                         LEFT JOIN rewards r ON r.chain_type = c.chain_type
                             AND r.chain_id = c.chain_id
                             AND c.id = r.campaign_id
@@ -419,6 +441,14 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                     }
                     CampaignKind::AaveV3NetSupply => {
                         CampaignTarget::AaveV3NetSupply(decode_aave_v3_target(&row)?)
+                    }
+                    CampaignKind::AaveV3BridgeAndSupply => {
+                        CampaignTarget::AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget {
+                            bridge_brand: row.try_get("abs_bridge_brand")?,
+                            aave_v3_brand: row.try_get("abs_aave_v3_brand")?,
+                            aave_v3_market: row.try_get("abs_aave_v3_market_address")?,
+                            aave_v3_collateral: row.try_get("abs_aave_v3_collateral_address")?,
+                        })
                     }
                 };
 

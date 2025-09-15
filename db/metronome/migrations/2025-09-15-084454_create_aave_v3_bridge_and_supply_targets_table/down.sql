@@ -1,0 +1,1 @@
+DROP TABLE aave_v3_bridge_and_supply_targets;

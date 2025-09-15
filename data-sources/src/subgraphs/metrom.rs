@@ -18,11 +18,8 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    subgraphs::{
-        PAGE_SIZE,
-        client::{SubgraphClient, SubgraphClientError},
-        metrom_subgraph_schema as schema,
-    },
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::{PAGE_SIZE, metrom_subgraph_schema as schema},
     traits::metrom::{
         ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
         DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward, MetromDataSource,
@@ -394,13 +391,13 @@ struct ClaimedByAccountsQuery {
 }
 
 pub struct MetromSubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl MetromSubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }

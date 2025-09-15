@@ -1,8 +1,14 @@
 use alloy::primitives::{B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    aave_v3::AaveV3Target, address::Address, amm::Amm, amm_pool_id::AmmPoolId, gmx_v1::GmxV1Target,
-    liquity_v2::LiquityV2Target, merkle_tree::RewardAssignment, specification::Specification,
+    aave_v3::{AaveV3BridgeAndSupplyTarget, AaveV3Target},
+    address::Address,
+    amm::Amm,
+    amm_pool_id::AmmPoolId,
+    gmx_v1::GmxV1Target,
+    liquity_v2::LiquityV2Target,
+    merkle_tree::RewardAssignment,
+    specification::Specification,
 };
 
 #[derive(Debug)]
@@ -24,6 +30,7 @@ pub enum ProcessableTarget {
     AaveV3Supply(AaveV3Target),
     AaveV3Borrow(AaveV3Target),
     AaveV3NetSupply(AaveV3Target),
+    AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
 }
 
 #[derive(Debug)]

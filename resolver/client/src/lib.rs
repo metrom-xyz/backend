@@ -8,7 +8,7 @@ use std::{
 use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    clients::get_retryable_http_client,
+    clients::{RetryableReqwestClient, get_retryable_http_client},
     types::{
         BlockNumberAndTimestamp, ByChainTypeAndId, address::Address, amm::Amm,
         amm_pool_id::AmmPoolId, amm_pool_liquidity_type::AmmPoolLiquidityType,
@@ -111,7 +111,7 @@ pub enum ResolveError {
 
 pub struct ResolverClient {
     base_url: String,
-    client: reqwest_middleware::ClientWithMiddleware,
+    client: RetryableReqwestClient,
 }
 
 impl ResolverClient {

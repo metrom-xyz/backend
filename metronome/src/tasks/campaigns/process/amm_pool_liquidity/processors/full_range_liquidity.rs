@@ -269,6 +269,7 @@ mod test {
             updates: [
                 // simulate a position creation at second 5 with 5 liquidity units
                 Update {
+                    id: U256::ZERO,
                     timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                     event:
                         BaseUpdateEvent::LiquidityChange {
@@ -360,6 +361,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: owner.into(),
@@ -451,6 +453,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -465,6 +468,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -566,6 +570,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -580,6 +585,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -694,6 +700,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -708,6 +715,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -846,6 +854,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -860,6 +869,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -999,6 +1009,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1013,6 +1024,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1143,6 +1155,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1157,6 +1170,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1289,6 +1303,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1303,6 +1318,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1444,6 +1460,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1458,6 +1475,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1583,6 +1601,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1597,6 +1616,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1722,6 +1742,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1736,6 +1757,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -1867,6 +1889,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -1881,6 +1904,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2006,6 +2030,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2020,6 +2045,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2181,6 +2207,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2195,6 +2222,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2369,6 +2397,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2383,6 +2412,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2544,6 +2574,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2558,6 +2589,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2747,6 +2779,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2761,6 +2794,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -2925,6 +2959,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -2939,6 +2974,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -3102,6 +3138,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -3116,6 +3153,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),
@@ -3277,6 +3315,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: first_owner.into(),
@@ -3291,6 +3330,7 @@ mod test {
 
         updater
             .process_update(Update {
+                id: U256::ZERO,
                 timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
                 event: BaseUpdateEvent::LiquidityChange {
                     position_id: second_owner.into(),

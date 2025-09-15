@@ -14,17 +14,13 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    subgraphs::{
-        PAGE_SIZE,
-        client::{SubgraphClient, SubgraphClientError},
-        gmx_v1_subgraph_schema as schema,
-    },
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::{PAGE_SIZE, gmx_v1_subgraph_schema as schema},
     traits::{
         BaseUpdateEvent, Update,
         alm::TokenizedVaultUpdateEvent,
         gmx_v1::{GmxV1Collateral, GmxV1DataSource},
     },
-    utils::SortableUpdate,
 };
 
 // common query structs
@@ -254,13 +250,13 @@ struct CollateralsByAddressQuery {
 }
 
 pub struct GmxV1SubgraphClient {
-    client: SubgraphClient,
+    client: GqlClient,
 }
 
 impl GmxV1SubgraphClient {
-    pub fn new(url: String) -> Result<Self, SubgraphClientError> {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
         Ok(Self {
-            client: SubgraphClient::new(url)?,
+            client: GqlClient::new(url)?,
         })
     }
 }
@@ -412,30 +408,26 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
                 && response.tokenized_vault_position_transfers.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                        event: BaseUpdateEvent::LiquidityChange {
-                            position_id: liquidity_change.owner.0.into(),
-                            owner: liquidity_change.owner.0,
-                            delta: liquidity_change.scaled_usd_value_delta.0,
-                            tokenized_vault_id: liquidity_change.tokenized_vault_id.map(|id| id.0),
-                        },
+                    u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                    BaseUpdateEvent::LiquidityChange {
+                        position_id: liquidity_change.owner.0.into(),
+                        owner: liquidity_change.owner.0,
+                        delta: liquidity_change.scaled_usd_value_delta.0,
+                        tokenized_vault_id: liquidity_change.tokenized_vault_id.map(|id| id.0),
                     },
                 )?);
             }
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     liquidity_transfer.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                        event: BaseUpdateEvent::LiquidityTransfer {
-                            from: liquidity_transfer.from.0,
-                            to: liquidity_transfer.to.0,
-                            amount: liquidity_transfer.scaled_usd_value.0,
-                        },
+                    u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                    BaseUpdateEvent::LiquidityTransfer {
+                        from: liquidity_transfer.from.0,
+                        to: liquidity_transfer.to.0,
+                        amount: liquidity_transfer.scaled_usd_value.0,
                     },
                 )?);
             }
@@ -443,41 +435,29 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
             for tokenized_vault_position_change in
                 response.tokenized_vault_position_changes.into_iter()
             {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     tokenized_vault_position_change.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(
-                            tokenized_vault_position_change.timestamp.0,
-                        )?,
-                        event: BaseUpdateEvent::TokenizedVault(
-                            TokenizedVaultUpdateEvent::LiquidityChange {
-                                vault_id: tokenized_vault_position_change.tokenized_vault_id.0,
-                                owner: tokenized_vault_position_change.owner.0,
-                                delta: tokenized_vault_position_change.delta.0,
-                            },
-                        ),
-                    },
+                    u256_to_naive_date_time(tokenized_vault_position_change.timestamp.0)?,
+                    BaseUpdateEvent::TokenizedVault(TokenizedVaultUpdateEvent::LiquidityChange {
+                        vault_id: tokenized_vault_position_change.tokenized_vault_id.0,
+                        owner: tokenized_vault_position_change.owner.0,
+                        delta: tokenized_vault_position_change.delta.0,
+                    }),
                 )?);
             }
 
             for tokenized_vault_position_transfer in
                 response.tokenized_vault_position_transfers.into_iter()
             {
-                updates.push(SortableUpdate::new(
+                updates.push(Update::new(
                     tokenized_vault_position_transfer.id.0,
-                    Update {
-                        timestamp: u256_to_naive_date_time(
-                            tokenized_vault_position_transfer.timestamp.0,
-                        )?,
-                        event: BaseUpdateEvent::TokenizedVault(
-                            TokenizedVaultUpdateEvent::LiquidityTransfer {
-                                vault_id: tokenized_vault_position_transfer.tokenized_vault_id.0,
-                                owner: tokenized_vault_position_transfer.from.0,
-                                to: tokenized_vault_position_transfer.to.0,
-                                amount: tokenized_vault_position_transfer.amount.0,
-                            },
-                        ),
-                    },
+                    u256_to_naive_date_time(tokenized_vault_position_transfer.timestamp.0)?,
+                    BaseUpdateEvent::TokenizedVault(TokenizedVaultUpdateEvent::LiquidityTransfer {
+                        vault_id: tokenized_vault_position_transfer.tokenized_vault_id.0,
+                        owner: tokenized_vault_position_transfer.from.0,
+                        to: tokenized_vault_position_transfer.to.0,
+                        amount: tokenized_vault_position_transfer.amount.0,
+                    }),
                 )?);
             }
 
@@ -488,10 +468,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
 
         updates.sort_by_key(|update| update.id);
 
-        Ok(updates
-            .into_iter()
-            .map(|sortable| sortable.update)
-            .collect())
+        Ok(updates)
     }
 
     async fn fetch_collaterals(

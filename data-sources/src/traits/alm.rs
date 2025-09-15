@@ -6,7 +6,7 @@ use metrom_commons::types::{
     address::Address, amm_pool_id::AmmPoolId, positions::TokenizedVaultPosition,
 };
 
-use crate::{traits::Update, utils::SortableUpdate};
+use crate::traits::Update;
 
 #[derive(Debug)]
 pub enum TokenizedVaultUpdateEvent {
@@ -37,5 +37,5 @@ pub trait AlmDataSource: Send + Sync + 'static {
         pool_id: AmmPoolId,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> anyhow::Result<Vec<SortableUpdate<Update<TokenizedVaultUpdateEvent>>>>;
+    ) -> anyhow::Result<Vec<Update<TokenizedVaultUpdateEvent>>>;
 }
