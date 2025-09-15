@@ -56,10 +56,10 @@ use crate::{
 #[serde(tag = "type")]
 #[serde(rename_all = "kebab-case")]
 pub enum DataSourceConfig {
-    Url {
+    Subgraph {
         url: String,
     },
-    Database {
+    AptosIndexer {
         db_connection_string: String,
         db_ca_certificate_path: Option<String>,
     },
@@ -130,8 +130,10 @@ impl DataSourcesRegistryBuilder {
         self.metrom.entry(chain_type).or_default().insert(
             chain_id,
             match source {
-                DataSourceConfig::Url { url } => Some(Box::new(MetromSubgraphClient::new(url)?)),
-                DataSourceConfig::Database {
+                DataSourceConfig::Subgraph { url } => {
+                    Some(Box::new(MetromSubgraphClient::new(url)?))
+                }
+                DataSourceConfig::AptosIndexer {
                     db_connection_string,
                     db_ca_certificate_path,
                 } => Some(Box::new(
@@ -155,7 +157,7 @@ impl DataSourcesRegistryBuilder {
         source: DexDataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source.source {
-            DataSourceConfig::Url { url } => url,
+            DataSourceConfig::Subgraph { url } => url,
             _ => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
@@ -172,7 +174,7 @@ impl DataSourcesRegistryBuilder {
         if let Some(sources) = source.alms {
             for (alm, source) in sources.into_iter() {
                 let url = match source {
-                    DataSourceConfig::Url { url } => url,
+                    DataSourceConfig::Subgraph { url } => url,
                     _ => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
@@ -332,7 +334,7 @@ impl DataSourcesRegistryBuilder {
         source: DataSourceConfig,
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source {
-            DataSourceConfig::Url { url } => url,
+            DataSourceConfig::Subgraph { url } => url,
             _ => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
@@ -364,7 +366,9 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand.clone(),
                 match source {
-                    DataSourceConfig::Url { url } => Box::new(LiquityV2SubgraphClient::new(url)?),
+                    DataSourceConfig::Subgraph { url } => {
+                        Box::new(LiquityV2SubgraphClient::new(url)?)
+                    }
                     _ => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
@@ -389,7 +393,7 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand.clone(),
                 match source {
-                    DataSourceConfig::Url { url } => Box::new(GmxV1SubgraphClient::new(url)?),
+                    DataSourceConfig::Subgraph { url } => Box::new(GmxV1SubgraphClient::new(url)?),
                     _ => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
@@ -414,7 +418,7 @@ impl DataSourcesRegistryBuilder {
             .insert(
                 brand,
                 match source {
-                    DataSourceConfig::Database {
+                    DataSourceConfig::AptosIndexer {
                         db_connection_string,
                         db_ca_certificate_path,
                     } => Box::new(
@@ -449,7 +453,7 @@ impl DataSourcesRegistryBuilder {
             .or_default();
 
         match source {
-            DataSourceConfig::Database {
+            DataSourceConfig::AptosIndexer {
                 db_connection_string,
                 db_ca_certificate_path,
             } => {
@@ -465,7 +469,7 @@ impl DataSourcesRegistryBuilder {
                     ),
                 );
             }
-            DataSourceConfig::Url { .. } => {
+            DataSourceConfig::Subgraph { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
