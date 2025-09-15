@@ -48,7 +48,13 @@ pub async fn get_accounts(
         let mut accounts = vec![];
         for position in response.into_iter() {
             if position.date <= now {
-                accounts.push(position.wallet_address.0);
+                let address = match position.wallet_address.parse::<Address>() {
+                    Ok(address) => address,
+                    Err(_) => {
+                        continue;
+                    }
+                };
+                accounts.push(address);
             }
         }
 

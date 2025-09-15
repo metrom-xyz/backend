@@ -311,11 +311,15 @@ async fn fetch_liquidity_land_boosters(
             multiplier: config.multiplier,
         });
 
-        booster.positions.extend(
-            response
-                .into_iter()
-                .map(|position| (position.wallet_address.0, position.date.naive_utc())),
-        );
+        for item in response {
+            let address = match item.wallet_address.parse::<Address>() {
+                Ok(address) => address,
+                Err(_) => {
+                    continue;
+                }
+            };
+            booster.positions.insert(address, item.date.naive_utc());
+        }
     }
 
     Ok(Arc::new(boosters))
