@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::collections::HashMap;
 
 use anyhow::Context;
 use aptos_indexer_processor_sdk::{
@@ -7,7 +7,6 @@ use aptos_indexer_processor_sdk::{
     server_framework::register_probes_and_metrics_handler,
 };
 use chrono::DateTime;
-use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::address::Address;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
@@ -17,13 +16,10 @@ use crate::types::{AptosIndexerDb, EventHandlerContext, IndexerConfig, Processab
 pub mod types;
 pub mod utils;
 
-const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
-
 pub async fn process<D, A, P, F>(
     db: D,
-    chain_adapter_url: String,
     health_check_port: u16,
-    configs: HashMap<String, IndexerConfig<A>>,
+    configs: HashMap<i32, IndexerConfig<A>>,
     handle_transactions: P,
 ) -> anyhow::Result<()>
 where
@@ -41,16 +37,15 @@ where
         Ok::<(), anyhow::Error>(())
     });
 
-    for (chain_name, indexer_config) in configs {
+    for (chain_id, indexer_config) in configs {
         tasks.spawn(
             start_indexer(
                 db.clone(),
-                chain_adapter_url.clone(),
-                chain_name.clone(),
+                chain_id,
                 indexer_config,
                 handle_transactions.clone(),
             )
-            .instrument(error_span!("indexer", chain = chain_name)),
+            .instrument(error_span!("indexer", chain = chain_id)),
         );
     }
 
@@ -63,8 +58,7 @@ where
 
 async fn start_indexer<D, A, P, F>(
     db: D,
-    chain_adapter_url: String,
-    chain_name: String,
+    chain_id: i32,
     indexer_config: IndexerConfig<A>,
     handle_transactions: P,
 ) -> anyhow::Result<()>
@@ -78,26 +72,24 @@ where
         .await
         .context("Could not initialize transaction service")?;
 
-    let chain_id = transaction_stream
+    let remote_chain_id = transaction_stream
         .get_chain_id()
         .in_current_span()
         .await
         .map(|chain_id| chain_id as i32)
-        .with_context(|| format!("Failed to fetch chain id for chain {chain_name}"))?;
-
-    let chain_adapter_client =
-        ChainAdapterClient::new(chain_id, chain_adapter_url, CHAIN_ADAPTER_TIMEOUT)
-            .map(Arc::new)
-            .with_context(|| {
-                format!("Could not instantiate chain adapter client for chain with id {chain_id}")
-            })?;
+        .with_context(|| format!("Failed to fetch chain id for chain {chain_id}"))?;
+    if remote_chain_id != chain_id {
+        anyhow::bail!(
+            "Chain id mismatch from transactions streaming service: expected {chain_id}, got {remote_chain_id}"
+        );
+    }
 
     let db_starting_version = db
         .get_latest_indexed_version(chain_id)
         .in_current_span()
         .await
         .with_context(|| {
-            format!("Failed to get starting version from the database for chain {chain_name}")
+            format!("Failed to get starting version from the database for chain {chain_id}")
         })?;
 
     let mut transaction_stream = TransactionStream::new(TransactionStreamConfig {
@@ -107,7 +99,7 @@ where
     .in_current_span()
     .await
     .with_context(|| {
-        format!("Failed to initialize transaction stream step for chain {chain_name}")
+        format!("Failed to initialize transaction stream step for chain {chain_id}")
     })?;
 
     loop {
@@ -117,7 +109,6 @@ where
                     chain_id,
                     db: db.clone(),
                     data: indexer_config.additional_context_data.clone(),
-                    chain_adapter_client: chain_adapter_client.clone(),
                     transactions: vec![],
                 };
 

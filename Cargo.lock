@@ -4485,6 +4485,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrom-aptos-layer-zero-indexer"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "aptos-indexer-processor-sdk",
+ "async-trait",
+ "chrono",
+ "deadpool-postgres",
+ "metrom-aptos-indexer-sdk",
+ "metrom-chain-adapter-client",
+ "metrom-commons",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
 name = "metrom-chain-adapter-client"
 version = "1.0.0"
 dependencies = [

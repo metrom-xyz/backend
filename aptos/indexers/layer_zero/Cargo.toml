@@ -1,0 +1,23 @@
+[package]
+name = "metrom-aptos-layer-zero-indexer"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+alloy = { version = "1.0.22", features = ["postgres"] }
+aptos-indexer-processor-sdk = { git = "https://github.com/aptos-labs/aptos-indexer-processor-sdk.git", rev = "aptos-indexer-processor-sdk-v2.1.2", features = [
+    "postgres_partial",
+] }
+anyhow = "1.0.98"
+async-trait = "0.1.88"
+deadpool-postgres = "0.14.1"
+metrom-aptos-indexer-sdk = { path = "../sdk" }
+metrom-commons = { path = "../../../commons" }
+metrom-chain-adapter-client = { path = "../../../chain-adapters/client" }
+serde = "1.0.219"
+serde_json = "1.0.140"
+tokio = "1.46.1"
+tracing = "0.1.41"
+tokio-postgres = { version = "0.7.13", features = ["with-chrono-0_4"] }
+chrono = "0.4.41"

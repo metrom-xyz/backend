@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use metrom_aptos_indexer_sdk::types::IndexerConfig;
+use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::{address::Address, serde::SerdeAddress};
 use serde::Deserialize;
 
@@ -14,6 +15,7 @@ pub struct DbConfig {
 #[derive(Clone)]
 pub struct ContextData {
     pub pool_address: Address,
+    pub chain_adapter_client: Arc<ChainAdapterClient>,
 }
 
 impl ContextData {
@@ -32,5 +34,5 @@ pub struct Config {
     pub chain_adapter_url: String,
     pub db: DbConfig,
     pub health_check_port: u16,
-    pub indexers: HashMap<String, IndexerConfig<AdditionalIndexerConfig>>,
+    pub indexers: HashMap<i32, IndexerConfig<AdditionalIndexerConfig>>,
 }

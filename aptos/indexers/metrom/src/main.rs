@@ -1,5 +1,8 @@
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
 use anyhow::{Context, Result};
 use metrom_aptos_indexer_sdk::{process, types::IndexerConfig};
+use metrom_chain_adapter_client::ChainAdapterClient;
 use tracing::Instrument;
 
 use crate::{
@@ -11,12 +14,14 @@ use crate::{
         distribute_reward::handle_distribute_reward, initialize::handle_initialize,
         whitelisted_tokens::handle_set_minimum_token_rate,
     },
-    types::Config,
+    types::{Config, ContextData},
 };
 
 mod db;
 mod events;
 mod types;
+
+const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -31,23 +36,33 @@ async fn main() -> Result<()> {
     .await
     .expect("Could not connect to the database");
 
+    let mut indexer_configs = HashMap::new();
+    for (chain_id, indexer_config) in config.indexers.into_iter() {
+        let chain_adapter_client = ChainAdapterClient::new(
+            chain_id,
+            config.chain_adapter_url.clone(),
+            CHAIN_ADAPTER_TIMEOUT,
+        )
+        .map(Arc::new)
+        .with_context(|| {
+            format!("Could not instantiate chain adapter client for chain with id {chain_id}")
+        })?;
+
+        indexer_configs.insert(
+            chain_id,
+            IndexerConfig {
+                base: indexer_config,
+                additional_context_data: Arc::new(ContextData {
+                    chain_adapter_client,
+                }),
+            },
+        );
+    }
+
     process(
         db.clone(),
-        config.chain_adapter_url,
         config.health_check_port,
-        config
-            .indexers
-            .into_iter()
-            .map(|(chain_name, config)| {
-                (
-                    chain_name,
-                    IndexerConfig {
-                        base: config,
-                        additional_context_data: (),
-                    },
-                )
-            })
-            .collect(),
+        indexer_configs,
         |context| async move {
             for transaction in context.transactions.iter() {
                 for (i, event) in transaction.events.iter().enumerate() {
@@ -56,7 +71,7 @@ async fn main() -> Result<()> {
                     let handler_context = EventHandlerContext {
                         db: context.db.clone(),
                         chain_id: context.chain_id,
-                        chain_adapter_client: context.chain_adapter_client.clone(),
+                        chain_adapter_client: context.data.chain_adapter_client.clone(),
                         transaction,
                         event_index: i,
                         event,

@@ -1,10 +1,7 @@
-use std::sync::Arc;
-
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::TransactionStreamConfig, aptos_protos::transaction::v1::Event,
 };
 use chrono::NaiveDateTime;
-use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::{address::Address, serde::SerdeB256};
 use serde::Deserialize;
 
@@ -39,7 +36,6 @@ pub struct ProcessableTransaction {
 pub struct EventHandlerContext<D: AptosIndexerDb, A> {
     pub chain_id: i32,
     pub db: D,
-    pub chain_adapter_client: Arc<ChainAdapterClient>,
     pub data: A,
     pub transactions: Vec<ProcessableTransaction>,
 }
