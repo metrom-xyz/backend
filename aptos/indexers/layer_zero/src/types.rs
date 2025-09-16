@@ -14,6 +14,7 @@ pub struct DbConfig {
 #[derive(Clone)]
 pub struct ContextData {
     pub oft_address: Address,
+    pub usdc_cctp_address: Address,
     pub tracked_assets: HashMap<String, Address>,
 }
 
@@ -21,11 +22,16 @@ impl ContextData {
     pub fn oft_event_signature(&self, type_str: &str) -> String {
         format!("{}::{}", self.oft_address, type_str)
     }
+
+    pub fn usdc_cctp_event_signature(&self, type_str: &str) -> String {
+        format!("{}::{}", self.usdc_cctp_address, type_str)
+    }
 }
 
 #[derive(Deserialize, Clone)]
 pub struct AdditionalIndexerConfig {
     pub oft_address: SerdeAddress,
+    pub usdc_cctp_address: SerdeAddress,
     pub tracked_assets: HashMap<String, SerdeAddress>,
 }
 

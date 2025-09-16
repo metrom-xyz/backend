@@ -54,7 +54,6 @@ impl Db {
         chain_id: i32,
         transaction: &ProcessableTransaction,
         event_index: usize,
-        oft: Address,
         asset: Address,
         account: Address,
         delta: I256,
@@ -68,7 +67,6 @@ impl Db {
                     chain_id,
                     id,
                     \"timestamp\",
-                    oft,
                     asset,
                     account,
                     delta
@@ -78,14 +76,12 @@ impl Db {
                     $3,
                     $4,
                     $5,
-                    $6,
-                    $7
+                    $6
                 ) ON CONFLICT DO NOTHING",
                 &[
                     &chain_id,
                     &get_event_id(transaction, event_index),
                     &transaction.timestamp,
-                    &oft,
                     &asset,
                     &account,
                     &delta,

@@ -7,7 +7,10 @@ use tracing::Instrument;
 
 use crate::{
     db::Db,
-    events::{EventHandlerContext, handle_receive, handle_send},
+    events::{
+        EventHandlerContext, handle_standard_receive, handle_standard_send,
+        handle_usdc_cctp_receive, handle_usdc_cctp_send,
+    },
     types::{Config, ContextData},
 };
 
@@ -47,6 +50,7 @@ async fn main() -> Result<()> {
                 base: indexer_config.base,
                 additional_context_data: Arc::new(ContextData {
                     oft_address: indexer_config.additional_context_data.oft_address.0,
+                    usdc_cctp_address: indexer_config.additional_context_data.usdc_cctp_address.0,
                     tracked_assets,
                 }),
             },
@@ -71,19 +75,37 @@ async fn main() -> Result<()> {
                     };
 
                     if event_type == context.data.oft_event_signature("coin_bridge::SendEvent") {
-                        handle_send(&context.data.tracked_assets, handler_context)
+                        handle_standard_send(&context.data.tracked_assets, handler_context)
                             .in_current_span()
                             .await
-                            .context("Could not process send event")?;
+                            .context("Could not process standard send event")?;
                     } else if event_type
                         == context
                             .data
                             .oft_event_signature("coin_bridge::ReceiveEvent")
                     {
-                        handle_receive(&context.data.tracked_assets, handler_context)
+                        handle_standard_receive(&context.data.tracked_assets, handler_context)
                             .in_current_span()
                             .await
-                            .context("Could not process receive event")?;
+                            .context("Could not process standard receive event")?;
+                    } else if event_type
+                        == context
+                            .data
+                            .usdc_cctp_event_signature("token_messenger::DepositForBurn")
+                    {
+                        handle_usdc_cctp_send(handler_context)
+                            .in_current_span()
+                            .await
+                            .context("Could not process USDC CCTP send event")?;
+                    } else if event_type
+                        == context
+                            .data
+                            .usdc_cctp_event_signature("token_messenger::MintAndWithdraw")
+                    {
+                        handle_usdc_cctp_receive(handler_context)
+                            .in_current_span()
+                            .await
+                            .context("Could not process USDC CCTP receive event")?;
                     }
                 }
             }
