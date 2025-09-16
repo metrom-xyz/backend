@@ -45,10 +45,6 @@ pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_
             referer = Empty,
         );
 
-        if let Some(remote_addr) = info.remote_addr() {
-            span.record("remote_addr", display(remote_addr));
-        }
-
         if let Some(referer) = info.referer() {
             span.record("referer", display(referer));
         }

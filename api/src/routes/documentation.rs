@@ -26,7 +26,7 @@ pub async fn serve_swagger_ui(
                 Ok(Box::new(
                     Response::builder()
                         .header("Content-Type", file.content_type)
-                        .body(file.bytes),
+                        .body(file.bytes.to_vec()),
                 ))
             } else {
                 Ok(Box::new(StatusCode::NOT_FOUND))

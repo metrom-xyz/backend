@@ -13,6 +13,7 @@ use alloy::{
 };
 use metrom_commons::warp::{handle_rejection, trace_route_success};
 use tokio::task::JoinSet;
+use tracing::{Instrument, error_span};
 use warp::Filter;
 
 use crate::{
@@ -95,7 +96,8 @@ pub async fn start() {
         join_set.spawn(
             tx_manager
                 .clone()
-                .start_background_checker(chain_config.transactions_manager.refresh_schedule),
+                .start_background_checker(chain_config.transactions_manager.refresh_schedule)
+                .instrument(error_span!("background-checker", chain = chain_id)),
         );
 
         let multicall3 = Arc::new(Multicall3::new(

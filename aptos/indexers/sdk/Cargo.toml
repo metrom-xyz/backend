@@ -5,15 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-alloy = { version = "1.0.22", features = ["postgres"] }
-anyhow = "1.0.98"
+alloy = { version = "1.0.32", features = ["postgres"] }
+anyhow = "1.0.99"
 async-trait = "0.1.88"
 aptos-indexer-processor-sdk = { git = "https://github.com/aptos-labs/aptos-indexer-processor-sdk.git", rev = "aptos-indexer-processor-sdk-v2.1.2", features = [
     "postgres_partial",
 ] }
-chrono = "0.4.41"
+chrono = "0.4.42"
 metrom-commons = { path = "../../../commons" }
 metrom-chain-adapter-client = { path = "../../../chain-adapters/client" }
-serde = "1.0.219"
-tokio = "1.46.1"
+serde = "1.0.225"
+tokio = "1.47.1"
 tracing = "0.1.41"
