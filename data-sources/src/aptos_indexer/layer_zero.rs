@@ -42,7 +42,7 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
             .in_current_span()
             .await?
             .query_typed(
-                "SELECT \"timestamp\", account, delta
+                "SELECT id, \"timestamp\", account, delta
                 FROM events
                 WHERE chain_id = $1
                     AND asset = $2
