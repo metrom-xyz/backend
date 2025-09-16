@@ -16,7 +16,7 @@ COPY --from=planner /recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json
 
 COPY . .
-RUN cargo build -p metrom-aptos-metrom-indexer --release
+RUN cargo build -p metrom-aptos-indexer --release
 
 FROM debian:latest AS runner
 
