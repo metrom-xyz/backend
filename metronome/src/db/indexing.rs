@@ -511,7 +511,11 @@ impl Db {
                     .context("Could not insert new Aave v3 targets")?;
             }
 
-            if !params.aave_v3_targets.campaign_ids.is_empty() {
+            if !params
+                .aave_v3_bridge_and_supply_targets
+                .campaign_ids
+                .is_empty()
+            {
                 transaction
                     .execute(
                         "INSERT INTO aave_v3_bridge_and_supply_targets(
