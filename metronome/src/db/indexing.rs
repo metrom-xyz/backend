@@ -544,9 +544,10 @@ impl Db {
                         )
                         AS t(
                             campaign_id,
-                            brand,
-                            market_address,
-                            collateral_address
+                            bridge_brand,
+                            aave_v3_brand,
+                            aave_v3_market_address,
+                            aave_v3_collateral_address
                         )
                         ON CONFLICT (
                             chain_type,
