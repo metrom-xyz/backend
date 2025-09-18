@@ -26,7 +26,7 @@ tokio = { version = "1.47.1", features = ["macros", "rt-multi-thread"] }
 tokio-postgres = "0.7.13"
 tracing = "0.1.41"
 url = "2.5.4"
-warp = "0.4.2"
+warp = { version = "0.4.2", features = ["server"] }
 
 [dev-dependencies]
 wiremock = "0.6.4"
