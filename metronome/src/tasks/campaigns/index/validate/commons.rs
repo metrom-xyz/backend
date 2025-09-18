@@ -68,12 +68,6 @@ pub async fn validate_aave_v3_bridge_and_supply_data(
     {
         anyhow::bail!("Invalid boosting factor {boosting_factor} provided");
     }
-    let boosting_factor = boosting_factor.try_into().with_context(|| {
-        format!(
-            "Could not convert boosting factor {} to u256",
-            boosting_factor
-        )
-    })?;
 
     let bridge_data_source = data_sources_registry
         .try_get_bridge(chain_type, chain_id, &bridge_brand)
