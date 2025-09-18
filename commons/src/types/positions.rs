@@ -1,4 +1,5 @@
 mod base;
+mod bridged;
 mod concentrated_liquidity;
 mod mixed;
 
@@ -13,6 +14,8 @@ pub use concentrated_liquidity::{
 pub use base::{BaseWeightedPosition, BaseWeightedPositions};
 
 pub use mixed::MixedAmmPoolLiquidityPositions;
+
+pub use bridged::{BridgedWeightedPosition, BridgedWeightedPositions};
 
 use crate::{constants::U256_1_000_000, types::address::Address};
 

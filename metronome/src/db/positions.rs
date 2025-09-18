@@ -2,7 +2,7 @@ use alloy::primitives::{B256, Bytes};
 use metrom_commons::types::{
     chain_type::ChainType,
     positions::{
-        BaseWeightedPosition, ConcentratedAmmPoolLiquidityPosition,
+        BaseWeightedPosition, BridgedWeightedPosition, ConcentratedAmmPoolLiquidityPosition,
         ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition,
     },
 };
@@ -132,6 +132,46 @@ impl Db {
                 row.try_get("owner")?,
                 row.try_get("weight")?,
                 None,
+            ));
+        }
+
+        Ok(positions)
+    }
+
+    pub async fn get_campaign_bridged_weighted_positions(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaign_id: B256,
+    ) -> anyhow::Result<Vec<BridgedWeightedPosition>> {
+        let rows = self
+            .0
+            .get()
+            .in_current_span()
+            .await?
+            .query_typed(
+                "SELECT id, owner, net_bridged, bridged_weight, base_weight
+                FROM bridged_weighted_positions
+                WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                ],
+            )
+            .in_current_span()
+            .await?;
+
+        let mut positions = vec![];
+        for row in rows.into_iter() {
+            let id: Vec<u8> = row.try_get("id")?;
+
+            positions.push(BridgedWeightedPosition::new(
+                id.into(),
+                row.try_get("owner")?,
+                row.try_get("net_bridged")?,
+                row.try_get("bridged_weight")?,
+                row.try_get("base_weight")?,
             ));
         }
 

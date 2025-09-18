@@ -1,0 +1,1 @@
+DROP TABLE bridged_weighted_positions;

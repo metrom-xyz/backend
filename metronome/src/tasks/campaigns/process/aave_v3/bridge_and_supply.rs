@@ -1,21 +1,18 @@
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use alloy::primitives::{Bytes, I256, U256};
-use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     aave_v3::AaveV3BridgeAndSupplyTarget,
-    address::Address,
     chain_type::ChainType,
-    positions::{
-        BaseWeightedPosition, Positions, TokenizedVaultPosition, TokenizedVaultPositionExt,
-    },
+    positions::{BridgedWeightedPosition, BridgedWeightedPositions},
 };
 use metrom_data_sources::traits::{
     Update,
     aave_v3::{AaveV3DataSource, AaveV3UpdateEvent},
     bridge::{BridgeDataSource, BridgeUpdateEvent},
 };
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
@@ -39,84 +36,27 @@ enum UnifiedUpdate {
     Supply(AaveV3UpdateEvent),
 }
 
-#[derive(Clone)]
-struct BridgeAndSupplyPosition {
-    pub id: Bytes,
-    pub owner: Address,
-    pub supplied: I256,
-    pub bridged: I256,
-}
-
-#[allow(clippy::from_over_into)]
-impl Into<Vec<BaseWeightedPosition>> for BridgeAndSupplyPosition {
-    fn into(self) -> Vec<BaseWeightedPosition> {
-        let mut bridge_id = self.id.to_vec();
-        bridge_id.push(0u8);
-
-        let mut supply_id = self.id.to_vec();
-        supply_id.push(1u8);
-
-        vec![
-            BaseWeightedPosition::new_maybe_negative(
-                bridge_id.into(),
-                self.owner,
-                self.bridged,
-                None,
-            ),
-            BaseWeightedPosition::new_maybe_negative(
-                supply_id.into(),
-                self.owner,
-                self.supplied,
-                None,
-            ),
-        ]
-    }
-}
-
-type BridgeAndSupplyPositionPositions = Positions<BridgeAndSupplyPosition>;
-
-impl TokenizedVaultPositionExt for BridgeAndSupplyPosition {
-    fn id(&self) -> &Bytes {
-        &self.id
-    }
-
-    fn resolved(&self, _: &TokenizedVaultPosition, _: U256) -> Self {
-        self.clone()
-    }
-
-    fn vault_id(&self) -> Option<&Bytes> {
-        None
-    }
-}
-
-impl DistributablePosition<AaveV3BridgeAndSupplyTarget> for BridgeAndSupplyPosition {
+impl DistributablePosition<AaveV3BridgeAndSupplyTarget> for BridgedWeightedPosition {
     fn owner(&self) -> metrom_commons::types::address::Address {
-        // both bridge and supply positions are owned by the same owner, so it's the same
         self.owner
     }
 
     fn active_weight(
         &self,
-        _: &ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
+        campaign: &ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
     ) -> anyhow::Result<U256> {
-        // active_weight() already returns a non-negative number, so no need to normalize further
-        let valid_bridged = self.bridged.max(I256::ZERO);
-        let valid_supplied = self.supplied.max(I256::ZERO);
-        let active_weight = valid_bridged.min(valid_supplied);
-        active_weight
-            .try_into()
-            .with_context(|| format!("Could not convert active weight {active_weight} to i256"))
+        Ok(self.weight(campaign.target.boosting_factor))
     }
 }
 
-struct Processor(pub Distributor<AaveV3BridgeAndSupplyTarget, BridgeAndSupplyPosition>);
+struct Processor(pub Distributor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition>);
 
 impl Processor {
     pub async fn new(
         chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
         distribution_period: DistributionPeriod,
-        positions: BridgeAndSupplyPositionPositions,
+        positions: BridgedWeightedPositions,
     ) -> Self {
         Self(
             Distributor::new(chain_type, campaign, distribution_period, positions, None)
@@ -126,7 +66,7 @@ impl Processor {
     }
 }
 
-impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgeAndSupplyPosition, UnifiedUpdate>
+impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition, UnifiedUpdate>
     for Processor
 {
     fn process_update(&mut self, update: Update<UnifiedUpdate>) -> anyhow::Result<()> {
@@ -140,15 +80,16 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgeAndSupplyPosition, Unif
 
                 match positions.base_position_by_id(&id) {
                     Some(position) => {
-                        position.bridged += event.delta;
+                        position.apply_bridge_delta(event.delta);
                     }
                     None => {
-                        positions.insert_base(BridgeAndSupplyPosition {
+                        positions.insert_base(BridgedWeightedPosition::new(
                             id,
-                            owner: event.account,
-                            bridged: event.delta,
-                            supplied: I256::ZERO,
-                        });
+                            event.account,
+                            event.delta,
+                            I256::ZERO,
+                            I256::ZERO,
+                        ));
                     }
                 };
             }
@@ -163,15 +104,16 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgeAndSupplyPosition, Unif
 
                     match positions.base_position_by_id(&id) {
                         Some(position) => {
-                            position.supplied += delta;
+                            position.apply_supply_delta(delta);
                         }
                         None => {
-                            positions.insert_base(BridgeAndSupplyPosition {
+                            positions.insert_base(BridgedWeightedPosition::new(
                                 id,
                                 owner,
-                                bridged: I256::ZERO,
-                                supplied: delta,
-                            });
+                                I256::ZERO,
+                                I256::ZERO,
+                                delta,
+                            ));
                         }
                     };
                 }
@@ -184,7 +126,7 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgeAndSupplyPosition, Unif
     fn finalize(
         self,
     ) -> anyhow::Result<
-        FinalizedDistributionsBundle<AaveV3BridgeAndSupplyTarget, BridgeAndSupplyPosition>,
+        FinalizedDistributionsBundle<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition>,
     > {
         let finalized_bundle = self.0.finalize()?;
 
@@ -204,39 +146,46 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
     mut campaign: ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
+    resolver_client: Arc<ResolverClient>,
     bridge_data_source: &dyn BridgeDataSource,
     aave_v3_data_source: &dyn AaveV3DataSource,
 ) -> anyhow::Result<()> {
-    let positions: BridgeAndSupplyPositionPositions = if campaign.updated_at.is_some() {
-        let positions = db
-            .get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
+    let positions: BridgedWeightedPositions = if campaign.updated_at.is_some() {
+        db.get_campaign_bridged_weighted_positions(chain_type, chain_id, campaign.id)
+            .in_current_span()
+            .await?
+            .into()
+    } else {
+        let campaign_activation_block = resolver_client
+            .resolve_block_at(chain_type, chain_id, campaign.from)
+            .await?;
+
+        let raw_positions = aave_v3_data_source
+            .fetch_supply_positions_at_block(
+                campaign_activation_block.number,
+                campaign.target.aave_v3_market,
+                campaign.target.aave_v3_collateral,
+            )
             .in_current_span()
             .await?;
 
-        let mut resolved_positions = HashMap::new();
-        for position in positions.into_iter() {
-            let entry = resolved_positions.entry(position.owner).or_insert_with(|| {
-                BridgeAndSupplyPosition {
-                    id: position.id.slice(0..position.id.len() - 1),
-                    owner: position.owner,
-                    bridged: I256::ZERO,
-                    supplied: I256::ZERO,
-                }
-            });
+        let mut positions = vec![];
 
-            if position.id.ends_with(&[0u8]) {
-                entry.bridged += position.weight();
-            } else {
-                entry.supplied += position.weight();
-            }
+        for raw_position in raw_positions.standalone.into_values() {
+            let supplied = raw_position.weight();
+
+            positions.push(BridgedWeightedPosition::new(
+                raw_position.id,
+                raw_position.owner,
+                I256::ZERO,
+                I256::ZERO,
+                supplied,
+            ));
         }
 
-        let resolved_positions: Vec<BridgeAndSupplyPosition> =
-            resolved_positions.into_values().collect();
-        resolved_positions.into()
-    } else {
         campaign.updated_at = Some(campaign.from);
-        vec![].into()
+
+        positions.into()
     };
 
     let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
@@ -296,12 +245,6 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
 
     let finalized_updates_bundle = updates_processor.finalize()?;
 
-    let mut updated_positions: Vec<BaseWeightedPosition> = vec![];
-    for position in finalized_updates_bundle.positions.standalone.into_values() {
-        let base_positions: Vec<BaseWeightedPosition> = position.into();
-        updated_positions.extend(base_positions.into_iter());
-    }
-
     db.save_processed_campaign(
         chain_type,
         chain_id,
@@ -317,7 +260,7 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
             distributables: finalized_updates_bundle.campaign.distributables,
         },
         finalized_updates_bundle.distributions,
-        UpdatedPositions::BaseWeighted(updated_positions.into()),
+        UpdatedPositions::BridgedWeighted(finalized_updates_bundle.positions),
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

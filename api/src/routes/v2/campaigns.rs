@@ -131,6 +131,9 @@ pub enum ProcessedCampaignTargetPayload {
         aave_v3_market: Address,
         /// The targeted Aave v3 collateral
         aave_v3_collateral: Address,
+        #[schema(value_type = String, example = "50000000")]
+        /// The boosting factor in ppm for bridge-and-supply weights
+        boosting_factor: SerdeU256,
     },
 }
 
@@ -937,6 +940,7 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
                 aave_v3_brand: target.aave_v3_brand.clone(),
                 aave_v3_market: target.aave_v3_market,
                 aave_v3_collateral: target.aave_v3_collateral,
+                boosting_factor: target.boosting_factor.into(),
             },
         },
     }

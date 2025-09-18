@@ -7,7 +7,9 @@ pub mod tvl_measurements;
 
 use metrom_commons::{
     db::DbConnectError,
-    types::positions::{BaseWeightedPositions, ConcentratedAmmPoolLiquidityPositions},
+    types::positions::{
+        BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
+    },
 };
 use tracing::Instrument;
 
@@ -33,13 +35,15 @@ use metrom_commons::types::{
     address::Address,
     amm_pool_id::AmmPoolId,
     chain_type::ChainType,
-    merkle_tree::{MerkleTree, RewardAssignment}, positions::BaseWeightedPosition,
+    merkle_tree::{MerkleTree, RewardAssignment},
+    positions::{BaseWeightedPosition, BridgedWeightedPosition},
 };
 
 #[derive(Debug)]
 pub enum UpdatedPositions {
     ConcentratedAmmPoolLiquidity(ConcentratedAmmPoolLiquidityPositions),
     BaseWeighted(BaseWeightedPositions),
+    BridgedWeighted(BridgedWeightedPositions),
 }
 
 pub struct Db(deadpool_postgres::Pool);
@@ -96,6 +100,13 @@ mockall::mock! {
             chain_id: i32,
             campaign_id: B256,
         ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
+
+        pub async fn get_campaign_bridged_weighted_positions(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            campaign_id: B256,
+        ) -> anyhow::Result<Vec<BridgedWeightedPosition>>;
 
         // tvl measurements
 

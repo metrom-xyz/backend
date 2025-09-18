@@ -12,7 +12,8 @@ use metrom_commons::types::{
     gmx_v1::GmxV1Target,
     liquity_v2::LiquityV2Target,
     positions::{
-        BaseWeightedPositions, ConcentratedAmmPoolLiquidityPositions, TokenizedVaultPosition,
+        BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
+        TokenizedVaultPosition,
     },
 };
 use tokio_postgres::{Row, types::Type};
@@ -61,6 +62,7 @@ impl Db {
                     abs.aave_v3_brand AS abs_aave_v3_brand,
                     abs.aave_v3_market_address AS abs_aave_v3_market_address,
                     abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
+                    abs.boosting_factor AS abs_boosting_factor,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -161,6 +163,7 @@ impl Db {
                                 aave_v3_market: row.try_get("abs_aave_v3_market_address")?,
                                 aave_v3_collateral: row
                                     .try_get("abs_aave_v3_collateral_address")?,
+                                boosting_factor: row.try_get("abs_boosting_factor")?,
                             })
                         }
                     };
@@ -317,6 +320,17 @@ impl Db {
             }
             UpdatedPositions::BaseWeighted(positions) => {
                 update_base_weighted_positions(
+                    &transaction,
+                    chain_type,
+                    chain_id,
+                    updated_campaign.id,
+                    positions,
+                )
+                .in_current_span()
+                .await?;
+            }
+            UpdatedPositions::BridgedWeighted(positions) => {
+                update_bridged_weighted_positions(
                     &transaction,
                     chain_type,
                     chain_id,
@@ -552,6 +566,91 @@ async fn update_base_weighted_positions(
                     &params.ids,
                     &params.owners,
                     &params.weights,
+                ],
+            )
+            .in_current_span()
+            .await?;
+    }
+
+    update_tokenized_vault_positions(
+        transaction,
+        chain_type,
+        chain_id,
+        campaign_id,
+        tokenized_vault_positions,
+    )
+    .await?;
+
+    Ok(())
+}
+
+async fn update_bridged_weighted_positions(
+    transaction: &Transaction<'_>,
+    chain_type: ChainType,
+    chain_id: i32,
+    campaign_id: B256,
+    positions: BridgedWeightedPositions,
+) -> anyhow::Result<()> {
+    let (base_positions, tokenized_vault_positions) = positions.finalize();
+
+    for updates in base_positions.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+        struct UpdateBridgedWeightedPositionsParams<'a> {
+            pub ids: Vec<&'a [u8]>,
+            pub owners: Vec<Address>,
+            pub net_bridgeds: Vec<I256>,
+            pub bridged_weights: Vec<I256>,
+            pub base_weights: Vec<I256>,
+        }
+
+        let params = updates.iter().fold(
+            UpdateBridgedWeightedPositionsParams {
+                ids: vec![],
+                owners: vec![],
+                net_bridgeds: vec![],
+                bridged_weights: vec![],
+                base_weights: vec![],
+            },
+            |mut acc, position| {
+                acc.ids.push(&*position.id);
+                acc.owners.push(position.owner);
+                acc.net_bridgeds.push(position.net_bridged);
+                acc.bridged_weights.push(position.bridged_weight);
+                acc.base_weights.push(position.base_weight);
+                acc
+            },
+        );
+
+        transaction
+            .execute(
+                "INSERT INTO bridged_weighted_positions(
+                    chain_type,
+                    chain_id,
+                    campaign_id,
+                    id,
+                    owner,
+                    net_bridged,
+                    bridged_weight,
+                    base_weight
+                )
+                SELECT $1, $2, $3, id, owner, net_bridged, bridged_weight, base_weight
+                FROM UNNEST ($4::BYTEA[], $5::BYTEA[], $6::NUMERIC[])
+                AS t(id, owner, net_bridged, bridged_weight, base_weight)
+                ON CONFLICT (chain_type, chain_id, campaign_id, id)
+                DO UPDATE
+                SET
+                    owner = EXCLUDED.owner
+                    net_bridged = EXCLUDED.net_bridged
+                    bridged_weight = EXCLUDED.bridged_weight
+                    base_weight = EXCLUDED.base_weight",
+                &[
+                    &chain_type,
+                    &chain_id,
+                    &campaign_id,
+                    &params.ids,
+                    &params.owners,
+                    &params.net_bridgeds,
+                    &params.bridged_weights,
+                    &params.base_weights,
                 ],
             )
             .in_current_span()

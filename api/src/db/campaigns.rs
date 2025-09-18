@@ -137,6 +137,7 @@ impl Db {
                 abs.aave_v3_brand AS abs_aave_v3_brand,
                 abs.aave_v3_market_address AS abs_aave_v3_market_address,
                 abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
+                abs.boosting_factor AS abs_boosting_factor,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -249,6 +250,7 @@ impl Db {
                     abs.aave_v3_brand AS abs_aave_v3_brand,
                     abs.aave_v3_market_address AS abs_aave_v3_market_address,
                     abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
+                    abs.boosting_factor AS abs_boosting_factor,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -334,6 +336,7 @@ impl Db {
                         abs.aave_v3_brand AS abs_aave_v3_brand,
                         abs.aave_v3_market_address AS abs_aave_v3_market_address,
                         abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
+                        abs.boosting_factor AS abs_boosting_factor,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -448,6 +451,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                             aave_v3_brand: row.try_get("abs_aave_v3_brand")?,
                             aave_v3_market: row.try_get("abs_aave_v3_market_address")?,
                             aave_v3_collateral: row.try_get("abs_aave_v3_collateral_address")?,
+                            boosting_factor: row.try_get("abs_boosting_factor")?,
                         })
                     }
                 };

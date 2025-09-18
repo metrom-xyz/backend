@@ -344,6 +344,7 @@ pub async fn process_campaign(
                     updated_at: campaign.updated_at,
                     distributables: campaign.distributables,
                 },
+                resolver_client.clone(),
                 bridge_data_source,
                 aave_v3_data_source,
             )
