@@ -1,12 +1,19 @@
 use std::{collections::HashSet, sync::Arc};
 
+use alloy::primitives::{U256, ruint};
 use anyhow::Context;
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::{
+    constants::U256_1_000_000,
+    types::{address::Address, chain_type::ChainType},
+};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::db::indexing::{IndexedAaveV3BridgeAndSupplyTarget, IndexedAaveV3Target};
+
+pub const MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = U256_1_000_000;
+pub const MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = ruint::uint!(5_000_000_U256);
 
 pub async fn validate_aave_v3_data(
     chain_type: ChainType,
@@ -53,8 +60,21 @@ pub async fn validate_aave_v3_bridge_and_supply_data(
     chain_id: i32,
     data_sources_registry: Arc<DataSourcesRegistry>,
     bridge_brand: String,
+    boosting_factor: U256,
     aave_v3_data: IndexedAaveV3Target,
 ) -> anyhow::Result<IndexedAaveV3BridgeAndSupplyTarget> {
+    if boosting_factor < MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
+        || boosting_factor > MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
+    {
+        anyhow::bail!("Invalid boosting factor {boosting_factor} provided");
+    }
+    let boosting_factor = boosting_factor.try_into().with_context(|| {
+        format!(
+            "Could not convert boosting factor {} to u256",
+            boosting_factor
+        )
+    })?;
+
     let bridge_data_source = data_sources_registry
         .try_get_bridge(chain_type, chain_id, &bridge_brand)
         .with_context(|| {
@@ -87,5 +107,6 @@ pub async fn validate_aave_v3_bridge_and_supply_data(
         aave_v3_brand: aave_v3_data.brand,
         aave_v3_market_address: aave_v3_data.market_address,
         aave_v3_collateral_address: aave_v3_data.collateral_address,
+        boosting_factor,
     })
 }

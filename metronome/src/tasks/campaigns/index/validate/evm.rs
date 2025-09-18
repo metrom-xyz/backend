@@ -51,6 +51,7 @@ alloy::sol! {
         bytes32 aave_v3_brand;
         address aave_v3_market;
         address aave_v3_collateral;
+        uint32 boosting_factor;
     }
 }
 
@@ -283,6 +284,12 @@ async fn validate_aave_v3_bridge_and_supply_campaign(
             .context("Could not decode bridge brand from raw bytes to UTF-8")?
             .trim_end_matches('\0')
             .into(),
+        data.boosting_factor.try_into().with_context(|| {
+            format!(
+                "Could not convert primitive boosting factor {} to u256",
+                data.boosting_factor
+            )
+        })?,
         aave_v3_data,
     )
     .await

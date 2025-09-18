@@ -48,6 +48,7 @@ pub struct IndexedAaveV3BridgeAndSupplyTarget {
     pub aave_v3_brand: String,
     pub aave_v3_market_address: Address,
     pub aave_v3_collateral_address: Address,
+    pub boosting_factor: U256,
 }
 
 pub enum IndexedTarget {
@@ -136,6 +137,7 @@ struct InsertAaveV3BridgeAndSupplyTargetsParams {
     pub aave_v3_brands: Vec<String>,
     pub aave_v3_market_addresses: Vec<Address>,
     pub aave_v3_collateral_addresses: Vec<Address>,
+    pub boosting_factors: Vec<U256>,
 }
 
 struct InsertRewardsParams {
@@ -243,6 +245,7 @@ impl Db {
                     aave_v3_brands: vec![],
                     aave_v3_market_addresses: vec![],
                     aave_v3_collateral_addresses: vec![],
+                    boosting_factors: vec![],
                 },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
@@ -323,6 +326,9 @@ impl Db {
                             acc.aave_v3_bridge_and_supply_targets
                                 .aave_v3_collateral_addresses
                                 .push(target.aave_v3_collateral_address);
+                            acc.aave_v3_bridge_and_supply_targets
+                                .boosting_factors
+                                .push(target.boosting_factor);
                         }
                     }
                 }
@@ -525,7 +531,8 @@ impl Db {
                             bridge_brand,
                             aave_v3_brand,
                             aave_v3_market_address,
-                            aave_v3_collateral_address
+                            aave_v3_collateral_address,
+                            boosting_factor
                         )
                         SELECT
                             $1,
@@ -534,20 +541,23 @@ impl Db {
                             bridge_brand,
                             aave_v3_brand,
                             aave_v3_market_address,
-                            aave_v3_collateral_address
+                            aave_v3_collateral_address,
+                            boosting_factor
                         FROM UNNEST(
                             $3::BYTEA[],
                             $4::VARCHAR[],
                             $5::VARCHAR[],
                             $6::BYTEA[],
-                            $7::BYTEA[]
+                            $7::BYTEA[],
+                            $8::NUMERIC[]
                         )
                         AS t(
                             campaign_id,
                             bridge_brand,
                             aave_v3_brand,
                             aave_v3_market_address,
-                            aave_v3_collateral_address
+                            aave_v3_collateral_address,
+                            boosting_factor
                         )
                         ON CONFLICT (
                             chain_type,
@@ -566,6 +576,7 @@ impl Db {
                             &params
                                 .aave_v3_bridge_and_supply_targets
                                 .aave_v3_collateral_addresses,
+                            &params.aave_v3_bridge_and_supply_targets.boosting_factors,
                         ],
                     )
                     .in_current_span()

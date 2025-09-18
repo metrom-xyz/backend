@@ -123,6 +123,7 @@ async fn validate_aave_v3_bridge_and_supply_campaign(
         chain_id,
         data_sources_registry,
         target.bridge_brand,
+        target.boosting_factor,
         aave_v3_data,
     )
     .await
@@ -138,6 +139,7 @@ fn bcs_decode_aave_v3_bridge_and_supply_data(
         aave_v3_brand: String,
         aave_v3_market: [u8; 32],
         aave_v3_collateral: [u8; 32],
+        boosting_factor: u32,
     }
 
     let data: RawAaveV3BridgeAndSupplyData =
@@ -148,6 +150,12 @@ fn bcs_decode_aave_v3_bridge_and_supply_data(
         aave_v3_brand: data.aave_v3_brand,
         aave_v3_market_address: Address::B256(data.aave_v3_market.into()),
         aave_v3_collateral_address: Address::B256(data.aave_v3_collateral.into()),
+        boosting_factor: data.boosting_factor.try_into().with_context(|| {
+            format!(
+                "Could not convert primitive boosting factor {} to u256",
+                data.boosting_factor
+            )
+        })?,
     })
 }
 
