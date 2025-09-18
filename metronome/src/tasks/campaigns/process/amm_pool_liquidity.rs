@@ -45,7 +45,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     data_sources: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
     match campaign.target.amm {
-        Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 => {
+        Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 | Amm::Izumi => {
             let amm_data_source = data_sources.try_get_concentrated_liquidity_processable_dex(
                 chain_type,
                 chain_id,

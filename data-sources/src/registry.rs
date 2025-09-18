@@ -25,6 +25,7 @@ use crate::{
             carbon::{CarbonPriceableSubgraphClient, CarbonSubgraphClient},
             croc::{CrocPriceableSubgraphClient, CrocSubgraphClient},
             curve::{CurveBaseTokenSubgraphClient, CurveSubgraphClient},
+            izumi::{IzumiPriceableSubgraphClient, IzumiSubgraphClient},
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
             swaps::SwapsSubgraphClient,
@@ -312,6 +313,24 @@ impl DataSourcesRegistryBuilder {
                     dexes.priceable.insert(
                         dex.clone(),
                         Box::new(PancakeV3PriceableSubgraphClient::new(
+                            dex,
+                            url,
+                            config.supports_get_all_pools_with_tvl,
+                            config.pool_id_algorithm,
+                            config.fee_unit,
+                        )?),
+                    );
+                }
+            }
+            Amm::Izumi => {
+                dexes.processable.concentrated_liquidity.insert(
+                    dex.clone(),
+                    Box::new(IzumiSubgraphClient::new(url.clone(), alms)?),
+                );
+                if let Some(config) = source.priceable {
+                    dexes.priceable.insert(
+                        dex.clone(),
+                        Box::new(IzumiPriceableSubgraphClient::new(
                             dex,
                             url,
                             config.supports_get_all_pools_with_tvl,
