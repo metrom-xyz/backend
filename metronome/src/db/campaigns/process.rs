@@ -638,9 +638,9 @@ async fn update_bridged_weighted_positions(
                 ON CONFLICT (chain_type, chain_id, campaign_id, id)
                 DO UPDATE
                 SET
-                    owner = EXCLUDED.owner
-                    net_bridged = EXCLUDED.net_bridged
-                    bridged_weight = EXCLUDED.bridged_weight
+                    owner = EXCLUDED.owner,
+                    net_bridged = EXCLUDED.net_bridged,
+                    bridged_weight = EXCLUDED.bridged_weight,
                     base_weight = EXCLUDED.base_weight",
                 &[
                     &chain_type,
