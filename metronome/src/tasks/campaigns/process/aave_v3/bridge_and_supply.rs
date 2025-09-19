@@ -97,7 +97,7 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition, Unif
                     }
                     None => {
                         positions.insert_base(BridgedWeightedPosition::new(
-                            id,
+                            event.account.into(),
                             event.account,
                             event.delta,
                             I256::ZERO,
@@ -121,7 +121,7 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition, Unif
                         }
                         None => {
                             positions.insert_base(BridgedWeightedPosition::new(
-                                id,
+                                owner.into(),
                                 owner,
                                 I256::ZERO,
                                 I256::ZERO,
@@ -190,7 +190,7 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
             let supplied = raw_position.weight();
 
             positions.push(BridgedWeightedPosition::new(
-                raw_position.id,
+                raw_position.owner.into(),
                 raw_position.owner,
                 I256::ZERO,
                 I256::ZERO,
