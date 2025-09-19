@@ -633,7 +633,7 @@ async fn update_bridged_weighted_positions(
                     base_weight
                 )
                 SELECT $1, $2, $3, id, owner, net_bridged, bridged_weight, base_weight
-                FROM UNNEST ($4::BYTEA[], $5::BYTEA[], $6::NUMERIC[])
+                FROM UNNEST ($4::BYTEA[], $5::BYTEA[], $6::NUMERIC[], $7::NUMERIC[], $8::NUMERIC[])
                 AS t(id, owner, net_bridged, bridged_weight, base_weight)
                 ON CONFLICT (chain_type, chain_id, campaign_id, id)
                 DO UPDATE
