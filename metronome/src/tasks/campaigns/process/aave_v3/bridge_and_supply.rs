@@ -4,6 +4,7 @@ use alloy::primitives::{Bytes, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     aave_v3::AaveV3BridgeAndSupplyTarget,
+    address::Address,
     chain_type::ChainType,
     positions::{BridgedWeightedPosition, BridgedWeightedPositions},
 };
@@ -18,8 +19,10 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
+        ProcessedWhitelistAndBlacklist,
         distribution_period::DistributionPeriod,
         distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle},
+        process_whitelist_and_blacklist,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -57,11 +60,21 @@ impl Processor {
         campaign: ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
         distribution_period: DistributionPeriod,
         positions: BridgedWeightedPositions,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         Self(
-            Distributor::new(chain_type, campaign, distribution_period, positions, None)
-                .in_current_span()
-                .await,
+            Distributor::new(
+                chain_type,
+                campaign,
+                distribution_period,
+                positions,
+                None,
+                whitelist,
+                blacklist,
+            )
+            .in_current_span()
+            .await,
         )
     }
 }
@@ -149,6 +162,8 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
     resolver_client: Arc<ResolverClient>,
     bridge_data_source: &dyn BridgeDataSource,
     aave_v3_data_source: &dyn AaveV3DataSource,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
     let positions: BridgedWeightedPositions = if campaign.updated_at.is_some() {
         db.get_campaign_bridged_weighted_positions(chain_type, chain_id, campaign.id)
@@ -198,10 +213,26 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
     let market_address = campaign.target.aave_v3_market;
     let collateral_address = campaign.target.aave_v3_collateral;
 
+    let ProcessedWhitelistAndBlacklist {
+        whitelist,
+        blacklist,
+    } = process_whitelist_and_blacklist(
+        campaign.specification.as_ref(),
+        additional_whitelist_items,
+        additional_blacklist_items,
+    );
+
     let mut updates_processor = Box::new(
-        Processor::new(chain_type, campaign, distribution_period, positions)
-            .in_current_span()
-            .await,
+        Processor::new(
+            chain_type,
+            campaign,
+            distribution_period,
+            positions,
+            whitelist,
+            blacklist,
+        )
+        .in_current_span()
+        .await,
     );
 
     let mut updates: Vec<Update<UnifiedUpdate>> = bridge_data_source

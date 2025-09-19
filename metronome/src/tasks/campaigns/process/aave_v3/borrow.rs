@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     aave_v3::AaveV3Target,
+    address::Address,
     chain_type::ChainType,
     positions::{BaseWeightedPosition, Positions},
 };
@@ -12,7 +13,11 @@ use tracing::Instrument;
 
 use crate::{
     db::UpdatedPositions,
-    tasks::campaigns::process::aave_v3::{AaveV3Action, commons::BaseProcessor, process_kpi},
+    tasks::campaigns::process::{
+        ProcessedWhitelistAndBlacklist,
+        aave_v3::{AaveV3Action, commons::BaseProcessor, process_kpi},
+        process_whitelist_and_blacklist,
+    },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
@@ -32,6 +37,8 @@ pub async fn process_aave_v3_borrow_campaign(
     mut campaign: ProcessableTargetedCampaign<AaveV3Target>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn AaveV3DataSource,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
     let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
@@ -81,6 +88,15 @@ pub async fn process_aave_v3_borrow_campaign(
     .in_current_span()
     .await?;
 
+    let ProcessedWhitelistAndBlacklist {
+        whitelist,
+        blacklist,
+    } = process_whitelist_and_blacklist(
+        campaign.specification.as_ref(),
+        additional_whitelist_items,
+        additional_blacklist_items,
+    );
+
     let mut updates_processor = Box::new(
         BaseProcessor::new(
             chain_type,
@@ -88,6 +104,8 @@ pub async fn process_aave_v3_borrow_campaign(
             distribution_period,
             positions,
             Some(processed_kpi),
+            whitelist,
+            blacklist,
         )
         .in_current_span()
         .await,

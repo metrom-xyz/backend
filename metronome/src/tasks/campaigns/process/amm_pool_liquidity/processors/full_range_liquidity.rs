@@ -44,6 +44,8 @@ impl FullRangeLiquidityUpdatesProcessor {
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
         processed_kpi: ProcessedKpi,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         Self(
             Distributor::new(
@@ -52,6 +54,8 @@ impl FullRangeLiquidityUpdatesProcessor {
                 distribution_period,
                 positions,
                 Some(processed_kpi),
+                whitelist,
+                blacklist,
             )
             .in_current_span()
             .await,
@@ -259,6 +263,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             points: None::<U256>,
             rewards: [{
@@ -349,6 +355,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -438,6 +446,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -555,6 +565,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -685,6 +697,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -839,6 +853,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -994,6 +1010,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -1140,6 +1158,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -1288,6 +1308,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -1445,6 +1467,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -1586,6 +1610,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -1727,6 +1753,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -1874,6 +1902,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -2015,6 +2045,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -2192,6 +2224,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -2382,6 +2416,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -2559,6 +2595,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -2764,6 +2802,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -2944,6 +2984,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -3123,6 +3165,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );
@@ -3300,6 +3344,8 @@ mod test {
                 distribution_period,
                 BaseWeightedPositions::default(),
                 processed_kpi,
+                None,
+                None,
             )
             .await,
         );

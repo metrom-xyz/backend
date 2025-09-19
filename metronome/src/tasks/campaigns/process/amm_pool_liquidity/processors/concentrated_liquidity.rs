@@ -77,6 +77,8 @@ pub struct Distributor {
     distribution_period: DistributionPeriod,
     distributables: Distributables,
     positions: ConcentratedAmmPoolLiquidityPositions,
+    whitelist: Option<Vec<Address>>,
+    blacklist: Option<Vec<Address>>,
 }
 
 impl Distributor {
@@ -86,6 +88,8 @@ impl Distributor {
         distribution_period: DistributionPeriod,
         positions: ConcentratedAmmPoolLiquidityPositions,
         processed_kpi: ProcessedKpi,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         // get distributables
         let distributables = match campaign.distributables {
@@ -131,6 +135,8 @@ impl Distributor {
             distribution_period,
             distributables,
             positions,
+            whitelist,
+            blacklist,
         }
     }
 
@@ -163,16 +169,6 @@ impl Distributor {
         let period_distributables_percentage =
             f64_to_scaled_u256(update_period_duration / self.distribution_period.duration);
 
-        let whitelist = self
-            .campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.whitelist.as_ref());
-        let blacklist = self
-            .campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.blacklist.as_ref());
         let price_range = self
             .campaign
             .specification
@@ -228,8 +224,14 @@ impl Distributor {
 
             if !position.is_active(current_pool_tick)
                 || DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner)
-                || blacklist.is_some_and(|blacklist| blacklist.contains(&owner))
-                || whitelist.is_some_and(|whitelist| !whitelist.contains(&owner))
+                || self
+                    .blacklist
+                    .as_ref()
+                    .is_some_and(|blacklist| blacklist.contains(&owner))
+                || self
+                    .whitelist
+                    .as_ref()
+                    .is_some_and(|whitelist| !whitelist.contains(&owner))
             {
                 continue;
             }
@@ -474,6 +476,8 @@ impl ConcentratedLiquidityUpdatesProcessor {
         distribution_period: DistributionPeriod,
         positions: ConcentratedAmmPoolLiquidityPositions,
         processed_kpi: ProcessedKpi,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         Self(
             Distributor::new(
@@ -482,6 +486,8 @@ impl ConcentratedLiquidityUpdatesProcessor {
                 distribution_period,
                 positions,
                 processed_kpi,
+                whitelist,
+                blacklist,
             )
             .in_current_span()
             .await,
@@ -799,6 +805,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -869,6 +877,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: Some("10000000000000000000".parse::<U256>().unwrap()),
@@ -930,6 +940,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1011,6 +1023,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: Some("10000000000000000000".parse::<U256>().unwrap()),
@@ -1092,6 +1106,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1203,6 +1219,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1300,6 +1318,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1402,6 +1422,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1499,6 +1521,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1602,6 +1626,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1695,6 +1721,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1793,6 +1821,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1891,6 +1921,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -1990,6 +2022,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2103,6 +2137,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2226,6 +2262,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2339,6 +2377,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2462,6 +2502,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2567,6 +2609,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2672,6 +2716,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2787,6 +2833,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [],
             tokenized_vault_positions: [],
             points: None::<U256>,
@@ -2900,6 +2948,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 // this one should have full weight as the range matches with
                 // the incentivized subrange
@@ -2988,6 +3038,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 // this position is only 50% into the range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -3075,6 +3127,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 // this position is only 50% into the range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -3177,6 +3231,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 // this position is entirely below the range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -3259,6 +3315,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 // these positions are both fully contained in the range
                 ConcentratedAmmPoolLiquidityPosition {
@@ -3345,6 +3403,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[0u8]),
@@ -3443,6 +3503,8 @@ mod test {
                     sqrt_price_x96: Some(U256::ZERO)
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[0u8]),
@@ -3518,6 +3580,8 @@ mod test {
                     sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
                 }
             },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
             positions: [
                 ConcentratedAmmPoolLiquidityPosition {
                     id: Bytes::from_static(&[0u8]),
@@ -3566,6 +3630,95 @@ mod test {
                             account: second_owner,
                             token_address: reward_token,
                             amount: "4344194441765312173".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_position_with_additional_whitelist_item() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+        let third_owner = "0x0000000000000000000000000000000000000003"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            processor_type: ConcentratedLiquidityUpdatesProcessor,
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: None,
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(0),
+                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
+                }
+            },
+            additional_whitelist_items: [first_owner],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    tokenized_vault_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: 0,
+                    upper_tick: 10,
+                    tokenized_vault_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[2u8]),
+                    owner: third_owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -100,
+                    upper_tick: 50,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: reward_token,
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: reward_token,
+                            amount: "10000000000000000000".parse().unwrap()
                         }
                     ]
                 },

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use chrono::NaiveDateTime;
 use metrom_commons::types::{
+    address::Address,
     chain_type::ChainType,
     positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
 };
@@ -14,7 +14,8 @@ use crate::db::Db;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
+        ProcessedWhitelistAndBlacklist, distribution_period::DistributionPeriod,
+        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
     },
     types::campaigns::{
         ProcessableAmmPool, ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign,
@@ -23,14 +24,17 @@ use crate::{
 
 use super::{process_kpi, processors::full_range_liquidity::FullRangeLiquidityUpdatesProcessor};
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_full_range_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    to_timestamp: NaiveDateTime,
+    distribution_period: DistributionPeriod,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
     let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
@@ -61,30 +65,28 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
         chain_type,
         chain_id,
         db,
-        to_timestamp,
+        distribution_period,
         campaign,
         data_source,
         positions,
+        additional_whitelist_items,
+        additional_blacklist_items,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    to_timestamp: NaiveDateTime,
+    distribution_period: DistributionPeriod,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
     positions: BaseWeightedPositions,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
-    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
-
-    if distribution_period.duration == 0.0 {
-        tracing::info!("Empty range for campaign, skipping processing cycle");
-        return Ok(());
-    }
-
     let campaign_pool_id = campaign.target.id;
 
     let processed_kpi = process_kpi(
@@ -98,12 +100,23 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     .in_current_span()
     .await?;
 
+    let ProcessedWhitelistAndBlacklist {
+        whitelist,
+        blacklist,
+    } = process_whitelist_and_blacklist(
+        campaign.specification.as_ref(),
+        additional_whitelist_items,
+        additional_blacklist_items,
+    );
+
     let mut updates_processor = FullRangeLiquidityUpdatesProcessor::new(
         chain_type,
         campaign,
         distribution_period,
         positions,
         processed_kpi,
+        whitelist,
+        blacklist,
     )
     .in_current_span()
     .await;

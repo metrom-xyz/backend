@@ -1,13 +1,17 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use chrono::NaiveDateTime;
-use metrom_commons::types::{chain_type::ChainType, positions::MixedAmmPoolLiquidityPositions};
+use metrom_commons::types::{
+    address::Address, chain_type::ChainType, positions::MixedAmmPoolLiquidityPositions,
+};
 use metrom_data_sources::traits::amm::mixed_liquidity::MixedLiquidityProcessableAmmDataSource;
 use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
-use crate::types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign};
+use crate::{
+    tasks::campaigns::process::distribution_period::DistributionPeriod,
+    types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
+};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -22,10 +26,12 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    to_timestamp: NaiveDateTime,
+    distribution_period: DistributionPeriod,
     mut campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn MixedLiquidityProcessableAmmDataSource,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
     let positions = if campaign.updated_at.is_some() {
         let positions = db
@@ -111,10 +117,12 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db,
-                to_timestamp,
+                distribution_period,
                 campaign,
                 data_source.as_concentrated_liquidity(),
                 positions,
+                additional_whitelist_items,
+                additional_blacklist_items,
             )
             .await
         }
@@ -123,10 +131,12 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db,
-                to_timestamp,
+                distribution_period,
                 campaign,
                 data_source.as_full_range_liquidity(),
                 positions,
+                additional_whitelist_items,
+                additional_blacklist_items,
             )
             .await
         }

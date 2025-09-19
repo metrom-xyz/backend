@@ -156,6 +156,8 @@ pub struct Distributor<T, P: DistributablePosition<T>> {
     distribution_period: DistributionPeriod,
     distributables: Distributables,
     positions: Positions<P>,
+    whitelist: Option<Vec<Address>>,
+    blacklist: Option<Vec<Address>>,
 }
 
 impl<T, P: DistributablePosition<T>> Distributor<T, P> {
@@ -165,6 +167,8 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
         distribution_period: DistributionPeriod,
         positions: Positions<P>,
         processed_kpi: Option<ProcessedKpi>,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         // get distributables
         let distributables = match campaign.distributables {
@@ -213,6 +217,8 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
             distribution_period,
             distributables,
             positions,
+            whitelist,
+            blacklist,
         }
     }
 
@@ -241,17 +247,6 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
         let period_distributables_percentage =
             f64_to_scaled_u256(update_period_duration / self.distribution_period.duration);
 
-        let whitelist = self
-            .campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.whitelist.as_ref());
-        let blacklist = self
-            .campaign
-            .specification
-            .as_ref()
-            .and_then(|specification| specification.blacklist.as_ref());
-
         let mut total_active_weight = U256::ZERO;
         let mut active_positions: HashMap<Address, U256> = HashMap::new();
         for position in self.positions.resolved() {
@@ -268,8 +263,14 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
             // in the blacklist (if any) AND IN in the whitelist (if any) AND the position's active
             // weight is NOT 0, we consider the position as eligible for this period's rewards
             if !DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner)
-                && blacklist.is_none_or(|blacklist| !blacklist.contains(&owner))
-                && whitelist.is_none_or(|whitelist| whitelist.contains(&owner))
+                && self
+                    .blacklist
+                    .as_ref()
+                    .is_none_or(|blacklist| !blacklist.contains(&owner))
+                && self
+                    .whitelist
+                    .as_ref()
+                    .is_none_or(|whitelist| whitelist.contains(&owner))
                 && !active_weight.is_zero()
             {
                 total_active_weight += active_weight;

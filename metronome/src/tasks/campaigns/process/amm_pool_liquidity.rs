@@ -25,6 +25,7 @@ use mixed::process_mixed_amm_pool_liquidity_campaign;
 use tracing::Instrument;
 
 use crate::{
+    tasks::campaigns::process::distribution_period::process_distribution_period,
     types::campaigns::{KpiMeasurement, ProcessableAmmPool, ProcessableTargetedCampaign},
     utils::f64_to_scaled_u256,
 };
@@ -44,6 +45,16 @@ pub async fn process_amm_pool_liquidity_campaign(
     resolver: Arc<ResolverClient>,
     data_sources: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
+    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
+
+    if distribution_period.duration == 0.0 {
+        tracing::info!(
+            "Empty range for campaign with id {}, skipping processing cycle",
+            campaign.id
+        );
+        return Ok(());
+    }
+
     match campaign.target.amm {
         Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 | Amm::Izumi => {
             let amm_data_source = data_sources.try_get_concentrated_liquidity_processable_dex(
@@ -55,10 +66,12 @@ pub async fn process_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 campaign,
                 resolver.clone(),
                 amm_data_source,
+                None,
+                None,
             )
             .await
         }
@@ -72,10 +85,12 @@ pub async fn process_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 campaign,
                 resolver.clone(),
                 amm_data_source,
+                None,
+                None,
             )
             .await
         }
@@ -89,10 +104,12 @@ pub async fn process_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 campaign,
                 resolver.clone(),
                 amm_data_source,
+                None,
+                None,
             )
             .await
         }
@@ -106,10 +123,12 @@ pub async fn process_amm_pool_liquidity_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 campaign,
                 resolver.clone(),
                 amm_data_source,
+                None,
+                None,
             )
             .await
         }
@@ -213,6 +232,8 @@ mod test {
                     sqrt_price_x96: $pool_sqrt_price_x96:expr
                 }
             },
+            additional_whitelist_items: [$($additional_whitelist_items:expr),*],
+            additional_blacklist_items: [$($additional_blacklist_items:expr),*],
             positions: [$($positions:expr),*],
             tokenized_vault_positions: [$($tokenized_vault_positions:expr),*],
             points: $points:expr,
@@ -298,6 +319,14 @@ mod test {
             $(positions.insert_base($positions);)*
             $(positions.insert_tokenized_vault($tokenized_vault_positions).unwrap();)*
 
+            #[allow(unused_mut)]
+            let mut additional_whitelist_items = vec![];
+            $(additional_whitelist_items.push($additional_whitelist_items);)*
+
+            #[allow(unused_mut)]
+            let mut additional_blacklist_items = vec![];
+            $(additional_blacklist_items.push($additional_blacklist_items);)*
+
             let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
@@ -309,6 +338,11 @@ mod test {
             )
             .await
             .unwrap();
+            let processed_whitelist_and_blacklist = crate::tasks::campaigns::process::process_whitelist_and_blacklist(
+                campaign.specification.as_ref(),
+                if additional_whitelist_items.is_empty() { None } else { Some(additional_whitelist_items) },
+                if additional_blacklist_items.is_empty() { None } else { Some(additional_blacklist_items) },
+            );
 
             #[allow(unused_mut)]
             let mut updater = <$processor_type>::new(
@@ -316,7 +350,9 @@ mod test {
                 campaign,
                 distribution_period,
                 positions,
-                processed_kpi
+                processed_kpi,
+                processed_whitelist_and_blacklist.whitelist,
+                processed_whitelist_and_blacklist.blacklist,
             )
             .await;
 
@@ -387,6 +423,8 @@ mod test {
                     sqrt_price_x96: $pool_sqrt_price_x96:expr
                 }
             },
+            additional_whitelist_items: [$($additional_whitelist_items:expr),*],
+            additional_blacklist_items: [$($additional_blacklist_items:expr),*],
             positions: [$($position:expr),*],
             points: $points:expr,
             rewards: [
@@ -470,6 +508,14 @@ mod test {
             let mut positions = BaseWeightedPositions::default();
             $(positions.insert($position);)*
 
+            #[allow(unused_mut)]
+            let mut additional_whitelist_items = vec![];
+            $(additional_whitelist_items.insert_base($additional_whitelist_items);)*
+
+            #[allow(unused_mut)]
+            let mut additional_blacklist_items = vec![];
+            $(additional_blacklist_items.insert_base($additional_blacklist_items);)*
+
             let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
@@ -481,6 +527,11 @@ mod test {
             )
             .await
             .unwrap();
+            let processed_whitelist_and_blacklist = crate::tasks::campaigns::process::process_whitelist_and_blacklist(
+                campaign.specification.as_ref(),
+                if additional_whitelist_items.is_empty() { None } else { Some(additional_whitelist_items) },
+                if additional_blacklist_items.is_empty() { None } else { Some(additional_blacklist_items) },
+            );
 
             #[allow(unused_mut)]
             let mut updater = <$processor_type>::new(
@@ -488,7 +539,9 @@ mod test {
                 campaign,
                 distribution_period,
                 positions,
-                processed_kpi
+                processed_kpi,
+                processed_whitelist_and_blacklist.whitelist,
+                processed_whitelist_and_blacklist.blacklist,
             )
             .await;
 

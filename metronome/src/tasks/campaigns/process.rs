@@ -17,7 +17,9 @@ use liquity_v2::{
     debt::process_liquity_v2_debt_campaign,
     stability_pool::process_liquity_v2_stability_pool_campaign,
 };
-use metrom_commons::types::chain_type::ChainType;
+use metrom_commons::types::{
+    address::Address, chain_type::ChainType, specification::Specification,
+};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
@@ -150,6 +152,8 @@ pub async fn process_campaign(
                 },
                 resolver_client.clone(),
                 data_source,
+                None,
+                None,
             )
             .in_current_span()
             .await
@@ -179,6 +183,8 @@ pub async fn process_campaign(
                 },
                 resolver_client.clone(),
                 data_source,
+                None,
+                None,
             )
             .in_current_span()
             .await
@@ -208,6 +214,8 @@ pub async fn process_campaign(
                 },
                 resolver_client.clone(),
                 data_source,
+                None,
+                None,
             )
             .in_current_span()
             .await
@@ -254,6 +262,8 @@ pub async fn process_campaign(
                 },
                 resolver_client.clone(),
                 data_source,
+                None,
+                None,
             )
             .in_current_span()
             .await
@@ -283,6 +293,8 @@ pub async fn process_campaign(
                 },
                 resolver_client.clone(),
                 data_source,
+                None,
+                None,
             )
             .in_current_span()
             .await
@@ -312,6 +324,8 @@ pub async fn process_campaign(
                 },
                 resolver_client.clone(),
                 data_source,
+                None,
+                None,
             )
             .in_current_span()
             .await
@@ -347,6 +361,8 @@ pub async fn process_campaign(
                 resolver_client.clone(),
                 bridge_data_source,
                 aave_v3_data_source,
+                None,
+                None,
             )
             .in_current_span()
             .await
@@ -357,5 +373,50 @@ pub async fn process_campaign(
                 )
             })
         }
+    }
+}
+
+pub struct ProcessedWhitelistAndBlacklist {
+    whitelist: Option<Vec<Address>>,
+    blacklist: Option<Vec<Address>>,
+}
+
+fn process_whitelist_and_blacklist(
+    specification: Option<&Specification>,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
+) -> ProcessedWhitelistAndBlacklist {
+    let mut whitelist = vec![];
+    let mut blacklist = vec![];
+
+    if let Some(items) = additional_whitelist_items {
+        whitelist.extend(items);
+    }
+
+    if let Some(items) = additional_blacklist_items {
+        blacklist.extend(items);
+    }
+
+    if let Some(specification) = specification {
+        if let Some(ref items) = specification.whitelist {
+            whitelist.extend(items.iter().copied());
+        }
+
+        if let Some(ref items) = specification.blacklist {
+            blacklist.extend(items.iter().copied());
+        }
+    }
+
+    ProcessedWhitelistAndBlacklist {
+        whitelist: if whitelist.is_empty() {
+            None
+        } else {
+            Some(whitelist)
+        },
+        blacklist: if blacklist.is_empty() {
+            None
+        } else {
+            Some(blacklist)
+        },
     }
 }

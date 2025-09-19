@@ -11,7 +11,8 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
+        ProcessedWhitelistAndBlacklist, distribution_period::process_distribution_period,
+        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -42,6 +43,8 @@ impl EmptyUpdatesProcessor {
         chain_type: ChainType,
         campaign: ProcessableTargetedCampaign<()>,
         distribution_period: DistributionPeriod,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         Self(
             Distributor::new(
@@ -51,6 +54,8 @@ impl EmptyUpdatesProcessor {
                 vec![].into(),
                 // No KPI is supported for empty campaigns
                 None,
+                whitelist,
+                blacklist,
             )
             .in_current_span()
             .await,
@@ -88,11 +93,21 @@ pub async fn process_empty_campaign(
         return Ok(());
     }
 
-    let finalized_updates_bundle =
-        EmptyUpdatesProcessor::new(chain_type, campaign, distribution_period)
-            .in_current_span()
-            .await
-            .finalize()?;
+    let ProcessedWhitelistAndBlacklist {
+        whitelist,
+        blacklist,
+    } = process_whitelist_and_blacklist(campaign.specification.as_ref(), None, None);
+
+    let finalized_updates_bundle = EmptyUpdatesProcessor::new(
+        chain_type,
+        campaign,
+        distribution_period,
+        whitelist,
+        blacklist,
+    )
+    .in_current_span()
+    .await
+    .finalize()?;
 
     db.save_processed_campaign(
         chain_type,

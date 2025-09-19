@@ -18,7 +18,8 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
+        ProcessedWhitelistAndBlacklist, distribution_period::process_distribution_period,
+        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -53,6 +54,8 @@ impl GmxV1LiquidityUpdatesProcessor {
         campaign: ProcessableTargetedCampaign<GmxV1Target>,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         Self(
             Distributor::new(
@@ -62,6 +65,8 @@ impl GmxV1LiquidityUpdatesProcessor {
                 positions,
                 // No KPI is supported for GMX v1 campaigns
                 None,
+                whitelist,
+                blacklist,
             )
             .in_current_span()
             .await,
@@ -199,6 +204,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_gmx_v1_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
@@ -207,6 +213,8 @@ pub async fn process_gmx_v1_liquidity_campaign(
     mut campaign: ProcessableTargetedCampaign<GmxV1Target>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn GmxV1DataSource,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
     let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
@@ -237,10 +245,25 @@ pub async fn process_gmx_v1_liquidity_campaign(
         return Ok(());
     }
 
-    let mut updates_processor =
-        GmxV1LiquidityUpdatesProcessor::new(chain_type, campaign, distribution_period, positions)
-            .in_current_span()
-            .await;
+    let ProcessedWhitelistAndBlacklist {
+        whitelist,
+        blacklist,
+    } = process_whitelist_and_blacklist(
+        campaign.specification.as_ref(),
+        additional_whitelist_items,
+        additional_blacklist_items,
+    );
+
+    let mut updates_processor = GmxV1LiquidityUpdatesProcessor::new(
+        chain_type,
+        campaign,
+        distribution_period,
+        positions,
+        whitelist,
+        blacklist,
+    )
+    .in_current_span()
+    .await;
 
     let updates = data_source
         .fetch_updates_in_range(distribution_period.from, distribution_period.to)

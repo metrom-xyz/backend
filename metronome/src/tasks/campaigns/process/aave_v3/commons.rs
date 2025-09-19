@@ -39,6 +39,8 @@ impl BaseProcessor {
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
         processed_kpi: Option<ProcessedKpi>,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         Self(
             Distributor::new(
@@ -47,6 +49,8 @@ impl BaseProcessor {
                 distribution_period,
                 positions,
                 processed_kpi,
+                whitelist,
+                blacklist,
             )
             .in_current_span()
             .await,

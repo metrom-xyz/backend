@@ -4,6 +4,7 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
+    address::Address,
     chain_type::ChainType,
     liquity_v2::LiquityV2Target,
     positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
@@ -18,9 +19,11 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
+        ProcessedWhitelistAndBlacklist,
         distribution_period::DistributionPeriod,
         distributor::{Distributor, ProcessedKpi},
         liquity_v2::process_kpi,
+        process_whitelist_and_blacklist,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -42,6 +45,8 @@ impl Processor {
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
         processed_kpi: ProcessedKpi,
+        whitelist: Option<Vec<Address>>,
+        blacklist: Option<Vec<Address>>,
     ) -> Self {
         Self(
             Distributor::new(
@@ -50,6 +55,8 @@ impl Processor {
                 distribution_period,
                 positions,
                 Some(processed_kpi),
+                whitelist,
+                blacklist,
             )
             .in_current_span()
             .await,
@@ -113,6 +120,8 @@ pub async fn process_liquity_v2_stability_pool_campaign(
     mut campaign: ProcessableTargetedCampaign<LiquityV2Target>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn LiquityV2DataSource,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
     let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
@@ -159,6 +168,15 @@ pub async fn process_liquity_v2_stability_pool_campaign(
     .in_current_span()
     .await?;
 
+    let ProcessedWhitelistAndBlacklist {
+        whitelist,
+        blacklist,
+    } = process_whitelist_and_blacklist(
+        campaign.specification.as_ref(),
+        additional_whitelist_items,
+        additional_blacklist_items,
+    );
+
     let mut updates_processor = Box::new(
         Processor::new(
             chain_type,
@@ -166,6 +184,8 @@ pub async fn process_liquity_v2_stability_pool_campaign(
             distribution_period,
             positions,
             processed_kpi,
+            whitelist,
+            blacklist,
         )
         .in_current_span()
         .await,
