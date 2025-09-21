@@ -15,7 +15,6 @@ use std::{num::NonZeroU32, sync::Arc, time::Duration};
 use crate::types::contracts::RpcProvider;
 
 const AVERAGE_BLOCK_TIME_MILLIS_RANGE: u64 = 100;
-const DESIRED_PRECISION_MILLIS: u64 = 1000; // as long as we are 1s or less away from the desired timestamp it's fine
 
 pub struct BlocksResolver {
     chain_id: i32,
@@ -78,36 +77,46 @@ impl BlocksResolver {
                 + (delta_millis / average_block_time_millis as f64).round();
             let predicted_block_number = predicted_block_number as u64;
 
+            let range_lower_bound = predicted_block_number - self.max_batch_call_size / 2;
+            let range_upper_bound = (predicted_block_number + self.max_batch_call_size / 2)
+                .min(latest_safe_block.header.number);
+
             self.rate_limiter.until_ready().await;
             let blocks = self
-                .fetch_blocks_in_range(
-                    predicted_block_number - self.max_batch_call_size / 2,
-                    (predicted_block_number + self.max_batch_call_size / 2)
-                        .min(latest_safe_block.header.number),
-                )
+                .fetch_blocks_in_range(range_lower_bound, range_upper_bound)
                 .await?;
-            for block in blocks.iter().rev() {
-                if block.header.timestamp <= timestamp_unix {
-                    let millis_since_timestamp = (timestamp_unix - block.header.timestamp) * 1_000;
-                    if millis_since_timestamp
-                        <= average_block_time_millis.max(DESIRED_PRECISION_MILLIS)
-                    {
-                        let block = BlockNumberAndTimestamp {
-                            number: block.header.number as i64,
-                            timestamp: DateTime::from_timestamp(block.header.timestamp as i64, 0)
-                                .with_context(|| {
-                                    format!(
-                                        "Could not convert timestamp {}",
-                                        block.header.timestamp
-                                    )
-                                })?
-                                .naive_utc(),
-                        };
-                        self.block_at_timestamp_cache
-                            .insert(timestamp, block.clone())
-                            .await;
-                        return Ok(block);
+
+            if blocks.is_empty() {
+                anyhow::bail!(
+                    "No blocks fetched in range {range_lower_bound} to {range_upper_bound}"
+                );
+            }
+
+            let first_block_in_range_timestamp =
+                blocks.first().map(|block| block.header.timestamp).unwrap();
+            let last_block_in_range_timestamp =
+                blocks.last().map(|block| block.header.timestamp).unwrap();
+
+            if first_block_in_range_timestamp <= timestamp_unix
+                && last_block_in_range_timestamp >= timestamp_unix
+            {
+                for block in blocks.iter().rev() {
+                    if block.header.timestamp > timestamp_unix {
+                        continue;
                     }
+
+                    let block = BlockNumberAndTimestamp {
+                        number: block.header.number as i64,
+                        timestamp: DateTime::from_timestamp(block.header.timestamp as i64, 0)
+                            .with_context(|| {
+                                format!("Could not convert timestamp {}", block.header.timestamp)
+                            })?
+                            .naive_utc(),
+                    };
+                    self.block_at_timestamp_cache
+                        .insert(timestamp, block.clone())
+                        .await;
+                    return Ok(block);
                 }
             }
 
@@ -288,5 +297,21 @@ mod test {
             .unwrap();
 
         assert_eq!(block.number, (reference_block.header.number + 1) as i64);
+    }
+
+    #[tokio::test]
+    async fn test_fetch_block_at_taiko() {
+        let rpc_provider = Arc::new(
+            get_chain_http_provider(167000, "https://rpc.mainnet.taiko.xyz".parse().unwrap())
+                .unwrap(),
+        );
+        let resolver = BlocksResolver::new(167000, rpc_provider.clone(), 5, 10, 15);
+
+        let block = resolver
+            .resolve_at_timestamp(DateTime::from_timestamp(1758287700, 0).unwrap().naive_utc())
+            .await
+            .unwrap();
+
+        assert_eq!(block.number, 2512390);
     }
 }
