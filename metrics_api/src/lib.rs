@@ -40,6 +40,7 @@ pub async fn start() {
         resolver: ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
             .map(Arc::new)
             .expect("Could not instantiate resolver client"),
+        supported_chains: config.supported_chains,
     });
 
     let swagger_ui_config = Arc::new(SwaggerUiConfig::from("/api-doc.json"));

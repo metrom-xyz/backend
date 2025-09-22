@@ -68,8 +68,19 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
 
     let mut selector: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
     for (chain_type, chain_ids) in distributed.iter() {
+        let supported_chain_ids =
+            if let Some(supported_chain_ids) = call_context.supported_chains.get(chain_type) {
+                supported_chain_ids
+            } else {
+                continue;
+            };
+
         let by_chain_type = selector.entry(*chain_type).or_default();
         for (chain_id, tokens) in chain_ids.iter() {
+            if !supported_chain_ids.contains(chain_id) {
+                continue;
+            }
+
             let by_chain_id = by_chain_type.entry(*chain_id).or_default();
             for token_address in tokens.keys() {
                 by_chain_id.insert(*token_address);
@@ -89,9 +100,20 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
     };
 
     for (chain_type, chain_ids) in distributed.into_iter() {
+        let supported_chain_ids =
+            if let Some(supported_chain_ids) = call_context.supported_chains.get(&chain_type) {
+                supported_chain_ids
+            } else {
+                continue;
+            };
+
         let by_chain_type = priced_tokens.entry(chain_type).or_default();
         let breakdown_by_chain_type = response.breakdown.entry(chain_type).or_default();
         for (chain_id, tokens) in chain_ids.into_iter() {
+            if !supported_chain_ids.contains(&chain_id) {
+                continue;
+            }
+
             let by_chain_id = by_chain_type.entry(chain_id).or_default();
             let breakdown_by_chain_id = breakdown_by_chain_type.entry(chain_id).or_default();
             for (token_address, amounts) in tokens.into_iter() {
