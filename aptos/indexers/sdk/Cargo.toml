@@ -13,7 +13,7 @@ aptos-indexer-processor-sdk = { git = "https://github.com/aptos-labs/aptos-index
 ] }
 chrono = "0.4.42"
 metrom-commons = { path = "../../../commons" }
-metrom-chain-adapter-client = { path = "../../../chain-adapters/client" }
+metrom-chain-adapter-client = { path = "../../../chain_adapters/client" }
 serde = "1.0.225"
 tokio = "1.47.1"
 tracing = "0.1.41"

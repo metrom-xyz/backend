@@ -12,7 +12,7 @@ cynic = "3.12.0"
 deadpool-postgres = "0.14.1"
 futures = "0.3.31"
 metrom-commons = { path = "../commons", features = ["utoipa"] }
-metrom-data-sources = { path = "../data-sources" }
+metrom-data-sources = { path = "../data_sources" }
 metrom-resolver-client = { path = "../resolver/client", features = ["utoipa"] }
 reqwest = { version = "0.12.23", features = ["json"] }
 serde = { version = "1.0.225", features = ["derive"] }
