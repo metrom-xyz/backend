@@ -41,10 +41,9 @@ pub struct Response {
     pub usd_recovered: f64,
 }
 
-/// Gets user activities.
+/// Gets base metrics.
 ///
-/// Given a chain id and an user address, gets all the user activities on Metrom in the
-/// target chain, in the target time interval.
+/// Returns a breakdown of base metrics over all the lifespan of the Metrom project.
 #[utoipa::path(
     get,
     operation_id = "get-base-metrics-v1",
