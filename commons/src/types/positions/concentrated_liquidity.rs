@@ -240,7 +240,7 @@ mod test {
         let resolved_positions = positions.resolved();
 
         assert_eq!(resolved_positions.len(), 3);
-        assert_eq!(resolved_positions.get(0).unwrap(), &&standalone_position);
+        assert_eq!(resolved_positions.first().unwrap(), &&standalone_position);
 
         let first_tokenized_vault_owner_bytes: Bytes = first_tokenized_vault_owner.into();
         let expected_first_owner_position = ConcentratedAmmPoolLiquidityPosition {

@@ -312,8 +312,9 @@ mod test {
             $(positions.insert_tokenized_vault($tokenized_vault_positions).unwrap();)*
 
             #[allow(unused_mut)]
-            let mut additional_whitelist_items = vec![];
-            $(additional_whitelist_items.push($additional_whitelist_items);)*
+            let mut additional_whitelist_items = vec![
+                $($additional_whitelist_items,)*
+            ];
 
             #[allow(unused_mut)]
             let mut additional_blacklist_items = vec![];
@@ -336,6 +337,7 @@ mod test {
             )
             .await
             .unwrap();
+            #[allow(clippy::crate_in_macro_def)]
             let processed_whitelist_and_blacklist = crate::tasks::campaigns::process::process_whitelist_and_blacklist(
                 campaign.specification.as_ref(),
                 if additional_whitelist_items.is_empty() { None } else { Some(additional_whitelist_items) },
@@ -531,6 +533,7 @@ mod test {
             )
             .await
             .unwrap();
+            #[allow(clippy::crate_in_macro_def)]
             let processed_whitelist_and_blacklist = crate::tasks::campaigns::process::process_whitelist_and_blacklist(
                 campaign.specification.as_ref(),
                 if additional_whitelist_items.is_empty() { None } else { Some(additional_whitelist_items) },

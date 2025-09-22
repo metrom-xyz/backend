@@ -367,7 +367,8 @@ mod test {
             amount: U256::from(10),
         };
 
-        let tree = MerkleTree::new(ChainType::Evm, &[reward_assignment1.clone()]).unwrap();
+        let tree =
+            MerkleTree::new(ChainType::Evm, std::slice::from_ref(&reward_assignment1)).unwrap();
         let proof = tree.proof(&reward_assignment1).unwrap();
 
         assert!(proof.is_empty());
