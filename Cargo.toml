@@ -2,14 +2,14 @@
 resolver = "2"
 members = [
     "api",
-    "simple-http-authenticator",
+    "simple_http_authenticator",
     "commons",
     "metronome",
     "resolver/server",
     "resolver/client",
-    "chain-adapters/client",
-    "chain-adapters/commons",
-    "chain-adapters/evm",
+    "chain_adapters/client",
+    "chain_adapters/commons",
+    "chain_adapters/evm",
     "aptos/indexers/aave_v3",
     "aptos/indexers/layer_zero",
     "aptos/indexers/metrom",
@@ -17,7 +17,7 @@ members = [
     "points/api",
     "points/commons",
     "points/distributor",
-    "data-sources",
+    "data_sources",
     "metrics_api",
 ]
 
