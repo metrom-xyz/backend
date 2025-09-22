@@ -4651,6 +4651,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrom-metrics-api"
+version = "0.1.0"
+dependencies = [
+ "alloy",
+ "anyhow",
+ "deadpool-postgres",
+ "metrom-commons",
+ "metrom-data-sources",
+ "metrom-resolver-client",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-swagger-ui",
+ "warp",
+]
+
+[[package]]
 name = "metrom-metronome"
 version = "1.59.1"
 dependencies = [

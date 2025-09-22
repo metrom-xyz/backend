@@ -1,0 +1,7 @@
+db:
+  connection_string: postgresql://user:password@localhost:5432/metrom
+  ca_certificate_path: /foo/bar
+api:
+  host: 0.0.0.0
+  port: 10000
+resolver_endpoint: http://localhost:10000
