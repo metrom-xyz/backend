@@ -253,7 +253,7 @@ impl Db {
             .is_some_and(|updated_at| updated_at == updated_campaign.to)
         {
             // the campaign was finalized, we can AT LEAST remove the reward
-            // assignments, and the positions
+            // assignments, the positions, and the additional whitelists/blacklists
 
             transaction
                 .execute(
@@ -262,7 +262,7 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .context("Could not delete reward assignments due to the campaign being ended")?;
+                .with_context(|| format!("Could not delete reward assignments on ended campaign with id {}", updated_campaign.id))?;
 
             transaction
                 .execute(
@@ -271,7 +271,10 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .context("Could not delete concentrated AMM pool liquidity positions due to the campaign being ended")?;
+                .with_context(|| format!(
+                    "Could not delete concentrated AMM pool liquidity positions on ended campaign with id {}",
+                    updated_campaign.id
+                ))?;
 
             transaction
                 .execute(
@@ -280,7 +283,34 @@ impl Db {
                 )
                 .in_current_span()
                 .await
-                .context("Could not delete base weighted positions due to the campaign being ended")?;
+                .with_context(|| format!(
+                    "Could not delete base weighted positions on ended campaign with id {}",
+                    updated_campaign.id
+                ))?;
+
+            transaction
+                .execute(
+                    "DELETE FROM additional_whitelists WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                    &[&chain_type, &chain_id, &updated_campaign.id],
+                )
+                .in_current_span()
+                .await
+                .with_context(|| format!(
+                    "Could not delete additional whitelists on ended campaign with id {}",
+                    updated_campaign.id
+                ))?;
+
+            transaction
+                .execute(
+                    "DELETE FROM additional_blacklists WHERE chain_type = $1 AND chain_id = $2 AND campaign_id = $3",
+                    &[&chain_type, &chain_id, &updated_campaign.id],
+                )
+                .in_current_span()
+                .await
+                .with_context(|| format!(
+                    "Could not delete additional blacklists on ended campaign with id {}",
+                    updated_campaign.id
+                ))?;
         }
 
         transaction.commit().in_current_span().await?;
