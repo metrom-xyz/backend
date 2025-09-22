@@ -161,7 +161,7 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
     additional_whitelist_items: Option<Vec<Address>>,
     additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
-    let positions: BridgedWeightedPositions = if campaign.updated_at.is_some() {
+    let positions: BridgedWeightedPositions = if !distribution_period.needs_initialization {
         db.get_campaign_bridged_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?

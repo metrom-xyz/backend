@@ -321,7 +321,6 @@ mod test {
             $(additional_blacklist_items.push($additional_blacklist_items);)*
 
             let distribution_period = $crate::tasks::campaigns::process::process_distribution_period(
-                campaign.id,
                 campaign.from,
                 campaign.to,
                 campaign.updated_at,
@@ -517,7 +516,6 @@ mod test {
             $(additional_blacklist_items.insert_base($additional_blacklist_items);)*
 
             let distribution_period = $crate::tasks::campaigns::process::process_distribution_period(
-                campaign.id,
                 campaign.from,
                 campaign.to,
                 campaign.updated_at,

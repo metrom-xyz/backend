@@ -9,7 +9,7 @@ mod updates_processor;
 
 use std::sync::Arc;
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::U256;
 use amm_pool_liquidity::process_amm_pool_liquidity_campaign;
 use anyhow::Context;
 use chrono::NaiveDateTime;
@@ -113,7 +113,6 @@ pub async fn process_campaign(
     data_sources_registry: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
     let distribution_period = process_distribution_period(
-        campaign.id,
         campaign.from,
         campaign.to,
         campaign.updated_at,
@@ -428,6 +427,7 @@ pub async fn process_campaign(
 
 #[derive(Debug, Copy, Clone)]
 pub struct DistributionPeriod {
+    pub needs_initialization: bool,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
     pub duration: f64,
@@ -435,7 +435,6 @@ pub struct DistributionPeriod {
 }
 
 pub fn process_distribution_period(
-    id: B256,
     from: NaiveDateTime,
     to: NaiveDateTime,
     updated_at: Option<NaiveDateTime>,
@@ -443,13 +442,17 @@ pub fn process_distribution_period(
 ) -> anyhow::Result<DistributionPeriod> {
     let campaign_duration = get_elapsed_seconds(from, to)?;
 
-    let updating_from =
-        updated_at.with_context(|| format!("No updated at provided for campaign with id {id}"))?;
+    let (needs_initialization, from) = if let Some(updating_from) = updated_at {
+        (false, updating_from)
+    } else {
+        (true, from)
+    };
     let updating_to = updating_to.min(to);
-    let update_period_duration = get_elapsed_seconds(updating_from, updating_to)?;
+    let update_period_duration = get_elapsed_seconds(from, updating_to)?;
 
     Ok(DistributionPeriod {
-        from: updating_from,
+        needs_initialization,
+        from,
         to: updating_to,
         duration: update_period_duration,
         distributable_percentage: f64_to_scaled_u256(update_period_duration / campaign_duration),

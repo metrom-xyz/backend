@@ -212,7 +212,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     additional_whitelist_items: Option<Vec<Address>>,
     additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
-    let positions: Positions<BaseWeightedPosition> = if campaign.updated_at.is_some() {
+    let positions: Positions<BaseWeightedPosition> = if !distribution_period.needs_initialization {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()
             .await?

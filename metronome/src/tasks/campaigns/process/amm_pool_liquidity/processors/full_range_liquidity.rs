@@ -335,7 +335,6 @@ mod test {
         };
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -433,7 +432,6 @@ mod test {
         };
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -559,7 +557,6 @@ mod test {
         };
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -698,7 +695,6 @@ mod test {
         };
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -861,7 +857,6 @@ mod test {
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -1025,7 +1020,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -1180,7 +1174,6 @@ mod test {
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -1337,7 +1330,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -1503,7 +1495,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -1653,7 +1644,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -1803,7 +1793,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -1959,7 +1948,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -2109,7 +2097,6 @@ mod test {
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -2295,7 +2282,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -2494,7 +2480,6 @@ mod test {
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -2680,7 +2665,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -2894,7 +2878,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -3083,7 +3066,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -3271,7 +3253,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
@@ -3457,7 +3438,6 @@ mod test {
         .await;
 
         let distribution_period = process_distribution_period(
-            campaign.id,
             campaign.from,
             campaign.to,
             campaign.updated_at,
