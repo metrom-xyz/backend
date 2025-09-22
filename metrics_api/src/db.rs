@@ -54,7 +54,7 @@ impl Db {
                     row.try_get("token_address")?,
                     Amounts {
                         distributed: row.try_get("distributed")?,
-                        recovered: row.try_get("distributed")?,
+                        recovered: row.try_get("recovered")?,
                     },
                 );
         }
