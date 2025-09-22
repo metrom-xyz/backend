@@ -1,14 +1,15 @@
 mod aave_v3;
 mod amm_pool_liquidity;
-mod distribution_period;
 mod distributor;
 mod empty;
 mod gmx_v1_liquidity;
 mod liquity_v2;
+mod partner_actions;
 mod updates_processor;
 
 use std::sync::Arc;
 
+use alloy::primitives::{B256, U256};
 use amm_pool_liquidity::process_amm_pool_liquidity_campaign;
 use anyhow::Context;
 use chrono::NaiveDateTime;
@@ -29,13 +30,17 @@ use crate::{
     tasks::campaigns::process::{
         aave_v3::{
             borrow::process_aave_v3_borrow_campaign,
-            bridge_and_supply::process_aave_v3_bridge_and_supply_campaign,
             net_supply::process_aave_v3_net_supply_campaign,
             supply::process_aave_v3_supply_campaign,
         },
         empty::process_empty_campaign,
+        partner_actions::{
+            aave_v3_bridge_and_supply::process_aave_v3_bridge_and_supply_campaign,
+            jumper_whitelisted_amm_pool_supply::process_jumper_whitelisted_amm_pool_liquidity_campaign,
+        },
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+    utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -107,12 +112,28 @@ pub async fn process_campaign(
     resolver_client: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
+    let distribution_period = process_distribution_period(
+        campaign.id,
+        campaign.from,
+        campaign.to,
+        campaign.updated_at,
+        to_timestamp,
+    )?;
+
+    if distribution_period.duration == 0.0 {
+        tracing::warn!(
+            "Empty range for campaign with id {}, skipping processing cycle",
+            campaign.id
+        );
+        return Ok(());
+    }
+
     match campaign.target {
         ProcessableTarget::AmmPoolLiquidity(amm_pool) => process_amm_pool_liquidity_campaign(
             chain_type,
             chain_id,
             db.clone(),
-            to_timestamp,
+            distribution_period,
             ProcessableTargetedCampaign {
                 id: campaign.id,
                 from: campaign.from,
@@ -124,6 +145,8 @@ pub async fn process_campaign(
             },
             resolver_client.clone(),
             data_sources_registry.clone(),
+            None,
+            None,
         )
         .in_current_span()
         .await
@@ -140,7 +163,7 @@ pub async fn process_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
@@ -171,7 +194,7 @@ pub async fn process_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
@@ -202,7 +225,7 @@ pub async fn process_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
@@ -230,7 +253,7 @@ pub async fn process_campaign(
             chain_type,
             chain_id,
             db.clone(),
-            to_timestamp,
+            distribution_period,
             ProcessableTargetedCampaign {
                 id: campaign.id,
                 from: campaign.from,
@@ -250,7 +273,7 @@ pub async fn process_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
@@ -281,7 +304,7 @@ pub async fn process_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
@@ -312,7 +335,7 @@ pub async fn process_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
@@ -348,7 +371,7 @@ pub async fn process_campaign(
                 chain_type,
                 chain_id,
                 db.clone(),
-                to_timestamp,
+                distribution_period,
                 ProcessableTargetedCampaign {
                     id: campaign.id,
                     from: campaign.from,
@@ -373,7 +396,64 @@ pub async fn process_campaign(
                 )
             })
         }
+        ProcessableTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+            process_jumper_whitelisted_amm_pool_liquidity_campaign(
+                chain_type,
+                chain_id,
+                db.clone(),
+                distribution_period,
+                ProcessableTargetedCampaign {
+                    id: campaign.id,
+                    from: campaign.from,
+                    to: campaign.to,
+                    target,
+                    specification: campaign.specification,
+                    updated_at: campaign.updated_at,
+                    distributables: campaign.distributables,
+                },
+                resolver_client.clone(),
+                data_sources_registry.clone(),
+            )
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not process Jumper whitelisted AMM pool liquidity campaign with id {}",
+                    campaign.id,
+                )
+            })
+        }
     }
+}
+
+#[derive(Debug, Copy, Clone)]
+pub struct DistributionPeriod {
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub duration: f64,
+    pub distributable_percentage: U256,
+}
+
+pub fn process_distribution_period(
+    id: B256,
+    from: NaiveDateTime,
+    to: NaiveDateTime,
+    updated_at: Option<NaiveDateTime>,
+    updating_to: NaiveDateTime,
+) -> anyhow::Result<DistributionPeriod> {
+    let campaign_duration = get_elapsed_seconds(from, to)?;
+
+    let updating_from =
+        updated_at.with_context(|| format!("No updated at provided for campaign with id {id}"))?;
+    let updating_to = updating_to.min(to);
+    let update_period_duration = get_elapsed_seconds(updating_from, updating_to)?;
+
+    Ok(DistributionPeriod {
+        from: updating_from,
+        to: updating_to,
+        duration: update_period_duration,
+        distributable_percentage: f64_to_scaled_u256(update_period_duration / campaign_duration),
+    })
 }
 
 pub struct ProcessedWhitelistAndBlacklist {

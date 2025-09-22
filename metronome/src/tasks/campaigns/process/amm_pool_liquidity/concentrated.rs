@@ -16,8 +16,8 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist, distribution_period::DistributionPeriod,
-        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist, process_whitelist_and_blacklist,
+        updates_processor::UpdatesProcessor,
     },
     types::campaigns::{
         ProcessableAmmPool, ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign,
@@ -163,8 +163,8 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
         blacklist,
     } = process_whitelist_and_blacklist(
         campaign.specification.as_ref(),
-        additional_whitelist_items,
-        additional_blacklist_items,
+        additional_whitelist_items.clone(),
+        additional_blacklist_items.clone(),
     );
 
     let mut updates_processor = ConcentratedLiquidityUpdatesProcessor::new(
@@ -221,6 +221,8 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
         },
         finalized_updates_bundle.distributions,
         UpdatedPositions::ConcentratedAmmPoolLiquidity(finalized_updates_bundle.positions),
+        additional_whitelist_items,
+        additional_blacklist_items,
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

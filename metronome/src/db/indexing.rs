@@ -61,6 +61,7 @@ pub enum IndexedTarget {
     AaveV3Borrow(IndexedAaveV3Target),
     AaveV3NetSupply(IndexedAaveV3Target),
     AaveV3BridgeAndSupply(IndexedAaveV3BridgeAndSupplyTarget),
+    JumperWhitelistedAmmPoolLiquidity(IndexedAmmPool),
 }
 
 pub struct IndexedReward {
@@ -280,7 +281,8 @@ impl Db {
                         IndexedTarget::Empty => {
                             // do nothing
                         }
-                        IndexedTarget::AmmPoolLiquidity(pool) => {
+                        IndexedTarget::AmmPoolLiquidity(pool)
+                        | IndexedTarget::JumperWhitelistedAmmPoolLiquidity(pool) => {
                             acc.amm_pools.campaign_ids.push(bundle.campaign.id);
                             acc.amm_pools.ids.push(pool.id);
                             acc.amm_pools.dexes.push(pool.dex);

@@ -32,7 +32,7 @@ use tracing::Instrument;
 use crate::{
     constants::DEFAULT_BLACKLISTED_ADDRESSES,
     tasks::campaigns::process::{
-        distribution_period::DistributionPeriod,
+        DistributionPeriod,
         distributor::{
             DistributablePoints, DistributablePosition, DistributableReward, Distributables,
             FinalizedDistributionsBundle, ProcessedKpi,

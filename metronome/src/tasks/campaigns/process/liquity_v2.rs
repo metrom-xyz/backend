@@ -14,9 +14,7 @@ use tracing::Instrument;
 use crate::db::Db;
 
 use crate::{
-    tasks::campaigns::process::{
-        distribution_period::DistributionPeriod, distributor::ProcessedKpi,
-    },
+    tasks::campaigns::process::{DistributionPeriod, distributor::ProcessedKpi},
     types::campaigns::KpiMeasurement,
     utils::f64_to_scaled_u256,
 };

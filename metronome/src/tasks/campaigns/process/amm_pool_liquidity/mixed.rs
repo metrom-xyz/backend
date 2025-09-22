@@ -9,7 +9,7 @@ use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
-    tasks::campaigns::process::distribution_period::DistributionPeriod,
+    tasks::campaigns::process::DistributionPeriod,
     types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
 };
 

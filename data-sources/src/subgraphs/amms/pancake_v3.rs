@@ -12,9 +12,7 @@ use metrom_commons::types::{
 
 use crate::{
     clients::gql::GqlClientError,
-    subgraphs::{
-        amms::uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
-    },
+    subgraphs::amms::uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
     traits::{
         Update,
         alm::AlmDataSource,
@@ -35,10 +33,7 @@ use crate::{
 pub struct PancakeV3SubgraphClient(UniswapV3SubgraphClient);
 
 impl PancakeV3SubgraphClient {
-    pub fn new(
-        url: String,
-        alms: Vec<Box<dyn AlmDataSource>>,
-    ) -> Result<Self, GqlClientError> {
+    pub fn new(url: String, alms: Vec<Box<dyn AlmDataSource>>) -> Result<Self, GqlClientError> {
         Ok(Self(UniswapV3SubgraphClient::new(url, alms)?))
     }
 }

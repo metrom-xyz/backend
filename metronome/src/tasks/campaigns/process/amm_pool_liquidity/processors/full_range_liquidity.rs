@@ -10,7 +10,7 @@ use tracing::Instrument;
 
 use crate::{
     tasks::campaigns::process::{
-        distribution_period::DistributionPeriod,
+        DistributionPeriod,
         distributor::{
             DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi,
         },
@@ -211,9 +211,7 @@ mod test {
     #[mockall_double::double]
     use crate::db::Db;
     use crate::{
-        tasks::campaigns::process::{
-            amm_pool_liquidity::process_kpi, distribution_period::process_distribution_period,
-        },
+        tasks::campaigns::process::{amm_pool_liquidity::process_kpi, process_distribution_period},
         test_full_range_updates_processor_scenario,
         types::campaigns::{Distributions, ProcessableDistributables, Reward},
     };
@@ -336,7 +334,14 @@ mod test {
             specification: None,
         };
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -427,7 +432,14 @@ mod test {
             specification: None,
         };
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -546,7 +558,14 @@ mod test {
             specification: None,
         };
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -678,7 +697,14 @@ mod test {
             specification: None,
         };
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -834,7 +860,14 @@ mod test {
 
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -991,7 +1024,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -1139,7 +1179,14 @@ mod test {
 
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -1289,7 +1336,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -1448,7 +1502,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -1591,7 +1652,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -1734,7 +1802,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -1883,7 +1958,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -2026,7 +2108,14 @@ mod test {
 
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -2205,7 +2294,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -2397,7 +2493,14 @@ mod test {
 
         mock_average_tvl(&mut db, ChainType::Evm, chain_id, pool_id, from, to, None).await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -2576,7 +2679,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -2783,7 +2893,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -2965,7 +3082,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -3146,7 +3270,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,
@@ -3325,7 +3456,14 @@ mod test {
         )
         .await;
 
-        let distribution_period = process_distribution_period(&campaign, campaign.to).unwrap();
+        let distribution_period = process_distribution_period(
+            campaign.id,
+            campaign.from,
+            campaign.to,
+            campaign.updated_at,
+            campaign.to,
+        )
+        .unwrap();
         let processed_kpi = process_kpi(
             Arc::new(db),
             ChainType::Evm,

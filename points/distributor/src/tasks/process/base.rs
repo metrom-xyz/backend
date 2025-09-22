@@ -273,7 +273,7 @@ async fn fetch_and_process_stability_pool_updates(
 
 #[cfg(test)]
 mod test {
-    use alloy::primitives::{bytes, utils::parse_units, U256};
+    use alloy::primitives::{U256, bytes, utils::parse_units};
     use metrom_data_sources::traits::{
         Update,
         liquity_v2::{LiquityV2StabilityPoolUpdateEvent, MockLiquityV2DataSource},

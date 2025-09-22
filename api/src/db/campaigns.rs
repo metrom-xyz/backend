@@ -82,6 +82,7 @@ pub enum CampaignTarget {
     AaveV3Borrow(AaveV3Target),
     AaveV3NetSupply(AaveV3Target),
     AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
+    JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget),
 }
 
 pub struct Campaign {
@@ -421,10 +422,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
 
                 let target = match row.try_get("kind")? {
                     CampaignKind::AmmPoolLiquidity => {
-                        CampaignTarget::AmmPoolLiquidity(AmmPoolLiquidityTarget {
-                            dex: row.try_get("pool_dex")?,
-                            pool_id: row.try_get("pool_id")?,
-                        })
+                        CampaignTarget::AmmPoolLiquidity(decode_amm_pool_liquidity_target(&row)?)
                     }
                     CampaignKind::LiquityV2Debt => {
                         CampaignTarget::LiquityV2Debt(decode_liquity_v2_target(&row)?)
@@ -453,6 +451,11 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                             aave_v3_collateral: row.try_get("abs_aave_v3_collateral_address")?,
                             boosting_factor: row.try_get("abs_boosting_factor")?,
                         })
+                    }
+                    CampaignKind::JumperWhitelistedAmmPoolLiquidity => {
+                        CampaignTarget::JumperWhitelistedAmmPoolLiquidity(
+                            decode_amm_pool_liquidity_target(&row)?,
+                        )
                     }
                 };
 
@@ -526,5 +529,14 @@ fn decode_aave_v3_target(row: &Row) -> Result<AaveV3Target, tokio_postgres::erro
         brand: row.try_get("av3_brand")?,
         market: row.try_get("av3_market_address")?,
         collateral: row.try_get("av3_collateral_address")?,
+    })
+}
+
+fn decode_amm_pool_liquidity_target(
+    row: &Row,
+) -> Result<AmmPoolLiquidityTarget, tokio_postgres::error::Error> {
+    Ok(AmmPoolLiquidityTarget {
+        dex: row.try_get("pool_dex")?,
+        pool_id: row.try_get("pool_id")?,
     })
 }

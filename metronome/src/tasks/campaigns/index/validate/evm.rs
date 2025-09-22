@@ -123,6 +123,19 @@ pub async fn extract_target(
             .await
             .context("Could not validate Aave v3 net supply campaign")?,
         ),
+        CampaignKind::JumperWhitelistedAmmPoolLiquidity => {
+            IndexedTarget::JumperWhitelistedAmmPoolLiquidity(
+                validate_amm_pool_liquidity_campaign(
+                    chain_id,
+                    resolver_client.clone(),
+                    specification,
+                    data,
+                )
+                .in_current_span()
+                .await
+                .context("Could not validate Jumper whitelisted AMM pool liquidity campaign")?,
+            )
+        }
     })
 }
 

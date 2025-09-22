@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use chrono::NaiveDateTime;
 use metrom_commons::types::{
     aave_v3::AaveV3Target,
     address::Address,
@@ -14,16 +13,14 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist,
         aave_v3::{AaveV3Action, commons::BaseProcessor, process_kpi},
         process_whitelist_and_blacklist,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
 
-use super::super::{
-    distribution_period::process_distribution_period, updates_processor::UpdatesProcessor,
-};
+use super::super::updates_processor::UpdatesProcessor;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -33,7 +30,7 @@ pub async fn process_aave_v3_borrow_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    to_timestamp: NaiveDateTime,
+    distribution_period: DistributionPeriod,
     mut campaign: ProcessableTargetedCampaign<AaveV3Target>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn AaveV3DataSource,
@@ -64,13 +61,6 @@ pub async fn process_aave_v3_borrow_campaign(
         positions
     };
 
-    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
-
-    if distribution_period.duration == 0.0 {
-        tracing::info!("Empty range for campaign, skipping processing cycle");
-        return Ok(());
-    }
-
     let market_address = campaign.target.market;
     let collateral_address = campaign.target.collateral;
 
@@ -93,8 +83,8 @@ pub async fn process_aave_v3_borrow_campaign(
         blacklist,
     } = process_whitelist_and_blacklist(
         campaign.specification.as_ref(),
-        additional_whitelist_items,
-        additional_blacklist_items,
+        additional_whitelist_items.clone(),
+        additional_blacklist_items.clone(),
     );
 
     let mut updates_processor = Box::new(
@@ -141,6 +131,8 @@ pub async fn process_aave_v3_borrow_campaign(
         },
         finalized_updates_bundle.distributions,
         UpdatedPositions::BaseWeighted(finalized_updates_bundle.positions),
+        additional_whitelist_items,
+        additional_blacklist_items,
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

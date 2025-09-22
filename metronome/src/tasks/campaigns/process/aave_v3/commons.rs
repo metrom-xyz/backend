@@ -11,7 +11,7 @@ use tracing::Instrument;
 
 use crate::{
     tasks::campaigns::process::{
-        distribution_period::DistributionPeriod,
+        DistributionPeriod,
         distributor::{
             DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi,
         },

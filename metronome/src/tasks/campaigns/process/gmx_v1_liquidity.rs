@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
-use chrono::NaiveDateTime;
 use metrom_commons::types::{
     address::Address,
     chain_type::ChainType,
@@ -18,8 +17,8 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist, distribution_period::process_distribution_period,
-        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist, process_whitelist_and_blacklist,
+        updates_processor::UpdatesProcessor,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -27,10 +26,7 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-use super::{
-    distribution_period::DistributionPeriod,
-    distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle},
-};
+use super::distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle};
 
 impl DistributablePosition<GmxV1Target> for BaseWeightedPosition {
     fn owner(&self) -> Address {
@@ -209,7 +205,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    to_timestamp: NaiveDateTime,
+    distribution_period: DistributionPeriod,
     mut campaign: ProcessableTargetedCampaign<GmxV1Target>,
     resolver_client: Arc<ResolverClient>,
     data_source: &dyn GmxV1DataSource,
@@ -238,20 +234,13 @@ pub async fn process_gmx_v1_liquidity_campaign(
         positions
     };
 
-    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
-
-    if distribution_period.duration == 0.0 {
-        tracing::info!("Empty range for campaign, skipping processing cycle");
-        return Ok(());
-    }
-
     let ProcessedWhitelistAndBlacklist {
         whitelist,
         blacklist,
     } = process_whitelist_and_blacklist(
         campaign.specification.as_ref(),
-        additional_whitelist_items,
-        additional_blacklist_items,
+        additional_whitelist_items.clone(),
+        additional_blacklist_items.clone(),
     );
 
     let mut updates_processor = GmxV1LiquidityUpdatesProcessor::new(
@@ -290,6 +279,8 @@ pub async fn process_gmx_v1_liquidity_campaign(
         },
         finalized_updates_bundle.distributions,
         UpdatedPositions::BaseWeighted(finalized_updates_bundle.positions),
+        additional_whitelist_items,
+        additional_blacklist_items,
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

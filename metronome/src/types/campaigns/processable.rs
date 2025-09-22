@@ -31,6 +31,7 @@ pub enum ProcessableTarget {
     AaveV3Borrow(AaveV3Target),
     AaveV3NetSupply(AaveV3Target),
     AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
+    JumperWhitelistedAmmPoolLiquidity(ProcessableAmmPool),
 }
 
 #[derive(Debug)]

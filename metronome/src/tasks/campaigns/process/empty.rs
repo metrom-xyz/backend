@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use alloy::primitives::U256;
-use chrono::NaiveDateTime;
 use metrom_commons::types::{
     address::Address, chain_type::ChainType, positions::BaseWeightedPosition,
 };
@@ -11,8 +10,8 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        ProcessedWhitelistAndBlacklist, distribution_period::process_distribution_period,
-        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist, process_whitelist_and_blacklist,
+        updates_processor::UpdatesProcessor,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -20,10 +19,7 @@ use crate::{
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-use super::{
-    distribution_period::DistributionPeriod,
-    distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle},
-};
+use super::distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle};
 
 impl DistributablePosition<()> for BaseWeightedPosition {
     fn owner(&self) -> Address {
@@ -78,20 +74,13 @@ pub async fn process_empty_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    to_timestamp: NaiveDateTime,
+    distribution_period: DistributionPeriod,
     mut campaign: ProcessableTargetedCampaign<()>,
 ) -> anyhow::Result<()> {
     if campaign.updated_at.is_none() {
         tracing::info!("Activating campaign with id {}", campaign.id);
         campaign.updated_at = Some(campaign.from);
     };
-
-    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
-
-    if distribution_period.duration == 0.0 {
-        tracing::info!("Empty range for campaign, skipping processing cycle");
-        return Ok(());
-    }
 
     let ProcessedWhitelistAndBlacklist {
         whitelist,
@@ -123,6 +112,8 @@ pub async fn process_empty_campaign(
         },
         finalized_updates_bundle.distributions,
         UpdatedPositions::BaseWeighted(finalized_updates_bundle.positions),
+        None,
+        None,
         finalized_updates_bundle.kpi_measurement,
     )
     .in_current_span()

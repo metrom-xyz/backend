@@ -127,13 +127,7 @@ impl Db {
                 Entry::Vacant(entry) => {
                     let target = match row.try_get("kind")? {
                         CampaignKind::AmmPoolLiquidity => {
-                            ProcessableTarget::AmmPoolLiquidity(ProcessableAmmPool {
-                                id: row.try_get("pool_id")?,
-                                amm: row.try_get("amm")?,
-                                dex: row.try_get("dex")?,
-                                tick: row.try_get("tick")?,
-                                sqrt_price_x96: row.try_get("sqrt_price_x96")?,
-                            })
+                            ProcessableTarget::AmmPoolLiquidity(decode_processable_amm_pool(&row)?)
                         }
                         CampaignKind::LiquityV2Debt => {
                             ProcessableTarget::LiquityV2Debt(decode_liquity_v2_target(&row)?)
@@ -165,6 +159,11 @@ impl Db {
                                     .try_get("abs_aave_v3_collateral_address")?,
                                 boosting_factor: row.try_get("abs_boosting_factor")?,
                             })
+                        }
+                        CampaignKind::JumperWhitelistedAmmPoolLiquidity => {
+                            ProcessableTarget::JumperWhitelistedAmmPoolLiquidity(
+                                decode_processable_amm_pool(&row)?,
+                            )
                         }
                     };
 
@@ -217,6 +216,7 @@ impl Db {
         Ok(campaigns.into_values().collect())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn save_processed_campaign(
         &self,
         chain_type: ChainType,
@@ -224,6 +224,8 @@ impl Db {
         updated_campaign: ProcessableCampaign,
         updated_distributions: Distributions,
         updated_positions: UpdatedPositions,
+        updated_additional_whitelist: Option<Vec<Address>>,
+        updated_additional_blacklist: Option<Vec<Address>>,
         kpi_reward_distribution: Option<KpiMeasurement>,
     ) -> anyhow::Result<()> {
         let mut client = self.0.get().in_current_span().await?;
@@ -345,7 +347,8 @@ impl Db {
         let updated_at = updated_campaign.updated_at;
 
         match updated_campaign.target {
-            ProcessableTarget::AmmPoolLiquidity(amm_pool) => {
+            ProcessableTarget::AmmPoolLiquidity(amm_pool)
+            | ProcessableTarget::JumperWhitelistedAmmPoolLiquidity(amm_pool) => {
                 transaction
                     .execute(
                         "UPDATE amm_pools SET tick = $1, sqrt_price_x96 = $2
@@ -372,6 +375,17 @@ impl Db {
             | ProcessableTarget::AaveV3NetSupply(_)
             | ProcessableTarget::AaveV3BridgeAndSupply(_) => {}
         }
+
+        update_additional_whitelists_and_blacklists(
+            &transaction,
+            chain_type,
+            chain_id,
+            updated_campaign.id,
+            updated_additional_whitelist,
+            updated_additional_blacklist,
+        )
+        .await
+        .context("Could not update additional whitelist and blacklist")?;
 
         transaction
             .execute(
@@ -749,6 +763,57 @@ async fn update_tokenized_vault_positions(
     }
 
     Ok(())
+}
+
+async fn update_additional_whitelists_and_blacklists(
+    transaction: &Transaction<'_>,
+    chain_type: ChainType,
+    chain_id: i32,
+    campaign_id: B256,
+    additional_whitelist: Option<Vec<Address>>,
+    additional_blacklist: Option<Vec<Address>>,
+) -> anyhow::Result<()> {
+    if let Some(additional_whitelist) = additional_whitelist {
+        for updates in additional_whitelist.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+            transaction
+                .execute(
+                    "INSERT INTO additional_whitelists(chain_type, chain_id, campaign_id, account)
+                    SELECT $1, $2, $3, UNNEST($4::BYTEA[])
+                    ON CONFLICT (chain_type, chain_id, campaign_id, account)
+                    DO NOTHING",
+                    &[&chain_type, &chain_id, &campaign_id, &updates],
+                )
+                .in_current_span()
+                .await?;
+        }
+    }
+
+    if let Some(additional_blacklist) = additional_blacklist {
+        for updates in additional_blacklist.chunks(DB_MAX_RECORDS_CHUNK_SIZE) {
+            transaction
+                .execute(
+                    "INSERT INTO additional_blacklists(chain_type, chain_id, campaign_id, account)
+                        SELECT $1, $2, $3, UNNEST($4::BYTEA[])
+                        ON CONFLICT (chain_type, chain_id, campaign_id, account)
+                        DO NOTHING",
+                    &[&chain_type, &chain_id, &campaign_id, &updates],
+                )
+                .in_current_span()
+                .await?;
+        }
+    }
+
+    Ok(())
+}
+
+fn decode_processable_amm_pool(row: &Row) -> anyhow::Result<ProcessableAmmPool> {
+    Ok(ProcessableAmmPool {
+        id: row.try_get("pool_id")?,
+        amm: row.try_get("amm")?,
+        dex: row.try_get("dex")?,
+        tick: row.try_get("tick")?,
+        sqrt_price_x96: row.try_get("sqrt_price_x96")?,
+    })
 }
 
 fn decode_liquity_v2_target(row: &Row) -> anyhow::Result<LiquityV2Target> {

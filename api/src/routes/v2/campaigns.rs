@@ -452,7 +452,8 @@ pub async fn process_campaigns(
             }
 
             match campaign.target {
-                CampaignTarget::AmmPoolLiquidity(ref target) => {
+                CampaignTarget::AmmPoolLiquidity(ref target)
+                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
                     if campaign_ended {
                         acc.pool_ids_without_tvl
                             .entry(campaign.chain_type)
@@ -870,13 +871,16 @@ fn process_campaign(
 // campaign's chain id
 fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
     match campaign.target {
-        CampaignTarget::AmmPoolLiquidity(ref target) => ProcessedCampaignTarget {
-            chain_type: campaign.chain_type,
-            chain_id: campaign.chain_id,
-            payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
-                pool_id: target.pool_id,
-            },
-        },
+        CampaignTarget::AmmPoolLiquidity(ref target)
+        | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
+            ProcessedCampaignTarget {
+                chain_type: campaign.chain_type,
+                chain_id: campaign.chain_id,
+                payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
+                    pool_id: target.pool_id,
+                },
+            }
+        }
         CampaignTarget::LiquityV2Debt(ref target) => ProcessedCampaignTarget {
             chain_type: campaign.chain_type,
             chain_id: campaign.chain_id,
@@ -1094,7 +1098,8 @@ fn process_usd_tvl(
     >,
 ) -> anyhow::Result<f64> {
     match campaign.target {
-        CampaignTarget::AmmPoolLiquidity(ref target) => {
+        CampaignTarget::AmmPoolLiquidity(ref target) |
+            CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
             let resolved_amm_pool = resolved_amm_pools.get(&target.pool_id).with_context(|| {
                 format!(
                     "Missing resolved pool in chain with id {} with pool id {}",

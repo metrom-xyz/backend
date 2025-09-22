@@ -7,12 +7,12 @@ mod processors;
 use std::sync::Arc;
 
 use carbon::process_carbon_amm_pool_liquidity_campaign;
-use chrono::NaiveDateTime;
 use concentrated::process_concentrated_amm_pool_liquidity_campaign;
 use full_range::process_full_range_amm_pool_liquidity_campaign;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
+        address::Address,
         amm::Amm,
         amm_pool_id::AmmPoolId,
         chain_type::ChainType,
@@ -25,12 +25,12 @@ use mixed::process_mixed_amm_pool_liquidity_campaign;
 use tracing::Instrument;
 
 use crate::{
-    tasks::campaigns::process::distribution_period::process_distribution_period,
+    tasks::campaigns::process::DistributionPeriod,
     types::campaigns::{KpiMeasurement, ProcessableAmmPool, ProcessableTargetedCampaign},
     utils::f64_to_scaled_u256,
 };
 
-use super::{distribution_period::DistributionPeriod, distributor::ProcessedKpi};
+use super::distributor::ProcessedKpi;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -40,21 +40,13 @@ pub async fn process_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
-    to_timestamp: NaiveDateTime,
+    distribution_period: DistributionPeriod,
     campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
     resolver: Arc<ResolverClient>,
     data_sources: Arc<DataSourcesRegistry>,
+    additional_whitelist_items: Option<Vec<Address>>,
+    additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
-    let distribution_period = process_distribution_period(&campaign, to_timestamp)?;
-
-    if distribution_period.duration == 0.0 {
-        tracing::info!(
-            "Empty range for campaign with id {}, skipping processing cycle",
-            campaign.id
-        );
-        return Ok(());
-    }
-
     match campaign.target.amm {
         Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 | Amm::Izumi => {
             let amm_data_source = data_sources.try_get_concentrated_liquidity_processable_dex(
@@ -70,8 +62,8 @@ pub async fn process_amm_pool_liquidity_campaign(
                 campaign,
                 resolver.clone(),
                 amm_data_source,
-                None,
-                None,
+                additional_whitelist_items,
+                additional_blacklist_items,
             )
             .await
         }
@@ -89,8 +81,8 @@ pub async fn process_amm_pool_liquidity_campaign(
                 campaign,
                 resolver.clone(),
                 amm_data_source,
-                None,
-                None,
+                additional_whitelist_items,
+                additional_blacklist_items,
             )
             .await
         }
@@ -108,8 +100,8 @@ pub async fn process_amm_pool_liquidity_campaign(
                 campaign,
                 resolver.clone(),
                 amm_data_source,
-                None,
-                None,
+                additional_whitelist_items,
+                additional_blacklist_items,
             )
             .await
         }
@@ -127,8 +119,8 @@ pub async fn process_amm_pool_liquidity_campaign(
                 campaign,
                 resolver.clone(),
                 amm_data_source,
-                None,
-                None,
+                additional_whitelist_items,
+                additional_blacklist_items,
             )
             .await
         }
@@ -327,7 +319,13 @@ mod test {
             let mut additional_blacklist_items = vec![];
             $(additional_blacklist_items.push($additional_blacklist_items);)*
 
-            let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
+            let distribution_period = $crate::tasks::campaigns::process::process_distribution_period(
+                campaign.id,
+                campaign.from,
+                campaign.to,
+                campaign.updated_at,
+                $campaign_to
+            ).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
                 chain_type,
@@ -516,7 +514,13 @@ mod test {
             let mut additional_blacklist_items = vec![];
             $(additional_blacklist_items.insert_base($additional_blacklist_items);)*
 
-            let distribution_period = $crate::tasks::campaigns::process::distribution_period::process_distribution_period(&campaign, $campaign_to).unwrap();
+            let distribution_period = $crate::tasks::campaigns::process::process_distribution_period(
+                campaign.id,
+                campaign.from,
+                campaign.to,
+                campaign.updated_at,
+                $campaign_to
+            ).unwrap();
             let processed_kpi = process_kpi(
                 Arc::new(db),
                 chain_type,

@@ -15,14 +15,13 @@ use metrom_commons::{
 
 use crate::{
     constants::DEFAULT_BLACKLISTED_ADDRESSES,
+    tasks::campaigns::process::DistributionPeriod,
     types::campaigns::{
         Distributions, KpiMeasurement, PointAssignment, ProcessableDistributables,
         ProcessableTargetedCampaign,
     },
     utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
-
-use super::distribution_period::DistributionPeriod;
 
 pub trait DistributablePosition<T>: TokenizedVaultPositionExt {
     fn owner(&self) -> Address;

@@ -1,5 +1,6 @@
 use alloy::primitives::{B256, Bytes};
 use metrom_commons::types::{
+    address::Address,
     chain_type::ChainType,
     positions::{
         BaseWeightedPosition, BridgedWeightedPosition, ConcentratedAmmPoolLiquidityPosition,
@@ -176,5 +177,73 @@ impl Db {
         }
 
         Ok(positions)
+    }
+
+    pub async fn get_campaign_additional_whitelist(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaign_id: B256,
+    ) -> anyhow::Result<Vec<Address>> {
+        let rows = self
+            .0
+            .get()
+            .in_current_span()
+            .await?
+            .query_typed(
+                "SELECT account
+                FROM additional_whitelists
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND campaign_id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                ],
+            )
+            .in_current_span()
+            .await?;
+
+        let mut out = vec![];
+        for row in rows.into_iter() {
+            out.push(row.try_get("account")?);
+        }
+
+        Ok(out)
+    }
+
+    pub async fn get_campaign_additional_blacklist(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        campaign_id: B256,
+    ) -> anyhow::Result<Vec<Address>> {
+        let rows = self
+            .0
+            .get()
+            .in_current_span()
+            .await?
+            .query_typed(
+                "SELECT account
+                FROM additional_blacklists
+                WHERE chain_type = $1
+                    AND chain_id = $2
+                    AND campaign_id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                ],
+            )
+            .in_current_span()
+            .await?;
+
+        let mut out = vec![];
+        for row in rows.into_iter() {
+            out.push(row.try_get("account")?);
+        }
+
+        Ok(out)
     }
 }

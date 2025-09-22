@@ -108,6 +108,20 @@ mockall::mock! {
             campaign_id: B256,
         ) -> anyhow::Result<Vec<BridgedWeightedPosition>>;
 
+        pub async fn get_campaign_additional_whitelist(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            campaign_id: B256,
+        ) -> anyhow::Result<Vec<Address>>;
+
+        pub async fn get_campaign_additional_blacklist(
+            &self,
+            chain_type: ChainType,
+            chain_id: i32,
+            campaign_id: B256,
+        ) -> anyhow::Result<Vec<Address>>;
+
         // tvl measurements
 
         pub async fn insert_amm_pool_tvl_measurements(
@@ -184,6 +198,8 @@ mockall::mock! {
             updated_campaign: ProcessableCampaign,
             updated_distributions: Distributions,
             updated_positions: UpdatedPositions,
+            updated_additional_whitelist: Option<Vec<Address>>,
+            updated_additional_blacklist: Option<Vec<Address>>,
             kpi_reward_distribution: Option<KpiMeasurement>,
         ) -> anyhow::Result<()>;
 
