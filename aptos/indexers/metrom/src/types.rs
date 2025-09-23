@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use metrom_aptos_indexer_sdk::types::IndexerConfig;
+use metrom_aptos_indexer_sdk::{types::IndexerConfig, utils::get_normalized_address_string};
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::types::{address::Address, serde::SerdeAddress};
 use serde::Deserialize;
@@ -25,7 +25,11 @@ pub struct ContextData {
 
 impl ContextData {
     pub fn metrom_event(&self, r#type: &str) -> String {
-        format!("{}::{}", self.metrom_address, r#type)
+        format!(
+            "{}::{}",
+            get_normalized_address_string(&self.metrom_address),
+            r#type
+        )
     }
 }
 

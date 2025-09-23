@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use metrom_aptos_indexer_sdk::types::IndexerConfig;
+use metrom_aptos_indexer_sdk::{types::IndexerConfig, utils::get_normalized_address_string};
 use metrom_commons::types::{address::Address, serde::SerdeAddress};
 use serde::Deserialize;
 
@@ -20,11 +20,19 @@ pub struct ContextData {
 
 impl ContextData {
     pub fn oft_event_signature(&self, type_str: &str) -> String {
-        format!("{}::{}", self.oft_address, type_str)
+        format!(
+            "{}::{}",
+            get_normalized_address_string(&self.oft_address),
+            type_str
+        )
     }
 
     pub fn usdc_cctp_event_signature(&self, type_str: &str) -> String {
-        format!("{}::{}", self.usdc_cctp_address, type_str)
+        format!(
+            "{}::{}",
+            get_normalized_address_string(&self.usdc_cctp_address),
+            type_str
+        )
     }
 }
 
