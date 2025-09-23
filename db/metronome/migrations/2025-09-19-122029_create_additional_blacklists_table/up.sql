@@ -4,5 +4,5 @@ CREATE TABLE additional_blacklists (
     campaign_id BYTEA NOT NULL,
     account BYTEA NOT NULL,
     PRIMARY KEY (chain_type, chain_id, campaign_id, account),
-    CONSTRAINT fk_campaign FOREIGN KEY (chain_type, chain_id, campaign_id) REFERENCES campaigns(chain_type, chain_id, id),
+    CONSTRAINT fk_campaign FOREIGN KEY (chain_type, chain_id, campaign_id) REFERENCES campaigns(chain_type, chain_id, id)
 );
