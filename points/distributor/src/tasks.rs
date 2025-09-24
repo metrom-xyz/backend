@@ -191,6 +191,7 @@ async fn update_campaign(
             target.pool_id,
             target.invert_tokens,
             target.weight_target_token,
+            target.price_range.clone(),
         )
         .in_current_span()
         .await

@@ -8,8 +8,9 @@ use crate::{
     types::{
         campaign::{Campaign, DistributionSnapshot},
         positions::{
-            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions, TokenizedVaultUnderlyingPosition,
+            BasePosition, BasePositions, ConcentratedLiquidityAmmPoolPosition,
+            ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPosition, Positions,
+            TokenizedVaultUnderlyingPosition,
         },
     },
     utils::{
@@ -22,24 +23,24 @@ pub struct Booster {
     pub multiplier: f64,
 }
 
-pub struct FinalizedDistributions<P: TokenizedVaultUnderlyingPosition> {
-    pub data: P::Data,
-    pub positions: Positions<P>,
+pub struct FinalizedDistributions<D, P: TokenizedVaultUnderlyingPosition<D>> {
+    pub data: D,
+    pub positions: Positions<D, P>,
     pub distributions: HashMap<Address, f64>,
     pub distribution_snapshots: Vec<DistributionSnapshot>,
 }
 
-pub struct Distributor<'a, P: TokenizedVaultUnderlyingPosition> {
+pub struct Distributor<'a, D, P: TokenizedVaultUnderlyingPosition<D>> {
     pub campaign: &'a Campaign,
-    pub positions: Positions<P>,
+    pub positions: Positions<D, P>,
     pub booster: Option<&'a Booster>,
     pub points_by_owner: HashMap<Address, f64>,
     pub distribution_snapshots: Vec<DistributionSnapshot>,
-    pub data: P::Data,
+    pub data: D,
     pub reset_after_assignment: bool,
 }
 
-impl<P: TokenizedVaultUnderlyingPosition> Distributor<'_, P> {
+impl<D, P: TokenizedVaultUnderlyingPosition<D>> Distributor<'_, D, P> {
     pub fn distribute_points(&mut self, time: NaiveDateTime) -> anyhow::Result<()> {
         let timestamp = time.and_utc().timestamp();
 
@@ -54,7 +55,7 @@ impl<P: TokenizedVaultUnderlyingPosition> Distributor<'_, P> {
 
             for _ in 0..(accrual_interval / self.campaign.interval_seconds) {
                 let mut accrued_in_interval =
-                    position.minimum_weight().max(0.0) * self.campaign.multiplier;
+                    position.minimum_weight(&self.data).max(0.0) * self.campaign.multiplier;
 
                 let new_accrual_time = position.last_accrued_at()
                     + Duration::from_secs(self.campaign.interval_seconds as u64);
@@ -97,11 +98,11 @@ impl<P: TokenizedVaultUnderlyingPosition> Distributor<'_, P> {
         Ok(())
     }
 
-    pub fn positions_with_data_mut(&mut self) -> (&mut Positions<P>, &mut P::Data) {
+    pub fn positions_with_data_mut(&mut self) -> (&mut Positions<D, P>, &mut D) {
         (&mut self.positions, &mut self.data)
     }
 
-    pub fn finalize(mut self, time: NaiveDateTime) -> anyhow::Result<FinalizedDistributions<P>> {
+    pub fn finalize(mut self, time: NaiveDateTime) -> anyhow::Result<FinalizedDistributions<D, P>> {
         self.distribute_points(time)?;
 
         Ok(FinalizedDistributions {
@@ -113,10 +114,10 @@ impl<P: TokenizedVaultUnderlyingPosition> Distributor<'_, P> {
     }
 }
 
-impl<'a> Distributor<'a, BasePosition> {
+impl<'a> Distributor<'a, (), BasePosition> {
     pub fn from_base_positions(
         campaign: &'a Campaign,
-        positions: Positions<BasePosition>,
+        positions: BasePositions,
         booster: Option<&'a Booster>,
         reset_after_assignment: bool,
     ) -> Self {
@@ -132,11 +133,13 @@ impl<'a> Distributor<'a, BasePosition> {
     }
 }
 
-impl<'a> Distributor<'a, ConcentratedLiquidityAmmPoolPosition> {
+impl<'a>
+    Distributor<'a, ConcentratedAmmPoolPositionWeightData, ConcentratedLiquidityAmmPoolPosition>
+{
     pub fn from_concentrated_liquidity_amm_pool_positions(
         campaign: &'a Campaign,
         data: ConcentratedAmmPoolPositionWeightData,
-        positions: Positions<ConcentratedLiquidityAmmPoolPosition>,
+        positions: ConcentratedLiquidityAmmPoolPositions,
     ) -> Self {
         Self {
             campaign,
@@ -150,11 +153,11 @@ impl<'a> Distributor<'a, ConcentratedLiquidityAmmPoolPosition> {
     }
 }
 
-impl<'a> Distributor<'a, FullRangeLiquidityAmmPoolPosition> {
+impl<'a> Distributor<'a, FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition> {
     pub fn from_full_range_liquidity_amm_pool_positions(
         campaign: &'a Campaign,
         data: FullRangeAmmPoolPositionWeightData,
-        positions: Positions<FullRangeLiquidityAmmPoolPosition>,
+        positions: Positions<FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition>,
     ) -> Self {
         Self {
             campaign,

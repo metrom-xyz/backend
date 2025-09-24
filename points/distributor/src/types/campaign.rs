@@ -9,13 +9,19 @@ use metrom_data_sources::traits::amm::{
 use metrom_points_commons::SupportedAmm;
 use serde::Deserialize;
 
-use crate::types::positions::{ConcentratedLiquidityAmmPoolPosition, Positions};
-
-use super::positions::{BasePosition, FullRangeLiquidityAmmPoolPosition};
+use crate::types::positions::{
+    BasePositions, ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPositions,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct LiquityCollateralTarget {
     pub collateral: Address,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct PriceRange {
+    pub from: i32,
+    pub to: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -25,6 +31,7 @@ pub struct AmmPoolLiquidityTarget {
     pub pool_id: AmmPoolId,
     pub invert_tokens: bool,
     pub weight_target_token: Option<Address>,
+    pub price_range: Option<PriceRange>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,9 +81,9 @@ pub struct DistributionSnapshot {
 pub struct ProcessedCampaign {
     pub concentrated_liquidity_amm_pool: Option<ConcentratedLiquidityAmmPool>,
     pub full_range_liquidity_amm_pool: Option<FullRangeLiquidityAmmPool>,
-    pub base_positions: Positions<BasePosition>,
-    pub concentrated_liquidity_amm_pool_positions: Positions<ConcentratedLiquidityAmmPoolPosition>,
-    pub full_range_liquidity_amm_pool_positions: Positions<FullRangeLiquidityAmmPoolPosition>,
+    pub base_positions: BasePositions,
+    pub concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions,
+    pub full_range_liquidity_amm_pool_positions: FullRangeLiquidityAmmPoolPositions,
     pub point_distributions: HashMap<Address, f64>,
     pub point_distribution_snapshots: Vec<DistributionSnapshot>,
 }

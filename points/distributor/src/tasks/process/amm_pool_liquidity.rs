@@ -18,7 +18,7 @@ use crate::{
         full_range_liquidity::process_full_range_amm_pool_liquidity_campaign,
         mixed_liquidity::process_mixed_amm_pool_liquidity_campaign,
     },
-    types::campaign::{Campaign, ProcessedCampaign},
+    types::campaign::{Campaign, PriceRange, ProcessedCampaign},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -35,6 +35,7 @@ pub async fn process_amm_pool_liquidity_campaign(
     pool_id: AmmPoolId,
     invert_tokens: bool,
     weight_target_token: Option<Address>,
+    price_range: Option<PriceRange>,
 ) -> anyhow::Result<ProcessedCampaign> {
     match amm {
         SupportedAmm::Croc | SupportedAmm::UniswapV3 => {
@@ -56,6 +57,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 pool_id,
                 invert_tokens,
                 weight_target_token,
+                price_range,
             )
             .in_current_span()
             .await
@@ -100,6 +102,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 pool_id,
                 invert_tokens,
                 weight_target_token,
+                price_range,
             )
             .in_current_span()
             .await
@@ -132,7 +135,8 @@ mod test {
                 from: $campaign_from:expr,
                 to: $campaign_to:expr,
                 interval_seconds: $campaign_interval_seconds:expr,
-                multiplier: $campaign_multiplier:expr
+                multiplier: $campaign_multiplier:expr,
+                price_range: $campaign_price_range:expr
             },
             amm_pool: {
                 token0: {
@@ -174,7 +178,10 @@ mod test {
             let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
             let to = chrono::DateTime::from_timestamp($campaign_to, 0).unwrap().naive_utc();
 
-            let mut positions = Positions::<ConcentratedLiquidityAmmPoolPosition>::default();
+            let mut positions = Positions::<
+                crate::utils::ConcentratedAmmPoolPositionWeightData,
+                ConcentratedLiquidityAmmPoolPosition
+            >::default();
             $(
                 let id = alloy::primitives::B256::random().0;
                 positions.insert_base_position(ConcentratedLiquidityAmmPoolPosition {
@@ -202,8 +209,6 @@ mod test {
                 ).unwrap();
             )*
 
-            positions.update_tokenized_vault_weights(from).unwrap();
-
             let amm_pool = ConcentratedLiquidityAmmPool {
                 token0: TokenAddressWithDecimals {
                     address: $amm_pool_token0_address,
@@ -224,6 +229,17 @@ mod test {
             resolved_token_prices.insert($amm_pool_token0_address, 1.0);
             resolved_token_prices.insert($amm_pool_token1_address, 1.0);
             let resolved_token_prices = Arc::new(resolved_token_prices);
+
+            let data = crate::utils::ConcentratedAmmPoolPositionWeightData {
+                amm: SupportedAmm::UniswapV3,
+                amm_pool: amm_pool.clone(),
+                invert_tokens,
+                weight_target_token,
+                resolved_token_prices: resolved_token_prices.clone(),
+                price_range: $campaign_price_range,
+            };
+
+            positions.update_tokenized_vault_weights(from, &data).unwrap();
 
             let mut db = crate::db::MockQueryable::default();
             db.expect_get_campaign_concentrated_liquidity_amm_pool_and_positions()
@@ -284,7 +300,8 @@ mod test {
                         amm,
                         pool_id,
                         invert_tokens,
-                        weight_target_token
+                        weight_target_token,
+                        price_range: $campaign_price_range
                     }),
                     interval_seconds: $campaign_interval_seconds,
                     multiplier: $campaign_multiplier,
@@ -297,7 +314,8 @@ mod test {
                 &dex,
                 pool_id,
                 invert_tokens,
-                weight_target_token
+                weight_target_token,
+                $campaign_price_range
             ).in_current_span()
             .await
             .unwrap();
@@ -320,7 +338,8 @@ mod test {
                 from: 0,
                 to: 7,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {
@@ -353,7 +372,8 @@ mod test {
                 from: 0,
                 to: 10,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {
@@ -386,7 +406,8 @@ mod test {
                 from: 0,
                 to: 20,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {
@@ -413,10 +434,78 @@ mod test {
             updates: [],
             distributions: [{ account: position_owner, amount: 4000.0 }]
         });
+
+        test_concentrated_liquidity_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                price_range: Some(PriceRange { from: -10, to: 10 })
+            },
+            amm_pool: {
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                tick: 0,
+                sqrt_price_x96: U256::ZERO
+            },
+            positions: [{
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0,
+                lower_tick: -5,
+                upper_tick: 5,
+                liquidity: U256::ZERO,
+                tokenized_vault_id: None
+            }],
+            tokenized_vault_positions: [],
+            updates: [],
+            distributions: [{ account: position_owner, amount: 4000.0 }]
+        });
+
+        test_concentrated_liquidity_scenario!({
+            campaign: {
+                from: 0,
+                to: 20,
+                interval_seconds: 5,
+                multiplier: 1.0,
+                price_range: Some(PriceRange { from: -5, to: 5 })
+            },
+            amm_pool: {
+                token0: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                token1: {
+                    address: Address::random(),
+                    decimals: 18
+                },
+                tick: 0,
+                sqrt_price_x96: U256::ZERO
+            },
+            positions: [{
+                owner: position_owner,
+                weight: 1000.0,
+                minimum_weight: 1000.0,
+                lower_tick: -10,
+                upper_tick: 10,
+                liquidity: U256::ZERO,
+                tokenized_vault_id: None
+            }],
+            tokenized_vault_positions: [],
+            updates: [],
+            distributions: [{ account: position_owner, amount: 2000.0 }]
+        });
     }
 
     #[tokio::test]
-    async fn test_multiple_positions_asdfasdf() {
+    async fn test_multiple_positions() {
         let t0_address = Address::random();
         let t1_address = Address::random();
 
@@ -432,7 +521,8 @@ mod test {
                 from: 0,
                 to: 7,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {
@@ -479,7 +569,8 @@ mod test {
                 from: 0,
                 to: 10,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {
@@ -526,7 +617,8 @@ mod test {
                 from: 0,
                 to: 20,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {
@@ -573,7 +665,8 @@ mod test {
                 from: 0,
                 to: 20,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {
@@ -619,7 +712,8 @@ mod test {
                 from: 0,
                 to: 20,
                 interval_seconds: 5,
-                multiplier: 1.0
+                multiplier: 1.0,
+                price_range: None
             },
             amm_pool: {
                 token0: {

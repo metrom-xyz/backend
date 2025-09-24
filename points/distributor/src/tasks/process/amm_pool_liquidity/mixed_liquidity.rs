@@ -15,9 +15,10 @@ use crate::{
         full_range_liquidity::process_initialized_full_range_amm_pool_liquidity_campaign,
     },
     types::{
-        campaign::{Campaign, ProcessedCampaign},
+        campaign::{Campaign, PriceRange, ProcessedCampaign},
         positions::{
-            ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition, Positions,
+            ConcentratedLiquidityAmmPoolPosition, ConcentratedLiquidityAmmPoolPositions,
+            FullRangeLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPositions, Positions,
         },
     },
     utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
@@ -36,18 +37,19 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     pool_id: AmmPoolId,
     invert_tokens: bool,
     weight_target_token: Option<Address>,
+    price_range: Option<PriceRange>,
 ) -> anyhow::Result<ProcessedCampaign> {
     enum AmmPoolAndPositions {
         Concentrated(
             (
                 ConcentratedAmmPoolPositionWeightData,
-                Positions<ConcentratedLiquidityAmmPoolPosition>,
+                ConcentratedLiquidityAmmPoolPositions,
             ),
         ),
         FullRange(
             (
                 FullRangeAmmPoolPositionWeightData,
-                Positions<FullRangeLiquidityAmmPoolPosition>,
+                FullRangeLiquidityAmmPoolPositions,
             ),
         ),
     }
@@ -66,6 +68,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     invert_tokens,
                     weight_target_token,
                     resolved_token_prices: resolved_token_prices.clone(),
+                    price_range,
                 };
 
                 let raw_positions = data_source
@@ -74,7 +77,10 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     .in_current_span()
                     .await?;
 
-                let mut positions = Positions::<ConcentratedLiquidityAmmPoolPosition>::default();
+                let mut positions = Positions::<
+                    ConcentratedAmmPoolPositionWeightData,
+                    ConcentratedLiquidityAmmPoolPosition,
+                >::default();
 
                 for (_, raw_position) in raw_positions.standalone {
                     positions.insert_base_position(
@@ -136,7 +142,10 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     resolved_token_prices: resolved_token_prices.clone(),
                 };
 
-                let mut positions = Positions::<FullRangeLiquidityAmmPoolPosition>::default();
+                let mut positions = Positions::<
+                    FullRangeAmmPoolPositionWeightData,
+                    FullRangeLiquidityAmmPoolPosition,
+                >::default();
                 for (_, raw_position) in raw_positions.standalone {
                     positions.insert_base_position(
                         FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
@@ -194,6 +203,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
             invert_tokens,
             weight_target_token,
             resolved_token_prices: resolved_token_prices.clone(),
+            price_range,
         };
 
         AmmPoolAndPositions::Concentrated((data, positions))

@@ -4,7 +4,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::address::Address;
 
 use crate::{
-    types::positions::{BasePosition, Position, TokenizedVaultUnderlyingPosition},
+    types::positions::{BasePosition, Position, Positions, TokenizedVaultUnderlyingPosition},
     utils::{FullRangeAmmPoolPositionWeightData, full_range_amm_pool_position_weight},
 };
 
@@ -42,12 +42,12 @@ impl FullRangeLiquidityAmmPoolPosition {
     }
 }
 
-impl Position for FullRangeLiquidityAmmPoolPosition {
-    fn weight(&self) -> f64 {
+impl Position<FullRangeAmmPoolPositionWeightData> for FullRangeLiquidityAmmPoolPosition {
+    fn weight(&self, _: &FullRangeAmmPoolPositionWeightData) -> f64 {
         self.base.weight
     }
 
-    fn minimum_weight(&self) -> f64 {
+    fn minimum_weight(&self, _: &FullRangeAmmPoolPositionWeightData) -> f64 {
         self.base.minimum_weight
     }
 
@@ -73,9 +73,9 @@ impl Position for FullRangeLiquidityAmmPoolPosition {
     }
 }
 
-impl TokenizedVaultUnderlyingPosition for FullRangeLiquidityAmmPoolPosition {
-    type Data = FullRangeAmmPoolPositionWeightData;
-
+impl TokenizedVaultUnderlyingPosition<FullRangeAmmPoolPositionWeightData>
+    for FullRangeLiquidityAmmPoolPosition
+{
     type Delta = I256;
 
     fn id(&self) -> &Bytes {
@@ -86,7 +86,7 @@ impl TokenizedVaultUnderlyingPosition for FullRangeLiquidityAmmPoolPosition {
         self.base.tokenized_vault_id.as_ref()
     }
 
-    fn is_active(&self, _: &Self::Data) -> bool {
+    fn is_active(&self, _: &FullRangeAmmPoolPositionWeightData) -> bool {
         self.base.minimum_weight > 0.0
     }
 
@@ -94,7 +94,7 @@ impl TokenizedVaultUnderlyingPosition for FullRangeLiquidityAmmPoolPosition {
         &mut self,
         liquidity_delta: Option<Self::Delta>,
         timestamp: NaiveDateTime,
-        data: &Self::Data,
+        data: &FullRangeAmmPoolPositionWeightData,
     ) -> anyhow::Result<()> {
         let previous_weight = self.base.weight;
 
@@ -133,3 +133,6 @@ impl TokenizedVaultUnderlyingPosition for FullRangeLiquidityAmmPoolPosition {
         Ok(())
     }
 }
+
+pub type FullRangeLiquidityAmmPoolPositions =
+    Positions<FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition>;

@@ -16,12 +16,15 @@ use metrom_points_commons::SupportedAmm;
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
+use crate::types::positions::{
+    BasePositions, ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPositions,
+};
 use crate::{
     constants::DB_MAX_RECORDS_CHUNK_SIZE,
     types::{
         campaign::{
             AmmPoolLiquidityTarget, AmmPoolNetSwapVolumeTarget, Campaign, CampaignTarget,
-            GmxV1Target, LiquityCollateralTarget, ProcessedCampaign,
+            GmxV1Target, LiquityCollateralTarget, PriceRange, ProcessedCampaign,
         },
         config::CampaignConfig,
         positions::{
@@ -29,6 +32,7 @@ use crate::{
             Positions, TokenizedVaultPosition,
         },
     },
+    utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
 };
 
 #[cfg_attr(test, mockall::automock)]
@@ -53,7 +57,7 @@ pub trait Queryable: Send + Sync + 'static {
         chain_type: ChainType,
         chain_id: i32,
         campaign_id: i32,
-    ) -> anyhow::Result<Positions<BasePosition>>;
+    ) -> anyhow::Result<BasePositions>;
 
     async fn get_campaign_concentrated_liquidity_amm_pool_and_positions(
         &self,
@@ -63,7 +67,7 @@ pub trait Queryable: Send + Sync + 'static {
     ) -> anyhow::Result<
         Option<(
             ConcentratedLiquidityAmmPool,
-            Positions<ConcentratedLiquidityAmmPoolPosition>,
+            ConcentratedLiquidityAmmPoolPositions,
         )>,
     >;
 
@@ -75,7 +79,7 @@ pub trait Queryable: Send + Sync + 'static {
     ) -> anyhow::Result<
         Option<(
             FullRangeLiquidityAmmPool,
-            Positions<FullRangeLiquidityAmmPoolPosition>,
+            FullRangeLiquidityAmmPoolPositions,
         )>,
     >;
 
@@ -503,6 +507,8 @@ impl Queryable for Db {
                     alt.dex AS amm_liquidity_target_dex,
                     alt.invert_tokens AS amm_liquidity_target_invert_tokens,
                     alt.weight_target_token AS amm_liquidity_target_weight_target_token,
+                    alt.price_range_from AS amm_liquidity_target_price_range_from,
+                    alt.price_range_to AS amm_liquidity_target_price_range_to,
                     ansvt.pool_id AS amm_net_swap_volume_target_pool_id,
                     ansvt.token_address AS amm_net_swap_volume_target_token_address,
                     ansvt.token_decimals AS amm_net_swap_volume_target_token_decimals,
@@ -556,6 +562,17 @@ impl Queryable for Db {
             } else if let Some(pool_id) =
                 row.try_get::<_, Option<AmmPoolId>>("amm_liquidity_target_pool_id")?
             {
+                let price_range_from =
+                    row.try_get::<_, Option<i32>>("amm_liquidity_target_price_range_from")?;
+                let price_range = if let Some(from) = price_range_from {
+                    Some(PriceRange {
+                        from,
+                        to: row.try_get("amm_liquidity_target_price_range_to")?,
+                    })
+                } else {
+                    None
+                };
+
                 CampaignTarget::AmmPoolLiquidity(AmmPoolLiquidityTarget {
                     amm: row.try_get("amm_liquidity_target_amm")?,
                     dex: row.try_get("amm_liquidity_target_dex")?,
@@ -564,6 +581,7 @@ impl Queryable for Db {
                     weight_target_token: row.try_get::<_, Option<Address>>(
                         "amm_liquidity_target_weight_target_token",
                     )?,
+                    price_range,
                 })
             } else if let Some(target_token_address) =
                 row.try_get::<_, Option<Address>>("amm_net_swap_volume_target_token_address")?
@@ -603,8 +621,8 @@ impl Queryable for Db {
         chain_type: ChainType,
         chain_id: i32,
         campaign_id: i32,
-    ) -> anyhow::Result<Positions<BasePosition>> {
-        let mut positions = Positions::<BasePosition>::default();
+    ) -> anyhow::Result<BasePositions> {
+        let mut positions = Positions::<(), BasePosition>::default();
 
         let rows = self
             .0
@@ -706,7 +724,7 @@ impl Queryable for Db {
     ) -> anyhow::Result<
         Option<(
             ConcentratedLiquidityAmmPool,
-            Positions<ConcentratedLiquidityAmmPoolPosition>,
+            ConcentratedLiquidityAmmPoolPositions,
         )>,
     > {
         let row = self
@@ -774,7 +792,10 @@ impl Queryable for Db {
             .await
             .context("Could not fetch campaign concentrated liquidity AMM pool positions from the database")?;
 
-        let mut positions = Positions::<ConcentratedLiquidityAmmPoolPosition>::default();
+        let mut positions = Positions::<
+            ConcentratedAmmPoolPositionWeightData,
+            ConcentratedLiquidityAmmPoolPosition,
+        >::default();
 
         for row in rows.into_iter() {
             let id: Vec<u8> = row.try_get("id")?;
@@ -855,7 +876,7 @@ impl Queryable for Db {
     ) -> anyhow::Result<
         Option<(
             FullRangeLiquidityAmmPool,
-            Positions<FullRangeLiquidityAmmPoolPosition>,
+            FullRangeLiquidityAmmPoolPositions,
         )>,
     > {
         let rows = self
@@ -925,7 +946,10 @@ impl Queryable for Db {
             .await
             .context("Could not fetch full range liquidity AMM pool positions")?;
 
-        let mut positions = Positions::<FullRangeLiquidityAmmPoolPosition>::default();
+        let mut positions = Positions::<
+            FullRangeAmmPoolPositionWeightData,
+            FullRangeLiquidityAmmPoolPosition,
+        >::default();
 
         for row in rows.into_iter() {
             let id: Vec<u8> = row.try_get("id")?;

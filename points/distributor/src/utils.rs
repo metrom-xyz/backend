@@ -16,15 +16,20 @@ use metrom_points_commons::SupportedAmm;
 
 use crate::{
     constants::{BIPS_SCALE, POINTS_SCALE},
-    types::positions::{ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition},
+    types::{
+        campaign::PriceRange,
+        positions::{ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition},
+    },
 };
 
+#[cfg_attr(test, derive(Clone))]
 pub struct ConcentratedAmmPoolPositionWeightData {
     pub amm: SupportedAmm,
     pub amm_pool: ConcentratedLiquidityAmmPool,
     pub invert_tokens: bool,
     pub weight_target_token: Option<Address>,
     pub resolved_token_prices: Arc<HashMap<Address, f64>>,
+    pub price_range: Option<PriceRange>,
 }
 
 pub fn concentrated_amm_pool_position_weight(

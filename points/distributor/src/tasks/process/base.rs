@@ -19,6 +19,7 @@ use crate::{
             Positions,
         },
     },
+    utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -62,7 +63,7 @@ pub async fn process_base_campaign(
 
         let (standalone_positions, tokenized_vault_positions) = positions.finalize();
 
-        let mut out = Positions::<BasePosition>::default();
+        let mut out = Positions::<(), BasePosition>::default();
 
         for position in standalone_positions.into_iter() {
             let weight = humanize_u256(position.virtual_weight(), 18)?;
@@ -88,7 +89,7 @@ pub async fn process_base_campaign(
             )?;
         }
 
-        out.update_tokenized_vault_weights(campaign.from)?;
+        out.update_tokenized_vault_weights(campaign.from, &())?;
 
         out
     } else {
@@ -102,7 +103,7 @@ pub async fn process_base_campaign(
             })?
     };
 
-    let mut distributor = Distributor::<'_, BasePosition>::from_base_positions(
+    let mut distributor = Distributor::<'_, (), BasePosition>::from_base_positions(
         campaign,
         positions,
         liquidity_land_boosters.get(&campaign.brand),
@@ -131,10 +132,14 @@ pub async fn process_base_campaign(
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
         base_positions: finalized_bundle.positions,
-        concentrated_liquidity_amm_pool_positions:
-            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
-        full_range_liquidity_amm_pool_positions:
-            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
+        concentrated_liquidity_amm_pool_positions: Positions::<
+            ConcentratedAmmPoolPositionWeightData,
+            ConcentratedLiquidityAmmPoolPosition,
+        >::default(),
+        full_range_liquidity_amm_pool_positions: Positions::<
+            FullRangeAmmPoolPositionWeightData,
+            FullRangeLiquidityAmmPoolPosition,
+        >::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
@@ -145,7 +150,7 @@ async fn fetch_and_process_debt_updates(
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
-    distributor: &mut Distributor<'_, BasePosition>,
+    distributor: &mut Distributor<'_, (), BasePosition>,
 ) -> anyhow::Result<()> {
     let updates = liquity_v2_data_source
         .fetch_minted_debt_updates_in_range(from, to, collateral)
@@ -216,7 +221,7 @@ async fn fetch_and_process_stability_pool_updates(
     from: NaiveDateTime,
     to: NaiveDateTime,
     collateral: Address,
-    distributor: &mut Distributor<'_, BasePosition>,
+    distributor: &mut Distributor<'_, (), BasePosition>,
 ) -> anyhow::Result<()> {
     let updates = data_source
         .fetch_stability_pool_updates_in_range(from, to, collateral)
@@ -321,7 +326,7 @@ mod test {
             let to = chrono::DateTime::from_timestamp($campaign_to, 0).unwrap().naive_utc();
 
             #[allow(unused_mut)]
-            let mut positions = Positions::<BasePosition>::default();
+            let mut positions = Positions::<(), BasePosition>::default();
             $(
                 positions.insert_base_position(BasePosition {
                     id: $position_id,

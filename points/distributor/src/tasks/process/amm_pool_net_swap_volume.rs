@@ -16,6 +16,7 @@ use crate::{
             Positions,
         },
     },
+    utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -84,10 +85,14 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
         base_positions: finalized_bundle.positions,
-        concentrated_liquidity_amm_pool_positions:
-            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
-        full_range_liquidity_amm_pool_positions:
-            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
+        concentrated_liquidity_amm_pool_positions: Positions::<
+            ConcentratedAmmPoolPositionWeightData,
+            ConcentratedLiquidityAmmPoolPosition,
+        >::default(),
+        full_range_liquidity_amm_pool_positions: Positions::<
+            FullRangeAmmPoolPositionWeightData,
+            FullRangeLiquidityAmmPoolPosition,
+        >::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })
@@ -137,7 +142,7 @@ mod test {
             let from = chrono::DateTime::from_timestamp($campaign_from, 0).unwrap().naive_utc();
             let to = chrono::DateTime::from_timestamp($campaign_to, 0).unwrap().naive_utc();
 
-            let mut positions = Positions::<BasePosition>::default();
+            let mut positions = Positions::<(), BasePosition>::default();
             $(
                 let id = alloy::primitives::B256::random().0;
                 positions.insert_base_position(BasePosition {

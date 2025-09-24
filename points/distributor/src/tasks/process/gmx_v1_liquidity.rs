@@ -20,7 +20,7 @@ use crate::{
             BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
             Positions, TokenizedVaultUnderlyingPosition,
         },
-    },
+    }, utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -45,7 +45,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
             .in_current_span()
             .await?;
 
-        let mut positions = Positions::<BasePosition>::default();
+        let mut positions = Positions::<(), BasePosition>::default();
 
         for (_, position) in raw_positions.standalone.into_iter() {
             let weight = humanize_u256(position.virtual_weight(), 18)?;
@@ -246,9 +246,9 @@ pub async fn process_gmx_v1_liquidity_campaign(
         full_range_liquidity_amm_pool: None,
         base_positions: finalized_bundle.positions,
         concentrated_liquidity_amm_pool_positions:
-            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
+            Positions::<ConcentratedAmmPoolPositionWeightData, ConcentratedLiquidityAmmPoolPosition>::default(),
         full_range_liquidity_amm_pool_positions:
-            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
+            Positions::<FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition>::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })

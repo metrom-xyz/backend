@@ -1,20 +1,24 @@
 mod concentrated_liquidity;
 mod full_range_liquidity;
 
-use std::{collections::HashMap, fmt::Debug};
+use std::{collections::HashMap, fmt::Debug, marker::PhantomData};
 
 use alloy::primitives::{Bytes, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::{constants::U256_1_000_000, types::address::Address};
 
-pub use concentrated_liquidity::ConcentratedLiquidityAmmPoolPosition;
+pub use concentrated_liquidity::{
+    ConcentratedLiquidityAmmPoolPosition, ConcentratedLiquidityAmmPoolPositions,
+};
 
-pub use full_range_liquidity::FullRangeLiquidityAmmPoolPosition;
+pub use full_range_liquidity::{
+    FullRangeLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPositions,
+};
 
-pub trait Position: Debug {
-    fn weight(&self) -> f64;
+pub trait Position<D>: Debug {
+    fn weight(&self, data: &D) -> f64;
 
-    fn minimum_weight(&self) -> f64;
+    fn minimum_weight(&self, data: &D) -> f64;
 
     fn owner(&self) -> Address;
 
@@ -27,22 +31,20 @@ pub trait Position: Debug {
     fn reset_minimum_weight(&mut self);
 }
 
-pub trait TokenizedVaultUnderlyingPosition: Position {
-    type Data;
-
+pub trait TokenizedVaultUnderlyingPosition<D>: Position<D> {
     type Delta;
 
     fn id(&self) -> &Bytes;
 
     fn vault_id(&self) -> Option<&Bytes>;
 
-    fn is_active(&self, data: &Self::Data) -> bool;
+    fn is_active(&self, data: &D) -> bool;
 
     fn update_weight(
         &mut self,
         delta: Option<Self::Delta>,
         timestamp: NaiveDateTime,
-        data: &Self::Data,
+        data: &D,
     ) -> anyhow::Result<()>;
 }
 
@@ -57,12 +59,12 @@ pub struct BasePosition {
     pub tokenized_vault_id: Option<Bytes>,
 }
 
-impl Position for BasePosition {
-    fn weight(&self) -> f64 {
+impl<D> Position<D> for BasePosition {
+    fn weight(&self, _: &D) -> f64 {
         self.weight
     }
 
-    fn minimum_weight(&self) -> f64 {
+    fn minimum_weight(&self, _: &D) -> f64 {
         self.minimum_weight
     }
 
@@ -88,9 +90,7 @@ impl Position for BasePosition {
     }
 }
 
-impl TokenizedVaultUnderlyingPosition for BasePosition {
-    type Data = ();
-
+impl TokenizedVaultUnderlyingPosition<()> for BasePosition {
     type Delta = f64;
 
     fn id(&self) -> &Bytes {
@@ -101,7 +101,7 @@ impl TokenizedVaultUnderlyingPosition for BasePosition {
         self.tokenized_vault_id.as_ref()
     }
 
-    fn is_active(&self, _: &Self::Data) -> bool {
+    fn is_active(&self, _: &()) -> bool {
         self.minimum_weight != 0.0
     }
 
@@ -109,7 +109,7 @@ impl TokenizedVaultUnderlyingPosition for BasePosition {
         &mut self,
         delta: Option<Self::Delta>,
         timestamp: NaiveDateTime,
-        _: &Self::Data,
+        _: &(),
     ) -> anyhow::Result<()> {
         let previous_weight = self.weight;
 
@@ -130,6 +130,8 @@ impl TokenizedVaultUnderlyingPosition for BasePosition {
     }
 }
 
+pub type BasePositions = Positions<(), BasePosition>;
+
 #[derive(Debug)]
 #[cfg_attr(test, derive(Clone, PartialEq))]
 pub struct TokenizedVaultPosition {
@@ -138,12 +140,12 @@ pub struct TokenizedVaultPosition {
     pub vault_id: Bytes,
 }
 
-impl Position for TokenizedVaultPosition {
-    fn weight(&self) -> f64 {
+impl<D> Position<D> for TokenizedVaultPosition {
+    fn weight(&self, _: &D) -> f64 {
         self.base.weight
     }
 
-    fn minimum_weight(&self) -> f64 {
+    fn minimum_weight(&self, _: &D) -> f64 {
         self.base.minimum_weight
     }
 
@@ -170,21 +172,23 @@ impl Position for TokenizedVaultPosition {
 }
 
 #[derive(Debug)]
-pub struct TokenizedVault<U: TokenizedVaultUnderlyingPosition> {
+pub struct TokenizedVault<D, U: TokenizedVaultUnderlyingPosition<D>> {
+    _marker: PhantomData<D>,
     pub underlying_positions: HashMap<Bytes, U>,
     pub positions: HashMap<Address, TokenizedVaultPosition>,
 }
 
-impl<U: TokenizedVaultUnderlyingPosition> Default for TokenizedVault<U> {
+impl<D, U: TokenizedVaultUnderlyingPosition<D>> Default for TokenizedVault<D, U> {
     fn default() -> Self {
         Self {
+            _marker: PhantomData,
             underlying_positions: HashMap::new(),
             positions: HashMap::new(),
         }
     }
 }
 
-impl<U: TokenizedVaultUnderlyingPosition> TokenizedVault<U> {
+impl<D, U: TokenizedVaultUnderlyingPosition<D>> TokenizedVault<D, U> {
     pub fn insert_underlying_position(&mut self, position: U) {
         self.underlying_positions
             .insert(position.id().clone(), position);
@@ -231,12 +235,12 @@ impl<U: TokenizedVaultUnderlyingPosition> TokenizedVault<U> {
 }
 
 #[derive(Debug)]
-pub struct Positions<U: TokenizedVaultUnderlyingPosition> {
+pub struct Positions<D, U: TokenizedVaultUnderlyingPosition<D>> {
     pub standalone: HashMap<Bytes, U>,
-    pub tokenized_vaults: HashMap<Bytes, TokenizedVault<U>>,
+    pub tokenized_vaults: HashMap<Bytes, TokenizedVault<D, U>>,
 }
 
-impl<U: TokenizedVaultUnderlyingPosition> Default for Positions<U> {
+impl<D, U: TokenizedVaultUnderlyingPosition<D>> Default for Positions<D, U> {
     fn default() -> Self {
         Self {
             standalone: HashMap::new(),
@@ -245,7 +249,7 @@ impl<U: TokenizedVaultUnderlyingPosition> Default for Positions<U> {
     }
 }
 
-impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
+impl<D, U: TokenizedVaultUnderlyingPosition<D>> Positions<D, U> {
     pub fn insert_base_position(&mut self, position: U) {
         if let Some(tokenized_vault_id) = position.vault_id() {
             self.tokenized_vaults
@@ -305,7 +309,7 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
         None
     }
 
-    pub fn tokenized_vault_by_id(&mut self, id: &Bytes) -> Option<&mut TokenizedVault<U>> {
+    pub fn tokenized_vault_by_id(&mut self, id: &Bytes) -> Option<&mut TokenizedVault<D, U>> {
         self.tokenized_vaults.get_mut(id)
     }
 
@@ -322,12 +326,8 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
     }
 }
 
-impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
-    pub fn update_weights(
-        &mut self,
-        timestamp: NaiveDateTime,
-        data: &U::Data,
-    ) -> anyhow::Result<()> {
+impl<D, U: TokenizedVaultUnderlyingPosition<D>> Positions<D, U> {
+    pub fn update_weights(&mut self, timestamp: NaiveDateTime, data: &D) -> anyhow::Result<()> {
         // update standalone positions
         for position in self.standalone.values_mut() {
             position.update_weight(None, timestamp, data)?;
@@ -340,7 +340,7 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
             }
         }
 
-        self.update_tokenized_vault_weights(timestamp)?;
+        self.update_tokenized_vault_weights(timestamp, data)?;
 
         Ok(())
     }
@@ -348,6 +348,7 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
     pub fn update_tokenized_vault_weights(
         &mut self,
         timestamp: NaiveDateTime,
+        data: &D,
     ) -> anyhow::Result<()> {
         for tokenized_vault in self.tokenized_vaults.values_mut() {
             let total_tokenized_vault_shares = tokenized_vault
@@ -367,7 +368,7 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
                     .underlying_positions
                     .values()
                     .fold(0.0, |acc, position| {
-                        acc + position.weight() * liquidity_share
+                        acc + position.weight(data) * liquidity_share
                     });
 
                 if previous_weight == 0.0 && tokenized_vault_position.base.weight > 0.0 {
@@ -391,15 +392,15 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
     pub fn resolved_active(
         &mut self,
         timestamp: NaiveDateTime,
-        data: &U::Data,
-    ) -> anyhow::Result<Vec<&mut dyn Position>> {
+        data: &D,
+    ) -> anyhow::Result<Vec<&mut dyn Position<D>>> {
         self.update_weights(timestamp, data)?;
 
-        let mut resolved_positions: Vec<&mut dyn Position> = self
+        let mut resolved_positions: Vec<&mut dyn Position<D>> = self
             .standalone
             .values_mut()
             .filter(|pos| pos.is_active(data))
-            .map(|pos| pos as &mut dyn Position)
+            .map(|pos| pos as &mut dyn Position<D>)
             .collect();
 
         for tokenized_vault in self.tokenized_vaults.values_mut() {
@@ -412,7 +413,7 @@ impl<U: TokenizedVaultUnderlyingPosition> Positions<U> {
             }
 
             for tokenized_vault_position in tokenized_vault.positions.values_mut() {
-                resolved_positions.push(&mut tokenized_vault_position.base as &mut dyn Position);
+                resolved_positions.push(&mut tokenized_vault_position.base as &mut dyn Position<D>);
             }
         }
 

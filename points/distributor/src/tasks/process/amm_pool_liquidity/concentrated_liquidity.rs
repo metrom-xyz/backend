@@ -18,13 +18,14 @@ use crate::{
     db::Queryable,
     distributor::Distributor,
     types::{
-        campaign::{Campaign, ProcessedCampaign},
+        campaign::{Campaign, PriceRange, ProcessedCampaign},
         positions::{
-            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions, TokenizedVaultUnderlyingPosition,
+            BasePosition, ConcentratedLiquidityAmmPoolPosition,
+            ConcentratedLiquidityAmmPoolPositions, FullRangeLiquidityAmmPoolPosition, Positions,
+            TokenizedVaultUnderlyingPosition,
         },
     },
-    utils::ConcentratedAmmPoolPositionWeightData,
+    utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -40,6 +41,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     pool_id: AmmPoolId,
     invert_tokens: bool,
     weight_target_token: Option<Address>,
+    price_range: Option<PriceRange>,
 ) -> anyhow::Result<ProcessedCampaign> {
     let (data, positions) = if let Some(activation_block) = activation_block {
         let (amm_pool, raw_positions) = try_join!(
@@ -60,9 +62,10 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             invert_tokens,
             weight_target_token,
             resolved_token_prices: resolved_token_prices.clone(),
+            price_range,
         };
 
-        let mut positions = Positions::<ConcentratedLiquidityAmmPoolPosition>::default();
+        let mut positions = ConcentratedLiquidityAmmPoolPositions::default();
 
         for (_, position) in raw_positions.standalone.into_iter() {
             positions.insert_base_position(
@@ -131,6 +134,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             invert_tokens,
             weight_target_token,
             resolved_token_prices: resolved_token_prices.clone(),
+            price_range,
         };
 
         (data, positions)
@@ -157,7 +161,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     to: NaiveDateTime,
     pool_id: AmmPoolId,
     data: ConcentratedAmmPoolPositionWeightData,
-    positions: Positions<ConcentratedLiquidityAmmPoolPosition>,
+    positions: ConcentratedLiquidityAmmPoolPositions,
 ) -> anyhow::Result<ProcessedCampaign> {
     let mut distributor =
         Distributor::from_concentrated_liquidity_amm_pool_positions(campaign, data, positions);
@@ -297,10 +301,12 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: Some(finalized_bundle.data.amm_pool),
         full_range_liquidity_amm_pool: None,
-        base_positions: Positions::<BasePosition>::default(),
+        base_positions: Positions::<(), BasePosition>::default(),
         concentrated_liquidity_amm_pool_positions: finalized_bundle.positions,
-        full_range_liquidity_amm_pool_positions:
-            Positions::<FullRangeLiquidityAmmPoolPosition>::default(),
+        full_range_liquidity_amm_pool_positions: Positions::<
+            FullRangeAmmPoolPositionWeightData,
+            FullRangeLiquidityAmmPoolPosition,
+        >::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })

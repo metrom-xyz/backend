@@ -4,7 +4,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::address::Address;
 
 use crate::{
-    types::positions::{BasePosition, Position, TokenizedVaultUnderlyingPosition},
+    types::positions::{BasePosition, Position, Positions, TokenizedVaultUnderlyingPosition},
     utils::{ConcentratedAmmPoolPositionWeightData, concentrated_amm_pool_position_weight},
 };
 
@@ -48,15 +48,41 @@ impl ConcentratedLiquidityAmmPoolPosition {
 
         Ok(position)
     }
+
+    fn weight_multiplier(&self, data: &ConcentratedAmmPoolPositionWeightData) -> f64 {
+        if let Some(ref price_range) = data.price_range {
+            let lower_bound = price_range.from.max(self.lower_tick);
+            let upper_bound = price_range.to.min(self.upper_tick);
+
+            if self.lower_tick >= price_range.from && self.upper_tick <= price_range.to {
+                // the position is fully in the incentivized range, return its full weight
+                1.0
+            } else if self.upper_tick <= price_range.from
+                || self.lower_tick >= price_range.to
+                || lower_bound > upper_bound
+            {
+                // the position is completely outside the incentivized range, nullify it
+                0.0
+            } else {
+                // the position is only partially in the incentivized range, its weight multiplier will have
+                // to be < 1, and its weight reduced
+                let intersecting_range = (upper_bound - lower_bound) as f64;
+                let full_range = (self.upper_tick - self.lower_tick) as f64;
+                intersecting_range / full_range
+            }
+        } else {
+            1.0
+        }
+    }
 }
 
-impl Position for ConcentratedLiquidityAmmPoolPosition {
-    fn weight(&self) -> f64 {
-        self.base.weight
+impl Position<ConcentratedAmmPoolPositionWeightData> for ConcentratedLiquidityAmmPoolPosition {
+    fn weight(&self, data: &ConcentratedAmmPoolPositionWeightData) -> f64 {
+        self.base.weight * self.weight_multiplier(data)
     }
 
-    fn minimum_weight(&self) -> f64 {
-        self.base.minimum_weight
+    fn minimum_weight(&self, data: &ConcentratedAmmPoolPositionWeightData) -> f64 {
+        self.base.minimum_weight * self.weight_multiplier(data)
     }
 
     fn owner(&self) -> Address {
@@ -81,9 +107,9 @@ impl Position for ConcentratedLiquidityAmmPoolPosition {
     }
 }
 
-impl TokenizedVaultUnderlyingPosition for ConcentratedLiquidityAmmPoolPosition {
-    type Data = ConcentratedAmmPoolPositionWeightData;
-
+impl TokenizedVaultUnderlyingPosition<ConcentratedAmmPoolPositionWeightData>
+    for ConcentratedLiquidityAmmPoolPosition
+{
     type Delta = I256;
 
     fn id(&self) -> &Bytes {
@@ -94,7 +120,7 @@ impl TokenizedVaultUnderlyingPosition for ConcentratedLiquidityAmmPoolPosition {
         self.base.vault_id()
     }
 
-    fn is_active(&self, data: &Self::Data) -> bool {
+    fn is_active(&self, data: &ConcentratedAmmPoolPositionWeightData) -> bool {
         self.base.minimum_weight > 0.0
             && self.lower_tick <= data.amm_pool.tick
             && self.upper_tick >= data.amm_pool.tick
@@ -104,7 +130,7 @@ impl TokenizedVaultUnderlyingPosition for ConcentratedLiquidityAmmPoolPosition {
         &mut self,
         liquidity_delta: Option<Self::Delta>,
         timestamp: NaiveDateTime,
-        data: &Self::Data,
+        data: &ConcentratedAmmPoolPositionWeightData,
     ) -> anyhow::Result<()> {
         let previous_weight = self.base.weight;
 
@@ -143,3 +169,6 @@ impl TokenizedVaultUnderlyingPosition for ConcentratedLiquidityAmmPoolPosition {
         Ok(())
     }
 }
+
+pub type ConcentratedLiquidityAmmPoolPositions =
+    Positions<ConcentratedAmmPoolPositionWeightData, ConcentratedLiquidityAmmPoolPosition>;

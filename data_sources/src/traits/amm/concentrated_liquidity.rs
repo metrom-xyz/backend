@@ -14,13 +14,13 @@ use metrom_commons::types::{
     address::Address, amm_pool_id::AmmPoolId, positions::ConcentratedAmmPoolLiquidityPositions,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TokenAddressWithDecimals {
     pub address: Address,
     pub decimals: i32,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ConcentratedLiquidityAmmPool {
     pub token0: TokenAddressWithDecimals,
     pub token1: TokenAddressWithDecimals,

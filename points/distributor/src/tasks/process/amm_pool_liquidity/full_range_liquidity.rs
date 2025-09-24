@@ -17,11 +17,12 @@ use crate::{
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
-            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions,
+            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPositions, Positions
         },
     },
-    utils::{FullRangeAmmPoolPositionWeightData, full_range_amm_pool_position_weight},
+    utils::{
+        full_range_amm_pool_position_weight, ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData
+    },
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -48,7 +49,10 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
             weight_target_token,
         };
 
-        let mut positions = Positions::<FullRangeLiquidityAmmPoolPosition>::default();
+        let mut positions = Positions::<
+            FullRangeAmmPoolPositionWeightData,
+            FullRangeLiquidityAmmPoolPosition,
+        >::default();
 
         for (_, position) in raw_positions.standalone.into_iter() {
             positions.insert_base_position(
@@ -124,7 +128,7 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     to: NaiveDateTime,
     pool_id: AmmPoolId,
     data: FullRangeAmmPoolPositionWeightData,
-    positions: Positions<FullRangeLiquidityAmmPoolPosition>,
+    positions: FullRangeLiquidityAmmPoolPositions,
 ) -> anyhow::Result<ProcessedCampaign> {
     let mut distributor =
         Distributor::from_full_range_liquidity_amm_pool_positions(campaign, data, positions);
@@ -299,9 +303,11 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     Ok(ProcessedCampaign {
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: Some(finalized_bundle.data.amm_pool),
-        base_positions: Positions::<BasePosition>::default(),
-        concentrated_liquidity_amm_pool_positions:
-            Positions::<ConcentratedLiquidityAmmPoolPosition>::default(),
+        base_positions: Positions::<(), BasePosition>::default(),
+        concentrated_liquidity_amm_pool_positions: Positions::<
+            ConcentratedAmmPoolPositionWeightData,
+            ConcentratedLiquidityAmmPoolPosition,
+        >::default(),
         full_range_liquidity_amm_pool_positions: finalized_bundle.positions,
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
