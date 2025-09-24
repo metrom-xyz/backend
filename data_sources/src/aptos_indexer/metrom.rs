@@ -473,12 +473,50 @@ impl MetromDataSource for MetromAptosIndexerClient {
 
     async fn fetch_data_hashes_in_range(
         &self,
-        _campaign_id: B256,
-        _from: NaiveDateTime,
-        _to: NaiveDateTime,
+        campaign_id: B256,
+        from: NaiveDateTime,
+        to: NaiveDateTime,
     ) -> anyhow::Result<Vec<DataHash>> {
-        // TODO: implement this after adding back the data has parameter to the distribute reward event
-        Ok(vec![])
+        let mut hashes = vec![];
+
+        let rows = self
+            .pool
+            .get()
+            .in_current_span()
+            .await?
+            .query_typed(
+                "SELECT t.\"timestamp\", e.data_hash
+                FROM distribute_reward_events e
+                    JOIN transactions t ON e.chain_id = t.chain_id
+                        AND e.transaction_version = t.version
+                WHERE e.chain_id = $1
+                    AND e.campaign_id = $2
+                    AND t.\"timestamp\" >= $3
+                    AND t.\"timestamp\" < $4",
+                &[
+                    (&self.chain_id, Type::INT4),
+                    (&campaign_id, Type::BYTEA),
+                    (&from, Type::TIMESTAMP),
+                    (&to, Type::TIMESTAMP),
+                ],
+            )
+            .in_current_span()
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch data hashes in range {} to {} in chain with id {}",
+                    from, to, self.chain_id
+                )
+            })?;
+
+        for row in rows.into_iter() {
+            hashes.push(DataHash {
+                timestamp: row.try_get("timestamp")?,
+                data_hash: row.try_get("data_hash")?,
+            });
+        }
+
+        Ok(hashes)
     }
 
     async fn fetch_claim_accounts(&self) -> anyhow::Result<HashSet<Address>> {

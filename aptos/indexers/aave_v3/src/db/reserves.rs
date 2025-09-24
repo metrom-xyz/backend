@@ -179,43 +179,6 @@ impl Db {
                 .await?;
         }
 
-        // TODO: check if this will actually be needed. For now it's not used as we work
-        // with unscaled balances
-        // if indexes_updated {
-        //     self.pool
-        //         .get()
-        //         .in_current_span()
-        //         .await?
-        //         .execute(
-        //             "INSERT INTO reserve_indexes_changes(
-        //                 chain_id,
-        //                 reserve_pool,
-        //                 reserve_token,
-        //                 id,
-        //                 liquidity_index,
-        //                 borrow_index
-        //             ) VALUES (
-        //                 $1,
-        //                 $2,
-        //                 $3,
-        //                 $4,
-        //                 $5,
-        //                 $6
-        //             )
-        //             ON CONFLICT (chain_id, id) DO NOTHING",
-        //             &[
-        //                 &chain_id,
-        //                 &pool,
-        //                 &token,
-        //                 &get_event_id(transaction, event_index),
-        //                 &new_liquidity_index,
-        //                 &new_borrow_index,
-        //             ],
-        //         )
-        //         .in_current_span()
-        //         .await?;
-        // }
-
         Ok(())
     }
 }
