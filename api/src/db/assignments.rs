@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use alloy::primitives::{B256, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::types::{address::Address, chain_type::ChainType, serde::SerdeU256};
 use serde::Serialize;
 use tokio_postgres::types::Type;
 use utoipa::ToSchema;
@@ -42,7 +42,7 @@ pub struct PointsRank {
     pub position: i64,
     #[schema(value_type = String, example = "10000000")]
     /// The received points amount.
-    pub distributed: U256,
+    pub distributed: SerdeU256,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -252,11 +252,13 @@ impl Db {
             // dealing with a points campaign
             let mut point_ranks = vec![];
             for row in rows.into_iter() {
+                let distributed: U256 = row.try_get("amount")?;
+
                 point_ranks.push(PointsRank {
                     account: row.try_get("account")?,
                     weight: row.try_get("weight")?,
                     position: row.try_get("rank")?,
-                    distributed: row.try_get("amount")?,
+                    distributed: distributed.into(),
                 });
             }
             Leaderboard {
