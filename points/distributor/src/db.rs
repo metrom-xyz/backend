@@ -134,6 +134,8 @@ impl Queryable for Db {
             pool_ids: Vec<AmmPoolId>,
             invert_tokens: Vec<bool>,
             weight_target_tokens: Vec<Option<Address>>,
+            price_range_from: Vec<Option<i32>>,
+            price_range_to: Vec<Option<i32>>,
         }
 
         struct StoreAmmPoolNetSwapVolumeTargetsParams {
@@ -187,6 +189,8 @@ impl Queryable for Db {
                 pool_ids: vec![],
                 invert_tokens: vec![],
                 weight_target_tokens: vec![],
+                price_range_from: vec![],
+                price_range_to: vec![],
             },
             amm_pool_net_swap_volume_targets: StoreAmmPoolNetSwapVolumeTargetsParams {
                 campaign_ids: vec![],
@@ -267,6 +271,22 @@ impl Queryable for Db {
                         .amm_pool_liquidity_targets
                         .weight_target_tokens
                         .push(target.weight_target_token);
+                    if let Some(range) = target.price_range {
+                        params
+                            .amm_pool_liquidity_targets
+                            .price_range_from
+                            .push(Some(range.from));
+                        params
+                            .amm_pool_liquidity_targets
+                            .price_range_to
+                            .push(Some(range.to));
+                    } else {
+                        params
+                            .amm_pool_liquidity_targets
+                            .price_range_from
+                            .push(None);
+                        params.amm_pool_liquidity_targets.price_range_to.push(None);
+                    };
                 }
                 CampaignTarget::AmmPoolNetSwapVolume(target) => {
                     params
@@ -370,7 +390,9 @@ impl Queryable for Db {
                     dex,
                     pool_id,
                     invert_tokens,
-                    weight_target_token
+                    weight_target_token,
+                    price_range_from,
+                    price_range_to
                 )
                 SELECT
                     $1,
@@ -380,14 +402,18 @@ impl Queryable for Db {
                     dex,
                     pool_id,
                     invert_tokens,
-                    weight_target_token
+                    weight_target_token,
+                    price_range_from,
+                    price_range_to
                 FROM UNNEST(
                     $3::INTEGER[],
                     $4::VARCHAR[],
                     $5::VARCHAR[],
                     $6::BYTEA[],
                     $7::BOOLEAN[],
-                    $8::BYTEA[]
+                    $8::BYTEA[],
+                    $9::INTEGER[],
+                    $10::INTEGER[]
                 )
                 AS t(
                     id,
@@ -395,7 +421,9 @@ impl Queryable for Db {
                     dex,
                     pool_id,
                     invert_tokens,
-                    weight_target_token
+                    weight_target_token,
+                    price_range_from,
+                    price_range_to
                 )
                 ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
                 &[
@@ -407,6 +435,8 @@ impl Queryable for Db {
                     &params.amm_pool_liquidity_targets.pool_ids,
                     &params.amm_pool_liquidity_targets.invert_tokens,
                     &params.amm_pool_liquidity_targets.weight_target_tokens,
+                    &params.amm_pool_liquidity_targets.price_range_from,
+                    &params.amm_pool_liquidity_targets.price_range_to,
                 ],
             )
             .in_current_span()
