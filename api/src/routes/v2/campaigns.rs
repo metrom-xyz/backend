@@ -48,8 +48,8 @@ pub struct GetCampaignsQuery {
     pub chain_type: Option<ChainType>,
     /// Optionally filters the campaigns by the chain where they live in.
     pub chain_id: Option<i32>,
-    /// Optionally filters the campaigns by their targeted dex.
-    pub dex: Option<String>,
+    /// Optionally filters the campaigns by their targeted protocol.
+    pub protocol: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -287,7 +287,12 @@ pub async fn get_campaigns_internal(
     } else {
         call_context
             .db
-            .get_campaigns(query.chain_type, query.chain_id, query.dex, query.status)
+            .get_campaigns(
+                query.chain_type,
+                query.chain_id,
+                query.protocol,
+                query.status,
+            )
             .await
             .context("Could not read campaigns from the database")?
     };

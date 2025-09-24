@@ -110,7 +110,7 @@ impl Db {
         &self,
         chain_type: Option<ChainType>,
         chain_id: Option<i32>,
-        dex: Option<String>,
+        protocol: Option<String>,
         status: Option<CampaignStatus>,
     ) -> anyhow::Result<Vec<Campaign>> {
         // in the following query we explicitly pick null as the kpi measurements as we
@@ -184,9 +184,9 @@ impl Db {
             query.push_str(&format!(" AND c.chain_id = ${}", params.len()));
         }
 
-        if let Some(dex) = dex.as_ref() {
-            params.push((dex, Type::VARCHAR));
-            query.push_str(&format!(" AND p.dex = ${}", params.len()));
+        if let Some(protocol) = protocol.as_ref() {
+            params.push((protocol, Type::VARCHAR));
+            query.push_str(&format!(" AND COALESCE(p.dex, l.brand, g.brand, a.brand, abs.bridge_brand) = ${}", params.len()));
         }
 
         let now = Utc::now().naive_utc();
