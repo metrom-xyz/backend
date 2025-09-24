@@ -16,7 +16,7 @@ pub struct ReceivedReward {
     pub address: Address,
     #[schema(value_type = String, example = "10000000")]
     /// The received reward amount.
-    pub amount: U256,
+    pub amount: SerdeU256,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -192,7 +192,7 @@ impl Db {
                     .distributed
                     .push(ReceivedReward {
                         address: token_address,
-                        amount,
+                        amount: amount.into(),
                     });
             }
 
