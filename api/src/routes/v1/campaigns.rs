@@ -77,7 +77,7 @@ pub async fn get_campaigns(
             v2::campaigns::GetCampaignsQuery {
                 chain_type: Some(ChainType::Evm),
                 chain_id: query.chain_id,
-                dex: query.dex,
+                protocol: query.dex,
                 status: query.status,
                 owner: query.owner,
             },
