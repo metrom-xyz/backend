@@ -242,7 +242,10 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
             )
         })?;
 
-        let update_period_duration = get_elapsed_seconds(last_updated_at, timestamp)?;
+        let update_period_duration = get_elapsed_seconds(last_updated_at, timestamp)
+            .with_context(|| format!(
+                "Could not get elapsed seconds from last updated at {last_updated_at} and update timestamp {timestamp}"
+            ))?;
         let period_distributables_percentage =
             f64_to_scaled_u256(update_period_duration / self.distribution_period.duration);
 
