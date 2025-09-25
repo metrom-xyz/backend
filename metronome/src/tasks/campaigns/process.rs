@@ -440,15 +440,21 @@ pub fn process_distribution_period(
     updated_at: Option<NaiveDateTime>,
     updating_to: NaiveDateTime,
 ) -> anyhow::Result<DistributionPeriod> {
-    let campaign_duration = get_elapsed_seconds(from, to)?;
+    let campaign_duration = get_elapsed_seconds(from, to).with_context(|| {
+        format!("Could not compute elapsed seconds between from {from} and to {to}")
+    })?;
 
-    let (needs_initialization, from) = if let Some(updating_from) = updated_at {
-        (false, updating_from)
+    let (needs_initialization, from) = if let Some(updated_at) = updated_at {
+        (false, updated_at)
     } else {
         (true, from)
     };
     let updating_to = updating_to.min(to);
-    let update_period_duration = get_elapsed_seconds(from, updating_to)?;
+    let update_period_duration = get_elapsed_seconds(from, updating_to).with_context(|| {
+        format!(
+            "Could not compute elapsed seconds between from {from} and updating to {updating_to}"
+        )
+    })?;
 
     Ok(DistributionPeriod {
         needs_initialization,
