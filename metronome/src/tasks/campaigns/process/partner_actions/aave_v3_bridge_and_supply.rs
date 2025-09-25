@@ -265,6 +265,12 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
     );
     updates.sort_by_key(|update| update.id);
 
+    tracing::info!(
+        "First update event's timestamp: {:?}, distribution's from: {:?}",
+        updates.first().map(|update| update.timestamp),
+        distribution_period.from,
+    );
+
     for update in updates.into_iter() {
         updates_processor.process_update(update)?;
     }
