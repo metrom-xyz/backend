@@ -348,7 +348,6 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         while let Some(result) = futures.next().await {
             for update in result.context("Could not fetch ALM events")?.into_iter() {
                 updates.push(Update {
-                    id: update.id,
                     timestamp: update.timestamp,
                     event: ConcentratedAmmPoolUpdateEvent::TokenizedVault(update.event),
                 });
@@ -394,10 +393,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
                 && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                updates.push(Update::new(
-                    liquidity_change.id.0,
-                    u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                    ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.position.id.0,
                         owner: liquidity_change.position.owner.0,
                         lower_tick: liquidity_change.position.lower_tick,
@@ -405,29 +403,27 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
                         delta: liquidity_change.delta.0,
                         tokenized_vault_id: None,
                     },
-                )?);
+                });
             }
 
             for liquidity_transfer in response.liquidity_transfers.into_iter() {
-                updates.push(Update::new(
-                    liquidity_transfer.id.0,
-                    u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
-                    ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(liquidity_transfer.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityTransfer {
                         position_id: liquidity_transfer.position.id.0,
                         to: liquidity_transfer.to.0,
                     },
-                )?);
+                });
             }
 
             for tick_change in response.swap_changes.into_iter() {
-                updates.push(Update::new(
-                    tick_change.id.0,
-                    u256_to_naive_date_time(tick_change.timestamp.0)?,
-                    ConcentratedAmmPoolUpdateEvent::SwapChange {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(tick_change.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::SwapChange {
                         tick: tick_change.tick,
                         sqrt_price_x96: tick_change.sqrt_price_x96.0,
                     },
-                )?);
+                });
             }
 
             if should_break {
@@ -435,7 +431,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }
@@ -464,7 +460,7 @@ mod test {
                         "liquidityChanges": [
                             {
                                 "id": "0x01",
-                                "timestamp": "1728016367",
+                                "timestamp": "1",
                                 "delta": "63264451473160",
                                 "position": {
                                     "id": "0x01",
@@ -476,7 +472,7 @@ mod test {
                             },
                             {
                                 "id": "0x05",
-                                "timestamp": "1728016367",
+                                "timestamp": "5",
                                 "delta": "66683484",
                                 "position": {
                                     "id": "0x02",
@@ -490,7 +486,7 @@ mod test {
                         "liquidityTransfers": [
                             {
                                 "id": "0x03",
-                                "timestamp": "1728016367",
+                                "timestamp": "3",
                                 "to": "0x0000000000000000000000000000000000000090",
                                 "position": {
                                     "id": "0x01",
@@ -501,13 +497,13 @@ mod test {
                         "swapChanges": [
                             {
                                 "id": "0x02",
-                                "timestamp": "1728016367",
+                                "timestamp": "2",
                                 "tick": 276224,
                                 "sqrtPriceX96": "10000000000"
                             },
                             {
                                 "id": "0x08",
-                                "timestamp": "1728016367",
+                                "timestamp": "8",
                                 "tick": 73263,
                                 "sqrtPriceX96": "10000000000"
                             }

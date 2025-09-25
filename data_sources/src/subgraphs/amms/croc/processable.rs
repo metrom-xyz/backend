@@ -309,10 +309,9 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
                 && response.swap_changes.len() < page_size;
 
             for liquidity_change in response.liquidity_changes.into_iter() {
-                updates.push(Update::new(
-                    liquidity_change.id.0,
-                    u256_to_naive_date_time(liquidity_change.timestamp.0)?,
-                    ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(liquidity_change.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
                         position_id: liquidity_change.position.id.0,
                         owner: liquidity_change.position.owner.0,
                         lower_tick: liquidity_change.position.lower_tick.unwrap_or(MIN_TICK),
@@ -320,18 +319,17 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
                         delta: liquidity_change.concentrated_delta.0,
                         tokenized_vault_id: None,
                     },
-                )?);
+                });
             }
 
             for swap_change in response.swap_changes.into_iter() {
-                updates.push(Update::new(
-                    swap_change.id.0,
-                    u256_to_naive_date_time(swap_change.timestamp.0)?,
-                    ConcentratedAmmPoolUpdateEvent::SwapChange {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(swap_change.timestamp.0)?,
+                    event: ConcentratedAmmPoolUpdateEvent::SwapChange {
                         tick: swap_change.tick,
                         sqrt_price_x96: swap_change.sqrt_price_x96.0,
                     },
-                )?);
+                });
             }
 
             if should_break {
@@ -339,7 +337,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for CrocSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }

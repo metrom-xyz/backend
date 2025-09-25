@@ -199,12 +199,6 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
         positions.into()
     };
 
-    tracing::info!(
-        "Distribution period's from: {}, campaign's last updated at: {:?}",
-        distribution_period.from,
-        campaign.updated_at
-    );
-
     let market_address = campaign.target.aave_v3_market;
     let collateral_address = campaign.target.aave_v3_collateral;
 
@@ -240,7 +234,6 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
         .await?
         .into_iter()
         .map(|update| Update {
-            id: update.id,
             timestamp: update.timestamp,
             event: UnifiedUpdate::Bridge(update.event),
         })
@@ -258,18 +251,11 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
             .await?
             .into_iter()
             .map(|update| Update {
-                id: update.id,
                 timestamp: update.timestamp,
                 event: UnifiedUpdate::Supply(update.event),
             }),
     );
-    updates.sort_by_key(|update| update.id);
-
-    tracing::info!(
-        "First update event's timestamp: {:?}, distribution's from: {:?}",
-        updates.first().map(|update| update.timestamp),
-        distribution_period.from,
-    );
+    updates.sort_by_key(|update| update.timestamp);
 
     for update in updates.into_iter() {
         updates_processor.process_update(update)?;

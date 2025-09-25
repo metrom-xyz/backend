@@ -235,27 +235,25 @@ impl AlmDataSource for SteerSubgraphClient {
                 && response.vault_withdraws.len() < page_size;
 
             for change in response.vault_deposits.into_iter() {
-                updates.push(Update::new(
-                    change.id.inner().parse()?,
-                    u256_to_naive_date_time(change.timestamp.0)?,
-                    TokenizedVaultUpdateEvent::LiquidityChange {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(change.timestamp.0)?,
+                    event: TokenizedVaultUpdateEvent::LiquidityChange {
                         vault_id: change.vault.id.inner().parse()?,
                         owner: change.sender.parse()?,
                         delta: change.shares.0,
                     },
-                )?);
+                });
             }
 
             for change in response.vault_withdraws.into_iter() {
-                updates.push(Update::new(
-                    change.id.inner().parse()?,
-                    u256_to_naive_date_time(change.timestamp.0)?,
-                    TokenizedVaultUpdateEvent::LiquidityChange {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(change.timestamp.0)?,
+                    event: TokenizedVaultUpdateEvent::LiquidityChange {
                         vault_id: change.vault.id.inner().parse()?,
                         owner: change.sender.parse()?,
                         delta: -change.shares.0,
                     },
-                )?);
+                });
             }
 
             if should_break {
@@ -263,7 +261,7 @@ impl AlmDataSource for SteerSubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }

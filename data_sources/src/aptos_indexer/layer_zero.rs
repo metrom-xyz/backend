@@ -46,8 +46,8 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
                 FROM events
                 WHERE chain_id = $1
                     AND asset = $2
-                    AND timestamp > $3
-                    AND timestamp <= $4",
+                    AND \"timestamp\" > $3
+                    AND \"timestamp\" <= $4",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&asset, Type::BYTEA),
@@ -66,19 +66,16 @@ impl BridgeDataSource for LayerZeroAptosIndexerClient {
 
         let mut updates = vec![];
         for row in rows {
-            let id: Vec<u8> = row.try_get("id")?;
-
-            updates.push(Update::new(
-                id.into(),
-                row.try_get("timestamp")?,
-                BridgeUpdateEvent {
+            updates.push(Update {
+                timestamp: row.try_get("timestamp")?,
+                event: BridgeUpdateEvent {
                     account: row.try_get("account")?,
                     delta: row.try_get("delta")?,
                 },
-            )?);
+            });
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }

@@ -361,26 +361,24 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
                 minted_debt_changes.len() < page_size && trove_transfers.len() < page_size;
 
             for minted_debt_change in minted_debt_changes.into_iter() {
-                updates.push(Update::new(
-                    minted_debt_change.id.0,
-                    u256_to_naive_date_time(minted_debt_change.timestamp.0)?,
-                    LiquityV2MintedDebtUpdateEvent::DebtChange {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(minted_debt_change.timestamp.0)?,
+                    event: LiquityV2MintedDebtUpdateEvent::DebtChange {
                         position_id: minted_debt_change.trove_id.0,
                         owner: minted_debt_change.owner.0,
                         delta: minted_debt_change.delta.0,
                     },
-                )?);
+                });
             }
 
             for trove_transfer in trove_transfers.into_iter() {
-                updates.push(Update::new(
-                    trove_transfer.id.0,
-                    u256_to_naive_date_time(trove_transfer.timestamp.0)?,
-                    LiquityV2MintedDebtUpdateEvent::TroveTransfer {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(trove_transfer.timestamp.0)?,
+                    event: LiquityV2MintedDebtUpdateEvent::TroveTransfer {
                         position_id: trove_transfer.trove_id.0,
                         to: trove_transfer.to.0,
                     },
-                )?);
+                });
             }
 
             if should_break {
@@ -388,7 +386,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }
@@ -481,15 +479,14 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             };
 
             for stability_pool_debt_change in stability_pool_debt_changes.into_iter() {
-                updates.push(Update::new(
-                    stability_pool_debt_change.id.0,
-                    u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)?,
-                    LiquityV2StabilityPoolUpdateEvent {
+                updates.push(Update {
+                    timestamp: u256_to_naive_date_time(stability_pool_debt_change.timestamp.0)?,
+                    event: LiquityV2StabilityPoolUpdateEvent {
                         position_id: stability_pool_debt_change.position_id.0,
                         owner: stability_pool_debt_change.owner.0,
                         delta: stability_pool_debt_change.delta.0,
                     },
-                )?);
+                });
             }
 
             if last_id.is_empty() {
@@ -497,7 +494,7 @@ impl LiquityV2DataSource for LiquityV2SubgraphClient {
             }
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }

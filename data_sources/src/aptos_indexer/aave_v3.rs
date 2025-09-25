@@ -142,22 +142,20 @@ impl AaveV3AptosIndexerClient {
 
         let mut updates = vec![];
         for row in rows {
-            let id: Vec<u8> = row.try_get("id")?;
             let position_id: Vec<u8> = row.try_get("position_id")?;
 
-            updates.push(Update::new(
-                id.into(),
-                row.try_get("timestamp")?,
-                AaveV3UpdateEvent::LiquidityChange {
+            updates.push(Update {
+                timestamp: row.try_get("timestamp")?,
+                event: AaveV3UpdateEvent::LiquidityChange {
                     position_id: position_id.into(),
                     owner: row.try_get("account")?,
                     delta: row.try_get("delta")?,
                     debt,
                 },
-            )?);
+            });
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }
@@ -316,22 +314,20 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
 
         let mut updates = vec![];
         for row in rows {
-            let id: Vec<u8> = row.try_get("id")?;
             let position_id: Vec<u8> = row.try_get("position_id")?;
 
-            updates.push(Update::new(
-                id.into(),
-                row.try_get("timestamp")?,
-                AaveV3UpdateEvent::LiquidityChange {
+            updates.push(Update {
+                timestamp: row.try_get("timestamp")?,
+                event: AaveV3UpdateEvent::LiquidityChange {
                     position_id: position_id.into(),
                     owner: row.try_get("account")?,
                     delta: row.try_get("delta")?,
                     debt: row.try_get("debt")?,
                 },
-            )?);
+            });
         }
 
-        updates.sort_by_key(|update| update.id);
+        updates.sort_by_key(|update| update.timestamp);
 
         Ok(updates)
     }

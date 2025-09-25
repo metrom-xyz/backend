@@ -103,17 +103,16 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
             };
 
             for subgraph_swap in subgraph_swaps.into_iter() {
-                swaps.push(Update::new(
-                    subgraph_swap.id.0,
-                    u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
-                    AmmPoolSwap {
+                swaps.push(Update {
+                    timestamp: u256_to_naive_date_time(subgraph_swap.timestamp.0)?,
+                    event: AmmPoolSwap {
                         from: subgraph_swap.from.0,
                         token_delta: humanize_i256(
                             subgraph_swap.token_delta.0,
                             token_decimals as u8,
                         )?,
                     },
-                )?);
+                });
             }
 
             if last_id.is_empty() {
@@ -121,7 +120,7 @@ impl SwapsAmmDataSource for SwapsSubgraphClient {
             }
         }
 
-        swaps.sort_by_key(|update| update.id);
+        swaps.sort_by_key(|update| update.timestamp);
 
         Ok(swaps)
     }

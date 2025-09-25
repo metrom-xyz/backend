@@ -1,5 +1,4 @@
 use alloy::primitives::{Bytes, I256, U256};
-use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::address::Address;
 
@@ -15,20 +14,8 @@ pub mod metrom;
 
 #[derive(Debug)]
 pub struct Update<U> {
-    pub id: U256,
     pub timestamp: NaiveDateTime,
     pub event: U,
-}
-
-impl<U> Update<U> {
-    pub fn new(id: Bytes, timestamp: NaiveDateTime, event: U) -> anyhow::Result<Self> {
-        Ok(Self {
-            id: U256::try_from_be_slice(&id.0)
-                .with_context(|| format!("Could not convert bytes {id} to U256"))?,
-            timestamp,
-            event,
-        })
-    }
 }
 
 #[derive(Debug)]

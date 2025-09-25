@@ -107,7 +107,6 @@ mod test {
         types::campaign::{AmmPoolNetSwapVolumeTarget, CampaignTarget},
     };
 
-    use alloy::primitives::U256;
     use metrom_data_sources::{
         registry::DexesDataSourcesRegistry,
         traits::{
@@ -307,7 +306,6 @@ mod test {
             }],
             updates: [
                 Update {
-                    id: U256::ZERO,
                     timestamp: timestamp!(0),
                     event: AmmPoolSwap {
                         from: position_owner,
@@ -315,7 +313,6 @@ mod test {
                     }
                 },
                 Update {
-                    id: U256::ONE,
                     timestamp: timestamp!(5),
                     event: AmmPoolSwap {
                         from: position_owner,
@@ -341,7 +338,6 @@ mod test {
             }],
             updates: [
                 Update {
-                    id: U256::ZERO,
                     timestamp: timestamp!(0),
                     event: AmmPoolSwap {
                         from: position_owner,
@@ -349,7 +345,6 @@ mod test {
                     }
                 },
                 Update {
-                    id: U256::ONE,
                     timestamp: timestamp!(5),
                     event: AmmPoolSwap {
                         from: position_owner,
