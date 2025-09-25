@@ -199,6 +199,12 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
         positions.into()
     };
 
+    tracing::info!(
+        "Distribution period's from: {}, campaign's last updated at: {:?}",
+        distribution_period.from,
+        campaign.updated_at
+    );
+
     let market_address = campaign.target.aave_v3_market;
     let collateral_address = campaign.target.aave_v3_collateral;
 
