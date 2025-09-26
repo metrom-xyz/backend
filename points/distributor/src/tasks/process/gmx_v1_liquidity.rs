@@ -17,10 +17,10 @@ use crate::{
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
-            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
-            Positions, TokenizedVaultUnderlyingPosition,
+            BasePosition, ConcentratedLiquidityAmmPoolPositions,
+            FullRangeLiquidityAmmPoolPositions, Positions, TokenizedVaultUnderlyingPosition,
         },
-    }, utils::{ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData},
+    },
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -245,10 +245,8 @@ pub async fn process_gmx_v1_liquidity_campaign(
         concentrated_liquidity_amm_pool: None,
         full_range_liquidity_amm_pool: None,
         base_positions: finalized_bundle.positions,
-        concentrated_liquidity_amm_pool_positions:
-            Positions::<ConcentratedAmmPoolPositionWeightData, ConcentratedLiquidityAmmPoolPosition>::default(),
-        full_range_liquidity_amm_pool_positions:
-            Positions::<FullRangeAmmPoolPositionWeightData, FullRangeLiquidityAmmPoolPosition>::default(),
+        concentrated_liquidity_amm_pool_positions: ConcentratedLiquidityAmmPoolPositions::default(),
+        full_range_liquidity_amm_pool_positions: FullRangeLiquidityAmmPoolPositions::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
     })

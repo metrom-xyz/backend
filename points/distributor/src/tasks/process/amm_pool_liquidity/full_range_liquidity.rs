@@ -17,11 +17,13 @@ use crate::{
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
-            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPositions, Positions
+            BasePosition, ConcentratedLiquidityAmmPoolPosition, FullRangeLiquidityAmmPoolPosition,
+            FullRangeLiquidityAmmPoolPositions, Positions,
         },
     },
     utils::{
-        full_range_amm_pool_position_weight, ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData
+        ConcentratedAmmPoolPositionWeightData, FullRangeAmmPoolPositionWeightData,
+        full_range_amm_pool_position_weight,
     },
 };
 
