@@ -118,7 +118,7 @@ async fn reached_goal_percentage(
                 let measurement = match action {
                     AaveV3Action::Supply => average_supply,
                     AaveV3Action::Borrow => average_debt,
-                    AaveV3Action::NetSupply => (average_supply - average_debt).max(0.0),
+                    AaveV3Action::NetSupply => average_supply,
                 };
                 let reached_range = measurement - lower_usd_target;
                 reached_range / total_range
