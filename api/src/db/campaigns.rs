@@ -186,7 +186,10 @@ impl Db {
 
         if let Some(protocol) = protocol.as_ref() {
             params.push((protocol, Type::VARCHAR));
-            query.push_str(&format!(" AND COALESCE(p.dex, l.brand, g.brand, a.brand, abs.bridge_brand) = ${}", params.len()));
+            query.push_str(&format!(
+                " AND COALESCE(p.dex, l.brand, g.brand, a.brand, abs.bridge_brand) = ${}",
+                params.len()
+            ));
         }
 
         let now = Utc::now().naive_utc();
