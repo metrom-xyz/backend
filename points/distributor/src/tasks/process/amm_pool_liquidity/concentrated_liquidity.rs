@@ -17,6 +17,7 @@ use tracing::Instrument;
 use crate::{
     db::Queryable,
     distributor::Distributor,
+    tasks::process::enforce_data_source_ready,
     types::{
         campaign::{Campaign, PriceRange, ProcessedCampaign},
         positions::{
@@ -37,12 +38,15 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
     activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
+    dex: &String,
     amm: SupportedAmm,
     pool_id: AmmPoolId,
     invert_tokens: bool,
     weight_target_token: Option<Address>,
     price_range: Option<PriceRange>,
 ) -> anyhow::Result<ProcessedCampaign> {
+    enforce_data_source_ready(data_source, to, "Concentrated liquidity AMM", dex).await?;
+
     let (data, positions) = if let Some(activation_block) = activation_block {
         let (amm_pool, raw_positions) = try_join!(
             data_source.fetch_concentrated_pool_at_block(activation_block.number, pool_id),

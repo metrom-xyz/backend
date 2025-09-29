@@ -10,9 +10,12 @@ use tracing::Instrument;
 
 use crate::{
     db::Queryable,
-    tasks::process::amm_pool_liquidity::{
-        concentrated_liquidity::process_initialized_concentrated_amm_pool_liquidity_campaign,
-        full_range_liquidity::process_initialized_full_range_amm_pool_liquidity_campaign,
+    tasks::process::{
+        amm_pool_liquidity::{
+            concentrated_liquidity::process_initialized_concentrated_amm_pool_liquidity_campaign,
+            full_range_liquidity::process_initialized_full_range_amm_pool_liquidity_campaign,
+        },
+        enforce_data_source_ready,
     },
     types::{
         campaign::{Campaign, PriceRange, ProcessedCampaign},
@@ -33,12 +36,15 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     activation_block: Option<BlockNumberAndTimestamp>,
     from: NaiveDateTime,
     to: NaiveDateTime,
+    dex: &String,
     amm: SupportedAmm,
     pool_id: AmmPoolId,
     invert_tokens: bool,
     weight_target_token: Option<Address>,
     price_range: Option<PriceRange>,
 ) -> anyhow::Result<ProcessedCampaign> {
+    enforce_data_source_ready(data_source, to, "Mixed liquidity AMM", dex).await?;
+
     enum AmmPoolAndPositions {
         Concentrated(
             (

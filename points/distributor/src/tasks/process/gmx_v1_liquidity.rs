@@ -14,6 +14,7 @@ use tracing::Instrument;
 use crate::{
     db::Queryable,
     distributor::Distributor,
+    tasks::process::enforce_data_source_ready,
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
@@ -35,12 +36,14 @@ pub async fn process_gmx_v1_liquidity_campaign(
     to: NaiveDateTime,
     brand: &String,
 ) -> anyhow::Result<ProcessedCampaign> {
-    let gmx_v1_subgraph_client = data_sources_registry
+    let data_source = data_sources_registry
         .try_get_gmx_v1(chain_type, chain_id, brand)
         .with_context(|| format!("No GMX v1 subgraph client for brand {brand}"))?;
 
+    enforce_data_source_ready(data_source, to, "GMX v1", brand).await?;
+
     let mut positions = if let Some(activation_block) = activation_block {
-        let raw_positions = gmx_v1_subgraph_client
+        let raw_positions = data_source
             .fetch_positions_at_block(activation_block.number)
             .in_current_span()
             .await?;
@@ -97,7 +100,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
 
     let mut distributor = Distributor::from_base_positions(campaign, positions, None, false);
 
-    let updates = gmx_v1_subgraph_client
+    let updates = data_source
         .fetch_updates_in_range(from, to)
         .in_current_span()
         .await?;

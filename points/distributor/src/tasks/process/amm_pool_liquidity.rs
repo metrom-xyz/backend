@@ -53,6 +53,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 activation_block,
                 from,
                 to,
+                dex,
                 amm,
                 pool_id,
                 invert_tokens,
@@ -77,6 +78,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 activation_block,
                 from,
                 to,
+                dex,
                 pool_id,
                 weight_target_token,
             )
@@ -98,6 +100,7 @@ pub async fn process_amm_pool_liquidity_campaign(
                 activation_block,
                 from,
                 to,
+                dex,
                 amm,
                 pool_id,
                 invert_tokens,
@@ -252,6 +255,9 @@ mod test {
                 .return_once(move |_, _, _| Ok(Some((amm_pool, positions))));
 
             let mut data_source = MockConcentratedLiquidityAmm::default();
+            data_source.expect_ready()
+                .times(1)
+                .return_once(move |_,| Ok(true));
             data_source.expect_fetch_concentrated_updates_in_range()
                 .times(1)
                 .withf(move |_, arg_from, arg_to| {

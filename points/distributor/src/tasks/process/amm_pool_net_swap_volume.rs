@@ -9,6 +9,7 @@ use tracing::Instrument;
 use crate::{
     db::Queryable,
     distributor::Distributor,
+    tasks::process::enforce_data_source_ready,
     types::{
         campaign::{Campaign, ProcessedCampaign},
         positions::{
@@ -42,6 +43,14 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         campaign.chain_id,
         target_pool_id,
     )?;
+
+    enforce_data_source_ready(
+        data_source,
+        to,
+        "AMM pool net swap volume",
+        &target_pool_id.to_string(),
+    )
+    .await?;
 
     let mut distributor = Distributor::from_base_positions(
         campaign,
@@ -166,6 +175,7 @@ mod test {
                 .return_once(move |_, _, _| Ok(positions));
 
             let mut data_source = MockSwapsAmm::default();
+            data_source.expect_ready().times(1).return_once(move |_| Ok(true));
             data_source.expect_fetch_swaps_in_range()
                 .times(1)
                 .withf(move |arg_from, arg_to, _| {

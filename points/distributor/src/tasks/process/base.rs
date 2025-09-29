@@ -12,6 +12,7 @@ use metrom_data_sources::{
 use crate::{
     db::Queryable,
     distributor::{Booster, Distributor},
+    tasks::process::enforce_data_source_ready,
     types::{
         campaign::{Campaign, CampaignTarget, LiquityCollateralTarget, ProcessedCampaign},
         positions::{
@@ -37,6 +38,8 @@ pub async fn process_base_campaign(
 ) -> anyhow::Result<ProcessedCampaign> {
     let data_source =
         data_sources_registry.try_get_liquity_v2(chain_type, chain_id, &campaign.brand)?;
+
+    enforce_data_source_ready(data_source, to, "Liquity v2", &campaign.brand).await?;
 
     let positions = if let Some(activation_block) = activation_block {
         let positions = if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
@@ -352,6 +355,9 @@ mod test {
 
             let brand: String = "foo".into();
             let mut liquity_v2_data_source = MockLiquityV2::default();
+            liquity_v2_data_source.expect_ready()
+                .times(1)
+                .return_once(move |_| Ok(true));
 
             #[allow(unused)]
             let mut liquidity_land_booster = Booster {
