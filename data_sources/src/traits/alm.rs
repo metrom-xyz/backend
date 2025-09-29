@@ -6,7 +6,7 @@ use metrom_commons::types::{
     address::Address, amm_pool_id::AmmPoolId, positions::TokenizedVaultPosition,
 };
 
-use crate::traits::Update;
+use crate::traits::{DataSource, Update};
 
 #[derive(Debug)]
 pub enum TokenizedVaultUpdateEvent {
@@ -23,9 +23,8 @@ pub enum TokenizedVaultUpdateEvent {
     },
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait AlmDataSource: Send + Sync + 'static {
+pub trait AlmDataSource: DataSource {
     async fn fetch_positions_at_block(
         &self,
         block_number: i64,
@@ -38,4 +37,29 @@ pub trait AlmDataSource: Send + Sync + 'static {
         from: NaiveDateTime,
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<Update<TokenizedVaultUpdateEvent>>>;
+}
+
+mockall::mock! {
+    pub Alm {}
+
+    #[async_trait::async_trait]
+    impl AlmDataSource for Alm {
+        async fn fetch_positions_at_block(
+            &self,
+            block_number: i64,
+            pool_id: AmmPoolId,
+        ) -> anyhow::Result<HashMap<Address, TokenizedVaultPosition>>;
+
+        async fn fetch_updates_in_range(
+            &self,
+            pool_id: AmmPoolId,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Vec<Update<TokenizedVaultUpdateEvent>>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for Alm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+    }
 }

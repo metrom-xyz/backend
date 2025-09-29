@@ -14,8 +14,8 @@ use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
         DistributionPeriod, ProcessedWhitelistAndBlacklist,
-        aave_v3::{AaveV3Action, commons::BaseProcessor, process_kpi},
-        process_whitelist_and_blacklist,
+        aave_v3::{AaveV3Action, BaseProcessor, process_kpi},
+        enforce_data_source_ready, process_whitelist_and_blacklist,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -37,6 +37,14 @@ pub async fn process_aave_v3_borrow_campaign(
     additional_whitelist_items: Option<Vec<Address>>,
     additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
+    enforce_data_source_ready(
+        data_source,
+        distribution_period.to,
+        "Aave v3",
+        &campaign.target.brand,
+    )
+    .await?;
+
     let positions: Positions<BaseWeightedPosition> = if !distribution_period.needs_initialization {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()

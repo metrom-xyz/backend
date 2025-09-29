@@ -21,7 +21,7 @@ use liquity_v2::{
 use metrom_commons::types::{
     address::Address, chain_type::ChainType, specification::Specification,
 };
-use metrom_data_sources::registry::DataSourcesRegistry;
+use metrom_data_sources::{registry::DataSourcesRegistry, traits::DataSource};
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
 use tracing::Instrument;
@@ -463,6 +463,21 @@ pub fn process_distribution_period(
         duration: update_period_duration,
         distributable_percentage: f64_to_scaled_u256(update_period_duration / campaign_duration),
     })
+}
+
+async fn enforce_data_source_ready(
+    data_source: &dyn DataSource,
+    to_timestamp: NaiveDateTime,
+    r#type: &str,
+    brand: &String,
+) -> anyhow::Result<()> {
+    if !data_source.ready(to_timestamp).await.with_context(|| {
+        format!("Could not determine ready state for {type} data source for brand {brand}")
+    })? {
+        anyhow::bail!("{type} data source for brand {brand} is not ready",);
+    }
+
+    Ok(())
 }
 
 pub struct ProcessedWhitelistAndBlacklist {

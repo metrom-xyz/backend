@@ -129,7 +129,7 @@ mod test {
 
     use chrono::DateTime;
     use metrom_commons::types::BlockNumberAndTimestamp;
-    use metrom_data_sources::traits::metrom::MockMetromDataSource;
+    use metrom_data_sources::traits::metrom::MockMetrom;
 
     use super::*;
 
@@ -139,7 +139,7 @@ mod test {
         let chain_id = 1i32;
         let mocked_resolver = ResolverClient::new("mocked".into(), Duration::from_secs(0)).unwrap();
         let mocked_s3 = S3Client::default();
-        let mocked_metrom_data_source = MockMetromDataSource::default();
+        let mocked_metrom_data_source = MockMetrom::default();
         let mocked_data_manager = DataManagerClient::default();
 
         let mut data_sources_registry = DataSourcesRegistry::builder().build();
@@ -175,7 +175,7 @@ mod test {
         let mut mocked_db = Db::default();
         let mocked_resolver = ResolverClient::new("mocked".into(), Duration::from_secs(0)).unwrap();
         let mocked_s3 = S3Client::default();
-        let mut mocked_metrom_data_source = MockMetromDataSource::default();
+        let mut mocked_metrom_data_source = MockMetrom::default();
         let mocked_data_manager = DataManagerClient::default();
         let chain_id = 1i32;
 
@@ -218,7 +218,7 @@ mod test {
     #[tokio::test]
     async fn test_resolve_from_block_db_error() {
         let mut mocked_db = Db::default();
-        let mocked_metrom_data_source = MockMetromDataSource::default();
+        let mocked_metrom_data_source = MockMetrom::default();
         let chain_type = ChainType::Evm;
         let chain_id = 1i32;
 
@@ -242,7 +242,7 @@ mod test {
     #[tokio::test]
     async fn test_resolve_from_block_no_checkpoint() {
         let mut mocked_db = Db::default();
-        let mut mocked_metrom_data_source = MockMetromDataSource::default();
+        let mut mocked_metrom_data_source = MockMetrom::default();
         let chain_type = ChainType::Evm;
         let chain_id = 1i32;
 
@@ -278,7 +278,7 @@ mod test {
     #[tokio::test]
     async fn test_resolve_from_block_with_checkpoint() {
         let mut mocked_db = Db::default();
-        let mocked_metrom_data_source = MockMetromDataSource::default();
+        let mocked_metrom_data_source = MockMetrom::default();
         let chain_type = ChainType::Evm;
         let chain_id = 1i32;
 

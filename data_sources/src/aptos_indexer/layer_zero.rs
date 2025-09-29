@@ -5,9 +5,12 @@ use metrom_commons::{db::DbConnectError, types::address::Address};
 use tokio_postgres::types::Type;
 use tracing::Instrument;
 
-use crate::traits::{
-    Update,
-    bridge::{BridgeDataSource, BridgeUpdateEvent},
+use crate::{
+    aptos_indexer::utils::check_indexer_ready,
+    traits::{
+        DataSource, Update,
+        bridge::{BridgeDataSource, BridgeUpdateEvent},
+    },
 };
 
 pub struct LayerZeroAptosIndexerClient {
@@ -25,6 +28,13 @@ impl LayerZeroAptosIndexerClient {
             chain_id,
             pool: metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for LayerZeroAptosIndexerClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_indexer_ready(self.chain_id, &self.pool, timestamp).await
     }
 }
 

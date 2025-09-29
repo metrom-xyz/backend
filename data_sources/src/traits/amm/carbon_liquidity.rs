@@ -6,7 +6,7 @@ use metrom_commons::types::{
 };
 
 use crate::traits::{
-    Update,
+    DataSource, Update,
     amm::{
         concentrated_liquidity::ConcentratedLiquidityAmmPool,
         ticks::{
@@ -41,9 +41,7 @@ pub enum CarbonAmmPoolUpdateEvent {
 }
 
 #[async_trait::async_trait]
-pub trait CarbonLiquidityProcessableAmmDataSource:
-    Send + Sync + 'static + TicksAmmDataSource
-{
+pub trait CarbonLiquidityProcessableAmmDataSource: DataSource + TicksAmmDataSource {
     async fn fetch_carbon_pool_at_block(
         &self,
         block_number: i64,
@@ -65,10 +63,10 @@ pub trait CarbonLiquidityProcessableAmmDataSource:
 }
 
 mockall::mock! {
-    pub CarbonLiquidityProcessableAmmDataSource {}
+    pub CarbonAmm {}
 
     #[async_trait::async_trait]
-    impl CarbonLiquidityProcessableAmmDataSource for CarbonLiquidityProcessableAmmDataSource {
+    impl CarbonLiquidityProcessableAmmDataSource for CarbonAmm {
         async fn fetch_carbon_pool_at_block(
             &self,
             block_number: i64,
@@ -90,7 +88,7 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl TicksAmmDataSource for CarbonLiquidityProcessableAmmDataSource {
+    impl TicksAmmDataSource for CarbonAmm {
         async fn fetch_pool_state_at_block(
             &self,
             block_number: i64,
@@ -112,5 +110,10 @@ mockall::mock! {
             lower_idx: i32,
             upper_idx: i32,
         ) -> anyhow::Result<ActiveTickAndLiquidityInRange>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for CarbonAmm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
     }
 }

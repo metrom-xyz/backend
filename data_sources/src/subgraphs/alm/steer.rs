@@ -16,9 +16,9 @@ use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
-    subgraphs::{PAGE_SIZE, steer_subgraph_schema as schema},
+    subgraphs::{PAGE_SIZE, steer_subgraph_schema as schema, utils::check_subgraph_ready},
     traits::{
-        Update,
+        DataSource, Update,
         alm::{AlmDataSource, TokenizedVaultUpdateEvent},
     },
 };
@@ -136,6 +136,13 @@ impl SteerSubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for SteerSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 

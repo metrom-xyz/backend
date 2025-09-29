@@ -8,9 +8,9 @@ use metrom_commons::{
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
-    subgraphs::{PAGE_SIZE, swaps_subgraph_schema as schema},
+    subgraphs::{PAGE_SIZE, swaps_subgraph_schema as schema, utils::check_subgraph_ready},
     traits::{
-        Update,
+        DataSource, Update,
         amm::{AmmPoolSwap, SwapsAmmDataSource},
     },
     utils::humanize_i256,
@@ -58,6 +58,13 @@ impl SwapsSubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for SwapsSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 

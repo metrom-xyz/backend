@@ -1,4 +1,10 @@
-use crate::clients::gql::{GqlClient, GqlClientError};
+use chrono::NaiveDateTime;
+
+use crate::{
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::utils::check_subgraph_ready,
+    traits::DataSource,
+};
 
 pub struct CurveSubgraphClient {
     client: GqlClient,
@@ -9,6 +15,13 @@ impl CurveSubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for CurveSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 
@@ -24,6 +37,13 @@ impl CurveBaseTokenSubgraphClient {
             dex,
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for CurveBaseTokenSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 

@@ -111,7 +111,7 @@ mod test {
         registry::DexesDataSourcesRegistry,
         traits::{
             Update,
-            amm::{AmmPoolSwap, MockSwapsAmmDataSource},
+            amm::{AmmPoolSwap, MockSwapsAmm},
         },
     };
 
@@ -165,7 +165,7 @@ mod test {
                 })
                 .return_once(move |_, _, _| Ok(positions));
 
-            let mut data_source = MockSwapsAmmDataSource::default();
+            let mut data_source = MockSwapsAmm::default();
             data_source.expect_fetch_swaps_in_range()
                 .times(1)
                 .withf(move |arg_from, arg_to, _| {

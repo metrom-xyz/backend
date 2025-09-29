@@ -15,14 +15,24 @@ use metrom_commons::{
 use tokio_postgres::types::{ToSql, Type};
 use tracing::Instrument;
 
-use crate::traits::{
-    Update,
-    aave_v3::{AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},
+use crate::{
+    aptos_indexer::utils::check_indexer_ready,
+    traits::{
+        DataSource, Update,
+        aave_v3::{AaveV3Collateral, AaveV3DataSource, AaveV3UpdateEvent},
+    },
 };
 
 pub struct AaveV3AptosIndexerClient {
     chain_id: i32,
     pool: Pool,
+}
+
+#[async_trait::async_trait]
+impl DataSource for AaveV3AptosIndexerClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_indexer_ready(self.chain_id, &self.pool, timestamp).await
+    }
 }
 
 impl AaveV3AptosIndexerClient {

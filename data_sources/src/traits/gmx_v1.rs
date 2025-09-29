@@ -4,7 +4,7 @@ use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{address::Address, positions::BaseWeightedPositions};
 
-use crate::traits::{BaseUpdateEvent, Update};
+use crate::traits::{BaseUpdateEvent, DataSource, Update};
 
 #[derive(Debug)]
 pub struct GmxV1Collateral {
@@ -15,9 +15,8 @@ pub struct GmxV1Collateral {
     pub usd_tvl: f64,
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait GmxV1DataSource: Send + Sync + 'static {
+pub trait GmxV1DataSource: DataSource {
     async fn fetch_positions_at_block(
         &self,
         block_number: i64,
@@ -33,4 +32,32 @@ pub trait GmxV1DataSource: Send + Sync + 'static {
         &self,
         addresses: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, GmxV1Collateral>>;
+}
+
+mockall::mock! {
+    pub GmxV1 {}
+
+    #[async_trait::async_trait]
+    impl GmxV1DataSource for GmxV1 {
+        async fn fetch_positions_at_block(
+            &self,
+            block_number: i64,
+        ) -> anyhow::Result<BaseWeightedPositions>;
+
+        async fn fetch_updates_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Vec<Update<BaseUpdateEvent>>>;
+
+        async fn fetch_collaterals(
+            &self,
+            addresses: HashSet<Address>,
+        ) -> anyhow::Result<HashMap<Address, GmxV1Collateral>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for GmxV1 {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+    }
 }

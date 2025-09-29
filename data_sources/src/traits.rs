@@ -12,6 +12,11 @@ pub mod gmx_v1;
 pub mod liquity_v2;
 pub mod metrom;
 
+#[async_trait::async_trait]
+pub trait DataSource: Send + Sync + 'static {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+}
+
 #[derive(Debug)]
 pub struct Update<U> {
     pub timestamp: NaiveDateTime,

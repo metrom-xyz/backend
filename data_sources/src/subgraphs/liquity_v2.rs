@@ -18,9 +18,9 @@ use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
-    subgraphs::{PAGE_SIZE, liquity_v2_subgraph_schema as schema},
+    subgraphs::{PAGE_SIZE, liquity_v2_subgraph_schema as schema, utils::check_subgraph_ready},
     traits::{
-        Update,
+        DataSource, Update,
         liquity_v2::{
             LiquityV2Collateral, LiquityV2DataSource, LiquityV2MintedDebtUpdateEvent,
             LiquityV2StabilityPoolUpdateEvent,
@@ -259,6 +259,13 @@ impl LiquityV2SubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for LiquityV2SubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 

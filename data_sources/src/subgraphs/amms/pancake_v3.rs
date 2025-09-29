@@ -14,7 +14,7 @@ use crate::{
     clients::gql::GqlClientError,
     subgraphs::amms::uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
     traits::{
-        Update,
+        DataSource, Update,
         alm::AlmDataSource,
         amm::{
             PriceableAmmDataSource, PriceableAmmPool, PriceableToken,
@@ -35,6 +35,13 @@ pub struct PancakeV3SubgraphClient(UniswapV3SubgraphClient);
 impl PancakeV3SubgraphClient {
     pub fn new(url: String, alms: Vec<Box<dyn AlmDataSource>>) -> Result<Self, GqlClientError> {
         Ok(Self(UniswapV3SubgraphClient::new(url, alms)?))
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for PancakeV3SubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        self.0.ready(timestamp).await
     }
 }
 
@@ -129,6 +136,13 @@ impl PancakeV3PriceableSubgraphClient {
             pool_id_algorithm,
             fee_unit,
         )?))
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for PancakeV3PriceableSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        self.0.ready(timestamp).await
     }
 }
 

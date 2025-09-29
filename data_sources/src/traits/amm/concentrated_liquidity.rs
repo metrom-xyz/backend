@@ -2,7 +2,7 @@ use alloy::primitives::{Bytes, I256, U256};
 use chrono::NaiveDateTime;
 
 use crate::traits::{
-    Update,
+    DataSource, Update,
     alm::TokenizedVaultUpdateEvent,
     amm::ticks::{
         ActiveTick, ActiveTickAndLiquidityInRange, ConcentratedLiquidityPoolState, Tick,
@@ -50,9 +50,7 @@ pub enum ConcentratedAmmPoolUpdateEvent {
 }
 
 #[async_trait::async_trait]
-pub trait ConcentratedLiquidityProcessableAmmDataSource:
-    Send + Sync + 'static + TicksAmmDataSource
-{
+pub trait ConcentratedLiquidityProcessableAmmDataSource: DataSource + TicksAmmDataSource {
     async fn fetch_concentrated_pool_at_block(
         &self,
         block_number: i64,
@@ -74,10 +72,10 @@ pub trait ConcentratedLiquidityProcessableAmmDataSource:
 }
 
 mockall::mock! {
-    pub ConcentratedLiquidityProcessableAmmDataSource {}
+    pub ConcentratedLiquidityAmm {}
 
     #[async_trait::async_trait]
-    impl ConcentratedLiquidityProcessableAmmDataSource for ConcentratedLiquidityProcessableAmmDataSource {
+    impl ConcentratedLiquidityProcessableAmmDataSource for ConcentratedLiquidityAmm {
         async fn fetch_concentrated_pool_at_block(
             &self,
             block_number: i64,
@@ -99,7 +97,7 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl TicksAmmDataSource for ConcentratedLiquidityProcessableAmmDataSource {
+    impl TicksAmmDataSource for ConcentratedLiquidityAmm {
         async fn fetch_pool_state_at_block(
             &self,
             block_number: i64,
@@ -121,5 +119,10 @@ mockall::mock! {
             lower_idx: i32,
             upper_idx: i32,
         ) -> anyhow::Result<ActiveTickAndLiquidityInRange>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for ConcentratedLiquidityAmm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
     }
 }

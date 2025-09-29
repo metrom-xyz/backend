@@ -8,7 +8,7 @@ use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
-    tasks::campaigns::process::DistributionPeriod,
+    tasks::campaigns::process::{DistributionPeriod, enforce_data_source_ready},
     types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
 };
 
@@ -32,6 +32,14 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
     additional_whitelist_items: Option<Vec<Address>>,
     additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
+    enforce_data_source_ready(
+        data_source,
+        distribution_period.to,
+        "Mixed liquidity AMM",
+        &campaign.target.dex,
+    )
+    .await?;
+
     let positions = if !distribution_period.needs_initialization {
         let positions = db
             .get_campaign_concentrated_amm_pool_liquidity_positions(

@@ -12,11 +12,14 @@ use tokio_postgres::types::Type;
 use tracing::Instrument;
 
 use crate::{
-    aptos_indexer::wrapped_u64_to_native,
-    traits::metrom::{
-        ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
-        DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward, MetromDataSource,
-        WhitelistedToken,
+    aptos_indexer::utils::{check_indexer_ready, wrapped_u64_to_native},
+    traits::{
+        DataSource,
+        metrom::{
+            ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
+            DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward,
+            MetromDataSource, WhitelistedToken,
+        },
     },
 };
 
@@ -35,6 +38,13 @@ impl MetromAptosIndexerClient {
             chain_id,
             pool: metrom_commons::db::connect(connection_string, ca_certificate_path, 1).await?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for MetromAptosIndexerClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_indexer_ready(self.chain_id, &self.pool, timestamp).await
     }
 }
 

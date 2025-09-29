@@ -4,6 +4,8 @@ use alloy::primitives::{B256, Bytes, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{BlockNumberAndTimestamp, address::Address};
 
+use crate::traits::DataSource;
+
 #[derive(Debug)]
 pub struct IndexedReward {
     pub token: Address,
@@ -72,9 +74,8 @@ pub struct DataHash {
     pub data_hash: B256,
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait MetromDataSource: Send + Sync + 'static {
+pub trait MetromDataSource: DataSource {
     async fn fetch_metrom_deployment_block(&self) -> anyhow::Result<BlockNumberAndTimestamp>;
 
     async fn fetch_new_campaigns_in_blocks_range(
@@ -104,4 +105,46 @@ pub trait MetromDataSource: Send + Sync + 'static {
     ) -> anyhow::Result<Vec<DataHash>>;
 
     async fn fetch_claim_accounts(&self) -> anyhow::Result<HashSet<Address>>;
+}
+
+mockall::mock! {
+    pub Metrom {}
+
+    #[async_trait::async_trait]
+    impl MetromDataSource for Metrom {
+        async fn fetch_metrom_deployment_block(&self) -> anyhow::Result<BlockNumberAndTimestamp>;
+
+        async fn fetch_new_campaigns_in_blocks_range(
+            &self,
+            from_block: i64,
+            to_block: i64,
+        ) -> anyhow::Result<Vec<IndexedCampaign>>;
+
+        async fn fetch_whitelisted_reward_tokens(&self) -> anyhow::Result<Vec<WhitelistedToken>>;
+
+        async fn fetch_whitelisted_fee_tokens(&self) -> anyhow::Result<Vec<WhitelistedToken>>;
+
+        async fn fetch_activities(
+            &self,
+            address: Address,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Vec<Activity>>;
+
+        async fn fetch_campaign_ids_by_owner(&self, address: Address) -> anyhow::Result<Vec<B256>>;
+
+        async fn fetch_data_hashes_in_range(
+            &self,
+            campaign_id: B256,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+        ) -> anyhow::Result<Vec<DataHash>>;
+
+        async fn fetch_claim_accounts(&self) -> anyhow::Result<HashSet<Address>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for Metrom {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+    }
 }

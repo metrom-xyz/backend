@@ -15,9 +15,9 @@ use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
-    subgraphs::{PAGE_SIZE, gmx_v1_subgraph_schema as schema},
+    subgraphs::{PAGE_SIZE, gmx_v1_subgraph_schema as schema, utils::check_subgraph_ready},
     traits::{
-        BaseUpdateEvent, Update,
+        BaseUpdateEvent, DataSource, Update,
         alm::TokenizedVaultUpdateEvent,
         gmx_v1::{GmxV1Collateral, GmxV1DataSource},
     },
@@ -258,6 +258,13 @@ impl GmxV1SubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for GmxV1SubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 

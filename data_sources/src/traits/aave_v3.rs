@@ -4,7 +4,7 @@ use alloy::primitives::{Bytes, I256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{address::Address, positions::BaseWeightedPositions};
 
-use crate::traits::Update;
+use crate::traits::{DataSource, Update};
 
 #[derive(Debug)]
 pub enum AaveV3UpdateEvent {
@@ -25,9 +25,8 @@ pub struct AaveV3Collateral {
     pub debt: U256,
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait AaveV3DataSource: Send + Sync + 'static {
+pub trait AaveV3DataSource: DataSource {
     async fn fetch_supply_positions_at_block(
         &self,
         block_number: i64,
@@ -78,4 +77,67 @@ pub trait AaveV3DataSource: Send + Sync + 'static {
         market: Address,
         addresses: HashSet<Address>,
     ) -> anyhow::Result<HashMap<Address, AaveV3Collateral>>;
+}
+
+mockall::mock! {
+    pub AaveV3 {}
+
+    #[async_trait::async_trait]
+    impl AaveV3DataSource for AaveV3 {
+        async fn fetch_supply_positions_at_block(
+            &self,
+            block_number: i64,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<BaseWeightedPositions>;
+
+        async fn fetch_supply_updates_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
+
+        async fn fetch_debt_positions_at_block(
+            &self,
+            block_number: i64,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<BaseWeightedPositions>;
+
+        async fn fetch_debt_updates_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
+
+        async fn fetch_net_positions_at_block(
+            &self,
+            block_number: i64,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<BaseWeightedPositions>;
+
+        async fn fetch_updates_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+            market: Address,
+            collateral: Address,
+        ) -> anyhow::Result<Vec<Update<AaveV3UpdateEvent>>>;
+
+        async fn fetch_collaterals(
+            &self,
+            market: Address,
+            addresses: HashSet<Address>,
+        ) -> anyhow::Result<HashMap<Address, AaveV3Collateral>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for AaveV3 {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+    }
 }

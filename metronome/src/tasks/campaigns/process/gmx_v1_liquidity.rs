@@ -17,8 +17,8 @@ use tracing::Instrument;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        DistributionPeriod, ProcessedWhitelistAndBlacklist, process_whitelist_and_blacklist,
-        updates_processor::UpdatesProcessor,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist, enforce_data_source_ready,
+        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -212,6 +212,14 @@ pub async fn process_gmx_v1_liquidity_campaign(
     additional_whitelist_items: Option<Vec<Address>>,
     additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
+    enforce_data_source_ready(
+        data_source,
+        distribution_period.to,
+        "GMX v1",
+        &campaign.target.brand,
+    )
+    .await?;
+
     let positions: Positions<BaseWeightedPosition> = if !distribution_period.needs_initialization {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()

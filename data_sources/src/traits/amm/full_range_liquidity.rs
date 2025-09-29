@@ -1,7 +1,7 @@
 use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 
-use crate::traits::{BaseUpdateEvent, Update};
+use crate::traits::{BaseUpdateEvent, DataSource, Update};
 
 use metrom_commons::types::{
     address::Address, amm_pool_id::AmmPoolId, positions::BaseWeightedPositions,
@@ -20,7 +20,7 @@ pub struct FullRangeLiquidityAmmPool {
 }
 
 #[async_trait::async_trait]
-pub trait FullRangeLiquidityProcessableAmmDataSource: Send + Sync + 'static {
+pub trait FullRangeLiquidityProcessableAmmDataSource: DataSource {
     async fn fetch_full_range_pool_at_block(
         &self,
         block_number: i64,
@@ -42,10 +42,10 @@ pub trait FullRangeLiquidityProcessableAmmDataSource: Send + Sync + 'static {
 }
 
 mockall::mock! {
-    pub FullRangeLiquidityProcessableAmmDataSource {}
+    pub FullRangeLiquidityAmm {}
 
     #[async_trait::async_trait]
-    impl FullRangeLiquidityProcessableAmmDataSource for FullRangeLiquidityProcessableAmmDataSource {
+    impl FullRangeLiquidityProcessableAmmDataSource for FullRangeLiquidityAmm {
         async fn fetch_full_range_pool_at_block(
             &self,
             block_number: i64,
@@ -64,5 +64,10 @@ mockall::mock! {
             from: NaiveDateTime,
             to: NaiveDateTime,
         ) -> anyhow::Result<Vec<Update<BaseUpdateEvent>>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for FullRangeLiquidityAmm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
     }
 }

@@ -1,4 +1,10 @@
-use crate::clients::gql::{GqlClient, GqlClientError};
+use chrono::NaiveDateTime;
+
+use crate::{
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::utils::check_subgraph_ready,
+    traits::DataSource,
+};
 
 pub struct CarbonSubgraphClient {
     client: GqlClient,
@@ -9,6 +15,13 @@ impl CarbonSubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for CarbonSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 
@@ -29,6 +42,13 @@ impl CarbonPriceableSubgraphClient {
             client: GqlClient::new(url)?,
             supports_get_all_pools_with_tvl,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for CarbonPriceableSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 

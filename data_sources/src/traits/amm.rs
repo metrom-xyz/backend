@@ -13,7 +13,7 @@ use metrom_commons::types::{
     amm_pool_liquidity_type::AmmPoolLiquidityType,
 };
 
-use crate::traits::Update;
+use crate::traits::{DataSource, Update};
 
 #[derive(Debug)]
 pub struct PriceableAmmPool<T> {
@@ -40,9 +40,8 @@ pub struct PriceableToken {
     pub token0_price: f64,
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait PriceableAmmDataSource: Send + Sync + 'static {
+pub trait PriceableAmmDataSource: DataSource {
     fn supports_get_all_pools_with_tvl(&self) -> bool;
 
     async fn fetch_priceable_pools_by_ids(
@@ -77,9 +76,8 @@ pub struct TokenWithTvl {
     pub tvl: f64,
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait BaseTokenAmmDataSource: Send + Sync + 'static {
+pub trait BaseTokenAmmDataSource: DataSource {
     async fn fetch_priceable_pools_by_ids(
         &self,
         base_token_addresses: &[Address],
@@ -99,13 +97,91 @@ pub struct AmmPoolSwap {
     pub token_delta: f64,
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait SwapsAmmDataSource: Sync + Send + 'static {
+pub trait SwapsAmmDataSource: DataSource {
     async fn fetch_swaps_in_range(
         &self,
         from: NaiveDateTime,
         to: NaiveDateTime,
         token_decimals: i32,
     ) -> anyhow::Result<Vec<Update<AmmPoolSwap>>>;
+}
+
+mockall::mock! {
+    pub PriceableAmm {}
+
+    #[async_trait::async_trait]
+    impl PriceableAmmDataSource for PriceableAmm {
+        fn supports_get_all_pools_with_tvl(&self) -> bool;
+
+        async fn fetch_priceable_pools_by_ids(
+            &self,
+            ids: Vec<AmmPoolId>,
+        ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
+
+        async fn fetch_priceable_pools_by_tokens(
+            &self,
+            base_token_addresses: Vec<Address>,
+            quote_token_addresses: Vec<Address>,
+        ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
+
+        async fn fetch_priceable_pools_containing_tokens(
+            &self,
+            addresses: Vec<Address>,
+        ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<PriceableToken>>>;
+
+        async fn fetch_active_liquidity_by_addresses(
+            &self,
+            pool: AmmPoolId,
+            addresses: Vec<Address>,
+        ) -> anyhow::Result<HashMap<Address, U256>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for PriceableAmm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+    }
+}
+
+mockall::mock! {
+    pub BaseTokenAmm {}
+
+    #[async_trait::async_trait]
+    impl BaseTokenAmmDataSource for BaseTokenAmm {
+        async fn fetch_priceable_pools_by_ids(
+            &self,
+            base_token_addresses: &[Address],
+            ids: Vec<AmmPoolId>,
+        ) -> anyhow::Result<HashMap<AmmPoolId, PriceableAmmPool<TokenWithTvl>>>;
+
+        async fn fetch_active_liquidity_by_addresses(
+            &self,
+            pool_id: AmmPoolId,
+            addresses: Vec<Address>,
+        ) -> anyhow::Result<HashMap<Address, U256>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for BaseTokenAmm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+    }
+}
+
+mockall::mock! {
+    pub SwapsAmm {}
+
+    #[async_trait::async_trait]
+    impl SwapsAmmDataSource for SwapsAmm {
+        async fn fetch_swaps_in_range(
+            &self,
+            from: NaiveDateTime,
+            to: NaiveDateTime,
+            token_decimals: i32,
+        ) -> anyhow::Result<Vec<Update<AmmPoolSwap>>>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for SwapsAmm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
+    }
 }

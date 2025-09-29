@@ -19,11 +19,14 @@ use tracing::Instrument;
 
 use crate::{
     clients::gql::{GqlClient, GqlClientError},
-    subgraphs::{PAGE_SIZE, metrom_subgraph_schema as schema},
-    traits::metrom::{
-        ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
-        DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward, MetromDataSource,
-        WhitelistedToken,
+    subgraphs::{PAGE_SIZE, metrom_subgraph_schema as schema, utils::check_subgraph_ready},
+    traits::{
+        DataSource,
+        metrom::{
+            ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
+            DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward,
+            MetromDataSource, WhitelistedToken,
+        },
     },
 };
 
@@ -399,6 +402,13 @@ impl MetromSubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for MetromSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 

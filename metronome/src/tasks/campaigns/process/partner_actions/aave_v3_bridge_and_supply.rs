@@ -20,7 +20,7 @@ use crate::{
     tasks::campaigns::process::{
         DistributionPeriod, ProcessedWhitelistAndBlacklist,
         distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle},
-        process_whitelist_and_blacklist,
+        enforce_data_source_ready, process_whitelist_and_blacklist,
     },
     types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
 };
@@ -161,6 +161,21 @@ pub async fn process_aave_v3_bridge_and_supply_campaign(
     additional_whitelist_items: Option<Vec<Address>>,
     additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
+    enforce_data_source_ready(
+        aave_v3_data_source,
+        distribution_period.to,
+        "Aave v3",
+        &campaign.target.aave_v3_brand,
+    )
+    .await?;
+    enforce_data_source_ready(
+        aave_v3_data_source,
+        distribution_period.to,
+        "Bridge",
+        &campaign.target.bridge_brand,
+    )
+    .await?;
+
     let positions: BridgedWeightedPositions = if !distribution_period.needs_initialization {
         db.get_campaign_bridged_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()

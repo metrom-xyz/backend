@@ -1,6 +1,8 @@
 use alloy::primitives::{I256, U256};
 use metrom_commons::types::amm_pool_id::AmmPoolId;
 
+use crate::traits::DataSource;
+
 pub struct ConcentratedLiquidityPoolState {
     pub tick: i32,
     pub sqrt_price_x96: U256,
@@ -27,9 +29,8 @@ pub struct ActiveTickAndLiquidityInRange {
     pub liquidity_in_range: LiquidityInRange,
 }
 
-#[mockall::automock]
 #[async_trait::async_trait]
-pub trait TicksAmmDataSource: Send + Sync + 'static {
+pub trait TicksAmmDataSource: DataSource {
     async fn fetch_pool_state_at_block(
         &self,
         block_number: i64,

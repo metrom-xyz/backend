@@ -8,7 +8,7 @@ use metrom_commons::types::{
 };
 
 use crate::traits::{
-    BaseUpdateEvent, Update,
+    BaseUpdateEvent, DataSource, Update,
     amm::{
         concentrated_liquidity::{
             ConcentratedAmmPoolUpdateEvent, ConcentratedLiquidityAmmPool,
@@ -38,9 +38,7 @@ pub enum MixedLiquidityAmmPoolUpdateEvents {
 
 #[async_trait::async_trait]
 pub trait MixedLiquidityProcessableAmmDataSource:
-    Send
-    + Sync
-    + 'static
+    DataSource
     + ConcentratedLiquidityProcessableAmmDataSource
     + FullRangeLiquidityProcessableAmmDataSource
 {
@@ -69,10 +67,10 @@ pub trait MixedLiquidityProcessableAmmDataSource:
 }
 
 mockall::mock! {
-    pub MixedLiquidityProcessableAmmDataSource {}
+    pub MixedLiquidityAmm {}
 
     #[async_trait::async_trait]
-    impl MixedLiquidityProcessableAmmDataSource for MixedLiquidityProcessableAmmDataSource {
+    impl MixedLiquidityProcessableAmmDataSource for MixedLiquidityAmm {
         async fn fetch_mixed_pool_at_block(
             &self,
             block_number: i64,
@@ -98,7 +96,7 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl ConcentratedLiquidityProcessableAmmDataSource for MixedLiquidityProcessableAmmDataSource {
+    impl ConcentratedLiquidityProcessableAmmDataSource for MixedLiquidityAmm {
         async fn fetch_concentrated_pool_at_block(
             &self,
             block_number: i64,
@@ -120,7 +118,7 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl FullRangeLiquidityProcessableAmmDataSource for MixedLiquidityProcessableAmmDataSource {
+    impl FullRangeLiquidityProcessableAmmDataSource for MixedLiquidityAmm {
         async fn fetch_full_range_pool_at_block(
             &self,
             block_number: i64,
@@ -142,7 +140,7 @@ mockall::mock! {
     }
 
     #[async_trait::async_trait]
-    impl TicksAmmDataSource for MixedLiquidityProcessableAmmDataSource {
+    impl TicksAmmDataSource for MixedLiquidityAmm {
         async fn fetch_pool_state_at_block(
             &self,
             block_number: i64,
@@ -164,5 +162,10 @@ mockall::mock! {
             lower_idx: i32,
             upper_idx: i32,
         ) -> anyhow::Result<ActiveTickAndLiquidityInRange>;
+    }
+
+    #[async_trait::async_trait]
+    impl DataSource for MixedLiquidityAmm {
+        async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool>;
     }
 }

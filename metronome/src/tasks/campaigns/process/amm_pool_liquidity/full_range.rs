@@ -14,8 +14,8 @@ use crate::db::Db;
 use crate::{
     db::UpdatedPositions,
     tasks::campaigns::process::{
-        DistributionPeriod, ProcessedWhitelistAndBlacklist, process_whitelist_and_blacklist,
-        updates_processor::UpdatesProcessor,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist, enforce_data_source_ready,
+        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
     },
     types::campaigns::{
         ProcessableAmmPool, ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign,
@@ -36,6 +36,14 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
     additional_whitelist_items: Option<Vec<Address>>,
     additional_blacklist_items: Option<Vec<Address>>,
 ) -> anyhow::Result<()> {
+    enforce_data_source_ready(
+        data_source,
+        distribution_period.to,
+        "Full range liquidity AMM",
+        &campaign.target.dex,
+    )
+    .await?;
+
     let positions: Positions<BaseWeightedPosition> = if !distribution_period.needs_initialization {
         db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
             .in_current_span()

@@ -119,8 +119,7 @@ mod test {
     use metrom_data_sources::{
         registry::{DexesDataSourcesRegistry, ProcessableDexesDataSourcesRegistry},
         traits::amm::concentrated_liquidity::{
-            ConcentratedLiquidityAmmPool, MockConcentratedLiquidityProcessableAmmDataSource,
-            TokenAddressWithDecimals,
+            ConcentratedLiquidityAmmPool, MockConcentratedLiquidityAmm, TokenAddressWithDecimals,
         },
     };
 
@@ -252,7 +251,7 @@ mod test {
                 })
                 .return_once(move |_, _, _| Ok(Some((amm_pool, positions))));
 
-            let mut data_source = MockConcentratedLiquidityProcessableAmmDataSource::default();
+            let mut data_source = MockConcentratedLiquidityAmm::default();
             data_source.expect_fetch_concentrated_updates_in_range()
                 .times(1)
                 .withf(move |_, arg_from, arg_to| {

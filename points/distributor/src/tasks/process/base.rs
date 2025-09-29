@@ -281,7 +281,7 @@ mod test {
     use alloy::primitives::{bytes, utils::parse_units};
     use metrom_data_sources::traits::{
         Update,
-        liquity_v2::{LiquityV2StabilityPoolUpdateEvent, MockLiquityV2DataSource},
+        liquity_v2::{LiquityV2StabilityPoolUpdateEvent, MockLiquityV2},
     };
 
     use crate::timestamp;
@@ -351,7 +351,7 @@ mod test {
 
 
             let brand: String = "foo".into();
-            let mut liquity_v2_data_source = MockLiquityV2DataSource::default();
+            let mut liquity_v2_data_source = MockLiquityV2::default();
 
             #[allow(unused)]
             let mut liquidity_land_booster = Booster {

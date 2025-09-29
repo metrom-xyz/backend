@@ -145,7 +145,7 @@ where
                             sender,
                             events: user_transaction_data.events,
                         });
-                    }
+                    };
                 }
 
                 handle_transactions(context)

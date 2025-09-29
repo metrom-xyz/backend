@@ -1,6 +1,11 @@
+use chrono::NaiveDateTime;
 use metrom_commons::types::amm_pool_id_algorithm::AmmPoolIdAlgorithm;
 
-use crate::clients::gql::{GqlClient, GqlClientError};
+use crate::{
+    clients::gql::{GqlClient, GqlClientError},
+    subgraphs::utils::check_subgraph_ready,
+    traits::DataSource,
+};
 
 pub struct NuriSubgraphClient {
     client: GqlClient,
@@ -11,6 +16,13 @@ impl NuriSubgraphClient {
         Ok(Self {
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for NuriSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 
@@ -38,6 +50,13 @@ impl NuriPriceableSubgraphClient {
             fee_unit,
             client: GqlClient::new(url)?,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for NuriPriceableSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
     }
 }
 
