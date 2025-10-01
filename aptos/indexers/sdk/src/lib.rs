@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use anyhow::Context;
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::{TransactionStream, TransactionStreamConfig},
-    aptos_protos::{transaction::v1::transaction::TxnData, util::timestamp::Timestamp},
+    aptos_protos::transaction::v1::transaction::TxnData,
     server_framework::register_probes_and_metrics_handler,
 };
-use chrono::DateTime;
+use chrono::{DateTime, NaiveDateTime};
 use metrom_commons::types::address::Address;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
@@ -112,6 +112,23 @@ where
                     transactions: vec![],
                 };
 
+                let last_transaction_timestamp =
+                    response.transactions.last().and_then(|tx| tx.timestamp);
+                if last_transaction_timestamp.is_none() {
+                    anyhow::bail!(
+                        "No timestamp attached to last transaction in batch with version {}",
+                        response.end_version
+                    );
+                }
+
+                let last_transaction_timestamp = last_transaction_timestamp.unwrap();
+                let last_transaction_timestamp = DateTime::from_timestamp(
+                    last_transaction_timestamp.seconds,
+                    last_transaction_timestamp.nanos as u32,
+                )
+                .context("Could not build chrono timestamp from transaction timestamp")?
+                .naive_utc();
+
                 for transaction in response.transactions {
                     if let Some(TxnData::User(user_transaction_data)) = transaction.txn_data {
                         let request = user_transaction_data
@@ -157,7 +174,7 @@ where
                     db.clone(),
                     chain_id,
                     response.end_version,
-                    response.end_txn_timestamp,
+                    last_transaction_timestamp,
                 )
                 .in_current_span()
                 .await
@@ -181,22 +198,8 @@ async fn update_checkpoint<D: AptosIndexerDb>(
     db: D,
     chain_id: i32,
     last_success_version: u64,
-    last_transaction_timestamp: Option<Timestamp>,
+    last_transaction_timestamp: NaiveDateTime,
 ) -> anyhow::Result<()> {
-    let last_transaction_timestamp = if let Some(ref timestamp) = last_transaction_timestamp {
-        Some(
-            DateTime::from_timestamp(timestamp.seconds, timestamp.nanos as u32).with_context(
-                || format!(
-                        "Could not convert last transaction timestamp with seconds {} and nanos {} to chrono::DateTime",
-                        timestamp.seconds,
-                        timestamp.nanos,
-                    )
-                )?.naive_utc()
-        )
-    } else {
-        None
-    };
-
     db.update_checkpoint(chain_id, last_success_version, last_transaction_timestamp)
         .in_current_span()
         .await
