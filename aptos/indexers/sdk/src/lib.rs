@@ -112,23 +112,8 @@ where
                     transactions: vec![],
                 };
 
-                let last_transaction_timestamp =
-                    response.transactions.last().and_then(|tx| tx.timestamp);
-                if last_transaction_timestamp.is_none() {
-                    anyhow::bail!(
-                        "No timestamp attached to last transaction in batch with version {}",
-                        response.end_version
-                    );
-                }
-
-                let last_transaction_timestamp = last_transaction_timestamp.unwrap();
-                let last_transaction_timestamp = DateTime::from_timestamp(
-                    last_transaction_timestamp.seconds,
-                    last_transaction_timestamp.nanos as u32,
-                )
-                .context("Could not build chrono timestamp from transaction timestamp")?
-                .naive_utc();
-
+                let mut last_user_transaction_timestamp = None;
+                let mut last_user_transaction_version = 0;
                 for transaction in response.transactions {
                     if let Some(TxnData::User(user_transaction_data)) = transaction.txn_data {
                         let request = user_transaction_data
@@ -162,8 +147,25 @@ where
                             sender,
                             events: user_transaction_data.events,
                         });
+
+                        last_user_transaction_version = transaction.version;
+                        last_user_transaction_timestamp = transaction.timestamp;
                     };
                 }
+
+                if last_user_transaction_timestamp.is_none() {
+                    anyhow::bail!(
+                        "No timestamp attached to last user transaction in batch with version {last_user_transaction_version}"
+                    );
+                }
+
+                let last_user_transaction_timestamp = last_user_transaction_timestamp.unwrap();
+                let last_user_transaction_timestamp = DateTime::from_timestamp(
+                    last_user_transaction_timestamp.seconds,
+                    last_user_transaction_timestamp.nanos as u32,
+                )
+                .context("Could not build chrono timestamp from transaction timestamp")?
+                .naive_utc();
 
                 handle_transactions(context)
                     .in_current_span()
@@ -174,7 +176,7 @@ where
                     db.clone(),
                     chain_id,
                     response.end_version,
-                    last_transaction_timestamp,
+                    last_user_transaction_timestamp,
                 )
                 .in_current_span()
                 .await
