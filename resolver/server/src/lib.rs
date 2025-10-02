@@ -18,7 +18,9 @@ use warp::Filter;
 
 use crate::{
     db::Db,
-    resolvers::{aave_v3::AaveV3Resolver, amms::AmmResolver, prices::PricesResolver},
+    resolvers::{
+        aave_v3::AaveV3Resolver, amms::AmmResolver, prices::PricesResolver, tokens::TokensResolver,
+    },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
 
@@ -49,6 +51,8 @@ pub async fn start() {
             .caching
             .liquidities_by_addresses_cache_duration_seconds,
     );
+    let token_usd_price_and_tvl_cache_ttl =
+        Duration::from_secs(config.caching.token_usd_price_and_tvl_cache_ttl);
 
     let defillama_client = Arc::new(
         DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
@@ -130,6 +134,13 @@ pub async fn start() {
                 data_sources.clone(),
             );
 
+            let tokens_resolver = TokensResolver::new(
+                chain_type,
+                chain_id,
+                token_usd_price_and_tvl_cache_ttl,
+                data_sources.clone(),
+            );
+
             call_context.entry(chain_type).or_default().insert(
                 chain_id,
                 ChainCallContext {
@@ -149,6 +160,7 @@ pub async fn start() {
                         liquity_v2: liquity_v2_resolver,
                         gmx_v1: gmx_v1_resolver,
                         aave_v3: aave_v3_resolver,
+                        tokens: tokens_resolver,
                     },
                 },
             );

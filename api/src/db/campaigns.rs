@@ -10,6 +10,7 @@ use metrom_commons::types::{
     campaign_kind::CampaignKind,
     chain_type::ChainType,
     gmx_v1::GmxV1Target,
+    hold_fungible_asset::HoldFungibleAssetTarget,
     liquity_v2::LiquityV2Target,
     specification::{KpiGoal, PriceRange, Weighting},
 };
@@ -83,6 +84,7 @@ pub enum CampaignTarget {
     AaveV3NetSupply(AaveV3Target),
     AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
     JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget),
+    HoldFungibleAsset(HoldFungibleAssetTarget),
 }
 
 pub struct Campaign {
@@ -139,6 +141,8 @@ impl Db {
                 abs.aave_v3_market_address AS abs_aave_v3_market_address,
                 abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                 abs.boosting_factor AS abs_boosting_factor,
+                hft.asset_address AS hft_asset_address,
+                hft.staking_asset_addresses AS hft_staking_asset_addresses,
                 po.amount AS points,
                 r.token_address AS reward_address,
                 r.amount AS reward_amount,
@@ -160,6 +164,9 @@ impl Db {
                 LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
                     AND c.chain_id = abs.chain_id
                     AND c.id = abs.campaign_id
+                LEFT JOIN hold_fungible_asset_targets hft ON c.chain_type = hft.chain_type
+                    AND c.chain_id = hft.chain_id
+                    AND c.id = hft.campaign_id
                 LEFT JOIN rewards r ON r.chain_type = c.chain_type
                     AND r.chain_id = c.chain_id
                     AND c.id = r.campaign_id
@@ -255,6 +262,8 @@ impl Db {
                     abs.aave_v3_market_address AS abs_aave_v3_market_address,
                     abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                     abs.boosting_factor AS abs_boosting_factor,
+                    hft.asset_address AS hft_asset_address,
+                    hft.staking_asset_addresses AS hft_staking_asset_addresses,
                     po.amount AS points,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
@@ -276,6 +285,9 @@ impl Db {
                     LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
                         AND c.chain_id = abs.chain_id
                         AND c.id = abs.campaign_id
+                    LEFT JOIN hold_fungible_asset_targets hft ON c.chain_type = hft.chain_type
+                        AND c.chain_id = hft.chain_id
+                        AND c.id = hft.campaign_id
                     LEFT JOIN rewards r ON r.chain_type = c.chain_type
                         AND r.chain_id = c.chain_id
                         AND c.id = r.campaign_id
@@ -341,6 +353,8 @@ impl Db {
                         abs.aave_v3_market_address AS abs_aave_v3_market_address,
                         abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                         abs.boosting_factor AS abs_boosting_factor,
+                        hft.asset_address AS hft_asset_address,
+                        hft.staking_asset_addresses AS hft_staking_asset_addresses,
                         po.amount AS points,
                         r.token_address AS reward_address,
                         r.amount AS reward_amount,
@@ -362,6 +376,9 @@ impl Db {
                         LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
                             AND c.chain_id = abs.chain_id
                             AND c.id = abs.campaign_id
+                        LEFT JOIN hold_fungible_asset_targets hft ON c.chain_type = hft.chain_type
+                            AND c.chain_id = hft.chain_id
+                            AND c.id = hft.campaign_id
                         LEFT JOIN rewards r ON r.chain_type = c.chain_type
                             AND r.chain_id = c.chain_id
                             AND c.id = r.campaign_id
@@ -460,6 +477,9 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                             decode_amm_pool_liquidity_target(&row)?,
                         )
                     }
+                    CampaignKind::HoldFungibleAsset => {
+                        CampaignTarget::HoldFungibleAsset(decode_hold_fungible_asset_target(&row)?)
+                    }
                 };
 
                 entry.insert(Campaign {
@@ -541,5 +561,14 @@ fn decode_amm_pool_liquidity_target(
     Ok(AmmPoolLiquidityTarget {
         dex: row.try_get("pool_dex")?,
         pool_id: row.try_get("pool_id")?,
+    })
+}
+
+fn decode_hold_fungible_asset_target(
+    row: &Row,
+) -> Result<HoldFungibleAssetTarget, tokio_postgres::error::Error> {
+    Ok(HoldFungibleAssetTarget {
+        asset_address: row.try_get("hft_asset_address")?,
+        staking_asset_addresses: row.try_get("hft_staking_asset_addresses")?,
     })
 }

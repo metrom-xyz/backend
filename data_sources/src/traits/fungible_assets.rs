@@ -1,5 +1,5 @@
 use chrono::NaiveDateTime;
-use metrom_commons::types::positions::BaseWeightedPosition;
+use metrom_commons::types::{address::Address, positions::BaseWeightedPosition};
 
 use crate::traits::DataSource;
 
@@ -7,7 +7,7 @@ use crate::traits::DataSource;
 pub trait FungibleAssetsDataSource: DataSource {
     async fn fetch_current_positions(
         &self,
-        token_id: String,
+        asset_addresses: Vec<Address>,
     ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
 }
 
@@ -18,7 +18,7 @@ mockall::mock! {
     impl FungibleAssetsDataSource for FungibleAssets {
         async fn fetch_current_positions(
             &self,
-            token_id: String,
+            asset_addresses: Vec<Address>,
         ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
     }
 

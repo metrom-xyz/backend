@@ -10,9 +10,13 @@ use serde::Deserialize;
 use tracing::Instrument;
 
 use crate::{
-    db::indexing::{IndexedAaveV3BridgeAndSupplyTarget, IndexedAaveV3Target, IndexedTarget},
+    db::indexing::{
+        IndexedAaveV3BridgeAndSupplyTarget, IndexedAaveV3Target, IndexedHoldFungibleAssetTarget,
+        IndexedTarget,
+    },
     tasks::campaigns::index::validate::commons::{
         validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
+        validate_hold_fungible_asset_data,
     },
 };
 
@@ -60,6 +64,17 @@ pub async fn extract_target(
             .in_current_span()
             .await
             .context("Could not validate Aave v3 bridge and supply campaign")?,
+        ),
+        CampaignKind::HoldFungibleAsset => IndexedTarget::HoldFungibleAsset(
+            validate_hold_fungible_asset_campaign(
+                chain_id,
+                data_sources_registry,
+                resolver_client,
+                data,
+            )
+            .in_current_span()
+            .await
+            .context("Could not validate hold fungible asset campaign")?,
         ),
     })
 }
@@ -160,6 +175,47 @@ fn bcs_decode_aave_v3_bridge_and_supply_data(
     })
 }
 
+async fn validate_hold_fungible_asset_campaign(
+    chain_id: i32,
+    data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
+    data: &Bytes,
+) -> anyhow::Result<IndexedHoldFungibleAssetTarget> {
+    let target = bcs_decode_hold_fungible_asset_data(data)?;
+
+    validate_hold_fungible_asset_data(
+        ChainType::Aptos,
+        chain_id,
+        data_sources_registry.clone(),
+        resolver_client.clone(),
+        target.asset_address,
+        target.staking_asset_addresses,
+    )
+    .await
+    .context("Could not validate hold fungible token data")
+}
+
+fn bcs_decode_hold_fungible_asset_data(
+    data: &Bytes,
+) -> anyhow::Result<IndexedHoldFungibleAssetTarget> {
+    #[derive(Deserialize)]
+    struct RawHoldFungibleAssetData {
+        asset_address: [u8; 32],
+        staking_asset_addresses: Vec<[u8; 32]>,
+    }
+
+    let data: RawHoldFungibleAssetData = from_bytes(&data.0).context("Could not decode data")?;
+
+    Ok(IndexedHoldFungibleAssetTarget {
+        asset_address: Address::B256(data.asset_address.into()),
+        staking_asset_addresses: data
+            .staking_asset_addresses
+            .into_iter()
+            .map(|address| Address::B256(address.into()))
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod test {
     use alloy::hex::FromHex;
@@ -183,6 +239,30 @@ mod test {
             "0x0000000000000000000000000000000000000000000000000000000000000002"
                 .parse()
                 .unwrap()
+        );
+    }
+
+    #[test]
+    fn test_hold_fungible_token_data_decoding() {
+        let data: Vec<u8> = Vec::from_hex("0x00000000000000000000000000000000000000000000000000000000000000010200000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003").unwrap();
+        let data: Bytes = data.into();
+        let target = bcs_decode_hold_fungible_asset_data(&data).unwrap();
+        assert_eq!(
+            target.asset_address,
+            "0x0000000000000000000000000000000000000000000000000000000000000001"
+                .parse()
+                .unwrap()
+        );
+        assert_eq!(
+            target.staking_asset_addresses,
+            vec![
+                "0x0000000000000000000000000000000000000000000000000000000000000002"
+                    .parse()
+                    .unwrap(),
+                "0x0000000000000000000000000000000000000000000000000000000000000003"
+                    .parse()
+                    .unwrap()
+            ]
         );
     }
 }

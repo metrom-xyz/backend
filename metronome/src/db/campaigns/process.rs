@@ -10,6 +10,7 @@ use metrom_commons::types::{
     campaign_kind::CampaignKind,
     chain_type::ChainType,
     gmx_v1::GmxV1Target,
+    hold_fungible_asset::HoldFungibleAssetTarget,
     liquity_v2::LiquityV2Target,
     positions::{
         BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
@@ -63,6 +64,8 @@ impl Db {
                     abs.aave_v3_market_address AS abs_aave_v3_market_address,
                     abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
                     abs.boosting_factor AS abs_boosting_factor,
+                    hft.asset_address AS hft_asset_address,
+                    hft.staking_asset_addresses AS hft_staking_asset_addresses,
                     r.token_address AS reward_address,
                     r.amount AS reward_amount,
                     po.amount AS points_amount,
@@ -83,6 +86,9 @@ impl Db {
                     LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
                         AND c.chain_id = abs.chain_id
                         AND c.id = abs.campaign_id
+                    LEFT JOIN hold_fungible_asset_targets hft ON c.chain_type = hft.chain_type
+                        AND c.chain_id = hft.chain_id
+                        AND c.id = hft.campaign_id
                     LEFT JOIN rewards r ON c.chain_type = r.chain_type
                         AND c.chain_id = r.chain_id
                         AND c.id = r.campaign_id
@@ -164,6 +170,9 @@ impl Db {
                             ProcessableTarget::JumperWhitelistedAmmPoolLiquidity(
                                 decode_processable_amm_pool(&row)?,
                             )
+                        }
+                        CampaignKind::HoldFungibleAsset => {
+                            ProcessableTarget::HoldFungibleAsset(decode_hold_fungible_asset(&row)?)
                         }
                     };
 
@@ -373,7 +382,8 @@ impl Db {
             | ProcessableTarget::AaveV3Supply(_)
             | ProcessableTarget::AaveV3Borrow(_)
             | ProcessableTarget::AaveV3NetSupply(_)
-            | ProcessableTarget::AaveV3BridgeAndSupply(_) => {}
+            | ProcessableTarget::AaveV3BridgeAndSupply(_)
+            | ProcessableTarget::HoldFungibleAsset(_) => {}
         }
 
         update_additional_whitelists_and_blacklists(
@@ -834,5 +844,12 @@ fn decode_aave_v3_target(row: &Row) -> anyhow::Result<AaveV3Target> {
         brand: row.try_get("av3_brand")?,
         market: row.try_get("av3_market_address")?,
         collateral: row.try_get("av3_collateral_address")?,
+    })
+}
+
+fn decode_hold_fungible_asset(row: &Row) -> anyhow::Result<HoldFungibleAssetTarget> {
+    Ok(HoldFungibleAssetTarget {
+        asset_address: row.try_get("hft_asset_address")?,
+        staking_asset_addresses: row.try_get("hft_staking_asset_addresses")?,
     })
 }

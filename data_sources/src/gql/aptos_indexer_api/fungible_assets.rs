@@ -1,4 +1,4 @@
-use alloy::primitives::U256;
+use alloy::{hex::ToHexExt, primitives::U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
@@ -33,7 +33,7 @@ struct CurrentFungibleAssetBalance {
 #[derive(QueryVariables, Debug)]
 struct CurrentFungibleAssetBalancesVariables {
     limit: i32,
-    asset_type: String,
+    asset_type_v2s: Option<Vec<String>>,
     last_storage_id: String,
 }
 
@@ -49,7 +49,7 @@ struct CurrentFungibleAssetBalancesQuery {
         order_by: { storage_id: asc },
         where: {
             storage_id: { _gt: $last_storage_id },
-            asset_type: { _eq: $asset_type },
+            asset_type_v2: { _in: $asset_type_v2s },
             amount: { _gt: 0 }
         }
     )]
@@ -91,9 +91,18 @@ impl DataSource for AptosIndexerApiFungibleAssetsClient {
 impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
     async fn fetch_current_positions(
         &self,
-        token_id: String,
+        asset_addresses: Vec<Address>,
     ) -> anyhow::Result<Vec<BaseWeightedPosition>> {
+        if asset_addresses.is_empty() {
+            return Ok(vec![]);
+        }
+
         let mut last_storage_id: String = "".into();
+
+        let asset_type_v2s: Vec<String> = asset_addresses
+            .into_iter()
+            .map(|address| address.encode_hex_with_prefix())
+            .collect();
 
         let mut positions = vec![];
 
@@ -103,8 +112,8 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
                 .query(CurrentFungibleAssetBalancesQuery::build(
                     CurrentFungibleAssetBalancesVariables {
                         limit: PAGE_SIZE as i32,
-                        last_storage_id: last_storage_id.clone(),
-                        asset_type: token_id.clone(),
+                        last_storage_id: last_storage_id,
+                        asset_type_v2s: Some(asset_type_v2s.clone()),
                     },
                 ))
                 .in_current_span()
@@ -122,6 +131,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
                     .owner_address
                     .parse()
                     .context("Could not parse balance's owner address")?;
+
                 let amount: U256 = balance
                     .amount
                     .try_into()

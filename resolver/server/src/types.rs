@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, amms::AmmResolver, gmx_v1::GmxV1Resolver,
-    liquity_v2::LiquityV2Resolver, prices::PricesResolver,
+    liquity_v2::LiquityV2Resolver, prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -37,6 +37,7 @@ pub struct CachingConfig {
     pub gmx_v1_collaterals_cache_duration_seconds: u64,
     pub aave_v3_collaterals_cache_duration_seconds: u64,
     pub liquidities_by_addresses_cache_duration_seconds: u64,
+    pub token_usd_price_and_tvl_cache_ttl: u64,
 }
 
 #[derive(Deserialize)]
@@ -74,6 +75,7 @@ pub struct Resolvers {
     pub liquity_v2: LiquityV2Resolver,
     pub gmx_v1: GmxV1Resolver,
     pub aave_v3: AaveV3Resolver,
+    pub tokens: TokensResolver,
 }
 
 pub struct ChainCallContext {

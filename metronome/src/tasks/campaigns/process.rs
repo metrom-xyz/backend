@@ -3,6 +3,7 @@ mod amm_pool_liquidity;
 mod distributor;
 mod empty;
 mod gmx_v1_liquidity;
+mod hold_fungible_asset;
 mod liquity_v2;
 mod partner_actions;
 mod updates_processor;
@@ -34,6 +35,7 @@ use crate::{
             supply::process_aave_v3_supply_campaign,
         },
         empty::process_empty_campaign,
+        hold_fungible_asset::process_hold_fungible_asset_campaign,
         partner_actions::{
             aave_v3_bridge_and_supply::process_aave_v3_bridge_and_supply_campaign,
             jumper_whitelisted_amm_pool_supply::process_jumper_whitelisted_amm_pool_liquidity_campaign,
@@ -422,6 +424,30 @@ pub async fn process_campaign(
                 )
             })
         }
+        ProcessableTarget::HoldFungibleAsset(target) => process_hold_fungible_asset_campaign(
+            chain_type,
+            chain_id,
+            db.clone(),
+            distribution_period,
+            ProcessableTargetedCampaign {
+                id: campaign.id,
+                from: campaign.from,
+                to: campaign.to,
+                target,
+                specification: campaign.specification,
+                updated_at: campaign.updated_at,
+                distributables: campaign.distributables,
+            },
+            data_sources_registry.try_get_fungible_asset(chain_type, chain_id)?,
+        )
+        .in_current_span()
+        .await
+        .with_context(|| {
+            format!(
+                "Could not process hold fungible asset campaign with id {}",
+                campaign.id,
+            )
+        }),
     }
 }
 

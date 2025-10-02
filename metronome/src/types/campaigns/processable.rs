@@ -6,6 +6,7 @@ use metrom_commons::types::{
     amm::Amm,
     amm_pool_id::AmmPoolId,
     gmx_v1::GmxV1Target,
+    hold_fungible_asset::HoldFungibleAssetTarget,
     liquity_v2::LiquityV2Target,
     merkle_tree::RewardAssignment,
     specification::Specification,
@@ -32,6 +33,7 @@ pub enum ProcessableTarget {
     AaveV3NetSupply(AaveV3Target),
     AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
     JumperWhitelistedAmmPoolLiquidity(ProcessableAmmPool),
+    HoldFungibleAsset(HoldFungibleAssetTarget),
 }
 
 #[derive(Debug)]

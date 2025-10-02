@@ -10,6 +10,7 @@ pub mod amm_pool_liquidity_type;
 pub mod campaign_kind;
 pub mod chain_type;
 pub mod gmx_v1;
+pub mod hold_fungible_asset;
 pub mod liquity_v2;
 pub mod merkle_tree;
 pub mod positions;

@@ -51,6 +51,11 @@ pub struct IndexedAaveV3BridgeAndSupplyTarget {
     pub boosting_factor: U256,
 }
 
+pub struct IndexedHoldFungibleAssetTarget {
+    pub asset_address: Address,
+    pub staking_asset_addresses: Vec<Address>,
+}
+
 pub enum IndexedTarget {
     Empty, // Really only used for testing purposes
     AmmPoolLiquidity(IndexedAmmPool),
@@ -62,6 +67,7 @@ pub enum IndexedTarget {
     AaveV3NetSupply(IndexedAaveV3Target),
     AaveV3BridgeAndSupply(IndexedAaveV3BridgeAndSupplyTarget),
     JumperWhitelistedAmmPoolLiquidity(IndexedAmmPool),
+    HoldFungibleAsset(IndexedHoldFungibleAssetTarget),
 }
 
 pub struct IndexedReward {
@@ -141,6 +147,12 @@ struct InsertAaveV3BridgeAndSupplyTargetsParams {
     pub boosting_factors: Vec<U256>,
 }
 
+struct InsertHoldFungibleAssetTargetsParams {
+    pub campaign_ids: Vec<B256>,
+    pub asset_address: Vec<Address>,
+    pub staking_asset_addresses: Vec<Vec<Address>>,
+}
+
 struct InsertRewardsParams {
     pub campaign_ids: Vec<B256>,
     pub token_addresses: Vec<Address>,
@@ -166,6 +178,7 @@ struct AdvanceIndexingParams {
     pub gmx_v1_targets: InsertGmxV1TargetsParams,
     pub aave_v3_targets: InsertAaveV3TargetsParams,
     pub aave_v3_bridge_and_supply_targets: InsertAaveV3BridgeAndSupplyTargetsParams,
+    pub hold_fungible_asset_targets: InsertHoldFungibleAssetTargetsParams,
     pub rewards: InsertRewardsParams,
     pub points: InsertPointsParams,
     pub specifications: InsertSpecificationsParams,
@@ -247,6 +260,11 @@ impl Db {
                     aave_v3_market_addresses: vec![],
                     aave_v3_collateral_addresses: vec![],
                     boosting_factors: vec![],
+                },
+                hold_fungible_asset_targets: InsertHoldFungibleAssetTargetsParams {
+                    campaign_ids: vec![],
+                    asset_address: vec![],
+                    staking_asset_addresses: vec![],
                 },
                 rewards: InsertRewardsParams {
                     campaign_ids: vec![],
@@ -331,6 +349,17 @@ impl Db {
                             acc.aave_v3_bridge_and_supply_targets
                                 .boosting_factors
                                 .push(target.boosting_factor);
+                        }
+                        IndexedTarget::HoldFungibleAsset(target) => {
+                            acc.hold_fungible_asset_targets
+                                .campaign_ids
+                                .push(bundle.campaign.id);
+                            acc.hold_fungible_asset_targets
+                                .asset_address
+                                .push(target.asset_address);
+                            acc.hold_fungible_asset_targets
+                                .staking_asset_addresses
+                                .push(target.staking_asset_addresses);
                         }
                     }
                 }
@@ -584,6 +613,31 @@ impl Db {
                     .in_current_span()
                     .await
                     .context("Could not insert new Aave v3 bridge and build targets")?;
+            }
+
+            if !params.hold_fungible_asset_targets.campaign_ids.is_empty() {
+                transaction
+                    .execute(
+                        "INSERT INTO hold_fungible_asset_targets(
+                            chain_type,
+                            chain_id,
+                            campaign_id,
+                            asset_address,
+                            staking_asset_addresses
+                        )
+                        SELECT $1, $2, UNNEST($3::BYTEA[]), UNNEST($4::BYTEA[]), $5::BYTEA[]
+                        ON CONFLICT (chain_type, chain_id, campaign_id) DO NOTHING",
+                        &[
+                            &chain_type,
+                            &chain_id,
+                            &params.hold_fungible_asset_targets.campaign_ids,
+                            &params.hold_fungible_asset_targets.asset_address,
+                            &params.hold_fungible_asset_targets.staking_asset_addresses,
+                        ],
+                    )
+                    .in_current_span()
+                    .await
+                    .context("Could not insert new hold fungible asset targets")?;
             }
 
             transaction

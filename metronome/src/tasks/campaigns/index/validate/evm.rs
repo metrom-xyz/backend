@@ -15,10 +15,11 @@ use tracing::Instrument;
 use crate::{
     db::indexing::{
         IndexedAaveV3BridgeAndSupplyTarget, IndexedAaveV3Target, IndexedAmmPool,
-        IndexedGmxV1Target, IndexedLiquityV2Target, IndexedTarget,
+        IndexedGmxV1Target, IndexedHoldFungibleAssetTarget, IndexedLiquityV2Target, IndexedTarget,
     },
     tasks::campaigns::index::validate::commons::{
         validate_aave_v3_bridge_and_supply_data, validate_aave_v3_data,
+        validate_hold_fungible_asset_data,
     },
 };
 
@@ -52,6 +53,11 @@ alloy::sol! {
         address aave_v3_market;
         address aave_v3_collateral;
         uint32 boosting_factor;
+    }
+
+    struct HoldFungibleAssetData {
+        address asset_address;
+        address[] staking_asset_addresses;
     }
 }
 
@@ -136,6 +142,17 @@ pub async fn extract_target(
                 .context("Could not validate Jumper whitelisted AMM pool liquidity campaign")?,
             )
         }
+        CampaignKind::HoldFungibleAsset => IndexedTarget::HoldFungibleAsset(
+            validate_hold_fungible_asset_campaign(
+                chain_id,
+                data_sources_registry.clone(),
+                resolver_client.clone(),
+                data,
+            )
+            .in_current_span()
+            .await
+            .context("Could not validate hold fungible asset campaign")?,
+        ),
     })
 }
 
@@ -309,6 +326,30 @@ async fn validate_aave_v3_bridge_and_supply_campaign(
     )
     .await
     .context("Could not validate Aave v3 bridge and supply data")
+}
+
+async fn validate_hold_fungible_asset_campaign(
+    chain_id: i32,
+    data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
+    data: &Bytes,
+) -> anyhow::Result<IndexedHoldFungibleAssetTarget> {
+    let data =
+        HoldFungibleAssetData::abi_decode_params_validate(data).context("Could not decode data")?;
+
+    validate_hold_fungible_asset_data(
+        ChainType::Evm,
+        chain_id,
+        data_sources_registry.clone(),
+        resolver_client.clone(),
+        data.asset_address.into(),
+        data.staking_asset_addresses
+            .into_iter()
+            .map(|address| address.into())
+            .collect(),
+    )
+    .await
+    .context("Could not validate hold fungible asset data")
 }
 
 #[cfg(test)]

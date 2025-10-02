@@ -25,6 +25,36 @@ pub struct TokenWithAddress {
     pub name: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PricedToken {
+    /// Number of decimals the token uses
+    pub decimals: i32,
+    /// The symbol of the token
+    pub symbol: String,
+    /// The name of the token
+    pub name: String,
+    /// The USD price of the token
+    pub usd_price: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PricedTokenWithTvl {
+    /// Number of decimals the token uses
+    pub decimals: i32,
+    /// The symbol of the token
+    pub symbol: String,
+    /// The name of the token
+    pub name: String,
+    /// The USD price of the token
+    pub usd_price: f64,
+    /// The USD TVL of the token
+    pub usd_tvl: f64,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -93,6 +123,7 @@ pub struct AaveV3Collateral {
 #[serde(rename_all = "camelCase")]
 pub struct ResolveTokensQuery {
     pub with_usd_prices: Option<bool>,
+    pub with_usd_tvls: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
