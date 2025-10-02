@@ -112,6 +112,10 @@ where
                     transactions: vec![],
                 };
 
+                if response.transactions.is_empty() {
+                    continue;
+                }
+
                 let mut last_user_transaction_timestamp = None;
                 let mut last_user_transaction_version = 0;
                 for transaction in response.transactions {
