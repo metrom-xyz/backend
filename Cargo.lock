@@ -4456,7 +4456,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-aptos-aave-v3-indexer"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4476,7 +4476,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-aptos-indexer"
-version = "1.9.1"
+version = "1.9.2"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4512,7 +4512,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-aptos-layer-zero-indexer"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "alloy",
  "anyhow",
