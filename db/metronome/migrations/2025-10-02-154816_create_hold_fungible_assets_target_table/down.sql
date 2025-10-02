@@ -1,0 +1,1 @@
+DROP TABLE hold_fungible_asset_targets;
