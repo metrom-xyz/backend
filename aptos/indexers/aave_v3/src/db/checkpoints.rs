@@ -32,7 +32,7 @@ impl AptosIndexerDb for Db {
         &self,
         chain_id: i32,
         last_success_version: u64,
-        last_transaction_timestamp: NaiveDateTime,
+        last_success_timestamp: Option<NaiveDateTime>,
     ) -> anyhow::Result<()> {
         self.pool
             .get()
@@ -43,7 +43,7 @@ impl AptosIndexerDb for Db {
                     chain_id,
                     last_success_version,
                     last_updated,
-                    last_transaction_timestamp
+                    last_success_timestamp
                 ) VALUES (
                     $1,
                     $2,
@@ -55,12 +55,12 @@ impl AptosIndexerDb for Db {
                 SET
                     last_success_version = EXCLUDED.last_success_version,
                     last_updated = EXCLUDED.last_updated,
-                    last_transaction_timestamp = EXCLUDED.last_transaction_timestamp",
+                    last_success_timestamp = COALESCE(EXCLUDED.last_success_timestamp, checkpoints.last_success_timestamp)",
                 &[
                     &chain_id,
                     &native_u64_to_wrapped_u64(last_success_version)?,
                     &Utc::now().naive_utc(),
-                    &last_transaction_timestamp,
+                    &last_success_timestamp,
                 ],
             )
             .in_current_span()

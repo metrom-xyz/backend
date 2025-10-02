@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use anyhow::Context;
 use aptos_indexer_processor_sdk::{
     aptos_indexer_transaction_stream::{TransactionStream, TransactionStreamConfig},
-    aptos_protos::transaction::v1::transaction::TxnData,
+    aptos_protos::{transaction::v1::transaction::TxnData, util::timestamp::Timestamp},
     server_framework::register_probes_and_metrics_handler,
 };
-use chrono::{DateTime, NaiveDateTime};
+use chrono::DateTime;
 use metrom_commons::types::address::Address;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
@@ -50,7 +50,7 @@ where
     }
 
     while let Some(res) = tasks.join_next().in_current_span().await {
-        tracing::error!("An indexing task stopped, address immediately: {res:?}");
+        anyhow::bail!("An indexing task stopped, address immediately: {res:?}");
     }
 
     Ok(())
@@ -112,14 +112,12 @@ where
                     transactions: vec![],
                 };
 
-                if response.transactions.is_empty() {
-                    continue;
-                }
-
-                let mut last_user_transaction_timestamp = None;
-                let mut last_user_transaction_version = 0;
+                let mut last_block_timestamp = None;
                 for transaction in response.transactions {
-                    if let Some(TxnData::User(user_transaction_data)) = transaction.txn_data {
+                    if let Some(TxnData::BlockMetadata(_)) = transaction.txn_data {
+                        last_block_timestamp = transaction.timestamp;
+                    } else if let Some(TxnData::User(user_transaction_data)) = transaction.txn_data
+                    {
                         let request = user_transaction_data
                             .request
                             .context("No request object in transaction")?;
@@ -151,25 +149,8 @@ where
                             sender,
                             events: user_transaction_data.events,
                         });
-
-                        last_user_transaction_version = transaction.version;
-                        last_user_transaction_timestamp = transaction.timestamp;
                     };
                 }
-
-                if last_user_transaction_timestamp.is_none() {
-                    anyhow::bail!(
-                        "No timestamp attached to last user transaction in batch with version {last_user_transaction_version}"
-                    );
-                }
-
-                let last_user_transaction_timestamp = last_user_transaction_timestamp.unwrap();
-                let last_user_transaction_timestamp = DateTime::from_timestamp(
-                    last_user_transaction_timestamp.seconds,
-                    last_user_transaction_timestamp.nanos as u32,
-                )
-                .context("Could not build chrono timestamp from transaction timestamp")?
-                .naive_utc();
 
                 handle_transactions(context)
                     .in_current_span()
@@ -180,7 +161,7 @@ where
                     db.clone(),
                     chain_id,
                     response.end_version,
-                    last_user_transaction_timestamp,
+                    response.end_txn_timestamp.or(last_block_timestamp),
                 )
                 .in_current_span()
                 .await
@@ -204,9 +185,22 @@ async fn update_checkpoint<D: AptosIndexerDb>(
     db: D,
     chain_id: i32,
     last_success_version: u64,
-    last_transaction_timestamp: NaiveDateTime,
+    last_success_timestamp: Option<Timestamp>,
 ) -> anyhow::Result<()> {
-    db.update_checkpoint(chain_id, last_success_version, last_transaction_timestamp)
+    let last_success_timestamp = if let Some(last_success_timestamp) = last_success_timestamp {
+        Some(
+            DateTime::from_timestamp(
+                last_success_timestamp.seconds,
+                last_success_timestamp.nanos as u32,
+            )
+            .context("Could not build chrono timestamp from Aptos timestamp")?
+            .naive_utc(),
+        )
+    } else {
+        None
+    };
+
+    db.update_checkpoint(chain_id, last_success_version, last_success_timestamp)
         .in_current_span()
         .await
         .with_context(|| {

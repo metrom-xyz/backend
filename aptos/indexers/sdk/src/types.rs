@@ -21,7 +21,7 @@ pub trait AptosIndexerDb: Clone + Send + Sync + 'static {
         &self,
         chain_id: i32,
         last_success_version: u64,
-        last_transaction_timestamp: NaiveDateTime,
+        last_success_timestamp: Option<NaiveDateTime>,
     ) -> anyhow::Result<()>;
 }
 

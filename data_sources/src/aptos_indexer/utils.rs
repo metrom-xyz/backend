@@ -13,12 +13,12 @@ pub async fn check_indexer_ready(
     pool: &Pool,
     timestamp: NaiveDateTime,
 ) -> anyhow::Result<bool> {
-    let last_success_timestamp: NaiveDateTime = pool
+    let last_success_timestamp: Option<NaiveDateTime> = pool
         .get()
         .in_current_span()
         .await?
         .query_one(
-            "SELECT last_transaction_timestamp FROM checkpoints WHERE chain_id = $1",
+            "SELECT last_success_timestamp FROM checkpoints WHERE chain_id = $1",
             &[&chain_id],
         )
         .in_current_span()
@@ -26,7 +26,8 @@ pub async fn check_indexer_ready(
         .with_context(|| {
             format!("Could not fetch last success timestamp for chain with id {chain_id}",)
         })?
-        .try_get("last_transaction_timestamp")?;
+        .try_get("last_success_timestamp")?;
 
-    Ok(last_success_timestamp >= timestamp)
+    Ok(last_success_timestamp
+        .is_some_and(|last_success_timestamp| last_success_timestamp >= timestamp))
 }
