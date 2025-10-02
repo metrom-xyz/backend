@@ -200,6 +200,7 @@ mod test {
                 HashMap::new(),
                 HashMap::new(),
                 HashMap::new(),
+                HashMap::new(),
             );
 
             let mut resolved_token_prices = HashMap::new();

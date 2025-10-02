@@ -16,7 +16,7 @@ use crate::{
         metrom::MetromAptosIndexerClient,
     },
     clients::gql::GqlClientError,
-    subgraphs::{
+    gql::{
         alm::steer::SteerSubgraphClient,
         amms::{
             algebra_integral::{
@@ -32,6 +32,7 @@ use crate::{
             uniswap_v3::{UniswapV3PriceableSubgraphClient, UniswapV3SubgraphClient},
             velodrome::{VelodromePriceableSubgraphClient, VelodromeSubgraphClient},
         },
+        aptos_indexer_api::fungible_assets::AptosIndexerApiFungibleAssetsClient,
         gmx_v1::GmxV1SubgraphClient,
         liquity_v2::LiquityV2SubgraphClient,
         metrom::MetromSubgraphClient,
@@ -47,6 +48,7 @@ use crate::{
             mixed_liquidity::MixedLiquidityProcessableAmmDataSource, ticks::TicksAmmDataSource,
         },
         bridge::BridgeDataSource,
+        fungible_assets::FungibleAssetsDataSource,
         gmx_v1::GmxV1DataSource,
         liquity_v2::LiquityV2DataSource,
         metrom::MetromDataSource,
@@ -63,6 +65,10 @@ pub enum DataSourceConfig {
     AptosIndexer {
         db_connection_string: String,
         db_ca_certificate_path: Option<String>,
+    },
+    AptosIndexerApi {
+        url: String,
+        api_token: String,
     },
 }
 
@@ -119,6 +125,7 @@ pub struct DataSourcesRegistryBuilder {
     gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
     aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
+    fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
 }
 
 impl DataSourcesRegistryBuilder {
@@ -145,6 +152,9 @@ impl DataSourcesRegistryBuilder {
                     )
                     .await?,
                 )),
+                DataSourceConfig::AptosIndexerApi { .. } => {
+                    return Err(DataSourcesRegistryBuilderError::Unsupported);
+                }
             },
         );
         Ok(())
@@ -159,7 +169,7 @@ impl DataSourcesRegistryBuilder {
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source.source {
             DataSourceConfig::Subgraph { url } => url,
-            _ => {
+            DataSourceConfig::AptosIndexer { .. } | DataSourceConfig::AptosIndexerApi { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -176,7 +186,8 @@ impl DataSourcesRegistryBuilder {
             for (alm, source) in sources.into_iter() {
                 let url = match source {
                     DataSourceConfig::Subgraph { url } => url,
-                    _ => {
+                    DataSourceConfig::AptosIndexer { .. }
+                    | DataSourceConfig::AptosIndexerApi { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 };
@@ -354,7 +365,7 @@ impl DataSourcesRegistryBuilder {
     ) -> Result<(), DataSourcesRegistryBuilderError> {
         let url = match source {
             DataSourceConfig::Subgraph { url } => url,
-            _ => {
+            DataSourceConfig::AptosIndexer { .. } | DataSourceConfig::AptosIndexerApi { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
@@ -388,7 +399,8 @@ impl DataSourcesRegistryBuilder {
                     DataSourceConfig::Subgraph { url } => {
                         Box::new(LiquityV2SubgraphClient::new(url)?)
                     }
-                    _ => {
+                    DataSourceConfig::AptosIndexer { .. }
+                    | DataSourceConfig::AptosIndexerApi { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -413,7 +425,8 @@ impl DataSourcesRegistryBuilder {
                 brand.clone(),
                 match source {
                     DataSourceConfig::Subgraph { url } => Box::new(GmxV1SubgraphClient::new(url)?),
-                    _ => {
+                    DataSourceConfig::AptosIndexer { .. }
+                    | DataSourceConfig::AptosIndexerApi { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -448,7 +461,8 @@ impl DataSourcesRegistryBuilder {
                         )
                         .await?,
                     ),
-                    _ => {
+                    DataSourceConfig::Subgraph { .. }
+                    | DataSourceConfig::AptosIndexerApi { .. } => {
                         return Err(DataSourcesRegistryBuilderError::Unsupported);
                     }
                 },
@@ -488,10 +502,33 @@ impl DataSourcesRegistryBuilder {
                     ),
                 );
             }
-            DataSourceConfig::Subgraph { .. } => {
+            DataSourceConfig::Subgraph { .. } | DataSourceConfig::AptosIndexerApi { .. } => {
                 return Err(DataSourcesRegistryBuilderError::Unsupported);
             }
         };
+
+        Ok(())
+    }
+
+    pub async fn with_fungible_asset(
+        &mut self,
+        chain_type: ChainType,
+        chain_id: i32,
+        source: DataSourceConfig,
+    ) -> Result<(), DataSourcesRegistryBuilderError> {
+        let data_source = match source {
+            DataSourceConfig::AptosIndexerApi { url, api_token } => {
+                Box::new(AptosIndexerApiFungibleAssetsClient::new(url, api_token)?)
+            }
+            DataSourceConfig::Subgraph { .. } | DataSourceConfig::AptosIndexer { .. } => {
+                return Err(DataSourcesRegistryBuilderError::Unsupported);
+            }
+        };
+
+        self.fungible_assets
+            .entry(chain_type)
+            .or_default()
+            .insert(chain_id, data_source);
 
         Ok(())
     }
@@ -504,6 +541,7 @@ impl DataSourcesRegistryBuilder {
             gmx_v1s: self.gmx_v1s,
             aave_v3s: self.aave_v3s,
             bridges: self.bridges,
+            fungible_assets: self.fungible_assets,
         }
     }
 }
@@ -520,10 +558,12 @@ pub enum DataSourcesRegistryError {
     LiquityV2(String),
     #[error("No {0} Aave v3 data source is in the registry")]
     AaveV3(String),
-    #[error("No {0} bridge data source is in the registry")]
-    Bridge(String),
     #[error("No {0} GMX v1 data source is in the registry")]
     GmxV1(String),
+    #[error("No {0} bridge data source is in the registry")]
+    Bridge(String),
+    #[error("No fungible asset data source is in the registry")]
+    FungibleAsset,
 }
 
 pub struct DataSourcesRegistry {
@@ -533,6 +573,7 @@ pub struct DataSourcesRegistry {
     pub gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
     pub aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
     pub bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
+    pub fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
 }
 
 impl DataSourcesRegistry {
@@ -543,6 +584,7 @@ impl DataSourcesRegistry {
         gmx_v1s: ByChainTypeAndId<HashMap<String, Box<dyn GmxV1DataSource>>>,
         aave_v3s: ByChainTypeAndId<HashMap<String, Box<dyn AaveV3DataSource>>>,
         bridges: ByChainTypeAndId<HashMap<String, Box<dyn BridgeDataSource>>>,
+        fungible_assets: ByChainTypeAndId<Box<dyn FungibleAssetsDataSource>>,
     ) -> Self {
         Self {
             metrom,
@@ -551,6 +593,7 @@ impl DataSourcesRegistry {
             gmx_v1s,
             aave_v3s,
             bridges,
+            fungible_assets,
         }
     }
 
@@ -924,6 +967,20 @@ impl DataSourcesRegistry {
             .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
             .get(brand)
             .ok_or(DataSourcesRegistryError::Bridge(brand.clone()))?
+            .as_ref())
+    }
+
+    pub fn try_get_fungible_asset(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> Result<&dyn FungibleAssetsDataSource, DataSourcesRegistryError> {
+        Ok(self
+            .fungible_assets
+            .get(&chain_type)
+            .ok_or(DataSourcesRegistryError::FungibleAsset)?
+            .get(&chain_id)
+            .ok_or(DataSourcesRegistryError::FungibleAsset)?
             .as_ref())
     }
 }

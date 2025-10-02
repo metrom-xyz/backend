@@ -7,7 +7,7 @@ use metrom_commons::constants::{
     RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MAX_TOTAL_DURATION_SECONDS,
     RETRY_POLICY_MIN_RETRY_BOUND_SECONDS,
 };
-use reqwest::IntoUrl;
+use reqwest::{IntoUrl, header::HeaderMap};
 use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
@@ -42,10 +42,14 @@ pub struct GqlClient {
 }
 
 impl GqlClient {
-    pub fn new<U: IntoUrl>(url: U) -> Result<Self, GqlClientError> {
+    pub fn new_with_headers<U: IntoUrl>(
+        url: U,
+        default_headers: HeaderMap,
+    ) -> Result<Self, GqlClientError> {
         Ok(Self {
             http: reqwest::Client::builder()
                 .timeout(TIMEOUT)
+                .default_headers(default_headers)
                 .build()
                 .map_err(GqlClientError::HttpClient)?,
             url: url.into_url().map_err(GqlClientError::Url)?,
@@ -56,6 +60,10 @@ impl GqlClient {
                 .with_max_elapsed_time(Some(RETRY_POLICY_MAX_TOTAL_DURATION_SECONDS))
                 .build(),
         })
+    }
+
+    pub fn new<U: IntoUrl>(url: U) -> Result<Self, GqlClientError> {
+        Self::new_with_headers(url, HeaderMap::new())
     }
 
     pub async fn query<
