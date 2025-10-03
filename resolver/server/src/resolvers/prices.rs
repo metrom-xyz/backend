@@ -7,7 +7,7 @@ use std::{
 use anyhow::Context;
 use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
-    clients::defillama::DefiLlamaClient,
+    clients::coingecko::CoingeckoClient,
     types::{address::Address, chain_type::ChainType},
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
@@ -20,7 +20,7 @@ pub struct PricesResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
-    defillama_client: Arc<DefiLlamaClient>,
+    coingecko_client: Arc<CoingeckoClient>,
     data_sources: Arc<DataSourcesRegistry>,
 }
 
@@ -30,7 +30,7 @@ impl PricesResolver {
         chain_id: i32,
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
-        defillama_client: Arc<DefiLlamaClient>,
+        coingecko_client: Arc<CoingeckoClient>,
         data_sources: Arc<DataSourcesRegistry>,
     ) -> Self {
         Self {
@@ -41,7 +41,7 @@ impl PricesResolver {
                 .time_to_live(cache_ttl)
                 .build(),
             base_tokens,
-            defillama_client,
+            coingecko_client,
             data_sources,
         }
     }
@@ -50,12 +50,12 @@ impl PricesResolver {
         let mut resolved = HashMap::new();
 
         let mut to_be_fetched: HashMap<String, Vec<Address>> = HashMap::new();
-        for (address, defillama_id) in self.base_tokens.iter() {
+        for (address, coingecko_id) in self.base_tokens.iter() {
             if let Some(cached_base_token_price) = self.cache.get(address).await {
                 resolved.insert(*address, cached_base_token_price);
             } else {
                 to_be_fetched
-                    .entry(defillama_id.clone())
+                    .entry(coingecko_id.clone())
                     .or_default()
                     .push(*address);
             }
@@ -66,15 +66,15 @@ impl PricesResolver {
         }
 
         for (id, usd_price) in self
-            .defillama_client
+            .coingecko_client
             .fetch_prices(to_be_fetched.keys().cloned().collect())
             .await
-            .context("Could not fetch base token USD prices from DefiLlama")?
+            .context("Could not fetch base token USD prices from Coingecko")?
             .into_iter()
         {
             for address in to_be_fetched
                 .remove(&id)
-                .with_context(|| format!("Could not map DefiLlama id {id} back to address"))?
+                .with_context(|| format!("Could not map Coingecko id {id} back to address"))?
                 .into_iter()
             {
                 self.cache.insert(address, usd_price).await;
@@ -177,39 +177,40 @@ mod test {
     use serde_json::json;
     use wiremock::{
         Mock, ResponseTemplate,
-        matchers::{method, path},
+        matchers::{method, path, query_param},
     };
 
     use super::*;
 
     #[tokio::test]
-    async fn test_multiple_base_tokens_same_defillama_id() {
+    async fn test_multiple_base_tokens_same_coingecko_id() {
         let mock_server = wiremock::MockServer::start().await;
-        let defillama_client = DefiLlamaClient::new(mock_server.uri()).unwrap();
+        let coingecko_client =
+            CoingeckoClient::new_with_base_url(mock_server.uri(), "foo".into()).unwrap();
         let mut base_tokens = HashMap::new();
 
         let address_1 = Address::random();
-        base_tokens.insert(address_1, "coingecko:foo".to_string());
+        base_tokens.insert(address_1, "foo".to_string());
 
         let address_2 = Address::random();
-        base_tokens.insert(address_2, "coingecko:foo".to_string());
+        base_tokens.insert(address_2, "foo".to_string());
 
         let resolver = PricesResolver::new(
             ChainType::Evm,
             1,
             Duration::from_secs(0),
             base_tokens,
-            Arc::new(defillama_client),
+            Arc::new(coingecko_client),
             Arc::new(DataSourcesRegistry::builder().build()),
         );
 
         Mock::given(method("GET"))
-            .and(path("/prices/current/coingecko:foo"))
+            .and(path("/simple/price"))
+            .and(query_param("vs_currencies", "usd"))
+            .and(query_param("ids", "foo"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "coins": {
-                    "coingecko:foo": {
-                        "price": 1.0
-                    }
+                "foo": {
+                    "usd": 1.0
                 }
             })))
             .up_to_n_times(1)

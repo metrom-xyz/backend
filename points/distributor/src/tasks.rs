@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    clients::defillama::DefiLlamaClient,
+    clients::coingecko::CoingeckoClient,
     types::{BlockNumberAndTimestamp, address::Address, chain_type::ChainType},
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
@@ -34,8 +34,8 @@ pub struct UpdateCampaignsParams {
     pub db: Arc<dyn Queryable>,
     pub chain_type: ChainType,
     pub chain_id: i32,
-    pub defillama_ids: HashMap<String, Address>,
-    pub defillama_client: Arc<DefiLlamaClient>,
+    pub coingecko_ids: HashMap<String, Address>,
+    pub coingecko_client: Arc<CoingeckoClient>,
     pub resolver: Arc<ResolverClient>,
     pub data_sources_registry: Arc<DataSourcesRegistry>,
     pub liquidity_land_configs: HashMap<String, LiquidityLandConfig>,
@@ -82,8 +82,8 @@ pub async fn update_campaigns_in_chain_for_brand(
     }
 
     let resolved_token_prices = fetch_token_prices(
-        params.defillama_ids.clone(),
-        params.defillama_client.clone(),
+        params.coingecko_ids.clone(),
+        params.coingecko_client.clone(),
     )
     .in_current_span()
     .await?;
@@ -251,28 +251,28 @@ async fn update_campaign(
 }
 
 async fn fetch_token_prices(
-    defillama_ids: HashMap<String, Address>,
-    defillama_client: Arc<DefiLlamaClient>,
+    coingecko_ids: HashMap<String, Address>,
+    coingecko_client: Arc<CoingeckoClient>,
 ) -> anyhow::Result<Arc<HashMap<Address, f64>>> {
-    let mut resolved_defillama_ids: HashMap<String, Vec<Address>> = HashMap::new();
-    for (defillama_id, address) in defillama_ids.iter() {
-        resolved_defillama_ids
-            .entry(defillama_id.clone())
+    let mut resolved_coingecko_ids: HashMap<String, Vec<Address>> = HashMap::new();
+    for (coingecko_id, address) in coingecko_ids.iter() {
+        resolved_coingecko_ids
+            .entry(coingecko_id.clone())
             .or_default()
             .push(*address);
     }
 
     let mut resolved_token_prices = HashMap::new();
-    for (id, usd_price) in defillama_client
-        .fetch_prices(resolved_defillama_ids.keys().cloned().collect())
+    for (id, usd_price) in coingecko_client
+        .fetch_prices(resolved_coingecko_ids.keys().cloned().collect())
         .in_current_span()
         .await
-        .context("Could not fetch token USD prices from DefiLlama")?
+        .context("Could not fetch token USD prices from Coingecko")?
         .into_iter()
     {
-        for address in resolved_defillama_ids
+        for address in resolved_coingecko_ids
             .remove(&id)
-            .with_context(|| format!("Could not map DefiLlama id {id} back to address"))?
+            .with_context(|| format!("Could not map Coingecko id {id} back to address"))?
             .into_iter()
         {
             resolved_token_prices.insert(address, usd_price);

@@ -66,6 +66,7 @@ pub struct Config {
     pub db: DbConfig,
     pub api: ApiConfig,
     pub caching: CachingConfig,
+    pub coingecko_api_key: String,
     pub chains: HashMap<ChainType, ChainTypeConfig>,
 }
 

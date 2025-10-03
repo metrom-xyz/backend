@@ -48,7 +48,7 @@ pub struct CampaignConfig {
 #[derive(Deserialize)]
 pub struct ChainConfig {
     pub data_sources: DataSourcesConfig,
-    pub defillama_ids: HashMap<String, Address>,
+    pub coingecko_ids: HashMap<String, Address>,
     pub campaigns: Vec<CampaignConfig>,
 }
 
@@ -57,5 +57,6 @@ pub struct Config {
     pub db: DbConfig,
     pub update_schedule: String,
     pub resolver_url: String,
+    pub coingecko_api_key: String,
     pub chains: HashMap<ChainType, HashMap<i32, ChainConfig>>,
 }

@@ -14,7 +14,7 @@ chains:
               type: subgraph
               url: https://api.studio.thegraph.com/query/68570/metrom-liquity-sepolia/version/latest
           dexes:
-        defillama_ids:
+        coingecko_ids:
         campaigns:
           - id: 1
             brand: liquity
@@ -33,7 +33,7 @@ chains:
               amm: croc
               type: subgraph
               url: https://api.studio.thegraph.com/query/68570/metrom-croc-scroll/version/latest
-        defillama_ids:
+        coingecko_ids:
         campaigns:
           - id: 2
             brand: liquity

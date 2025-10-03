@@ -7,7 +7,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
-    clients::defillama::{DEFILLAMA_COINS_API_URL, DefiLlamaClient},
+    clients::coingecko::CoingeckoClient,
     types::{ByChainTypeAndId, chain_type::ChainType},
     warp::{handle_rejection, trace_route_success},
 };
@@ -54,9 +54,9 @@ pub async fn start() {
     let token_usd_price_and_tvl_cache_ttl =
         Duration::from_secs(config.caching.token_usd_price_and_tvl_cache_ttl);
 
-    let defillama_client = Arc::new(
-        DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
-            .expect("Could not instantiate DefiLlama client"),
+    let coingecko_client = Arc::new(
+        CoingeckoClient::new(config.coingecko_api_key)
+            .expect("Could not instantiate Coingecko client"),
     );
 
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
@@ -109,7 +109,7 @@ pub async fn start() {
                 chain_id,
                 prices_cache_ttl,
                 chain_config.base_tokens,
-                defillama_client.clone(),
+                coingecko_client.clone(),
                 data_sources.clone(),
             );
 

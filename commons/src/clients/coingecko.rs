@@ -5,7 +5,6 @@ use std::{
 };
 
 use anyhow::Context;
-use chrono::NaiveDateTime;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use serde::Deserialize;
 
@@ -16,28 +15,27 @@ use super::get_retryable_http_client;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const REQUESTS_PER_SECOND: u32 = 5;
 
-pub const DEFILLAMA_COINS_API_URL: &str = "https://coins.llama.fi";
-
 #[derive(Deserialize)]
 struct TokenPriceResponse {
-    price: f64,
+    usd: f64,
 }
 
-#[derive(Deserialize)]
-struct TokenPricesResponse {
-    coins: HashMap<String, TokenPriceResponse>,
-}
-
-pub struct DefiLlamaClient {
+pub struct CoingeckoClient {
     base_url: String,
+    api_key: String,
     client: RetryableReqwestClient,
     rate_limiter: DefaultDirectRateLimiter,
 }
 
-impl DefiLlamaClient {
-    pub fn new(base_url: String) -> anyhow::Result<Self> {
+impl CoingeckoClient {
+    pub fn new(api_key: String) -> anyhow::Result<Self> {
+        Self::new_with_base_url("https://pro-api.coingecko.com/api/v3".into(), api_key)
+    }
+
+    pub fn new_with_base_url(base_url: String, api_key: String) -> anyhow::Result<Self> {
         Ok(Self {
             base_url,
+            api_key,
             client: get_retryable_http_client(TIMEOUT)?,
             rate_limiter: RateLimiter::direct(Quota::per_second(
                 NonZeroU32::new(REQUESTS_PER_SECOND).unwrap(),
@@ -50,38 +48,24 @@ impl DefiLlamaClient {
         Ok(self
             .client
             .get(url)
+            .header("x-cg-pro-api-key", self.api_key.clone())
             .send()
             .await
-            .context("Could not get token prices from DefiLlama")?
-            .json::<TokenPricesResponse>()
+            .context("Could not get token prices from Coingecko")?
+            .json::<HashMap<String, TokenPriceResponse>>()
             .await
-            .context("Could not deserialize DefiLlama's response")?
-            .coins
+            .context("Could not deserialize Coingecko's response")?
             .into_iter()
             .fold(HashMap::new(), |mut map, (id, wrapped_price)| {
-                map.insert(id, wrapped_price.price);
+                map.insert(id, wrapped_price.usd);
                 map
             }))
     }
 
     pub async fn fetch_prices(&self, ids: HashSet<String>) -> anyhow::Result<HashMap<String, f64>> {
         self.fetch_prices_inner(format!(
-            "{}/prices/current/{}",
+            "{}/simple/price?vs_currencies=usd&ids={}",
             self.base_url,
-            ids.into_iter().collect::<Vec<String>>().join(",")
-        ))
-        .await
-    }
-
-    pub async fn fetch_historical_prices(
-        &self,
-        timestamp: NaiveDateTime,
-        ids: HashSet<String>,
-    ) -> anyhow::Result<HashMap<String, f64>> {
-        self.fetch_prices_inner(format!(
-            "{}/prices/historical/{}/{}",
-            self.base_url,
-            timestamp.and_utc().timestamp(),
             ids.into_iter().collect::<Vec<String>>().join(",")
         ))
         .await

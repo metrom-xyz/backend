@@ -9,10 +9,7 @@ use std::{collections::HashMap, process, sync::Arc};
 
 use constants::RESOLVER_TIMEOUT;
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
-use metrom_commons::{
-    clients::defillama::{DEFILLAMA_COINS_API_URL, DefiLlamaClient},
-    cron_scheduler::CronScheduler,
-};
+use metrom_commons::{clients::coingecko::CoingeckoClient, cron_scheduler::CronScheduler};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tracing::{Instrument, error_span};
@@ -36,9 +33,9 @@ pub async fn start() {
         .map(Arc::new)
         .unwrap_or_else(|err| panic!("Could not instantiate resolver client: {err:?}"));
 
-    let defillama_client = DefiLlamaClient::new(DEFILLAMA_COINS_API_URL.into())
+    let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .map(Arc::new)
-        .unwrap_or_else(|err| panic!("Could not instantiate DefiLlama client: {err:?}"));
+        .unwrap_or_else(|err| panic!("Could not instantiate Coingecko client: {err:?}"));
 
     let mut tasks = FuturesUnordered::new();
     for (chain_type, chains) in config.chains {
@@ -109,8 +106,8 @@ pub async fn start() {
                         db: db.clone(),
                         chain_type,
                         chain_id,
-                        defillama_ids: chain_config.defillama_ids,
-                        defillama_client: defillama_client.clone(),
+                        coingecko_ids: chain_config.coingecko_ids,
+                        coingecko_client: coingecko_client.clone(),
                         resolver: resolver_client.clone(),
                         data_sources_registry: Arc::new(data_sources_registry_builder.build()),
                         liquidity_land_configs,

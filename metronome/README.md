@@ -133,8 +133,8 @@ token must be provided at a minimum over a hour to successfully create a
 campaign.
 
 To do this, the service's configuration must specify a list of whitelisted
-tokens on the targeted chain and a related DefiLlama ID that can be used to
-fetch the current USD token price from the DefiLlama API, a minimum USD hourly
+tokens on the targeted chain and a related Coingecko ID that can be used to
+fetch the current USD token price from the Coingecko API, a minimum USD hourly
 rate that the service must target, and a minimum deviation from the already
 on-chain value that must be verified in order to actually issue a new on-chain
 update transaction.

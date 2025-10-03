@@ -1,4 +1,4 @@
-pub mod defillama;
+pub mod coingecko;
 
 use std::time::Duration;
 
