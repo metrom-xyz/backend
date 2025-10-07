@@ -183,7 +183,7 @@ impl FromStr for Address {
         } else if let Ok(b256) = B256Address::from_str(s) {
             Ok(Self::B256(b256))
         } else {
-            let mut sanitized_value = s.replace("0x", "");
+            let mut sanitized_value = s.replace("0x", "").replace("\\x", "");
             if !sanitized_value.len().is_multiple_of(2) {
                 sanitized_value.insert(0, '0');
             }
