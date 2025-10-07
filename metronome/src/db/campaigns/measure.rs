@@ -19,7 +19,7 @@ impl Db {
             .await?
             .query_typed(
                 "SELECT
-                    t.body AS target
+                    t.body AS target,
                     s.body -> 'kpi' AS kpi_specification
                 FROM campaigns c
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
