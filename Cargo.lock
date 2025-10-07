@@ -4671,7 +4671,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-metronome"
-version = "1.64.4"
+version = "1.64.5"
 dependencies = [
  "alloy",
  "anyhow",
