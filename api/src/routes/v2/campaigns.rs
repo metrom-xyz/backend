@@ -1303,28 +1303,32 @@ fn process_usd_tvl(
                 )
             })?
             .usd_debt),
-        CampaignTarget::AaveV3NetSupply(ref target) => Ok(resolved_aave_v3_collaterals
-            .get(&target.brand)
-            .with_context(|| {
-                format!(
-                    "Missing resolved collaterals for brand {} in chain with id {}",
-                    target.brand, campaign.chain_id
-                )
-            })?
-            .get(&target.market)
-            .with_context(|| {
-                format!(
-                    "Missing resolved market with address {} for brand {} in chain with id {}",
-                    target.market, target.brand, campaign.chain_id
-                )
-            })?
-            .get(&target.collateral)
-            .with_context(|| {
-                format!(
-                    "Missing resolved collateral {} in  market with address {} for brand {} in chain with id {}",
-                    target.collateral, target.market, target.brand, campaign.chain_id
-                )
-            })?.usd_supply),
+        CampaignTarget::AaveV3NetSupply(ref target) => {
+            let collateral = resolved_aave_v3_collaterals
+                .get(&target.brand)
+                .with_context(|| {
+                    format!(
+                        "Missing resolved collaterals for brand {} in chain with id {}",
+                        target.brand, campaign.chain_id
+                    )
+                })?
+                .get(&target.market)
+                .with_context(|| {
+                    format!(
+                        "Missing resolved market with address {} for brand {} in chain with id {}",
+                        target.market, target.brand, campaign.chain_id
+                    )
+                })?
+                .get(&target.collateral)
+                .with_context(|| {
+                    format!(
+                        "Missing resolved collateral {} in  market with address {} for brand {} in chain with id {}",
+                        target.collateral, target.market, target.brand, campaign.chain_id
+                    )
+                })?;
+            
+            Ok(collateral.usd_supply - collateral.usd_debt)
+        },
         CampaignTarget::AaveV3BridgeAndSupply(ref target) => Ok(resolved_aave_v3_collaterals
             .get(&target.aave_v3_brand)
             .with_context(|| {
