@@ -81,7 +81,8 @@ impl<P: Position> TokenizedVault<P> {
                         .checked_sub(absolute_delta)
                         .with_context(|| {
                             format!(
-                                "Tried to burn more than allowed on tokenized vault's total shares"
+                                "Tried to burn more than allowed on total shares for tokenized vault with id {}",
+                                self.id
                             )
                         })?;
             } else {

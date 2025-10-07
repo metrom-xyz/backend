@@ -14,7 +14,7 @@ use crate::{
         liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
     },
     types::campaigns::{
-        MeasurableCampaign, ProcessableBundle, ProcessedBundle, SnapshottableCampaign,
+        MeasurableBundle, ProcessableBundle, ProcessedBundle, SnapshottableCampaign,
     },
 };
 #[cfg(test)]
@@ -186,12 +186,12 @@ mockall::mock! {
 
         // measurable campaigns
 
-        pub async fn get_measurable_campaigns(
+        pub async fn get_measurable_bundles(
             &self,
             chain_type: ChainType,
             chain_id: i32,
             measurement_time: NaiveDateTime,
-        ) -> anyhow::Result<Vec<MeasurableCampaign>>;
+        ) -> anyhow::Result<Vec<MeasurableBundle>>;
 
         // snapshottable campaigns
 

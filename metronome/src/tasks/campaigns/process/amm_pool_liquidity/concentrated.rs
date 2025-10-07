@@ -312,6 +312,7 @@ impl CampaignProcessor<ConcentratedAmmPoolLiquidityMarker> for AmmPoolLiquidityT
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,

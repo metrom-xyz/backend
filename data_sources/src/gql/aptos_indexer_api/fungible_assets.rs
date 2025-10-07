@@ -112,7 +112,7 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
                 .query(CurrentFungibleAssetBalancesQuery::build(
                     CurrentFungibleAssetBalancesVariables {
                         limit: PAGE_SIZE as i32,
-                        last_storage_id: last_storage_id,
+                        last_storage_id,
                         asset_type_v2s: Some(asset_type_v2s.clone()),
                     },
                 ))

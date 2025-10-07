@@ -148,6 +148,7 @@ struct Processor {
 }
 
 impl Processor {
+    #[allow(clippy::too_many_arguments)]
     pub async fn new(
         chain_type: ChainType,
         campaign: Campaign,
@@ -358,7 +359,7 @@ impl CampaignProcessor<AaveV3Action> for AaveV3Target {
             chain_type,
             campaign,
             self,
-            action_selector.clone(),
+            action_selector,
             distribution_period,
             positions,
             Some(processed_kpi),

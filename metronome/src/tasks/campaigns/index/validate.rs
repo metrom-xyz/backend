@@ -120,7 +120,7 @@ fn mark_indexed_campaign_invalid(campaign: RawIndexedCampaign) -> IndexingBundle
             created_at: campaign.created_at,
         },
         target: None,
-        distributables: campaign.distributables.into(),
+        distributables: campaign.distributables,
         specification: None,
     }
 }

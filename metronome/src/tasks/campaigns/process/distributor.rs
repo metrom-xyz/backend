@@ -68,6 +68,7 @@ pub struct Distributor<T, const PARTITIONS: usize, P: DistributablePosition<T, P
 impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePosition<T, PARTITIONS>>
     Distributor<T, PARTITIONS, P>
 {
+    #[allow(clippy::too_many_arguments)]
     pub async fn new(
         chain_type: ChainType,
         campaign: Campaign,

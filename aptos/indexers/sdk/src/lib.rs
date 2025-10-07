@@ -49,7 +49,7 @@ where
         );
     }
 
-    while let Some(res) = tasks.join_next().in_current_span().await {
+    if let Some(res) = tasks.join_next().in_current_span().await {
         anyhow::bail!("An indexing task stopped, address immediately: {res:?}");
     }
 

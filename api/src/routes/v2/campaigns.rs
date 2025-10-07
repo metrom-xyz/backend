@@ -1133,6 +1133,7 @@ fn process_apr(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn process_usd_tvl(
     campaign: &Campaign,
     resolved_priced_token_with_tvls: &HashMap<Address, PricedTokenWithTvl>,

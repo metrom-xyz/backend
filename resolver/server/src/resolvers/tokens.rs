@@ -102,7 +102,7 @@ impl TokensResolver {
         let mut unresolved_addresses = HashSet::new();
         for address in addresses.iter() {
             if let Some(cached) = self.usd_price_and_tvl_cache.get(address).await {
-                let token_metadata = tokens.remove(&address).with_context(|| format!("Could not find metadata for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
+                let token_metadata = tokens.remove(address).with_context(|| format!("Could not find metadata for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
 
                 resolved.insert(
                     *address,

@@ -1,8 +1,8 @@
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use metrom_commons::types::{
-    ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType,
-    specification::KpiGoal,
+    ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, campaign_target::CampaignTarget,
+    chain_type::ChainType, specification::KpiGoal,
 };
 use metrom_resolver_client::ResolverClient;
 use std::{
@@ -13,12 +13,9 @@ use tokio::try_join;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
-use crate::{
-    db::{
-        aave_v3_measurements::InsertableAaveV3CollateralMeasurement,
-        liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
-    },
-    types::campaigns::MeasurableTarget,
+use crate::db::{
+    aave_v3_measurements::InsertableAaveV3CollateralMeasurement,
+    liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
 };
 
 pub struct MeasureParams {
@@ -31,9 +28,9 @@ pub struct MeasureParams {
 pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow::Result<()> {
     let time = time.naive_utc();
 
-    let measurable_campaigns = params
+    let measurable_bundles = params
         .db
-        .get_measurable_campaigns(params.chain_type, params.chain_id, time)
+        .get_measurable_bundles(params.chain_type, params.chain_id, time)
         .await
         .context("Could not get measurable campaigns from the database")?;
 
@@ -44,19 +41,23 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
         HashMap<Address, HashSet<Address>>,
     > = HashMap::new();
 
-    for measurable_campaign in measurable_campaigns.into_iter() {
-        match measurable_campaign.kpi_specification.goal {
-            KpiGoal::RangePoolTvl { .. } => match measurable_campaign.target {
-                MeasurableTarget::AmmPoolTvl(pool_id) => {
-                    pool_ids.insert(pool_id);
+    for bundle in measurable_bundles {
+        match bundle.kpi_specification.goal {
+            KpiGoal::RangePoolTvl { .. } => match bundle.target {
+                CampaignTarget::AmmPoolLiquidity(target)
+                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+                    pool_ids.insert(target.pool);
                 }
-                MeasurableTarget::LiquityV2(target) => {
+                CampaignTarget::LiquityV2Debt(target)
+                | CampaignTarget::LiquityV2StabilityPool(target) => {
                     liquity_v2_brands_and_collaterals
                         .entry(target.brand)
                         .or_default()
                         .insert(target.collateral);
                 }
-                MeasurableTarget::AaveV3(target) => {
+                CampaignTarget::AaveV3Supply(target)
+                | CampaignTarget::AaveV3Borrow(target)
+                | CampaignTarget::AaveV3NetSupply(target) => {
                     aave_v3_brands_markets_and_collaterals
                         .entry(target.brand)
                         .or_default()
@@ -64,6 +65,10 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
                         .or_default()
                         .insert(target.collateral);
                 }
+                CampaignTarget::Empty(_)
+                | CampaignTarget::GmxV1Liquidity(_)
+                | CampaignTarget::AaveV3BridgeAndSupply(_)
+                | CampaignTarget::HoldFungibleAsset(_) => {}
             },
         };
     }

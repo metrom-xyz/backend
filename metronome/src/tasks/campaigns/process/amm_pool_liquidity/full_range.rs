@@ -202,6 +202,7 @@ impl CampaignProcessor<FullRangeAmmPoolLiquidityMarker> for AmmPoolLiquidityTarg
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     chain_type: ChainType,
     chain_id: i32,
