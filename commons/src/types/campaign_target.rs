@@ -52,6 +52,7 @@ pub struct HoldFungibleAssetTarget {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum CampaignTarget {
     Empty(EmptyTarget),
     AmmPoolLiquidity(AmmPoolLiquidityTarget),
