@@ -47,7 +47,7 @@ impl Db {
                 cl.chain_type,
                 cl.chain_id,
                 cl.campaign_id,
-                cl.token_address,
+                cl.asset,
                 cl.amount
             FROM claims cl
                 JOIN campaigns ca ON cl.chain_type = ca.chain_type

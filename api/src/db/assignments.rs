@@ -124,7 +124,7 @@ impl Db {
                             chain_type,
                             chain_id,
                             campaign_id,
-                            token_address,
+                            asset,
                             SUM(amount) AS amount
                         FROM claims
                         WHERE chain_type = $1
@@ -136,15 +136,15 @@ impl Db {
                             chain_type,
                             chain_id,
                             campaign_id,
-                            token_address
+                            asset
                     ), ranked_claims AS (
                         SELECT
                             c.account,
-                            c.token_address,
+                            c.asset,
                             c.amount,
                             ROUND((c.amount / tr.amount), 4)::DOUBLE PRECISION AS weight,
                             ROW_NUMBER() OVER (
-                                PARTITION BY c.token_address
+                                PARTITION BY c.asset
                                 ORDER BY c.amount DESC
                             ) AS rank
                         FROM claims c
@@ -152,13 +152,13 @@ impl Db {
                                 ON c.chain_type = tr.chain_type
                                 AND c.chain_id = tr.chain_id
                                 AND c.campaign_id = tr.campaign_id
-                                AND c.token_address = tr.token_address
+                                AND c.asset = tr.asset
                         WHERE c.account != '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND c.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'
                     )
                     SELECT
                         account,
-                        token_address,
+                        asset,
                         amount,
                         weight,
                         rank
@@ -177,7 +177,7 @@ impl Db {
             let mut token_ranks: HashMap<Address, TokensRank> = HashMap::new();
             for row in rows.into_iter() {
                 let account = row.try_get("account")?;
-                let token_address = row.try_get("token_address")?;
+                let asset = row.try_get("asset")?;
                 let amount: U256 = row.try_get("amount")?;
                 let weight: f64 = row.try_get("weight")?;
                 let position: i64 = row.try_get("rank")?;
@@ -192,7 +192,7 @@ impl Db {
                     })
                     .distributed
                     .push(ReceivedReward {
-                        address: token_address,
+                        address: asset,
                         amount: amount.into(),
                     });
             }

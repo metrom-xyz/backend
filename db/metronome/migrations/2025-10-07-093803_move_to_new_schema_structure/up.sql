@@ -1,6 +1,9 @@
 -- Make campaign's kind column nullable
 ALTER TABLE campaigns
 ALTER COLUMN kind DROP NOT NULL;
+-- Alter claim's token_address column nullable
+ALTER TABLE claims
+    RENAME COLUMN token_address TO asset;
 -- Create and populate distributables table
 CREATE TABLE distributables (
     chain_type VARCHAR(32) NOT NULL,
