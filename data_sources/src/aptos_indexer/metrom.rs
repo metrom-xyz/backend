@@ -6,7 +6,7 @@ use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
 use metrom_commons::{
     db::DbConnectError,
-    types::{BlockNumberAndTimestamp, address::Address},
+    types::{BlockNumberAndTimestamp, address::Address, distributable::Distributable},
 };
 use tokio_postgres::types::Type;
 use tracing::Instrument;
@@ -17,8 +17,7 @@ use crate::{
         DataSource,
         metrom::{
             ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
-            DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward,
-            MetromDataSource, WhitelistedToken,
+            DataHash, IndexedCampaign, MetromDataSource, WhitelistedToken,
         },
     },
 };
@@ -136,27 +135,27 @@ impl MetromDataSource for MetromAptosIndexerClient {
                         kind: kind as u32,
                         data: data.into(),
                         specification_hash: row.try_get("specification_hash")?,
-                        distributables: IndexedCampaignDistributables::Rewards(vec![
-                            IndexedReward {
-                                token: row.try_get("reward_token_address")?,
-                                amount: row.try_get("reward_amount")?,
-                            },
-                        ]),
+                        distributables: vec![Distributable {
+                            asset: Some(row.try_get("reward_token_address")?),
+                            amount: row.try_get("reward_amount")?,
+                        }],
                     });
                 }
                 Entry::Occupied(entry) => {
-                    if let IndexedCampaignDistributables::Rewards(ref mut rewards) =
-                        entry.into_mut().distributables
+                    let campaign = entry.into_mut();
+                    if campaign
+                        .distributables
+                        .first()
+                        .is_some_and(|distributable| distributable.asset.is_none())
                     {
-                        rewards.push(IndexedReward {
-                            token: row.try_get("reward_token_address")?,
-                            amount: row.try_get("reward_amount")?,
-                        });
-                    } else {
                         anyhow::bail!(
                             "Tried to add a token reward to a points campaign with id {id}"
                         )
                     }
+                    campaign.distributables.push(Distributable {
+                        asset: Some(row.try_get("reward_token_address")?),
+                        amount: row.try_get("reward_amount")?,
+                    });
                 }
             }
         }
@@ -209,7 +208,10 @@ impl MetromDataSource for MetromAptosIndexerClient {
                 kind: kind as u32,
                 data: data.into(),
                 specification_hash: row.try_get("specification_hash")?,
-                distributables: IndexedCampaignDistributables::Points(row.try_get("points")?),
+                distributables: vec![Distributable {
+                    asset: None,
+                    amount: row.try_get("points")?,
+                }],
             });
         }
 

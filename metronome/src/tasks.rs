@@ -102,7 +102,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         }),
         |_, params| {
             async move {
-                if let Err(err) = snapshot_campaigns(params).in_current_span().await {
+                if let Err(err) = snapshot_campaigns(params).await {
                     tracing::error!(
                         "An error occurred while executing a campaigns snapshotting task: {err:?}"
                     )
@@ -130,8 +130,8 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
         move |_, params| {
             let snapshot_campaigns_task = snapshot_campaigns_task.clone();
             async move {
-                update_campaigns(params).in_current_span().await;
-                if let Err(err) = snapshot_campaigns_task.lock().await.run_if_allowed().in_current_span().await {
+                update_campaigns(params).await;
+                if let Err(err) = snapshot_campaigns_task.lock().await.run_if_allowed().await {
                     tracing::error!(
                         "An error occurred while running the campaigns snapshotting task if allowed by the cron expression: {err:?}"
                     )
@@ -159,19 +159,13 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
             move |time, params| {
                 let update_campaigns_task = update_campaigns_task.clone();
                 async move {
-                    if let Err(err) = measure(time, params).in_current_span().await {
+                    if let Err(err) = measure(time, params).await {
                         tracing::error!(
                             "An error occurred while running a measurements task: {err:?}"
                         )
                     }
 
-                    if let Err(err) = update_campaigns_task
-                        .lock()
-                        .await
-                        .run_if_allowed()
-                        .in_current_span()
-                        .await
-                    {
+                    if let Err(err) = update_campaigns_task.lock().await.run_if_allowed().await {
                         tracing::error!(
                             "An error occurred while running a campaigns update task: {err:?}"
                         )
@@ -200,7 +194,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
             async move {
                 if let Err(err) = update_token_rates(
                     params,
-                ).in_current_span()
+                )
                 .await
                 {
                     tracing::error!(
@@ -208,7 +202,6 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
                     )
                 }
             }
-            .in_current_span()
             .boxed()
         }).expect("Could not start campaigns update task").in_current_span()
     );

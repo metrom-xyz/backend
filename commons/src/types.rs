@@ -1,6 +1,5 @@
 extern crate serde as serde_extern;
 
-pub mod aave_v3;
 pub mod address;
 pub mod alm;
 pub mod amm;
@@ -8,10 +7,9 @@ pub mod amm_pool_id;
 pub mod amm_pool_id_algorithm;
 pub mod amm_pool_liquidity_type;
 pub mod campaign_kind;
+pub mod campaign_target;
 pub mod chain_type;
-pub mod gmx_v1;
-pub mod hold_fungible_asset;
-pub mod liquity_v2;
+pub mod distributable;
 pub mod merkle_tree;
 pub mod positions;
 pub mod serde;

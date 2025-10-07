@@ -5,13 +5,7 @@ pub mod liquity_v2_measurements;
 pub mod positions;
 pub mod tvl_measurements;
 
-use metrom_commons::{
-    db::DbConnectError,
-    types::positions::{
-        BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
-    },
-};
-use tracing::Instrument;
+use metrom_commons::db::DbConnectError;
 
 #[cfg(test)]
 use crate::{
@@ -20,8 +14,7 @@ use crate::{
         liquity_v2_measurements::InsertableLiquityV2CollateralMeasurement,
     },
     types::campaigns::{
-        Distributions, KpiMeasurement, MeasurableCampaign, ProcessableCampaign,
-        SnapshottableCampaign,
+        MeasurableCampaign, ProcessableBundle, ProcessedBundle, SnapshottableCampaign,
     },
 };
 #[cfg(test)]
@@ -36,15 +29,10 @@ use metrom_commons::types::{
     amm_pool_id::AmmPoolId,
     chain_type::ChainType,
     merkle_tree::{MerkleTree, RewardAssignment},
-    positions::{BaseWeightedPosition, BridgedWeightedPosition},
+    positions::{
+        BaseWeightedPosition, BridgedWeightedPosition, ConcentratedAmmPoolLiquidityPositions,
+    },
 };
-
-#[derive(Debug)]
-pub enum UpdatedPositions {
-    ConcentratedAmmPoolLiquidity(ConcentratedAmmPoolLiquidityPositions),
-    BaseWeighted(BaseWeightedPositions),
-    BridgedWeighted(BridgedWeightedPositions),
-}
 
 pub struct Db(deadpool_postgres::Pool);
 
@@ -54,9 +42,7 @@ impl Db {
         ca_certificate_path: Option<String>,
     ) -> Result<Self, DbConnectError> {
         Ok(Self(
-            metrom_commons::db::connect(connection_string, ca_certificate_path, 5)
-                .in_current_span()
-                .await?,
+            metrom_commons::db::connect(connection_string, ca_certificate_path, 5).await?,
         ))
     }
 }
@@ -184,23 +170,18 @@ mockall::mock! {
 
         // processable campaigns
 
-        pub async fn get_processable_campaigns(
+        pub async fn get_processable_bundles(
             &self,
             chain_type: ChainType,
             chain_id: i32,
             update_time: &NaiveDateTime,
-        ) -> anyhow::Result<Vec<ProcessableCampaign>>;
+        ) -> anyhow::Result<Vec<ProcessableBundle>>;
 
-        pub async fn save_processed_campaign(
+        pub async fn save_processed_bundle(
             &self,
             chain_type: ChainType,
             chain_id: i32,
-            updated_campaign: ProcessableCampaign,
-            updated_distributions: Distributions,
-            updated_positions: UpdatedPositions,
-            updated_additional_whitelist: Option<Vec<Address>>,
-            updated_additional_blacklist: Option<Vec<Address>>,
-            kpi_reward_distribution: Option<KpiMeasurement>,
+            processed_bundle: ProcessedBundle,
         ) -> anyhow::Result<()>;
 
         // measurable campaigns

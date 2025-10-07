@@ -1,7 +1,7 @@
 mod aptos_indexer;
 mod clients;
-pub mod registry;
 mod gql;
+pub mod registry;
 pub mod traits;
 mod utils;
 

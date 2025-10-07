@@ -10,7 +10,6 @@ use metrom_commons::{
     constants::{RETRY_POLICY_MAX_RETRY_BOUND_SECONDS, RETRY_POLICY_MIN_RETRY_BOUND_SECONDS},
     types::specification::Specification,
 };
-use tracing::Instrument;
 
 use crate::{
     constants::{MAX_SPECIFICATION_LENGTH, S3_MAX_RPS},
@@ -54,14 +53,13 @@ impl S3Client {
     pub async fn fetch_specification(&self, specification: B256) -> anyhow::Result<Specification> {
         let key = specification.encode_hex();
 
-        self.rate_limiter.until_ready().in_current_span().await;
+        self.rate_limiter.until_ready().await;
         let head = self
             .inner
             .head_object()
             .bucket(self.bucket.clone())
             .key(key.clone())
             .send()
-            .in_current_span()
             .await
             .with_context(|| format!("Could not fetch specification with key {key}"))?;
 
@@ -74,23 +72,17 @@ impl S3Client {
             );
         }
 
-        self.rate_limiter
-            .until_ready()
-            .in_current_span()
-            .in_current_span()
-            .await;
+        self.rate_limiter.until_ready().await;
         let bytes = self
             .inner
             .get_object()
             .bucket(self.bucket.clone())
             .key(key.clone())
             .send()
-            .in_current_span()
             .await
             .with_context(|| format!("Could not fetch specification with key {key} from S3"))?
             .body
             .collect()
-            .in_current_span()
             .await
             .with_context(|| format!("Could not read body for specification with key {key}"))?
             .into_bytes();

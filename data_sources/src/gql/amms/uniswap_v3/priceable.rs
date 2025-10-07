@@ -15,9 +15,7 @@ use metrom_commons::types::{
 };
 
 use crate::{
-    gql::{
-        PAGE_SIZE, uniswap_v3_amm_subgraph_schema as schema, utils::convert_i32_subgraph_fee,
-    },
+    gql::{PAGE_SIZE, uniswap_v3_amm_subgraph_schema as schema, utils::convert_i32_subgraph_fee},
     traits::amm::{PriceableAmmDataSource, PriceableAmmPool, PriceableToken},
     utils::humanize_u256,
 };

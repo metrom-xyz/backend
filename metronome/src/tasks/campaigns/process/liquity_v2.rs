@@ -1,26 +1,45 @@
 use std::sync::Arc;
 
+use alloy::primitives::U256;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
         address::Address,
+        campaign_target::{CampaignTarget, LiquityV2Target},
         chain_type::ChainType,
+        positions::BaseWeightedPosition,
         specification::{KpiGoal, Specification},
     },
 };
-use tracing::Instrument;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
 use crate::{
     tasks::campaigns::process::{DistributionPeriod, distributor::ProcessedKpi},
-    types::campaigns::KpiMeasurement,
+    types::campaigns::{Campaign, DistributablePosition, KpiMeasurement, StoreableCampaignTarget},
     utils::f64_to_scaled_u256,
 };
 
 pub mod debt;
 pub mod stability_pool;
+
+impl DistributablePosition<LiquityV2Target, 1> for BaseWeightedPosition {
+    fn weights(
+        &self,
+        _: &Campaign,
+        _: &LiquityV2Target,
+        _: [U256; 1],
+    ) -> anyhow::Result<[U256; 1]> {
+        Ok([self.virtual_weight()])
+    }
+}
+
+impl StoreableCampaignTarget for LiquityV2Target {
+    fn wrap_for_update(self) -> Option<CampaignTarget> {
+        None
+    }
+}
 
 // TODO: part of this function is the same as the one used for AMM pool liquidity.
 // Consider extracting the common logic in a third function.
@@ -46,7 +65,6 @@ pub async fn process_kpi(
             distribution_period,
             debt,
         )
-        .in_current_span()
         .await?;
 
         let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
@@ -98,7 +116,6 @@ async fn reached_goal_percentage(
                     distribution_period.from,
                     distribution_period.to,
                 )
-                .in_current_span()
                 .await?;
 
             if let Some((average_minted_debt, average_stability_pool_debt)) = average_measurements {

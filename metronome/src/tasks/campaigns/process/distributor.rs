@@ -1,3 +1,5 @@
+mod assigner;
+
 use std::collections::HashMap;
 
 use alloy::primitives::U256;
@@ -8,136 +10,38 @@ use metrom_commons::{
     types::{
         address::Address,
         chain_type::ChainType,
-        merkle_tree::RewardAssignment,
-        positions::{Positions, PositionsExt, TokenizedVaultPositionExt},
+        positions::{
+            BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
+            Positions,
+        },
     },
 };
 
 use crate::{
     constants::DEFAULT_BLACKLISTED_ADDRESSES,
-    tasks::campaigns::process::DistributionPeriod,
+    tasks::campaigns::process::distributor::assigner::Assigner,
     types::campaigns::{
-        Distributions, KpiMeasurement, PointAssignment, ProcessableDistributables,
-        ProcessableTargetedCampaign,
+        Campaign, DistributablePosition, DistributionPeriod, KpiMeasurement, ProcessedBundle,
+        StoreableCampaignTarget, StoreablePositions, UpdatedPositions,
     },
     utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
 
-pub trait DistributablePosition<T>: TokenizedVaultPositionExt {
-    fn owner(&self) -> Address;
-
-    fn active_weight(&self, campaign: &ProcessableTargetedCampaign<T>) -> anyhow::Result<U256>;
-}
-
-#[derive(Debug)]
-pub struct FinalizedDistributionsBundle<T, P: DistributablePosition<T>> {
-    pub campaign: ProcessableTargetedCampaign<T>,
-    pub positions: Positions<P>,
-    pub distributions: Distributions,
-    pub kpi_measurement: Option<KpiMeasurement>,
-}
-
-#[derive(Debug)]
-pub struct DistributableReward {
-    pub token_address: Address,
-    pub amount: U256,
-    pub distributed: HashMap<Address, U256>,
-}
-
-#[derive(Debug)]
-pub struct DistributablePoints {
-    pub amount: U256,
-    pub distributed: HashMap<Address, U256>,
-}
-
-#[derive(Debug)]
-pub enum Distributables {
-    Rewards(Vec<DistributableReward>),
-    Points(DistributablePoints),
-}
-
-impl Distributables {
-    pub fn distribute(
-        &mut self,
-        to: Address,
-        period_percentage: U256,
-        partition_weight: U256,
-        position_active_weight: U256,
-        total_active_weight: U256,
-    ) {
-        let base_numerator = period_percentage * partition_weight * position_active_weight;
-        let base_denominator = U256_1_000_000 * U256_1_000_000 * total_active_weight;
-
-        match self {
-            Distributables::Points(points) => {
-                *points.distributed.entry(to).or_default() +=
-                    points.amount * base_numerator / base_denominator;
-            }
-            Distributables::Rewards(rewards) => {
-                for reward in rewards.iter_mut() {
-                    *reward.distributed.entry(to).or_default() +=
-                        reward.amount * base_numerator / base_denominator;
-                }
-            }
-        }
+impl StoreablePositions for BaseWeightedPositions {
+    fn into_updated(self) -> UpdatedPositions {
+        UpdatedPositions::BaseWeighted(self)
     }
+}
 
-    pub fn mark_for_recovery(
-        &mut self,
-        chain_type: ChainType,
-        period_percentage: U256,
-        partition_weight: U256,
-    ) {
-        match self {
-            Distributables::Points(_) => {
-                // points cannot be recovered
-            }
-            Distributables::Rewards(rewards) => {
-                for reward in rewards.iter_mut() {
-                    *reward
-                        .distributed
-                        .entry(chain_type.zero_address())
-                        .or_default() += reward.amount * period_percentage * partition_weight
-                        / (U256_1_000_000 * U256_1_000_000);
-                }
-            }
-        }
+impl StoreablePositions for BridgedWeightedPositions {
+    fn into_updated(self) -> UpdatedPositions {
+        UpdatedPositions::BridgedWeighted(self)
     }
+}
 
-    pub fn finalize(self) -> Distributions {
-        match self {
-            Distributables::Points(points) => {
-                let assignments = points
-                    .distributed
-                    .into_iter()
-                    .map(|(account, earned)| PointAssignment {
-                        account,
-                        amount: earned,
-                    })
-                    .collect();
-
-                Distributions::Points(assignments)
-            }
-            Distributables::Rewards(rewards) => {
-                let mut assignments = vec![];
-
-                for reward in rewards.into_iter() {
-                    for (account, earned) in reward.distributed.into_iter() {
-                        if earned.is_zero() {
-                            continue;
-                        }
-
-                        assignments.push(RewardAssignment {
-                            account,
-                            token_address: reward.token_address,
-                            amount: earned,
-                        });
-                    }
-                }
-
-                Distributions::Rewards(assignments)
-            }
-        }
+impl StoreablePositions for ConcentratedAmmPoolLiquidityPositions {
+    fn into_updated(self) -> UpdatedPositions {
+        UpdatedPositions::ConcentratedAmmPoolLiquidity(self)
     }
 }
 
@@ -148,77 +52,73 @@ pub struct ProcessedKpi {
 }
 
 #[derive(Debug)]
-pub struct Distributor<T, P: DistributablePosition<T>> {
+pub struct Distributor<T, const PARTITIONS: usize, P: DistributablePosition<T, PARTITIONS>> {
     chain_type: ChainType,
-    campaign: ProcessableTargetedCampaign<T>,
+    campaign: Campaign,
+    target: T,
     kpi_measurement: Option<KpiMeasurement>,
     distribution_period: DistributionPeriod,
-    distributables: Distributables,
+    partition_weights: [U256; PARTITIONS],
+    assigner: Assigner,
     positions: Positions<P>,
     whitelist: Option<Vec<Address>>,
     blacklist: Option<Vec<Address>>,
 }
 
-impl<T, P: DistributablePosition<T>> Distributor<T, P> {
+impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePosition<T, PARTITIONS>>
+    Distributor<T, PARTITIONS, P>
+{
     pub async fn new(
         chain_type: ChainType,
-        campaign: ProcessableTargetedCampaign<T>,
+        campaign: Campaign,
+        target: T,
         distribution_period: DistributionPeriod,
+        partition_weights: [U256; PARTITIONS],
         positions: Positions<P>,
         processed_kpi: Option<ProcessedKpi>,
         whitelist: Option<Vec<Address>>,
         blacklist: Option<Vec<Address>>,
-    ) -> Self {
-        // get distributables
-        let distributables = match campaign.distributables {
-            ProcessableDistributables::Points(amount) => {
-                Distributables::Points(DistributablePoints {
-                    amount: amount * distribution_period.distributable_percentage / U256_1_000_000,
-                    distributed: HashMap::new(),
-                })
-            }
-            ProcessableDistributables::Rewards(ref rewards) => Distributables::Rewards(
-                rewards
-                    .iter()
-                    .map(|reward| {
-                        let period_reward_amount = reward.amount
-                            * distribution_period.distributable_percentage
-                            / U256_1_000_000;
+    ) -> anyhow::Result<Self> {
+        let total_partitions_weight = partition_weights
+            .iter()
+            .fold(U256::ZERO, |acc, partition_weight| acc + partition_weight);
+        if total_partitions_weight > U256_1_000_000 {
+            anyhow::bail!(
+                "Total partitions weight is {} for campaigns with id {}, expected a maximum of a million",
+                total_partitions_weight,
+                campaign.id
+            )
+        }
 
-                        let distributable_amount = period_reward_amount
-                            * processed_kpi
-                                .as_ref()
-                                .map(|kpi| kpi.distributable_percentage)
-                                .unwrap_or(U256_1_000_000)
-                            / U256_1_000_000;
+        let kpi_multiplier = processed_kpi
+            .as_ref()
+            .map(|kpi| kpi.distributable_percentage)
+            .unwrap_or(U256_1_000_000);
+        let kpi_measurement = processed_kpi.and_then(|kpi| kpi.measurement);
 
-                        let recoverable_amount = period_reward_amount - distributable_amount;
+        let assigner = Assigner::new(
+            chain_type,
+            distribution_period,
+            campaign.distributables.clone(),
+            kpi_multiplier,
+        );
 
-                        let mut distributed = HashMap::new();
-                        if !recoverable_amount.is_zero() {
-                            distributed.insert(chain_type.zero_address(), recoverable_amount);
-                        }
-
-                        DistributableReward {
-                            token_address: reward.token_address,
-                            amount: distributable_amount,
-                            distributed,
-                        }
-                    })
-                    .collect(),
-            ),
-        };
-
-        Self {
+        Ok(Self {
             chain_type,
             campaign,
-            kpi_measurement: processed_kpi.and_then(|kpi| kpi.measurement),
+            target,
+            kpi_measurement,
             distribution_period,
-            distributables,
+            partition_weights,
+            assigner,
             positions,
             whitelist,
             blacklist,
-        }
+        })
+    }
+
+    pub fn target(&mut self) -> &mut T {
+        &mut self.target
     }
 
     pub fn positions(&mut self) -> &mut Positions<P> {
@@ -249,52 +149,76 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
         let period_distributables_percentage =
             f64_to_scaled_u256(update_period_duration / self.distribution_period.duration);
 
-        let mut total_active_weight = U256::ZERO;
-        let mut active_positions: HashMap<Address, U256> = HashMap::new();
-        for position in self.positions.resolved() {
-            let owner = position.owner();
+        let mut partitioned_total_weights = [U256::ZERO; PARTITIONS];
+        let mut active_positions: HashMap<Address, [U256; PARTITIONS]> = HashMap::new();
 
-            let active_weight = position.active_weight(&self.campaign).with_context(|| {
-                format!(
-                    "Could not get active weight for position with id {}",
-                    position.id()
-                )
-            })?;
-
-            // if the owner of the position is NOT in the default blacklisted addresses AND NOT
-            // in the blacklist (if any) AND IN in the whitelist (if any) AND the position's active
-            // weight is NOT 0, we consider the position as eligible for this period's rewards
-            if !DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner)
-                && self
-                    .blacklist
-                    .as_ref()
-                    .is_none_or(|blacklist| !blacklist.contains(&owner))
-                && self
-                    .whitelist
-                    .as_ref()
-                    .is_none_or(|whitelist| whitelist.contains(&owner))
-                && !active_weight.is_zero()
+        // process standalone positions
+        for position in self.positions.standalone.values() {
+            if let Some(partitioned_weights) =
+                self.process_position(position).with_context(|| {
+                    format!(
+                        "Could not process standalone position with id {}",
+                        position.id()
+                    )
+                })?
             {
-                total_active_weight += active_weight;
-                *active_positions.entry(owner).or_default() += active_weight;
+                let active_position_weight = active_positions
+                    .entry(position.owner())
+                    .or_insert_with(|| [U256::ZERO; PARTITIONS]);
+                for i in 0..PARTITIONS {
+                    partitioned_total_weights[i] += partitioned_weights[i];
+                    active_position_weight[i] += partitioned_weights[i];
+                }
+            }
+        }
+
+        // process tokenized vaults (if any)
+        for vault in self.positions.tokenized_vaults.values() {
+            let mut total_vault_partitioned_weights = [U256::ZERO; PARTITIONS];
+            for underlying in vault.underlying_positions_iter() {
+                if let Some(partitioned_weights) =
+                    self.process_position(underlying).with_context(|| {
+                        format!(
+                            "Could not process tokenized vault underlying position with id {}",
+                            underlying.id()
+                        )
+                    })?
+                {
+                    for i in 0..PARTITIONS {
+                        total_vault_partitioned_weights[i] += partitioned_weights[i];
+                        partitioned_total_weights[i] += partitioned_weights[i];
+                    }
+                }
+            }
+
+            for position in vault.positions_iter() {
+                let active_position_weight = active_positions
+                    .entry(position.owner)
+                    .or_insert_with(|| [U256::ZERO; PARTITIONS]);
+                for i in 0..PARTITIONS {
+                    active_position_weight[i] +=
+                        total_vault_partitioned_weights[i] * position.shares / vault.total_shares();
+                }
             }
         }
 
         if active_positions.is_empty() {
-            self.distributables.mark_for_recovery(
+            self.assigner.recover(
                 self.chain_type,
                 period_distributables_percentage,
                 U256_1_000_000,
             );
         } else {
-            for (owner, weight) in active_positions.into_iter() {
-                self.distributables.distribute(
-                    owner,
-                    period_distributables_percentage,
-                    U256_1_000_000,
-                    weight,
-                    total_active_weight,
-                );
+            for (owner, partitioned_weights) in active_positions {
+                for i in 0..PARTITIONS {
+                    self.assigner.distribute(
+                        owner,
+                        period_distributables_percentage,
+                        self.partition_weights[i],
+                        partitioned_weights[i],
+                        partitioned_total_weights[i],
+                    );
+                }
             }
         }
 
@@ -303,13 +227,50 @@ impl<T, P: DistributablePosition<T>> Distributor<T, P> {
         Ok(())
     }
 
-    pub fn finalize(mut self) -> anyhow::Result<FinalizedDistributionsBundle<T, P>> {
+    fn process_position(&self, position: &P) -> anyhow::Result<Option<[U256; PARTITIONS]>> {
+        let owner = position.owner();
+
+        let weights = position
+            .weights(&self.campaign, &self.target, self.partition_weights)
+            .with_context(|| {
+                format!(
+                    "Could not get partitioned weights for position with id {}",
+                    position.id()
+                )
+            })?;
+
+        Ok(
+            if weights.iter().any(|weight| !weight.is_zero())
+                && !DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner)
+                && self
+                    .blacklist
+                    .as_ref()
+                    .is_none_or(|blacklist| !blacklist.contains(&owner))
+                || self
+                    .whitelist
+                    .as_ref()
+                    .is_none_or(|whitelist| whitelist.contains(&owner))
+            {
+                Some(weights)
+            } else {
+                None
+            },
+        )
+    }
+
+    pub fn finalize(mut self) -> anyhow::Result<ProcessedBundle>
+    where
+        Positions<P>: StoreablePositions,
+    {
         self.distribute(self.distribution_period.to)?;
 
-        Ok(FinalizedDistributionsBundle {
+        Ok(ProcessedBundle {
             campaign: self.campaign,
-            positions: self.positions,
-            distributions: self.distributables.finalize(),
+            target: self.target.wrap_for_update(),
+            positions: self.positions.into_updated(),
+            assignments: self.assigner.finalize(),
+            additional_whitelist: self.whitelist,
+            additional_blacklist: self.blacklist,
             kpi_measurement: self.kpi_measurement,
         })
     }

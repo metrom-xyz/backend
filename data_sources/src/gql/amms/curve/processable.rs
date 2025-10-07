@@ -16,8 +16,8 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    humanize_u256,
     gql::{PAGE_SIZE, curve_amm_subgraph_schema as schema},
+    humanize_u256,
     traits::{
         BaseUpdateEvent, Update,
         amm::full_range_liquidity::{

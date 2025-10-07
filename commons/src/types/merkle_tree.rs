@@ -14,7 +14,7 @@ use crate::types::{address::Address, chain_type::ChainType};
 #[derive(Clone, Debug, PartialEq)]
 pub struct RewardAssignment {
     pub account: Address,
-    pub token_address: Address,
+    pub asset: Address,
     pub amount: U256,
 }
 
@@ -22,8 +22,8 @@ pub struct RewardAssignment {
 pub enum AbiEncodeRewardAssignmentError {
     #[error("Not an EVM account: {0}")]
     Account(Address),
-    #[error("Not an EVM token address: {0}")]
-    TokenAddress(Address),
+    #[error("Not an EVM asset: {0}")]
+    Asset(Address),
 }
 
 fn abi_encode_reward_assignment(
@@ -33,14 +33,15 @@ fn abi_encode_reward_assignment(
         .account
         .as_b160()
         .map_err(|_| AbiEncodeRewardAssignmentError::Account(reward_assignment.account))?;
-    let token_address = reward_assignment.token_address.as_b160().map_err(|_| {
-        AbiEncodeRewardAssignmentError::TokenAddress(reward_assignment.token_address)
-    })?;
+    let asset = reward_assignment
+        .asset
+        .as_b160()
+        .map_err(|_| AbiEncodeRewardAssignmentError::Asset(reward_assignment.asset))?;
 
     type Tuple = (SolAddress, SolAddress, SolUint<256>);
     Ok(Tuple::abi_encode(&(
         account,
-        token_address,
+        asset,
         reward_assignment.amount,
     )))
 }
@@ -61,7 +62,7 @@ fn bcs_encode_reward_assignment(
     #[derive(Serialize)]
     struct Encoded {
         account: [u8; 32],
-        token_address: [u8; 32],
+        asset: [u8; 32],
         amount: u64,
     }
 
@@ -72,8 +73,8 @@ fn bcs_encode_reward_assignment(
             .map_err(BcsEncodeRewardAssignmentError::AddressFormat)?
             .0
             .0,
-        token_address: reward_assignment
-            .token_address
+        asset: reward_assignment
+            .asset
             .as_b256()
             .map_err(BcsEncodeRewardAssignmentError::AddressFormat)?
             .0
@@ -237,7 +238,7 @@ mod test {
                         account: "0x0000000000000000000000000000000000000001"
                             .parse::<Address>()
                             .unwrap(),
-                        token_address: "0x0000000000000000000000000000000000000002"
+                        asset: "0x0000000000000000000000000000000000000002"
                             .parse::<Address>()
                             .unwrap(),
                         amount: U256::from(10),
@@ -257,7 +258,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000002"
+            asset: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(10),
@@ -280,7 +281,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000002"
+            asset: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(10),
@@ -290,7 +291,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000004"
+            asset: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(1000),
@@ -314,7 +315,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000002"
+            asset: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(10),
@@ -324,7 +325,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000004"
+            asset: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(1000),
@@ -334,7 +335,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000006"
+            asset: "0x0000000000000000000000000000000000000006"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(100),
@@ -361,7 +362,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000002"
+            asset: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(10),
@@ -380,7 +381,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000002"
+            asset: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(10),
@@ -390,7 +391,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000004"
+            asset: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(1000),
@@ -418,7 +419,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000002"
+            asset: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(10),
@@ -428,7 +429,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000004"
+            asset: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(1000),
@@ -438,7 +439,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000006"
+            asset: "0x0000000000000000000000000000000000000006"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(100),
@@ -477,7 +478,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000001"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000002"
+            asset: "0x0000000000000000000000000000000000000002"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(10),
@@ -487,7 +488,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000003"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000004"
+            asset: "0x0000000000000000000000000000000000000004"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(1000),
@@ -497,7 +498,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000005"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000006"
+            asset: "0x0000000000000000000000000000000000000006"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(100),
@@ -507,7 +508,7 @@ mod test {
             account: "0x0000000000000000000000000000000000000007"
                 .parse::<Address>()
                 .unwrap(),
-            token_address: "0x0000000000000000000000000000000000000008"
+            asset: "0x0000000000000000000000000000000000000008"
                 .parse::<Address>()
                 .unwrap(),
             amount: U256::from(150),
@@ -558,10 +559,9 @@ mod test {
                     account: "0x0000000000000000000000000000000000000000000000000000000000000001"
                         .parse::<Address>()
                         .unwrap(),
-                    token_address:
-                        "0x0000000000000000000000000000000000000000000000000000000000000002"
-                            .parse::<Address>()
-                            .unwrap(),
+                    asset: "0x0000000000000000000000000000000000000000000000000000000000000002"
+                        .parse::<Address>()
+                        .unwrap(),
                     amount: U256::from(10),
                 }
             )

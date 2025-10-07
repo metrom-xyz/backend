@@ -15,7 +15,7 @@ use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTvl, Token};
 use moka::future::Cache;
 
-use crate::resolvers::prices::PricesResolver;
+use crate::resolvers::{coingecko::CoingeckoResolver, prices::PricesResolver};
 
 pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
     Address::B160(address!("0000000000000000000000000000000000000000")),
@@ -59,12 +59,13 @@ impl TokensResolver {
     pub async fn resolve_priced(
         &self,
         mut tokens: HashMap<Address, Token>,
+        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
     ) -> anyhow::Result<HashMap<Address, PricedToken>> {
         let mut resolved = HashMap::new();
 
         let resolved_prices = prices_resolver
-            .resolve(tokens.keys().copied().collect())
+            .resolve(tokens.keys().copied().collect(), coingecko_resolver)
             .await
             .context("Could not resolve prices")?;
 
@@ -88,6 +89,7 @@ impl TokensResolver {
     pub async fn resolve_priced_with_usd_tvl(
         &self,
         mut tokens: HashMap<Address, Token>,
+        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
     ) -> anyhow::Result<HashMap<Address, PricedTokenWithTvl>> {
         let mut resolved = HashMap::new();
@@ -168,7 +170,10 @@ impl TokensResolver {
         }
 
         let resolved_prices = prices_resolver
-            .resolve(unresolved_addresses.into_iter().collect())
+            .resolve(
+                unresolved_addresses.into_iter().collect(),
+                coingecko_resolver,
+            )
             .await
             .context("Could not resolve prices")?;
 

@@ -29,7 +29,7 @@ impl From<&RewardAssignment> for Leaf {
     fn from(value: &RewardAssignment) -> Self {
         Leaf {
             account: value.account,
-            token_address: value.token_address,
+            token_address: value.asset,
             amount: value.amount.into(),
         }
     }
@@ -57,7 +57,6 @@ pub async fn snapshot_campaigns(params: Arc<SnapshotCampaignsParams>) -> anyhow:
     let snapshottable_campaigns = params
         .db
         .get_snapshottable_campaigns(params.chain_type, params.chain_id)
-        .in_current_span()
         .await
         .context("Could not get snapshottable campaigns from the database")?;
 
@@ -137,7 +136,6 @@ async fn snapshot_campaign(
 
         let reward_assignments = db
             .get_campaign_reward_assignments(chain_type, chain_id, campaign.id)
-            .in_current_span()
             .await
             .with_context(|| {
                 format!("Could not get reward assignments for campaign with id {campaign_id}")
@@ -145,7 +143,6 @@ async fn snapshot_campaign(
 
         if reward_assignments.is_empty() {
             db.update_snapshot(chain_type, chain_id, snapshot_time, campaign, vec![], None)
-                .in_current_span()
                 .await
                 .with_context(|| {
                     format!(
@@ -159,18 +156,17 @@ async fn snapshot_campaign(
     } else {
         // in case the campaign is invalid we reimbourse its creator for
         // safety reasons
-        (
-            campaign.created_at,
-            campaign
-                .rewards
-                .iter()
-                .map(|reward| RewardAssignment {
-                    token_address: reward.token_address,
+
+        let mut reimbursements = vec![];
+        for distributable in &campaign.distributables {
+            reimbursements.push(RewardAssignment {
+                    asset: distributable.asset.with_context(|| format!("Trying to reimburse the owner of points campaign with id {}: this is an inconsistent state", campaign.id))?,
                     account: chain_type.zero_address(),
-                    amount: reward.amount,
-                })
-                .collect::<Vec<RewardAssignment>>(),
-        )
+                    amount: distributable.amount,
+                });
+        }
+
+        (campaign.created_at, reimbursements)
     };
 
     let merkle_tree = MerkleTree::new(chain_type, &reward_assignments).with_context(|| {
@@ -186,7 +182,6 @@ async fn snapshot_campaign(
 
     let snapshot_data_hash = data_manager
         .persist_snapshot(snapshot)
-        .in_current_span()
         .await
         .with_context(|| {
             format!("Could not persist snapshot on S3 for campaign with id {campaign_id}")
@@ -206,7 +201,6 @@ async fn snapshot_campaign(
         reward_assignments,
         Some(merkle_tree),
     )
-    .in_current_span()
     .await
     .with_context(|| {
         format!("Could not update snapshotted campaign with id {campaign_id} in the database")

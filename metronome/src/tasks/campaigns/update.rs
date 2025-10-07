@@ -4,12 +4,8 @@ use metrom_commons::types::chain_type::ChainType;
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tokio::try_join;
-use tracing::Instrument;
 
-use super::{
-    index::{self},
-    process,
-};
+use super::{index, process};
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::{data_manager::DataManagerClient, db::Db, s3::S3Client};
@@ -52,8 +48,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             latest_valid_block.number,
             params.data_sources.clone(),
             params.resolver.clone(),
-        )
-        .in_current_span(),
+        ),
         process::process_campaigns(
             params.chain_type,
             params.chain_id,
@@ -62,7 +57,6 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.resolver.clone(),
             params.data_sources.clone(),
         )
-        .in_current_span()
     ) {
         tracing::error!("An error occurred in a campaigns indexing/processing task: {err:?}");
     }

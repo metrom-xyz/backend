@@ -6,7 +6,6 @@ use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use metrom_commons::clients::{RetryableReqwestClient, get_retryable_http_client};
 use reqwest::IntoUrl;
 use serde::{Deserialize, Serialize};
-use tracing::Instrument;
 
 use crate::constants::{DATA_MANAGER_MAX_RPS, DATA_MANAGER_TIMEOUT};
 
@@ -36,7 +35,7 @@ impl DataManagerClient {
     }
 
     pub async fn persist_hash(&self, hash: B256) -> anyhow::Result<()> {
-        self.rate_limiter.until_ready().in_current_span().await;
+        self.rate_limiter.until_ready().await;
         self.inner
             .post(
                 self.url
@@ -49,7 +48,6 @@ impl DataManagerClient {
             .header("content-type", "application/json")
             .json(&WrappedHash { hash })
             .send()
-            .in_current_span()
             .await
             .context("Could not persist hash")?;
 
@@ -60,7 +58,7 @@ impl DataManagerClient {
         &self,
         snapshot: J,
     ) -> anyhow::Result<B256> {
-        self.rate_limiter.until_ready().in_current_span().await;
+        self.rate_limiter.until_ready().await;
         Ok(self
             .inner
             .post(
@@ -77,7 +75,6 @@ impl DataManagerClient {
             .await
             .context("Could not persist snapshot")?
             .json::<WrappedHash>()
-            .in_current_span()
             .await
             .context("Could not deserialize persist leaves response")?
             .hash)

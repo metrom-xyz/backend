@@ -8,7 +8,6 @@ use anyhow::Context;
 use metrom_chain_adapter_client::{ChainAdapterClient, SetMinimumTokenRateBundle};
 use metrom_commons::types::{ByChainTypeAndId, address::Address, chain_type::ChainType};
 use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
 
 use crate::types::config::WhitelistedToken;
 
@@ -70,7 +69,6 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
     let updated_prices = params
         .resolver
         .resolve_prices(selector)
-        .in_current_span()
         .await?
         .remove(&params.chain_type)
         .with_context(|| {
@@ -109,7 +107,6 @@ pub async fn update_token_rates(params: Arc<UpdateTokenRatesParams>) -> anyhow::
         params
             .chain_adapter_client
             .update_whitelisted_token_rates(reward_token_updates, fee_token_updates)
-            .in_current_span()
             .await
             .context("Could not update the token rates on-chain")?;
     }

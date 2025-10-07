@@ -197,7 +197,7 @@ pub struct AlmStrategyLiquidityTransfer {
     pub strategy: WrappedAlmStrategyId,
     pub from: SerdeAddress,
     pub to: SerdeAddress,
-    pub amount: SerdeU256,
+    pub amount: SerdeI256,
 }
 
 #[derive(QueryFragment, Debug)]

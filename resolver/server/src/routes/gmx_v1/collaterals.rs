@@ -41,6 +41,7 @@ pub async fn resolve(
                                 (brand, collaterals)
                             })
                             .collect(),
+                        &call_context.coingecko_resolver,
                         &chain_resolvers.prices,
                     )
                     .map_ok(move |collaterals| (chain_type, chain_id, collaterals)),

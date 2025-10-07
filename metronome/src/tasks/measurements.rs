@@ -10,7 +10,6 @@ use std::{
     sync::Arc,
 };
 use tokio::try_join;
-use tracing::Instrument;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
@@ -35,7 +34,6 @@ pub async fn measure(time: DateTime<Utc>, params: Arc<MeasureParams>) -> anyhow:
     let measurable_campaigns = params
         .db
         .get_measurable_campaigns(params.chain_type, params.chain_id, time)
-        .in_current_span()
         .await
         .context("Could not get measurable campaigns from the database")?;
 
@@ -121,7 +119,6 @@ async fn process_tvl_measurements(
 
     let mut tvls = resolver
         .resolve_amm_pool_tvls(selector)
-        .in_current_span()
         .await
         .context("Could not fetch AMM pool TVLs")?
         .remove(&chain_type)
@@ -149,7 +146,6 @@ async fn process_tvl_measurements(
     }
 
     db.insert_amm_pool_tvl_measurements(chain_type, chain_id, time, measurements)
-        .in_current_span()
         .await
 }
 
@@ -173,7 +169,6 @@ async fn process_liquity_v2_measurements(
 
     let mut resolved_collaterals = resolver
         .resolve_liquity_v2_collaterals(selector)
-        .in_current_span()
         .await
         .context("Could not fetch Liquity v2 collaterals")?
         .remove(&chain_type)
@@ -220,7 +215,6 @@ async fn process_liquity_v2_measurements(
     }
 
     db.insert_liquity_v2_collateral_measurements(chain_type, chain_id, time, measurements)
-        .in_current_span()
         .await
 }
 
@@ -245,7 +239,6 @@ async fn process_aave_v3_measurements(
 
     let mut resolved_collaterals = resolver
         .resolve_aave_v3_collaterals(selector)
-        .in_current_span()
         .await
         .context("Could not fetch Aave v3 collaterals")?
         .remove(&chain_type)
@@ -306,6 +299,5 @@ async fn process_aave_v3_measurements(
     }
 
     db.insert_aave_v3_collateral_measurements(chain_type, chain_id, time, measurements)
-        .in_current_span()
         .await
 }

@@ -20,7 +20,7 @@ pub struct PartialClaim {
     pub chain_type: ChainType,
     pub chain_id: i32,
     pub campaign_id: B256,
-    pub token_address: Address,
+    pub asset: Address,
     pub amount: U256,
 }
 
@@ -28,7 +28,7 @@ pub struct Claim {
     pub chain_type: ChainType,
     pub chain_id: i32,
     pub campaign_id: B256,
-    pub token_address: Address,
+    pub asset: Address,
     pub amount: U256,
     pub proof: Vec<B256>,
 }
@@ -113,7 +113,7 @@ impl Db {
                     chain_type,
                     chain_id,
                     campaign_id,
-                    token_address,
+                    asset,
                     amount
                 FROM claims
                 WHERE
@@ -188,7 +188,7 @@ impl Db {
 
             let proof = merkle_tree.proof(&RewardAssignment {
                 account: account.unwrap_or_else(|| claim.chain_type.zero_address()),
-                token_address: claim.token_address,
+                asset: claim.asset,
                 amount: claim.amount,
             })?;
 
@@ -196,7 +196,7 @@ impl Db {
                 chain_type: claim.chain_type,
                 chain_id: claim.chain_id,
                 campaign_id: claim.campaign_id,
-                token_address: claim.token_address,
+                asset: claim.asset,
                 amount: claim.amount,
                 proof,
             });
@@ -233,7 +233,7 @@ fn partial_claims_bundle_from_rows(rows: Vec<Row>) -> anyhow::Result<PartialClai
             chain_type,
             chain_id,
             campaign_id,
-            token_address: row.try_get("token_address")?,
+            asset: row.try_get("asset")?,
             amount: row.try_get("amount")?,
         });
     }

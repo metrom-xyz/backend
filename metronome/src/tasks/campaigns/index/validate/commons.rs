@@ -7,27 +7,27 @@ use alloy::primitives::{U256, ruint};
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
-    types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
+    types::{
+        ByChainTypeAndId,
+        address::Address,
+        campaign_target::{AaveV3BridgeAndSupplyTarget, AaveV3Target, HoldFungibleAssetTarget},
+        chain_type::ChainType,
+    },
 };
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
-
-use crate::db::indexing::{
-    IndexedAaveV3BridgeAndSupplyTarget, IndexedAaveV3Target, IndexedHoldFungibleAssetTarget,
-};
 
 pub const MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = U256_1_000_000;
 pub const MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR: U256 = ruint::uint!(5_000_000_U256);
 
-pub async fn validate_aave_v3_data(
+pub async fn validate_aave_v3_target(
     chain_type: ChainType,
     chain_id: i32,
     resolver_client: Arc<ResolverClient>,
     brand: String,
     market: Address,
     collateral: Address,
-) -> anyhow::Result<IndexedAaveV3Target> {
+) -> anyhow::Result<AaveV3Target> {
     if market.is_zero() {
         anyhow::bail!("Zero address market")
     }
@@ -47,27 +47,26 @@ pub async fn validate_aave_v3_data(
             market,
             collaterals,
         )
-        .in_current_span()
         .await
         .with_context(|| {
             format!("Could not resolve collateral for address {collateral} in market {market}")
         })?;
 
-    Ok(IndexedAaveV3Target {
+    Ok(AaveV3Target {
         brand,
-        market_address: market,
-        collateral_address: collateral,
+        market,
+        collateral,
     })
 }
 
-pub async fn validate_aave_v3_bridge_and_supply_data(
+pub async fn validate_aave_v3_bridge_and_supply_target(
     chain_type: ChainType,
     chain_id: i32,
     data_sources_registry: Arc<DataSourcesRegistry>,
     bridge_brand: String,
     boosting_factor: U256,
-    aave_v3_data: IndexedAaveV3Target,
-) -> anyhow::Result<IndexedAaveV3BridgeAndSupplyTarget> {
+    aave_v3_target: AaveV3Target,
+) -> anyhow::Result<AaveV3BridgeAndSupplyTarget> {
     if boosting_factor < MIN_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
         || boosting_factor > MAX_AAVE_V3_BRIDGE_AND_SUPPLY_BOOSTING_FACTOR
     {
@@ -92,32 +91,30 @@ pub async fn validate_aave_v3_bridge_and_supply_data(
             )
         })?;
 
-    let collateral_address = aave_v3_data.collateral_address;
-    if !supported_assets.contains(&collateral_address) {
+    let collateral = aave_v3_target.collateral;
+    if !supported_assets.contains(&collateral) {
         anyhow::bail!(
-            "The asset {} is not among the supported ones for bridge with id {}",
-            collateral_address,
-            bridge_brand
+            "The asset {collateral} is not among the supported ones for bridge with brand {bridge_brand}",
         );
     }
 
-    Ok(IndexedAaveV3BridgeAndSupplyTarget {
+    Ok(AaveV3BridgeAndSupplyTarget {
         bridge_brand,
-        aave_v3_brand: aave_v3_data.brand,
-        aave_v3_market_address: aave_v3_data.market_address,
-        aave_v3_collateral_address: aave_v3_data.collateral_address,
+        aave_v3_brand: aave_v3_target.brand,
+        aave_v3_market: aave_v3_target.market,
+        aave_v3_collateral: aave_v3_target.collateral,
         boosting_factor,
     })
 }
 
-pub async fn validate_hold_fungible_asset_data(
+pub async fn validate_hold_fungible_asset_target(
     chain_type: ChainType,
     chain_id: i32,
     data_sources_registry: Arc<DataSourcesRegistry>,
     resolver_client: Arc<ResolverClient>,
-    asset_address: Address,
-    staking_asset_addresses: Vec<Address>,
-) -> anyhow::Result<IndexedHoldFungibleAssetTarget> {
+    asset: Address,
+    staking_assets: Vec<Address>,
+) -> anyhow::Result<HoldFungibleAssetTarget> {
     data_sources_registry
         .try_get_fungible_asset(chain_type, chain_id)
         .with_context(|| {
@@ -132,8 +129,8 @@ pub async fn validate_hold_fungible_asset_data(
         .or_default()
         .entry(chain_id)
         .or_default();
-    entry.insert(asset_address);
-    entry.extend(staking_asset_addresses.clone());
+    entry.insert(asset);
+    entry.extend(staking_assets.clone());
     let resolved_assets = resolver_client
         .resolve_unpriced_tokens(selector)
         .await
@@ -143,18 +140,18 @@ pub async fn validate_hold_fungible_asset_data(
         .remove(&chain_id)
         .with_context(|| format!("Could not resolve assets for chain with id {chain_id}"))?;
 
-    if !resolved_assets.contains_key(&asset_address) {
-        anyhow::bail!("Could not resolve asset with address {asset_address}");
+    if !resolved_assets.contains_key(&asset) {
+        anyhow::bail!("Could not resolve asset with address {asset}");
     }
 
-    for address in staking_asset_addresses.iter() {
+    for address in &staking_assets {
         if !resolved_assets.contains_key(address) {
             anyhow::bail!("Could not resolve staking asset with address {address}");
         }
     }
 
-    Ok(IndexedHoldFungibleAssetTarget {
-        asset_address,
-        staking_asset_addresses,
+    Ok(HoldFungibleAssetTarget {
+        asset,
+        staking_assets,
     })
 }

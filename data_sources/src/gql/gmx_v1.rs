@@ -91,7 +91,7 @@ struct TokenizedVaultPositionTransfer {
     timestamp: SerdeU256,
     from: SerdeAddress,
     to: SerdeAddress,
-    amount: SerdeU256,
+    amount: SerdeI256,
     tokenized_vault_id: SerdeBytes,
 }
 
@@ -300,7 +300,7 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_base(BaseWeightedPosition::new_non_negative(
+                positions.insert_base_position(BaseWeightedPosition::new_non_negative(
                     initial_position.id.0.into(),
                     initial_position.id.0,
                     initial_position.scaled_usd_value.0,
@@ -339,11 +339,10 @@ impl GmxV1DataSource for GmxV1SubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                let tokenized_vault_id = initial_position.vault.id.0;
-                positions.insert_tokenized_vault(TokenizedVaultPosition {
+                positions.insert_tokenized_vault_position(TokenizedVaultPosition {
                     owner: initial_position.owner.0,
                     shares: initial_position.shares.0,
-                    vault_id: tokenized_vault_id.0.into(),
+                    vault_id: initial_position.vault.id.0,
                 })?;
             }
 

@@ -1,7 +1,6 @@
 use alloy::primitives::B256;
 use chrono::NaiveDateTime;
-
-use super::processable::Reward;
+use metrom_commons::types::distributable::Distributable;
 
 #[derive(Debug)]
 pub struct SnapshottableCampaign {
@@ -10,5 +9,5 @@ pub struct SnapshottableCampaign {
     pub to: NaiveDateTime,
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
-    pub rewards: Vec<Reward>,
+    pub distributables: Vec<Distributable>,
 }

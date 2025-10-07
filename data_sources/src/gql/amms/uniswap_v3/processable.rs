@@ -10,7 +10,6 @@ use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_commons::{
     types::{
-        address::Address,
         amm_pool_id::AmmPoolId,
         positions::{
             ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
@@ -260,7 +259,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         pool_id: AmmPoolId,
     ) -> anyhow::Result<ConcentratedAmmPoolLiquidityPositions> {
         let mut last_id = Bytes::new();
-        let mut alm_positions: HashMap<Address, TokenizedVaultPosition> = HashMap::new();
+        let mut alm_positions: HashMap<Bytes, TokenizedVaultPosition> = HashMap::new();
 
         let mut futures = self
             .alms
@@ -295,20 +294,22 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                positions.insert_base(ConcentratedAmmPoolLiquidityPosition {
+                positions.insert_base_position(ConcentratedAmmPoolLiquidityPosition {
                     id: subgraph_position.id.0,
                     owner: subgraph_position.owner.0,
                     liquidity: subgraph_position.liquidity.0,
                     lower_tick: subgraph_position.lower_tick,
                     upper_tick: subgraph_position.upper_tick,
                     tokenized_vault_id: if subgraph_position.direct {
+                        let tokenized_vault_id: Bytes = subgraph_position.owner.0.into();
+
                         // We only accept direct positions that are owned by verified and
                         // supported ALM vaults, the rest we ignore
-                        if !alm_positions.contains_key(&subgraph_position.owner.0) {
+                        if !alm_positions.contains_key(&tokenized_vault_id) {
                             continue;
                         }
 
-                        Some(subgraph_position.owner.0.into())
+                        Some(tokenized_vault_id)
                     } else {
                         None
                     },
@@ -321,7 +322,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for UniswapV3SubgraphClient {
         }
 
         for alm_position in alm_positions.into_values() {
-            positions.insert_tokenized_vault(alm_position)?;
+            positions.insert_tokenized_vault_position(alm_position)?;
         }
 
         Ok(positions)

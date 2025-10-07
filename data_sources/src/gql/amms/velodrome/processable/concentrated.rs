@@ -120,7 +120,7 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_base(ConcentratedAmmPoolLiquidityPosition {
+                positions.insert_base_position(ConcentratedAmmPoolLiquidityPosition {
                     id: initial_position.id.0,
                     owner: initial_position.owner.0,
                     liquidity: initial_position.liquidity.0,
@@ -160,11 +160,10 @@ impl ConcentratedLiquidityProcessableAmmDataSource for VelodromeSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                let tokenized_vault_id = initial_position.strategy.id.0;
-                positions.insert_tokenized_vault(TokenizedVaultPosition {
+                positions.insert_tokenized_vault_position(TokenizedVaultPosition {
                     owner: initial_position.owner.0,
                     shares: initial_position.liquidity.0,
-                    vault_id: tokenized_vault_id.clone(),
+                    vault_id: initial_position.strategy.id.0,
                 })?;
             }
 

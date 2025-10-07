@@ -5,14 +5,11 @@ mod evm;
 use std::sync::Arc;
 
 use alloy::primitives::B256;
-use metrom_commons::types::{
-    campaign_kind::CampaignKind, chain_type::ChainType, specification::Specification,
-};
+use metrom_commons::types::{chain_type::ChainType, specification::Specification};
 use metrom_data_sources::{
     registry::DataSourcesRegistry, traits::metrom::IndexedCampaign as RawIndexedCampaign,
 };
 use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
 
 use crate::{
     db::indexing::{IndexedCampaign, IndexingBundle},
@@ -52,19 +49,13 @@ pub async fn validate(
         );
 
         specification = Some(unwrap_or_mark_as_invalid!(
-            resolve_specification(s3, specification_hash)
-                .in_current_span()
-                .await,
+            resolve_specification(s3, specification_hash).await,
             indexed_campaign,
             "The campaign with id {} has an invalid specification, marking it as invalid: {:?}",
             indexed_campaign.id
         ));
 
-        if let Err(err) = data_manager_client
-            .persist_hash(specification_hash)
-            .in_current_span()
-            .await
-        {
+        if let Err(err) = data_manager_client.persist_hash(specification_hash).await {
             tracing::error!(
                 "An error occurred while trying to persist the specification {} for campaign {}: the processing will continue, but address immediately: {:?}",
                 specification_hash,
@@ -108,19 +99,15 @@ pub async fn validate(
             to: indexed_campaign.to,
             valid: true,
             created_at: indexed_campaign.created_at,
-            kind,
         },
         target: Some(target),
-        distributables: indexed_campaign.distributables.into(),
+        distributables: indexed_campaign.distributables,
         specification,
     }
 }
 
 async fn resolve_specification(s3: Arc<S3Client>, hash: B256) -> anyhow::Result<Specification> {
-    s3.fetch_specification(hash)
-        .in_current_span()
-        .await?
-        .validate()
+    s3.fetch_specification(hash).await?.validate()
 }
 
 fn mark_indexed_campaign_invalid(campaign: RawIndexedCampaign) -> IndexingBundle {
@@ -131,7 +118,6 @@ fn mark_indexed_campaign_invalid(campaign: RawIndexedCampaign) -> IndexingBundle
             to: campaign.to,
             valid: false,
             created_at: campaign.created_at,
-            kind: CampaignKind::AmmPoolLiquidity,
         },
         target: None,
         distributables: campaign.distributables.into(),

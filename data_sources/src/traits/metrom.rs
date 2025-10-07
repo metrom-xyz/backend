@@ -2,21 +2,11 @@ use std::collections::HashSet;
 
 use alloy::primitives::{B256, Bytes, U256};
 use chrono::NaiveDateTime;
-use metrom_commons::types::{BlockNumberAndTimestamp, address::Address};
+use metrom_commons::types::{
+    BlockNumberAndTimestamp, address::Address, distributable::Distributable,
+};
 
 use crate::traits::DataSource;
-
-#[derive(Debug)]
-pub struct IndexedReward {
-    pub token: Address,
-    pub amount: U256,
-}
-
-#[derive(Debug)]
-pub enum IndexedCampaignDistributables {
-    Rewards(Vec<IndexedReward>),
-    Points(U256),
-}
 
 #[derive(Debug)]
 pub struct IndexedCampaign {
@@ -27,7 +17,7 @@ pub struct IndexedCampaign {
     pub kind: u32,
     pub data: Bytes,
     pub specification_hash: Option<B256>,
-    pub distributables: IndexedCampaignDistributables,
+    pub distributables: Vec<Distributable>,
 }
 
 #[derive(Debug)]

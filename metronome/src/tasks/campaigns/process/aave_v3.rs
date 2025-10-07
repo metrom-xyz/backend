@@ -1,39 +1,36 @@
 use std::sync::Arc;
 
-use alloy::primitives::U256;
+use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        aave_v3::AaveV3Target,
         address::Address,
+        campaign_target::{AaveV3Target, CampaignTarget},
         chain_type::ChainType,
-        positions::{BaseWeightedPosition, BaseWeightedPositions},
+        positions::{BaseWeightedPosition, BaseWeightedPositions, Positions},
         specification::{KpiGoal, Specification},
     },
 };
 use metrom_data_sources::traits::{Update, aave_v3::AaveV3UpdateEvent};
-use tracing::Instrument;
 
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
 use crate::{
     tasks::campaigns::process::{
-        DistributionPeriod,
-        distributor::{
-            DistributablePosition, Distributor, FinalizedDistributionsBundle, ProcessedKpi,
-        },
-        updates_processor::UpdatesProcessor,
+        DistributionPeriod, ProcessedWhitelistAndBlacklist,
+        distributor::{Distributor, ProcessedKpi},
+        enforce_data_source_ready, process_whitelist_and_blacklist,
     },
-    types::campaigns::{KpiMeasurement, ProcessableTargetedCampaign},
+    types::campaigns::{
+        Campaign, CampaignProcessor, DistributablePosition, KpiMeasurement, ProcessCampaignContext,
+        ProcessedBundle, StoreableCampaignTarget, UpdatesProcessor,
+    },
     utils::f64_to_scaled_u256,
 };
 
-pub mod borrow;
-pub mod net_supply;
-pub mod supply;
-
+#[derive(Clone, Copy)]
 pub enum AaveV3Action {
     Supply,
     Borrow,
@@ -66,7 +63,6 @@ pub async fn process_kpi(
             distribution_period,
             action,
         )
-        .in_current_span()
         .await?;
 
         let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
@@ -120,7 +116,6 @@ async fn reached_goal_percentage(
                     distribution_period.from,
                     distribution_period.to,
                 )
-                .in_current_span()
                 .await?;
 
             if let Some((average_supply, average_debt)) = average_measurements {
@@ -141,92 +136,263 @@ async fn reached_goal_percentage(
     })
 }
 
-impl DistributablePosition<AaveV3Target> for BaseWeightedPosition {
-    fn owner(&self) -> Address {
-        self.owner
-    }
-
-    fn active_weight(&self, _: &ProcessableTargetedCampaign<AaveV3Target>) -> anyhow::Result<U256> {
-        Ok(self.virtual_weight())
+impl DistributablePosition<AaveV3Target, 1> for BaseWeightedPosition {
+    fn weights(&self, _: &Campaign, _: &AaveV3Target, _: [U256; 1]) -> anyhow::Result<[U256; 1]> {
+        Ok([self.virtual_weight()])
     }
 }
 
-pub struct BaseProcessor(pub Distributor<AaveV3Target, BaseWeightedPosition>);
+struct Processor {
+    action: AaveV3Action,
+    distributor: Distributor<AaveV3Target, 1, BaseWeightedPosition>,
+}
 
-impl BaseProcessor {
+impl Processor {
     pub async fn new(
         chain_type: ChainType,
-        campaign: ProcessableTargetedCampaign<AaveV3Target>,
+        campaign: Campaign,
+        target: AaveV3Target,
+        action: AaveV3Action,
         distribution_period: DistributionPeriod,
         positions: BaseWeightedPositions,
         processed_kpi: Option<ProcessedKpi>,
         whitelist: Option<Vec<Address>>,
         blacklist: Option<Vec<Address>>,
-    ) -> Self {
-        Self(
-            Distributor::new(
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            action,
+            distributor: Distributor::new(
                 chain_type,
                 campaign,
+                target,
                 distribution_period,
+                // just one partition, i.e. no partitioning supported for this campaign type
+                [U256_1_000_000],
                 positions,
                 processed_kpi,
                 whitelist,
                 blacklist,
             )
-            .in_current_span()
-            .await,
-        )
+            .await?,
+        })
     }
 }
 
-impl UpdatesProcessor<AaveV3Target, BaseWeightedPosition, AaveV3UpdateEvent> for BaseProcessor {
-    fn process_update(&mut self, update: Update<AaveV3UpdateEvent>) -> anyhow::Result<()> {
-        self.0.distribute(update.timestamp)?;
+impl UpdatesProcessor<AaveV3Target, 1, BaseWeightedPosition, AaveV3UpdateEvent> for Processor {
+    fn process(&mut self, update: Update<AaveV3UpdateEvent>) -> anyhow::Result<()> {
+        self.distributor.distribute(update.timestamp)?;
 
-        let positions = self.0.positions();
+        let positions = self.distributor.positions();
 
         match update.event {
             AaveV3UpdateEvent::LiquidityChange {
                 position_id,
                 owner,
                 delta,
-                ..
+                debt,
             } => {
-                match positions.base_position_by_id(&position_id) {
-                    Some(position) => {
-                        position.apply_weight_delta_no_negative_weight(delta)?;
-                    }
-                    None => {
-                        let resolved_delta: U256 = delta.try_into().with_context(|| {
-                            format!(
-                                "Negative delta for new position with id {position_id} for owner {owner}",
-                            )
-                        })?;
+                match self.action {
+                    AaveV3Action::Borrow | AaveV3Action::Supply => {
+                        // a path that does not allow negative weights
 
-                        positions.insert_base(BaseWeightedPosition::new_non_negative(
-                            position_id,
-                            owner,
-                            resolved_delta,
-                            None,
-                        ));
+                        match positions.base_position_by_id(&position_id) {
+                            Some(position) => {
+                                position.apply_weight_delta_no_negative_weight(delta)?;
+                            }
+                            None => {
+                                let resolved_delta: U256 = delta.try_into().with_context(|| {
+                                    format!(
+                                        "Negative delta for new position with id {position_id} for owner {owner}",
+                                    )
+                                })?;
+
+                                positions.insert_base_position(
+                                    BaseWeightedPosition::new_non_negative(
+                                        position_id,
+                                        owner,
+                                        resolved_delta,
+                                        None,
+                                    ),
+                                );
+                            }
+                        };
                     }
-                };
+                    AaveV3Action::NetSupply => {
+                        // a path that instead allows negative weights
+                        let id: Bytes = owner.as_slice().to_vec().into();
+                        let delta = if debt { -delta } else { delta };
+
+                        match positions.base_position_by_id(&id) {
+                            Some(position) => {
+                                position.apply_weight_delta_allowing_negative_weight(delta);
+                            }
+                            None => {
+                                positions.insert_base_position(
+                                    BaseWeightedPosition::new_maybe_negative(
+                                        id, owner, delta, None,
+                                    ),
+                                );
+                            }
+                        };
+                    }
+                }
             }
         }
 
         Ok(())
     }
 
-    fn finalize(
-        self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<AaveV3Target, BaseWeightedPosition>> {
-        let finalized_bundle = self.0.finalize()?;
+    fn finalize(self) -> anyhow::Result<ProcessedBundle> {
+        self.distributor.finalize()
+    }
+}
 
-        Ok(FinalizedDistributionsBundle {
-            campaign: finalized_bundle.campaign,
-            distributions: finalized_bundle.distributions,
-            kpi_measurement: finalized_bundle.kpi_measurement,
-            positions: finalized_bundle.positions,
-        })
+impl StoreableCampaignTarget for AaveV3Target {
+    fn wrap_for_update(self) -> Option<CampaignTarget> {
+        None
+    }
+}
+
+#[async_trait::async_trait]
+impl CampaignProcessor<AaveV3Action> for AaveV3Target {
+    async fn process(
+        self,
+        action_selector: AaveV3Action,
+        context: ProcessCampaignContext,
+    ) -> anyhow::Result<ProcessedBundle> {
+        let ProcessCampaignContext {
+            chain_type,
+            chain_id,
+            data_sources_registry,
+            distribution_period,
+            mut campaign,
+            db,
+            resolver_client,
+            additional_whitelist,
+            additional_blacklist,
+        } = context;
+
+        let data_source = data_sources_registry
+            .try_get_aave_v3(chain_type, chain_id, &self.brand)
+            .with_context(|| {
+                format!(
+                    "Could not get Aave v3 data source for brand {} in chain with type {} and id {}",
+                    &self.brand, chain_type, chain_id
+                )
+            })?;
+
+        enforce_data_source_ready(data_source, distribution_period.to, "Aave v3", &self.brand)
+            .await?;
+
+        let positions: Positions<BaseWeightedPosition> =
+            if !distribution_period.needs_initialization {
+                db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
+                    .await?
+                    .into()
+            } else {
+                let campaign_activation_block = resolver_client
+                    .resolve_block_at(chain_type, chain_id, campaign.from)
+                    .await?;
+
+                let positions = match action_selector {
+                    AaveV3Action::Supply => {
+                        data_source
+                            .fetch_supply_positions_at_block(
+                                campaign_activation_block.number,
+                                self.market,
+                                self.collateral,
+                            )
+                            .await?
+                    }
+                    AaveV3Action::Borrow => {
+                        data_source
+                            .fetch_debt_positions_at_block(
+                                campaign_activation_block.number,
+                                self.market,
+                                self.collateral,
+                            )
+                            .await?
+                    }
+                    AaveV3Action::NetSupply => {
+                        data_source
+                            .fetch_net_positions_at_block(
+                                campaign_activation_block.number,
+                                self.market,
+                                self.collateral,
+                            )
+                            .await?
+                    }
+                };
+
+                campaign.updated_at = Some(campaign.from);
+
+                positions
+            };
+
+        let market_address = self.market;
+        let collateral_address = self.collateral;
+
+        let processed_kpi = process_kpi(
+            db.clone(),
+            chain_type,
+            chain_id,
+            self.brand.clone(),
+            market_address,
+            collateral_address,
+            distribution_period,
+            campaign.specification.as_ref(),
+            action_selector,
+        )
+        .await?;
+
+        let ProcessedWhitelistAndBlacklist {
+            whitelist,
+            blacklist,
+        } = process_whitelist_and_blacklist(
+            campaign.specification.as_ref(),
+            additional_whitelist.clone(),
+            additional_blacklist.clone(),
+        );
+
+        let mut processor = Processor::new(
+            chain_type,
+            campaign,
+            self,
+            action_selector.clone(),
+            distribution_period,
+            positions,
+            Some(processed_kpi),
+            whitelist,
+            blacklist,
+        )
+        .await?;
+
+        let updates = match action_selector {
+            AaveV3Action::Borrow => data_source.fetch_debt_updates_in_range(
+                distribution_period.from,
+                distribution_period.to,
+                market_address,
+                collateral_address,
+            ),
+            AaveV3Action::Supply => data_source.fetch_supply_updates_in_range(
+                distribution_period.from,
+                distribution_period.to,
+                market_address,
+                collateral_address,
+            ),
+            AaveV3Action::NetSupply => data_source.fetch_updates_in_range(
+                distribution_period.from,
+                distribution_period.to,
+                market_address,
+                collateral_address,
+            ),
+        }
+        .await?;
+
+        for update in updates.into_iter() {
+            processor.process(update)?;
+        }
+
+        processor.finalize()
     }
 }

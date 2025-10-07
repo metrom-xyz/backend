@@ -1,82 +1,39 @@
-use std::sync::Arc;
-
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
-use metrom_commons::types::{
-    address::Address,
-    chain_type::ChainType,
-    gmx_v1::GmxV1Target,
-    positions::{BaseWeightedPosition, BaseWeightedPositions, Positions, TokenizedVaultPosition},
+use metrom_commons::{
+    constants::U256_1_000_000,
+    types::{
+        campaign_target::{CampaignTarget, GmxV1Target},
+        positions::{BaseWeightedPosition, Positions},
+    },
 };
-use metrom_data_sources::traits::{
-    BaseUpdateEvent, Update, alm::TokenizedVaultUpdateEvent, gmx_v1::GmxV1DataSource,
-};
-use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
+use metrom_data_sources::traits::{BaseUpdateEvent, Update, alm::TokenizedVaultUpdateEvent};
 
 use crate::{
-    db::UpdatedPositions,
     tasks::campaigns::process::{
-        DistributionPeriod, ProcessedWhitelistAndBlacklist, enforce_data_source_ready,
-        process_whitelist_and_blacklist, updates_processor::UpdatesProcessor,
+        ProcessedWhitelistAndBlacklist, enforce_data_source_ready, process_whitelist_and_blacklist,
     },
-    types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+    types::campaigns::{
+        Campaign, CampaignProcessor, DistributablePosition, ProcessCampaignContext,
+        ProcessedBundle, StoreableCampaignTarget, UpdatesProcessor,
+    },
 };
 
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
+use super::distributor::Distributor;
 
-use super::distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle};
-
-impl DistributablePosition<GmxV1Target> for BaseWeightedPosition {
-    fn owner(&self) -> Address {
-        self.owner
-    }
-
-    fn active_weight(
-        &self,
-        _campaign: &ProcessableTargetedCampaign<GmxV1Target>,
-    ) -> anyhow::Result<U256> {
-        Ok(self.virtual_weight())
+impl DistributablePosition<GmxV1Target, 1> for BaseWeightedPosition {
+    fn weights(&self, _: &Campaign, _: &GmxV1Target, _: [U256; 1]) -> anyhow::Result<[U256; 1]> {
+        Ok([self.virtual_weight()])
     }
 }
 
-#[allow(unused)]
-pub struct GmxV1LiquidityUpdatesProcessor(Distributor<GmxV1Target, BaseWeightedPosition>);
-
-impl GmxV1LiquidityUpdatesProcessor {
-    pub async fn new(
-        chain_type: ChainType,
-        campaign: ProcessableTargetedCampaign<GmxV1Target>,
-        distribution_period: DistributionPeriod,
-        positions: BaseWeightedPositions,
-        whitelist: Option<Vec<Address>>,
-        blacklist: Option<Vec<Address>>,
-    ) -> Self {
-        Self(
-            Distributor::new(
-                chain_type,
-                campaign,
-                distribution_period,
-                positions,
-                // No KPI is supported for GMX v1 campaigns
-                None,
-                whitelist,
-                blacklist,
-            )
-            .in_current_span()
-            .await,
-        )
-    }
-}
-
-impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
-    for GmxV1LiquidityUpdatesProcessor
+impl UpdatesProcessor<GmxV1Target, 1, BaseWeightedPosition, BaseUpdateEvent>
+    for Distributor<GmxV1Target, 1, BaseWeightedPosition>
 {
-    fn process_update(&mut self, update: Update<BaseUpdateEvent>) -> anyhow::Result<()> {
-        self.0.distribute(update.timestamp)?;
+    fn process(&mut self, update: Update<BaseUpdateEvent>) -> anyhow::Result<()> {
+        self.distribute(update.timestamp)?;
 
-        let positions = self.0.positions();
+        let positions = self.positions();
 
         match update.event {
             BaseUpdateEvent::LiquidityChange {
@@ -93,7 +50,7 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
                         .try_into()
                         .context("Negative delta for new position")?;
 
-                    positions.insert_base(BaseWeightedPosition::new_non_negative(
+                    positions.insert_base_position(BaseWeightedPosition::new_non_negative(
                         position_id,
                         owner,
                         resolved_delta,
@@ -121,176 +78,141 @@ impl UpdatesProcessor<GmxV1Target, BaseWeightedPosition, BaseUpdateEvent>
                         position.apply_weight_delta_no_negative_weight(signed_amount)?;
                     }
                     None => {
-                        positions.insert_base(BaseWeightedPosition::new_non_negative(
+                        positions.insert_base_position(BaseWeightedPosition::new_non_negative(
                             to_bytes, to, amount, None,
                         ));
                     }
                 };
             }
-            BaseUpdateEvent::TokenizedVault(event) => match event {
-                TokenizedVaultUpdateEvent::LiquidityChange {
-                    vault_id,
-                    owner,
-                    delta,
-                } => {
-                    if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
-                        if let Some(position) = tokenized_vault.position_by_owner(&owner) {
-                            let absolute_delta: U256 = delta.abs().try_into()?;
-                            if delta.is_negative() {
-                                position.shares = position
-                                        .shares
-                                        .checked_sub(absolute_delta)
-                                        .with_context(|| {
-                                            format!(
-                                                "Tried to burn more than allowed on tokenized vault position for owner {owner}"
-                                            )
-                                        })?;
-                            } else {
-                                position.shares += absolute_delta;
-                            }
-                        } else {
-                            let resolved_delta: U256 = delta.try_into().with_context(|| {
-                                format!("Negative delta for new ALM position for owner {owner}")
-                            })?;
-
-                            tokenized_vault.insert_position(TokenizedVaultPosition {
-                                owner,
-                                shares: resolved_delta,
-                                vault_id,
-                            });
+            BaseUpdateEvent::TokenizedVault(event) => {
+                match event {
+                    TokenizedVaultUpdateEvent::LiquidityChange {
+                        vault_id,
+                        owner,
+                        delta,
+                    } => {
+                        if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                            tokenized_vault.apply_shares_delta(owner, delta).with_context(|| format!("Could not apply shares delta on tokenized vault with id {}", vault_id))?;
+                        }
+                    }
+                    TokenizedVaultUpdateEvent::LiquidityTransfer {
+                        vault_id,
+                        owner,
+                        to,
+                        amount,
+                    } => {
+                        if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
+                            tokenized_vault.apply_shares_delta(owner, -amount)?;
+                            tokenized_vault.apply_shares_delta(to, amount)?;
                         }
                     }
                 }
-                TokenizedVaultUpdateEvent::LiquidityTransfer {
-                    vault_id,
-                    owner,
-                    to,
-                    amount,
-                } => {
-                    if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
-                        if let Some(position) = tokenized_vault.position_by_owner(&owner) {
-                            position.shares -= amount;
-                        } else {
-                            return Err(anyhow::anyhow!(
-                                "No source position owned by {owner} while processing a liquidity transfer event"
-                            ));
-                        }
-
-                        if let Some(position) = tokenized_vault.position_by_owner(&to) {
-                            position.shares += amount;
-                        } else {
-                            tokenized_vault.insert_position(TokenizedVaultPosition {
-                                owner: to,
-                                shares: amount,
-                                vault_id,
-                            });
-                        }
-                    }
-                }
-            },
+            }
         }
 
         Ok(())
     }
 
-    fn finalize(
-        self,
-    ) -> anyhow::Result<FinalizedDistributionsBundle<GmxV1Target, BaseWeightedPosition>> {
-        self.0.finalize()
+    fn finalize(self) -> anyhow::Result<ProcessedBundle> {
+        self.finalize()
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn process_gmx_v1_liquidity_campaign(
-    chain_type: ChainType,
-    chain_id: i32,
-    db: Arc<Db>,
-    distribution_period: DistributionPeriod,
-    mut campaign: ProcessableTargetedCampaign<GmxV1Target>,
-    resolver_client: Arc<ResolverClient>,
-    data_source: &dyn GmxV1DataSource,
-    additional_whitelist_items: Option<Vec<Address>>,
-    additional_blacklist_items: Option<Vec<Address>>,
-) -> anyhow::Result<()> {
-    enforce_data_source_ready(
-        data_source,
-        distribution_period.to,
-        "GMX v1",
-        &campaign.target.brand,
-    )
-    .await?;
-
-    let positions: Positions<BaseWeightedPosition> = if !distribution_period.needs_initialization {
-        db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
-            .in_current_span()
-            .await?
-            .into()
-    } else {
-        tracing::info!("Activating campaign with id {}", campaign.id);
-
-        let campaign_activation_block = resolver_client
-            .resolve_block_at(chain_type, chain_id, campaign.from)
-            .await?;
-
-        let positions = data_source
-            .fetch_positions_at_block(campaign_activation_block.number)
-            .in_current_span()
-            .await?;
-
-        campaign.updated_at = Some(campaign.from);
-
-        positions
-    };
-
-    let ProcessedWhitelistAndBlacklist {
-        whitelist,
-        blacklist,
-    } = process_whitelist_and_blacklist(
-        campaign.specification.as_ref(),
-        additional_whitelist_items.clone(),
-        additional_blacklist_items.clone(),
-    );
-
-    let mut updates_processor = GmxV1LiquidityUpdatesProcessor::new(
-        chain_type,
-        campaign,
-        distribution_period,
-        positions,
-        whitelist,
-        blacklist,
-    )
-    .in_current_span()
-    .await;
-
-    let updates = data_source
-        .fetch_updates_in_range(distribution_period.from, distribution_period.to)
-        .in_current_span()
-        .await?;
-
-    for update in updates.into_iter() {
-        updates_processor.process_update(update)?;
+impl StoreableCampaignTarget for GmxV1Target {
+    fn wrap_for_update(self) -> Option<CampaignTarget> {
+        None
     }
+}
 
-    let finalized_updates_bundle = updates_processor.finalize()?;
+#[async_trait::async_trait]
+impl CampaignProcessor<()> for GmxV1Target {
+    async fn process(
+        self,
+        _: (),
+        context: ProcessCampaignContext,
+    ) -> anyhow::Result<ProcessedBundle> {
+        let ProcessCampaignContext {
+            chain_type,
+            chain_id,
+            data_sources_registry,
+            distribution_period,
+            mut campaign,
+            db,
+            resolver_client,
+            additional_whitelist,
+            additional_blacklist,
+        } = context;
 
-    db.save_processed_campaign(
-        chain_type,
-        chain_id,
-        ProcessableCampaign {
-            id: finalized_updates_bundle.campaign.id,
-            from: finalized_updates_bundle.campaign.from,
-            to: finalized_updates_bundle.campaign.to,
-            target: ProcessableTarget::GmxV1Liquidity(finalized_updates_bundle.campaign.target),
-            specification: finalized_updates_bundle.campaign.specification,
-            updated_at: finalized_updates_bundle.campaign.updated_at,
-            distributables: finalized_updates_bundle.campaign.distributables,
-        },
-        finalized_updates_bundle.distributions,
-        UpdatedPositions::BaseWeighted(finalized_updates_bundle.positions),
-        additional_whitelist_items,
-        additional_blacklist_items,
-        finalized_updates_bundle.kpi_measurement,
-    )
-    .in_current_span()
-    .await
+        let data_source = data_sources_registry
+            .try_get_gmx_v1(chain_type, chain_id, &self.brand)
+            .with_context(|| {
+                format!(
+                    "Could not get GMX v1 data source for brand {} for campaign with id {}",
+                    &self.brand, campaign.id
+                )
+            })?;
+
+        enforce_data_source_ready(data_source, distribution_period.to, "GMX v1", &self.brand)
+            .await?;
+
+        let positions: Positions<BaseWeightedPosition> =
+            if !distribution_period.needs_initialization {
+                db.get_campaign_base_weighted_positions(chain_type, chain_id, campaign.id)
+                    .await?
+                    .into()
+            } else {
+                tracing::info!("Activating campaign with id {}", campaign.id);
+
+                let campaign_activation_block = resolver_client
+                    .resolve_block_at(chain_type, chain_id, campaign.from)
+                    .await?;
+
+                let positions = data_source
+                    .fetch_positions_at_block(campaign_activation_block.number)
+                    .await?;
+
+                campaign.updated_at = Some(campaign.from);
+
+                positions
+            };
+
+        let ProcessedWhitelistAndBlacklist {
+            whitelist,
+            blacklist,
+        } = process_whitelist_and_blacklist(
+            campaign.specification.as_ref(),
+            additional_whitelist.clone(),
+            additional_blacklist.clone(),
+        );
+
+        let campaign_id = campaign.id;
+
+        let mut processor = Distributor::new(
+            chain_type,
+            campaign,
+            self,
+            distribution_period,
+            // just one partition, i.e. no partitioning supported for this campaign type
+            [U256_1_000_000],
+            positions,
+            // No KPI is supported for GMX v1 campaigns
+            None,
+            whitelist,
+            blacklist,
+        )
+        .await
+        .with_context(|| {
+            format!("Could not instantiate distributor for campaign with id {campaign_id}")
+        })?;
+
+        let updates = data_source
+            .fetch_updates_in_range(distribution_period.from, distribution_period.to)
+            .await?;
+
+        for update in updates.into_iter() {
+            processor.process(update)?;
+        }
+
+        processor.finalize()
+    }
 }

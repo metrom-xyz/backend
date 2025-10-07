@@ -277,7 +277,7 @@ async fn process_claims(
                 .or_default()
                 .entry(claim.chain_id)
                 .or_default()
-                .insert(claim.token_address);
+                .insert(claim.asset);
             acc
         },
     );
@@ -301,11 +301,11 @@ async fn process_claims(
             .with_context(|| {
                 format!("Could not find resolved reward tokens for chain type {chain_type} and id {chain_id}")
             })?
-            .contains_key(&claim.token_address)
+            .contains_key(&claim.asset)
         {
             anyhow::bail!(
                 "Could not find resolved reward token with address {} for chain with type {} and id {}",
-                claim.token_address,
+                claim.asset,
                 chain_type,
                 chain_id
             )
@@ -315,7 +315,7 @@ async fn process_claims(
             chain_type,
             chain_id,
             campaign_id: claim.campaign_id,
-            token: claim.token_address,
+            token: claim.asset,
             amount: claim.amount.into(),
             proof: claim.proof,
         });

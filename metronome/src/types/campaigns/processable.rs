@@ -1,85 +1,125 @@
+use std::sync::Arc;
+
 use alloy::primitives::{B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    aave_v3::{AaveV3BridgeAndSupplyTarget, AaveV3Target},
     address::Address,
-    amm::Amm,
-    amm_pool_id::AmmPoolId,
-    gmx_v1::GmxV1Target,
-    hold_fungible_asset::HoldFungibleAssetTarget,
-    liquity_v2::LiquityV2Target,
-    merkle_tree::RewardAssignment,
+    campaign_target::CampaignTarget,
+    chain_type::ChainType,
+    distributable::Distributable,
+    positions::{
+        BaseWeightedPositions, BridgedWeightedPositions, ConcentratedAmmPoolLiquidityPositions,
+        Position,
+    },
     specification::Specification,
 };
+use metrom_data_sources::{registry::DataSourcesRegistry, traits::Update};
+use metrom_resolver_client::ResolverClient;
 
-#[derive(Debug)]
-pub struct ProcessableAmmPool {
-    pub id: AmmPoolId,
-    pub amm: Amm,
-    pub dex: String,
-    pub tick: Option<i32>,
-    pub sqrt_price_x96: Option<U256>,
+#[cfg_attr(test, mockall_double::double)]
+use crate::db::Db;
+
+#[derive(Debug, Copy, Clone)]
+pub struct DistributionPeriod {
+    pub needs_initialization: bool,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub duration: f64,
+    pub distributable_percentage: U256,
 }
 
 #[derive(Debug)]
-pub enum ProcessableTarget {
-    Empty,
-    AmmPoolLiquidity(ProcessableAmmPool),
-    LiquityV2Debt(LiquityV2Target),
-    LiquityV2StabilityPool(LiquityV2Target),
-    GmxV1Liquidity(GmxV1Target),
-    AaveV3Supply(AaveV3Target),
-    AaveV3Borrow(AaveV3Target),
-    AaveV3NetSupply(AaveV3Target),
-    AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
-    JumperWhitelistedAmmPoolLiquidity(ProcessableAmmPool),
-    HoldFungibleAsset(HoldFungibleAssetTarget),
-}
-
-#[derive(Debug)]
-pub struct Reward {
-    pub token_address: Address,
-    pub amount: U256,
-}
-
-#[derive(Debug)]
-pub enum ProcessableDistributables {
-    Rewards(Vec<Reward>),
-    Points(U256),
-}
-
-#[derive(Debug)]
-pub struct ProcessableCampaign {
+pub struct Campaign {
     pub id: B256,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub target: ProcessableTarget,
     pub specification: Option<Specification>,
     pub updated_at: Option<NaiveDateTime>,
-    pub distributables: ProcessableDistributables,
+    pub distributables: Vec<Distributable>,
+}
+
+pub trait DistributablePosition<T, const PARTITIONS: usize>: Position {
+    fn weights(
+        &self,
+        campaign: &Campaign,
+        target: &T,
+        partition_weights: [U256; PARTITIONS],
+    ) -> anyhow::Result<[U256; PARTITIONS]>;
+}
+
+pub trait StoreableCampaignTarget {
+    fn wrap_for_update(self) -> Option<CampaignTarget>;
+}
+
+pub trait StoreablePositions {
+    fn into_updated(self) -> UpdatedPositions;
 }
 
 #[derive(Debug)]
-pub struct ProcessableTargetedCampaign<T> {
-    pub id: B256,
-    pub from: NaiveDateTime,
-    pub to: NaiveDateTime,
-    pub target: T,
-    pub specification: Option<Specification>,
-    pub updated_at: Option<NaiveDateTime>,
-    pub distributables: ProcessableDistributables,
+pub enum UpdatedPositions {
+    ConcentratedAmmPoolLiquidity(ConcentratedAmmPoolLiquidityPositions),
+    BaseWeighted(BaseWeightedPositions),
+    BridgedWeighted(BridgedWeightedPositions),
+}
+
+#[derive(Debug)]
+pub struct ProcessedBundle {
+    pub campaign: Campaign,
+    pub target: Option<CampaignTarget>,
+    pub positions: UpdatedPositions,
+    pub assignments: Vec<Assignment>,
+    pub kpi_measurement: Option<KpiMeasurement>,
+    pub additional_whitelist: Option<Vec<Address>>,
+    pub additional_blacklist: Option<Vec<Address>>,
+}
+
+#[async_trait::async_trait]
+pub trait UpdatesProcessor<
+    T: StoreableCampaignTarget,
+    const PARTITIONS: usize,
+    P: DistributablePosition<T, PARTITIONS>,
+    E,
+>: Send + Sync
+{
+    fn process(&mut self, update: Update<E>) -> anyhow::Result<()>;
+
+    fn finalize(self) -> anyhow::Result<ProcessedBundle>;
+}
+
+pub struct ProcessCampaignContext {
+    pub chain_type: ChainType,
+    pub chain_id: i32,
+    pub distribution_period: DistributionPeriod,
+    pub campaign: Campaign,
+    pub db: Arc<Db>,
+    pub resolver_client: Arc<ResolverClient>,
+    pub data_sources_registry: Arc<DataSourcesRegistry>,
+    pub additional_whitelist: Option<Vec<Address>>,
+    pub additional_blacklist: Option<Vec<Address>>,
+}
+
+#[async_trait::async_trait]
+pub trait CampaignProcessor<A> {
+    async fn process(
+        self,
+        action_selector: A,
+        context: ProcessCampaignContext,
+    ) -> anyhow::Result<ProcessedBundle>
+    where
+        Self: StoreableCampaignTarget + Sized;
+}
+
+#[derive(Debug)]
+pub struct ProcessableBundle {
+    pub campaign: Campaign,
+    pub target: CampaignTarget,
 }
 
 #[derive(Debug, PartialEq)]
-pub struct PointAssignment {
+pub struct Assignment {
+    pub asset: Option<Address>,
     pub account: Address,
     pub amount: U256,
-}
-
-#[derive(Debug)]
-pub enum Distributions {
-    Rewards(Vec<RewardAssignment>),
-    Points(Vec<PointAssignment>),
 }
 
 #[derive(Debug)]

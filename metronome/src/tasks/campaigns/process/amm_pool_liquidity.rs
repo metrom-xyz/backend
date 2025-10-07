@@ -2,31 +2,32 @@ mod carbon;
 mod concentrated;
 mod full_range;
 mod mixed;
-mod processors;
 
 use std::sync::Arc;
 
-use carbon::process_carbon_amm_pool_liquidity_campaign;
-use concentrated::process_concentrated_amm_pool_liquidity_campaign;
-use full_range::process_full_range_amm_pool_liquidity_campaign;
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        address::Address,
         amm::Amm,
         amm_pool_id::AmmPoolId,
+        campaign_target::{AmmPoolLiquidityTarget, CampaignTarget},
         chain_type::ChainType,
         specification::{KpiGoal, Specification},
     },
 };
-use metrom_data_sources::registry::DataSourcesRegistry;
-use metrom_resolver_client::ResolverClient;
-use mixed::process_mixed_amm_pool_liquidity_campaign;
-use tracing::Instrument;
 
 use crate::{
-    tasks::campaigns::process::DistributionPeriod,
-    types::campaigns::{KpiMeasurement, ProcessableAmmPool, ProcessableTargetedCampaign},
+    tasks::campaigns::process::{
+        DistributionPeriod,
+        amm_pool_liquidity::{
+            carbon::CarbonAmmPoolLiquidityMarker, concentrated::ConcentratedAmmPoolLiquidityMarker,
+            full_range::FullRangeAmmPoolLiquidityMarker, mixed::MixedAmmPoolLiquidityMarker,
+        },
+    },
+    types::campaigns::{
+        CampaignProcessor, KpiMeasurement, ProcessCampaignContext, ProcessedBundle,
+        StoreableCampaignTarget,
+    },
     utils::f64_to_scaled_u256,
 };
 
@@ -35,95 +36,28 @@ use super::distributor::ProcessedKpi;
 #[cfg_attr(test, mockall_double::double)]
 use crate::db::Db;
 
-#[allow(clippy::too_many_arguments)]
-pub async fn process_amm_pool_liquidity_campaign(
-    chain_type: ChainType,
-    chain_id: i32,
-    db: Arc<Db>,
-    distribution_period: DistributionPeriod,
-    campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    resolver: Arc<ResolverClient>,
-    data_sources: Arc<DataSourcesRegistry>,
-    additional_whitelist_items: Option<Vec<Address>>,
-    additional_blacklist_items: Option<Vec<Address>>,
-) -> anyhow::Result<()> {
-    match campaign.target.amm {
-        Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 | Amm::Izumi => {
-            let amm_data_source = data_sources.try_get_concentrated_liquidity_processable_dex(
-                chain_type,
-                chain_id,
-                &campaign.target.dex,
-            )?;
-            process_concentrated_amm_pool_liquidity_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                campaign,
-                resolver.clone(),
-                amm_data_source,
-                additional_whitelist_items,
-                additional_blacklist_items,
-            )
-            .await
+impl StoreableCampaignTarget for AmmPoolLiquidityTarget {
+    fn wrap_for_update(self) -> Option<CampaignTarget> {
+        Some(CampaignTarget::AmmPoolLiquidity(self))
+    }
+}
+
+#[async_trait::async_trait]
+impl CampaignProcessor<()> for AmmPoolLiquidityTarget {
+    async fn process(
+        self,
+        _: (),
+        context: ProcessCampaignContext,
+    ) -> anyhow::Result<ProcessedBundle> {
+        match self.amm {
+            Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 | Amm::Izumi => {
+                self.process(ConcentratedAmmPoolLiquidityMarker, context)
+            }
+            Amm::Curve => self.process(FullRangeAmmPoolLiquidityMarker, context),
+            Amm::Carbon => self.process(CarbonAmmPoolLiquidityMarker, context),
+            Amm::Nuri | Amm::Velodrome => self.process(MixedAmmPoolLiquidityMarker, context),
         }
-        Amm::Curve => {
-            let amm_data_source = data_sources.try_get_full_range_liquidity_processable_dex(
-                chain_type,
-                chain_id,
-                &campaign.target.dex,
-            )?;
-            process_full_range_amm_pool_liquidity_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                campaign,
-                resolver.clone(),
-                amm_data_source,
-                additional_whitelist_items,
-                additional_blacklist_items,
-            )
-            .await
-        }
-        Amm::Carbon => {
-            let amm_data_source = data_sources.try_get_carbon_liquidity_processable_dex(
-                chain_type,
-                chain_id,
-                &campaign.target.dex,
-            )?;
-            process_carbon_amm_pool_liquidity_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                campaign,
-                resolver.clone(),
-                amm_data_source,
-                additional_whitelist_items,
-                additional_blacklist_items,
-            )
-            .await
-        }
-        Amm::Nuri | Amm::Velodrome => {
-            let amm_data_source = data_sources.try_get_mixed_liquidity_processable_dex(
-                chain_type,
-                chain_id,
-                &campaign.target.dex,
-            )?;
-            process_mixed_amm_pool_liquidity_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                campaign,
-                resolver.clone(),
-                amm_data_source,
-                additional_whitelist_items,
-                additional_blacklist_items,
-            )
-            .await
-        }
+        .await
     }
 }
 
@@ -144,7 +78,6 @@ pub async fn process_kpi(
             pool_id,
             distribution_period,
         )
-        .in_current_span()
         .await?;
 
         let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
@@ -190,7 +123,6 @@ async fn reached_goal_percentage(
                     distribution_period.from,
                     distribution_period.to,
                 )
-                .in_current_span()
                 .await?;
 
             if let Some(average_tvl) = average_tvl {
@@ -330,7 +262,7 @@ mod test {
                 Arc::new(db),
                 chain_type,
                 chain_id,
-                campaign.target.id,
+                target.id,
                 distribution_period,
                 campaign.specification.as_ref(),
             )
@@ -409,7 +341,6 @@ mod test {
     #[macro_export]
     macro_rules! test_full_range_updates_processor_scenario {
         ({
-            processor_type: $processor_type:ty,
             position_type: $position_type:ty,
             update_type: $update_type:ty,
             campaign: {
@@ -478,29 +409,34 @@ mod test {
                     .return_once(move |_, _, _, _, _| Ok(mocked_average_tvl));
             }
 
-            let campaign = ProcessableTargetedCampaign {
+            let campaign = Campaign {
                 id: B256::ZERO,
                 from: $campaign_from,
                 to: $campaign_to,
-                target: ProcessableAmmPool {
-                    id: pool_id,
-                    dex: "amm".into(),
-                    amm: $pool_amm,
-                    tick: $pool_tick,
-                    sqrt_price_x96: $pool_sqrt_price_x96,
-                },
                 specification: $campaign_specification,
                 updated_at: Some($campaign_from),
+
                 distributables: if let Some(points) = $points {
-                    ProcessableDistributables::Points(points)
+                    vec![metrom_commons::types::distributable::Distributable {
+                        asset: None,
+                        amount: points
+                    }]
                 } else {
-                    ProcessableDistributables::Rewards(vec![
-                        $(Reward {
-                            token_address: $reward_token_address,
+                    vec![
+                        $(metrom_commons::types::distributable::Distributable {
+                            asset: $reward_token_address,
                             amount: $reward_amount,
                         }),*
-                    ])
+                    ]
                 }
+            };
+
+            let target = AmmPoolLiquidityTarget {
+                pool: pool_id,
+                dex: "amm".into(),
+                amm: $pool_amm,
+                tick: $pool_tick,
+                sqrt_price_x96: $pool_sqrt_price_x96,
             };
 
             #[allow(unused_mut)]
@@ -525,7 +461,7 @@ mod test {
                 Arc::new(db),
                 chain_type,
                 chain_id,
-                campaign.target.id,
+                target.pool,
                 distribution_period,
                 campaign.specification.as_ref(),
             )
@@ -539,24 +475,22 @@ mod test {
             );
 
             #[allow(unused_mut)]
-            let mut updater = <$processor_type>::new(
+            let mut processor = crate::tasks::campaigns::process::distributor::Distributor::new(
                 chain_type,
                 campaign,
+                target,
                 distribution_period,
+                [metrom_commons::constants::U256_1_000_000],
                 positions,
-                processed_kpi,
+                Some(processed_kpi),
                 processed_whitelist_and_blacklist.whitelist,
                 processed_whitelist_and_blacklist.blacklist,
             )
-            .await;
+            .await.unwrap();
 
-            $(updater.process_update($update).unwrap();)*
+            $(processor.process($update).unwrap();)*
 
-            let finalized = <$processor_type as UpdatesProcessor<
-                ProcessableAmmPool,
-                $position_type,
-                $update_type,
-            >>::finalize(updater).unwrap();
+            let finalized = processor.finalize().unwrap();
 
             if let Some(kpi_measurement_percentage) = $kpi_measurement_percentage_assertion {
                 assert_eq!(finalized.kpi_measurement.unwrap().percentage, kpi_measurement_percentage);
@@ -565,38 +499,27 @@ mod test {
             }
 
             if $points.is_none() {
-                match finalized.distributions {
-                    crate::types::campaigns::Distributions::Rewards(distributions) => {
-                        assert_eq!(distributions.len(), $rewards_assignment_length_assertion);
-
-                        $(
-                            assert!(
-                                distributions.contains(&metrom_commons::types::merkle_tree::RewardAssignment {
-                                    account: $rewards_assignment_account_assertion,
-                                    token_address: $rewards_assignment_token_address_assertion,
-                                    amount: $rewards_assignment_amount_assertion
-                                })
-                            );
-                        )*
-                    },
-                    _ => panic!("unexpected updated distributions variant (expected rewards, got points)"),
-                };
+                assert_eq!(finalized.assignments.len(), $rewards_assignment_length_assertion);
+                $(
+                    assert!(
+                        finalized.assignments.contains(&crate::types::campaigns::Assignment {
+                            asset: $rewards_assignment_token_address_assertion,
+                            account: $rewards_assignment_account_assertion,
+                            amount: $rewards_assignment_amount_assertion
+                        })
+                    );
+                )*
             } else {
-                match finalized.distributions {
-                    crate::types::campaigns::Distributions::Points(distributions) => {
-                        assert_eq!(distributions.len(), $points_assignment_length_assertion);
-
-                        $(
-                            assert!(
-                                distributions.contains(&crate::types::campaigns::PointAssignment {
-                                    account: $points_assignment_account_assertion,
-                                    amount: $points_assignment_amount_assertion
-                                })
-                            );
-                        )*
-                    },
-                    _ => panic!("unexpected updated distributions variant (expected points, got rewards)"),
-                };
+                assert_eq!(finalized.assignments.len(), $points_assignment_length_assertion);
+                $(
+                    assert!(
+                        finalized.assignments.contains(&crate::types::campaigns::Assignment {
+                            asset: None,
+                            account: $points_assignment_account_assertion,
+                            amount: $points_assignment_amount_assertion
+                        })
+                    );
+                )*
             }
         };
     }

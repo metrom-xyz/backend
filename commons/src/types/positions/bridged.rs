@@ -4,7 +4,7 @@ use crate::{
     constants::I256_1_000_000,
     types::{
         address::Address,
-        positions::{Positions, TokenizedVaultPosition, TokenizedVaultPositionExt},
+        positions::{Position, Positions},
     },
 };
 
@@ -70,17 +70,17 @@ impl BridgedWeightedPosition {
     }
 }
 
-impl TokenizedVaultPositionExt for BridgedWeightedPosition {
-    fn id(&self) -> &Bytes {
-        &self.id
+impl Position for BridgedWeightedPosition {
+    fn id(&self) -> Bytes {
+        self.id.clone()
     }
 
-    fn vault_id(&self) -> Option<&Bytes> {
+    fn owner(&self) -> Address {
+        self.owner
+    }
+
+    fn tokenized_vault_id(&self) -> Option<Bytes> {
         None
-    }
-
-    fn resolved(&self, _: &TokenizedVaultPosition, _: U256) -> Self {
-        self.clone()
     }
 }
 

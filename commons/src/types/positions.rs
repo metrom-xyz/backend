@@ -2,10 +2,11 @@ mod base;
 mod bridged;
 mod concentrated_liquidity;
 mod mixed;
+mod tokenized_vault;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, fmt::Debug};
 
-use alloy::primitives::{Bytes, U256};
+use alloy::primitives::Bytes;
 
 pub use concentrated_liquidity::{
     ConcentratedAmmPoolLiquidityPosition, ConcentratedAmmPoolLiquidityPositions,
@@ -17,111 +18,58 @@ pub use mixed::MixedAmmPoolLiquidityPositions;
 
 pub use bridged::{BridgedWeightedPosition, BridgedWeightedPositions};
 
-use crate::{constants::U256_1_000_000, types::address::Address};
+pub use tokenized_vault::{TokenizedVault, TokenizedVaultPosition};
 
-pub trait TokenizedVaultPositionExt {
-    fn id(&self) -> &Bytes;
+use crate::types::address::Address;
 
-    fn vault_id(&self) -> Option<&Bytes>;
+pub trait Position: Debug {
+    fn id(&self) -> Bytes;
 
-    fn resolved(
-        &self,
-        tokenized_vault_position: &TokenizedVaultPosition,
-        weight_contribution: U256,
-    ) -> Self;
+    fn owner(&self) -> Address;
+
+    fn tokenized_vault_id(&self) -> Option<Bytes>;
 }
 
 #[derive(Debug)]
-#[cfg_attr(test, derive(Clone, PartialEq))]
-pub struct TokenizedVaultPosition {
-    pub owner: Address,
-    pub shares: U256,
-    pub vault_id: Bytes,
-}
-
-#[derive(Debug)]
-pub struct TokenizedVault<P: TokenizedVaultPositionExt> {
-    pub underlying_positions: HashMap<Bytes, P>,
-    pub positions: HashMap<Address, TokenizedVaultPosition>,
-}
-
-impl<P: TokenizedVaultPositionExt> Default for TokenizedVault<P> {
-    fn default() -> Self {
-        Self {
-            underlying_positions: HashMap::new(),
-            positions: HashMap::new(),
-        }
-    }
-}
-
-impl<P: TokenizedVaultPositionExt> TokenizedVault<P> {
-    pub fn insert_underlying_position(&mut self, position: P) {
-        self.underlying_positions
-            .insert(position.id().clone(), position);
-    }
-
-    pub fn insert_position(&mut self, position: TokenizedVaultPosition) {
-        self.positions.insert(position.owner, position);
-    }
-
-    pub fn underlying_position_by_id(&mut self, id: &Bytes) -> Option<&mut P> {
-        self.underlying_positions.get_mut(id)
-    }
-
-    pub fn position_by_owner(&mut self, owner: &Address) -> Option<&mut TokenizedVaultPosition> {
-        self.positions.get_mut(owner)
-    }
-}
-
-pub trait PositionsExt<P: TokenizedVaultPositionExt> {
-    fn resolved(&mut self) -> Vec<&P>;
-}
-
-#[derive(Debug)]
-pub struct Positions<P: TokenizedVaultPositionExt> {
+pub struct Positions<P: Position> {
     pub standalone: HashMap<Bytes, P>,
     pub tokenized_vaults: HashMap<Bytes, TokenizedVault<P>>,
-
-    // used to return a references vec in the resolved_positions function
-    // to avoid the borrow checker complaining
-    resolved_tokenized_vault_positions: Vec<P>,
 }
 
-impl<P: TokenizedVaultPositionExt> Default for Positions<P> {
+impl<P: Position> Default for Positions<P> {
     fn default() -> Self {
         Self {
             standalone: HashMap::new(),
             tokenized_vaults: HashMap::new(),
-            resolved_tokenized_vault_positions: vec![],
         }
     }
 }
 
-impl<P: TokenizedVaultPositionExt> From<Vec<P>> for Positions<P> {
+impl<P: Position> From<Vec<P>> for Positions<P> {
     fn from(value: Vec<P>) -> Self {
         let mut out = Self::default();
 
-        for position in value.into_iter() {
-            out.insert_base(position);
+        for position in value {
+            out.insert_base_position(position);
         }
 
         out
     }
 }
 
-impl<P: TokenizedVaultPositionExt> Positions<P> {
-    pub fn insert_base(&mut self, position: P) {
-        if let Some(tokenized_vault_id) = position.vault_id() {
+impl<P: Position> Positions<P> {
+    pub fn insert_base_position(&mut self, position: P) {
+        if let Some(vault_id) = position.tokenized_vault_id() {
             self.tokenized_vaults
-                .entry(tokenized_vault_id.clone())
-                .or_default()
+                .entry(vault_id.clone())
+                .or_insert(TokenizedVault::new(vault_id))
                 .insert_underlying_position(position);
         } else {
-            self.standalone.insert(position.id().clone(), position);
+            self.standalone.insert(position.id(), position);
         }
     }
 
-    pub fn insert_tokenized_vault(
+    pub fn insert_tokenized_vault_position(
         &mut self,
         position: TokenizedVaultPosition,
     ) -> anyhow::Result<()> {
@@ -170,40 +118,11 @@ impl<P: TokenizedVaultPositionExt> Positions<P> {
         let mut tokenized_vault_positions = vec![];
 
         for tokenized_vault in self.tokenized_vaults.into_values() {
-            base_positions.extend(tokenized_vault.underlying_positions.into_values());
-            tokenized_vault_positions.extend(tokenized_vault.positions.into_values());
+            let (underlying_positions, positions) = tokenized_vault.finalize();
+            base_positions.extend(underlying_positions);
+            tokenized_vault_positions.extend(positions);
         }
 
         (base_positions, tokenized_vault_positions)
-    }
-}
-
-impl<P: TokenizedVaultPositionExt> PositionsExt<P> for Positions<P> {
-    fn resolved(&mut self) -> Vec<&P> {
-        let mut resolved_alm_positions = vec![];
-
-        for tokenized_vault in self.tokenized_vaults.values() {
-            let total_tokenized_vault_shares = tokenized_vault
-                .positions
-                .iter()
-                .fold(U256::ZERO, |acc, (_, position)| acc + position.shares);
-
-            for (_, tokenized_vault_position) in tokenized_vault.positions.iter() {
-                let weight_contribution =
-                    tokenized_vault_position.shares * U256_1_000_000 / total_tokenized_vault_shares;
-
-                for (_, underlying_position) in tokenized_vault.underlying_positions.iter() {
-                    resolved_alm_positions.push(
-                        underlying_position.resolved(tokenized_vault_position, weight_contribution),
-                    );
-                }
-            }
-        }
-
-        self.resolved_tokenized_vault_positions = resolved_alm_positions;
-
-        let mut out: Vec<&P> = self.standalone.values().collect();
-        out.extend(self.resolved_tokenized_vault_positions.iter());
-        out
     }
 }

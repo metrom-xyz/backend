@@ -26,7 +26,10 @@ pub async fn resolve(
                 )
                 .resolvers
                 .prices
-                .resolve(addresses.into_iter().collect())
+                .resolve(
+                    addresses.into_iter().collect(),
+                    &call_context.coingecko_resolver,
+                )
                 .map_ok(move |prices| (chain_type, chain_id, prices)),
             );
         }

@@ -11,7 +11,7 @@ use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::AaveV3Collateral;
 use moka::future::Cache;
 
-use crate::resolvers::prices::PricesResolver;
+use crate::resolvers::{coingecko::CoingeckoResolver, prices::PricesResolver};
 
 pub struct AaveV3Resolver {
     chain_type: ChainType,
@@ -38,6 +38,7 @@ impl AaveV3Resolver {
     pub async fn resolve_collaterals(
         &self,
         brands_and_markets: HashMap<String, HashMap<Address, HashSet<Address>>>,
+        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
     ) -> anyhow::Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>> {
         let mut resolved: HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>> =
@@ -124,7 +125,7 @@ impl AaveV3Resolver {
         }
 
         let resolved_prices = prices_resolver
-            .resolve(collateral_addresses)
+            .resolve(collateral_addresses, coingecko_resolver)
             .await
             .context("Could not find resolved prices")?;
 

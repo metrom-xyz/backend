@@ -1,17 +1,13 @@
 use std::collections::{HashMap, hash_map::Entry};
 
-use alloy::primitives::{B256, U256};
+use alloy::primitives::B256;
 use anyhow::Context;
 use chrono::Utc;
 use metrom_commons::types::{
-    aave_v3::{AaveV3BridgeAndSupplyTarget, AaveV3Target},
     address::Address,
-    amm_pool_id::AmmPoolId,
-    campaign_kind::CampaignKind,
+    campaign_target::CampaignTarget,
     chain_type::ChainType,
-    gmx_v1::GmxV1Target,
-    hold_fungible_asset::HoldFungibleAssetTarget,
-    liquity_v2::LiquityV2Target,
+    distributable::Distributable,
     specification::{KpiGoal, PriceRange, Weighting},
 };
 use serde::{Deserialize, Serialize};
@@ -29,11 +25,6 @@ pub enum CampaignStatus {
     Upcoming,
     Active,
     Expired,
-}
-
-pub struct Reward {
-    pub address: Address,
-    pub amount: U256,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
@@ -62,31 +53,6 @@ pub struct SpecificationWithKpiMeasurement {
     pub kpi: Option<KpiSpecificationWithMeasurement>,
 }
 
-pub enum CampaignDistributables {
-    Rewards(Vec<Reward>),
-    Points(U256),
-}
-
-#[derive(PartialEq, Eq, Hash, Clone)]
-pub struct AmmPoolLiquidityTarget {
-    pub dex: String,
-    pub pool_id: AmmPoolId,
-}
-
-pub enum CampaignTarget {
-    Empty,
-    AmmPoolLiquidity(AmmPoolLiquidityTarget),
-    LiquityV2Debt(LiquityV2Target),
-    LiquityV2StabilityPool(LiquityV2Target),
-    GmxV1Liquidity(GmxV1Target),
-    AaveV3Supply(AaveV3Target),
-    AaveV3Borrow(AaveV3Target),
-    AaveV3NetSupply(AaveV3Target),
-    AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget),
-    JumperWhitelistedAmmPoolLiquidity(AmmPoolLiquidityTarget),
-    HoldFungibleAsset(HoldFungibleAssetTarget),
-}
-
 pub struct Campaign {
     pub chain_type: ChainType,
     pub chain_id: i32,
@@ -97,7 +63,7 @@ pub struct Campaign {
     pub updated_at: Option<i32>,
     pub snapshotted_at: Option<i32>,
     pub target: CampaignTarget,
-    pub distributables: CampaignDistributables,
+    pub distributables: Vec<Distributable>,
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
 
@@ -127,52 +93,18 @@ impl Db {
                 EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
                 EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                 EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                c.kind,
-                p.id AS pool_id,
-                p.dex AS pool_dex,
-                l.brand AS lv2t_brand,
-                l.collateral_address AS lv2t_collateral_address,
-                g.brand AS gv1t_brand,
-                a.brand AS av3_brand,
-                a.market_address AS av3_market_address,
-                a.collateral_address AS av3_collateral_address,
-                abs.bridge_brand AS abs_bridge_brand,
-                abs.aave_v3_brand AS abs_aave_v3_brand,
-                abs.aave_v3_market_address AS abs_aave_v3_market_address,
-                abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
-                abs.boosting_factor AS abs_boosting_factor,
-                hft.asset_address AS hft_asset_address,
-                hft.staking_asset_addresses AS hft_staking_asset_addresses,
-                po.amount AS points,
-                r.token_address AS reward_address,
-                r.amount AS reward_amount,
+                t.body AS target,
+                d.asset AS distributable_asset,
+                d.amount AS distributable_amount,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
-                LEFT JOIN amm_pools p ON p.chain_type = c.chain_type
-                    AND p.chain_id = c.chain_id
-                    AND c.id = p.campaign_id
-                LEFT JOIN liquity_v2_targets l ON c.chain_type = l.chain_type
-                    AND c.chain_id = l.chain_id
-                    AND c.id = l.campaign_id
-                LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
-                    AND c.chain_id = g.chain_id
-                    AND c.id = g.campaign_id
-                LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
-                    AND c.chain_id = a.chain_id
-                    AND c.id = a.campaign_id
-                LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
-                    AND c.chain_id = abs.chain_id
-                    AND c.id = abs.campaign_id
-                LEFT JOIN hold_fungible_asset_targets hft ON c.chain_type = hft.chain_type
-                    AND c.chain_id = hft.chain_id
-                    AND c.id = hft.campaign_id
-                LEFT JOIN rewards r ON r.chain_type = c.chain_type
-                    AND r.chain_id = c.chain_id
-                    AND c.id = r.campaign_id
-                LEFT JOIN points po ON po.chain_type = c.chain_type
-                    AND po.chain_id = c.chain_id
-                    AND c.id = po.campaign_id
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
@@ -194,7 +126,7 @@ impl Db {
         if let Some(protocol) = protocol.as_ref() {
             params.push((protocol, Type::VARCHAR));
             query.push_str(&format!(
-                " AND COALESCE(p.dex, l.brand, g.brand, a.brand, abs.bridge_brand) = ${}",
+                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ${}",
                 params.len()
             ));
         }
@@ -248,52 +180,18 @@ impl Db {
                     EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
                     EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                     EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                    c.kind,
-                    p.id AS pool_id,
-                    p.dex AS pool_dex,
-                    l.brand AS lv2t_brand,
-                    l.collateral_address AS lv2t_collateral_address,
-                    g.brand AS gv1t_brand,
-                    a.brand AS av3_brand,
-                    a.market_address AS av3_market_address,
-                    a.collateral_address AS av3_collateral_address,
-                    abs.bridge_brand AS abs_bridge_brand,
-                    abs.aave_v3_brand AS abs_aave_v3_brand,
-                    abs.aave_v3_market_address AS abs_aave_v3_market_address,
-                    abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
-                    abs.boosting_factor AS abs_boosting_factor,
-                    hft.asset_address AS hft_asset_address,
-                    hft.staking_asset_addresses AS hft_staking_asset_addresses,
-                    po.amount AS points,
-                    r.token_address AS reward_address,
-                    r.amount AS reward_amount,
+                    t.body AS target,
+                    d.asset AS distributable_asset,
+                    d.amount AS distributable_amount,
                     s.body AS specification,
                     NULL::DOUBLE PRECISION AS kpi_measurement
                 FROM campaigns c
-                    LEFT JOIN amm_pools p ON p.chain_type = c.chain_type
-                        AND p.chain_id = c.chain_id
-                        AND c.id = p.campaign_id
-                    LEFT JOIN liquity_v2_targets l ON l.chain_type = c.chain_type
-                        AND l.chain_id = c.chain_id
-                        AND c.id = l.campaign_id
-                    LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
-                        AND c.chain_id = g.chain_id
-                        AND c.id = g.campaign_id
-                    LEFT JOIN aave_v3_targets a ON c.chain_type = a.chain_type
-                        AND c.chain_id = a.chain_id
-                        AND c.id = a.campaign_id
-                    LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
-                        AND c.chain_id = abs.chain_id
-                        AND c.id = abs.campaign_id
-                    LEFT JOIN hold_fungible_asset_targets hft ON c.chain_type = hft.chain_type
-                        AND c.chain_id = hft.chain_id
-                        AND c.id = hft.campaign_id
-                    LEFT JOIN rewards r ON r.chain_type = c.chain_type
-                        AND r.chain_id = c.chain_id
-                        AND c.id = r.campaign_id
-                    LEFT JOIN points po ON po.chain_type = c.chain_type
-                        AND po.chain_id = c.chain_id
-                        AND c.id = po.campaign_id
+                    JOIN campaign_targets t ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                    JOIN distributables d ON c.chain_type = d.chain_type
+                        AND c.chain_id = d.chain_id
+                        AND c.id = d.campaign_id
                     LEFT JOIN specifications s ON c.chain_type = s.chain_type
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id
@@ -339,52 +237,18 @@ impl Db {
                         EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
                         EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
                         EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                        c.kind,
-                        p.id AS pool_id,
-                        p.dex AS pool_dex,
-                        l.brand AS lv2t_brand,
-                        l.collateral_address AS lv2t_collateral_address,
-                        g.brand AS gv1t_brand,
-                        av3t.brand AS av3_brand,
-                        av3t.market_address AS av3_market_address,
-                        av3t.collateral_address AS av3_collateral_address,
-                        abs.bridge_brand AS abs_bridge_brand,
-                        abs.aave_v3_brand AS abs_aave_v3_brand,
-                        abs.aave_v3_market_address AS abs_aave_v3_market_address,
-                        abs.aave_v3_collateral_address AS abs_aave_v3_collateral_address,
-                        abs.boosting_factor AS abs_boosting_factor,
-                        hft.asset_address AS hft_asset_address,
-                        hft.staking_asset_addresses AS hft_staking_asset_addresses,
-                        po.amount AS points,
-                        r.token_address AS reward_address,
-                        r.amount AS reward_amount,
+                        t.body AS target,
+                        d.asset AS distributable_asset,
+                        d.amount AS distributable_amount,
                         s.body AS specification,
                         a.percentage AS kpi_measurement
                     FROM campaigns c
-                        LEFT JOIN amm_pools p ON p.chain_type = c.chain_type
-                            AND p.chain_id = c.chain_id
-                            AND c.id = p.campaign_id
-                        LEFT JOIN liquity_v2_targets l ON c.chain_type = l.chain_type
-                            AND c.chain_id = l.chain_id
-                            AND c.id = l.campaign_id
-                        LEFT JOIN gmx_v1_targets g ON c.chain_type = g.chain_type
-                            AND c.chain_id = g.chain_id
-                            AND c.id = g.campaign_id
-                        LEFT JOIN aave_v3_targets av3t ON c.chain_type = av3t.chain_type
-                            AND c.chain_id = av3t.chain_id
-                            AND c.id = av3t.campaign_id
-                        LEFT JOIN aave_v3_bridge_and_supply_targets abs ON c.chain_type = abs.chain_type
-                            AND c.chain_id = abs.chain_id
-                            AND c.id = abs.campaign_id
-                        LEFT JOIN hold_fungible_asset_targets hft ON c.chain_type = hft.chain_type
-                            AND c.chain_id = hft.chain_id
-                            AND c.id = hft.campaign_id
-                        LEFT JOIN rewards r ON r.chain_type = c.chain_type
-                            AND r.chain_id = c.chain_id
-                            AND c.id = r.campaign_id
-                        LEFT JOIN points po ON po.chain_type = c.chain_type
-                            AND po.chain_id = c.chain_id
-                            AND c.id = po.campaign_id
+                        JOIN campaign_targets t ON c.chain_type = t.chain_type
+                            AND c.chain_id = t.chain_id
+                            AND c.id = t.campaign_id
+                        JOIN distributables d ON c.chain_type = d.chain_type
+                            AND c.chain_id = d.chain_id
+                            AND c.id = d.campaign_id
                         JOIN average_kpi_measurement a ON TRUE
                         LEFT JOIN specifications s ON c.chain_type = s.chain_type
                             AND c.chain_id = s.chain_id
@@ -415,72 +279,19 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
         let chain_id: i32 = row.try_get("chain_id")?;
         let id = row.try_get("id")?;
 
-        let points: Option<U256> = row.try_get("points")?;
-
-        let reward = if let Some(address) = row.try_get::<_, Option<Address>>("reward_address")? {
-            Some(Reward {
-                address,
-                amount: row.try_get("reward_amount")?,
-            })
-        } else {
-            None
+        let distributable = Distributable {
+            amount: row.try_get("distributable_amount")?,
+            asset: row.try_get("distributable_asset")?,
         };
 
         match campaigns.entry((chain_type, chain_id, id)) {
             Entry::Vacant(entry) => {
+                let target: CampaignTarget = row.try_get("target")?;
+
                 let specification: Option<metrom_commons::types::specification::Specification> =
                     row.try_get("specification")?;
+
                 let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
-
-                let distributables = if let Some(points) = points {
-                    CampaignDistributables::Points(points)
-                } else if let Some(reward) = reward {
-                    CampaignDistributables::Rewards(vec![reward])
-                } else {
-                    anyhow::bail!("No distributables found for campaign with id {id}");
-                };
-
-                let target = match row.try_get("kind")? {
-                    CampaignKind::AmmPoolLiquidity => {
-                        CampaignTarget::AmmPoolLiquidity(decode_amm_pool_liquidity_target(&row)?)
-                    }
-                    CampaignKind::LiquityV2Debt => {
-                        CampaignTarget::LiquityV2Debt(decode_liquity_v2_target(&row)?)
-                    }
-                    CampaignKind::LiquityV2StabilityPool => {
-                        CampaignTarget::LiquityV2StabilityPool(decode_liquity_v2_target(&row)?)
-                    }
-                    CampaignKind::GmxV1Liquidity => {
-                        CampaignTarget::GmxV1Liquidity(decode_gmx_v1_target(&row)?)
-                    }
-                    CampaignKind::Test => CampaignTarget::Empty,
-                    CampaignKind::AaveV3Supply => {
-                        CampaignTarget::AaveV3Supply(decode_aave_v3_target(&row)?)
-                    }
-                    CampaignKind::AaveV3Borrow => {
-                        CampaignTarget::AaveV3Borrow(decode_aave_v3_target(&row)?)
-                    }
-                    CampaignKind::AaveV3NetSupply => {
-                        CampaignTarget::AaveV3NetSupply(decode_aave_v3_target(&row)?)
-                    }
-                    CampaignKind::AaveV3BridgeAndSupply => {
-                        CampaignTarget::AaveV3BridgeAndSupply(AaveV3BridgeAndSupplyTarget {
-                            bridge_brand: row.try_get("abs_bridge_brand")?,
-                            aave_v3_brand: row.try_get("abs_aave_v3_brand")?,
-                            aave_v3_market: row.try_get("abs_aave_v3_market_address")?,
-                            aave_v3_collateral: row.try_get("abs_aave_v3_collateral_address")?,
-                            boosting_factor: row.try_get("abs_boosting_factor")?,
-                        })
-                    }
-                    CampaignKind::JumperWhitelistedAmmPoolLiquidity => {
-                        CampaignTarget::JumperWhitelistedAmmPoolLiquidity(
-                            decode_amm_pool_liquidity_target(&row)?,
-                        )
-                    }
-                    CampaignKind::HoldFungibleAsset => {
-                        CampaignTarget::HoldFungibleAsset(decode_hold_fungible_asset_target(&row)?)
-                    }
-                };
 
                 entry.insert(Campaign {
                     chain_type,
@@ -492,7 +303,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                     updated_at: row.try_get("updated_at")?,
                     snapshotted_at: row.try_get("snapshotted_at")?,
                     target,
-                    distributables,
+                    distributables: vec![distributable],
                     specification: specification.map(|specification| {
                         SpecificationWithKpiMeasurement {
                             blacklist: specification.blacklist,
@@ -514,61 +325,16 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                 // The points table is in a 1:1 relationship with the campaigns table,
                 // so if we arrive here it must be that we're dealing with a rewards
                 // campaign, as it means that multiple rows for a single campaign id were
-                // returned from the database (due to the join with the rewards table).
-                // That's why we throw if:
-                // 1. No reward was constructed from the now analyzed row
-                // 2. The given campaign has a points distributable
-                let reward = reward.with_context(|| {
-                    format!("A reward was expected for campaign with id {id} but was not found")
+                // returned from the database (due to the join with the distributables table).
+                // That's why we throw if an address is present in the distributable, as that
+                // indicates a rewards distributable, which we don't expect here.
+                distributable.asset.with_context(|| {
+                    format!("Multiple rows returned for points campaign with id {id}")
                 })?;
-                match entry.into_mut().distributables {
-                    CampaignDistributables::Rewards(ref mut rewards) => rewards.push(reward),
-                    CampaignDistributables::Points(_) => anyhow::bail!(
-                        "A reward was found for points campaign with id {id}: this is an inconsistent state"
-                    ),
-                };
+                entry.into_mut().distributables.push(distributable);
             }
         };
     }
 
     Ok(campaigns.into_values().collect())
-}
-
-fn decode_liquity_v2_target(row: &Row) -> Result<LiquityV2Target, tokio_postgres::error::Error> {
-    Ok(LiquityV2Target {
-        brand: row.try_get("lv2t_brand")?,
-        collateral_address: row.try_get("lv2t_collateral_address")?,
-    })
-}
-
-fn decode_gmx_v1_target(row: &Row) -> Result<GmxV1Target, tokio_postgres::error::Error> {
-    Ok(GmxV1Target {
-        brand: row.try_get("gv1t_brand")?,
-    })
-}
-
-fn decode_aave_v3_target(row: &Row) -> Result<AaveV3Target, tokio_postgres::error::Error> {
-    Ok(AaveV3Target {
-        brand: row.try_get("av3_brand")?,
-        market: row.try_get("av3_market_address")?,
-        collateral: row.try_get("av3_collateral_address")?,
-    })
-}
-
-fn decode_amm_pool_liquidity_target(
-    row: &Row,
-) -> Result<AmmPoolLiquidityTarget, tokio_postgres::error::Error> {
-    Ok(AmmPoolLiquidityTarget {
-        dex: row.try_get("pool_dex")?,
-        pool_id: row.try_get("pool_id")?,
-    })
-}
-
-fn decode_hold_fungible_asset_target(
-    row: &Row,
-) -> Result<HoldFungibleAssetTarget, tokio_postgres::error::Error> {
-    Ok(HoldFungibleAssetTarget {
-        asset_address: row.try_get("hft_asset_address")?,
-        staking_asset_addresses: row.try_get("hft_staking_asset_addresses")?,
-    })
 }

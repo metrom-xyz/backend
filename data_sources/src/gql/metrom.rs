@@ -11,6 +11,7 @@ use metrom_commons::{
     types::{
         BlockNumberAndTimestamp,
         address::Address,
+        distributable::Distributable,
         serde::{SerdeAddress, SerdeB256, SerdeBytes, SerdeU256},
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
@@ -24,8 +25,7 @@ use crate::{
         DataSource,
         metrom::{
             ActivitiesPayload, Activity, ActivityTransaction, ActivityTransactionId, ClaimReward,
-            DataHash, IndexedCampaign, IndexedCampaignDistributables, IndexedReward,
-            MetromDataSource, WhitelistedToken,
+            DataHash, IndexedCampaign, MetromDataSource, WhitelistedToken,
         },
     },
 };
@@ -479,16 +479,14 @@ impl MetromDataSource for MetromSubgraphClient {
                     kind: new_campaign.kind.0.try_into()?,
                     data: new_campaign.data.0,
                     specification_hash: Some(new_campaign.specification_hash.0),
-                    distributables: IndexedCampaignDistributables::Rewards(
-                        new_campaign
-                            .rewards
-                            .into_iter()
-                            .map(|reward| IndexedReward {
-                                token: reward.token.id.0,
-                                amount: reward.amount.0,
-                            })
-                            .collect(),
-                    ),
+                    distributables: new_campaign
+                        .rewards
+                        .into_iter()
+                        .map(|reward| Distributable {
+                            asset: Some(reward.token.id.0),
+                            amount: reward.amount.0,
+                        })
+                        .collect(),
                 });
             }
 
@@ -501,7 +499,10 @@ impl MetromDataSource for MetromSubgraphClient {
                     kind: new_campaign.kind.0.try_into()?,
                     data: new_campaign.data.0,
                     specification_hash: Some(new_campaign.specification_hash.0),
-                    distributables: IndexedCampaignDistributables::Points(new_campaign.points.0),
+                    distributables: vec![Distributable {
+                        asset: None,
+                        amount: new_campaign.points.0,
+                    }],
                 });
             }
 

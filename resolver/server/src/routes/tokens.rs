@@ -26,6 +26,8 @@ pub async fn resolve(
     query: ResolveTokensQuery,
     body: ByChainTypeAndId<Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
+    let coingecko_resolver = &call_context.coingecko_resolver;
+
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body.into_iter() {
         for (chain_id, addresses) in chains.into_iter() {
@@ -52,7 +54,11 @@ pub async fn resolve(
                             call_context
                                 .resolvers
                                 .tokens
-                                .resolve_priced(tokens, &call_context.resolvers.prices)
+                                .resolve_priced(
+                                    tokens,
+                                    coingecko_resolver,
+                                    &call_context.resolvers.prices,
+                                )
                                 .await
                                 .context("Could not resolve priced tokens")?,
                         )
@@ -64,7 +70,11 @@ pub async fn resolve(
                             call_context
                                 .resolvers
                                 .tokens
-                                .resolve_priced_with_usd_tvl(tokens, &call_context.resolvers.prices)
+                                .resolve_priced_with_usd_tvl(
+                                    tokens,
+                                    coingecko_resolver,
+                                    &call_context.resolvers.prices,
+                                )
                                 .await
                                 .context("Could not resolve priced tokens with USD TVL")?,
                         )

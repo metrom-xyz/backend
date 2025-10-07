@@ -1,21 +1,11 @@
-use std::{collections::HashSet, sync::Arc};
+use std::collections::HashSet;
 
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{address::Address, chain_type::ChainType};
-use metrom_data_sources::registry::DataSourcesRegistry;
-use metrom_resolver_client::ResolverClient;
+use metrom_commons::types::{address::Address, campaign_target::AmmPoolLiquidityTarget};
 use serde::Deserialize;
 
-use crate::{
-    tasks::campaigns::process::{
-        DistributionPeriod, amm_pool_liquidity::process_amm_pool_liquidity_campaign,
-    },
-    types::campaigns::{ProcessableAmmPool, ProcessableTargetedCampaign},
-};
-
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
+use crate::types::campaigns::{CampaignProcessor, ProcessCampaignContext, ProcessedBundle};
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -43,75 +33,79 @@ struct Response {
     next: Option<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn process_jumper_whitelisted_amm_pool_liquidity_campaign(
-    chain_type: ChainType,
-    chain_id: i32,
-    db: Arc<Db>,
-    distribution_period: DistributionPeriod,
-    campaign: ProcessableTargetedCampaign<ProcessableAmmPool>,
-    resolver: Arc<ResolverClient>,
-    data_sources: Arc<DataSourcesRegistry>,
-) -> anyhow::Result<()> {
-    let amm_pool = resolver
-        .resolve_amm_pool_without_tvl(chain_type, chain_id, campaign.target.id)
-        .await
-        .with_context(|| {
-            format!(
-                "Could not fetch information for pool with id {}",
-                campaign.target.id
-            )
-        })?;
-    let amm_pool_tokens: Vec<Address> = amm_pool
-        .tokens
-        .into_iter()
-        .map(|token| token.address)
-        .collect();
+pub struct JumperWhitelistedAmmPoolLiquidityAction {}
 
-    let mut whitelist = db
-        .get_campaign_additional_whitelist(chain_type, chain_id, campaign.id)
-        .await
-        .with_context(|| {
-            format!(
-                "Could not fetch additional whitelist for campaign with id {}",
-                campaign.id
-            )
-        })?;
-
-    whitelist.extend(
-        fetch_jumper_bridged_accounts(
+#[async_trait::async_trait]
+impl CampaignProcessor<JumperWhitelistedAmmPoolLiquidityAction> for AmmPoolLiquidityTarget {
+    async fn process(
+        self,
+        _: JumperWhitelistedAmmPoolLiquidityAction,
+        mut context: ProcessCampaignContext,
+    ) -> anyhow::Result<ProcessedBundle> {
+        let ProcessCampaignContext {
+            chain_type,
             chain_id,
-            distribution_period.from,
-            distribution_period.to,
-            amm_pool_tokens
-        )
+            db,
+            campaign,
+            distribution_period,
+            resolver_client,
+            ..
+        } = context;
+
+        let amm_pool = resolver_client
+            .clone()
+            .resolve_amm_pool_without_tvl(chain_type, chain_id, self.pool)
             .await
-            .with_context(|| format!(
-                "Could not fetch bridged accounts with Jumper from {} to {} for campaign with id {}",
+            .with_context(|| {
+                format!("Could not fetch information for pool with id {}", self.pool)
+            })?;
+        let amm_pool_tokens: Vec<Address> = amm_pool
+            .tokens
+            .into_iter()
+            .map(|token| token.address)
+            .collect();
+
+        let mut whitelist = db
+            .get_campaign_additional_whitelist(chain_type, chain_id, campaign.id)
+            .await
+            .with_context(|| {
+                format!(
+                    "Could not fetch additional whitelist for campaign with id {}",
+                    campaign.id
+                )
+            })?;
+
+        whitelist.extend(
+            fetch_jumper_bridged_accounts(
+                chain_id,
                 distribution_period.from,
                 distribution_period.to,
-                campaign.id
+                amm_pool_tokens
             )
-        )?
-    );
+                .await
+                .with_context(|| format!(
+                    "Could not fetch bridged accounts with Jumper from {} to {} for campaign with id {}",
+                    distribution_period.from,
+                    distribution_period.to,
+                    campaign.id
+                )
+            )?
+        );
 
-    let campaign_id = campaign.id;
+        context.additional_whitelist = Some(whitelist);
 
-    process_amm_pool_liquidity_campaign(
-        chain_type,
-        chain_id,
-        db,
-        distribution_period,
-        campaign,
-        resolver,
-        data_sources,
-        Some(whitelist),
-        None
-    )
-        .await
-        .with_context(|| format!(
-            "Could not process base AMM pool liquidity campaign with Jumper bridge whitelist addresses with id {campaign_id}"
-        ))
+        let campaign_id = campaign.id;
+        self.process((), ProcessCampaignContext {
+            db,
+            campaign,
+            resolver_client,
+            ..context
+        })
+            .await
+            .with_context(|| format!(
+                "Could not process base AMM pool liquidity campaign with Jumper bridge whitelist addresses with id {campaign_id}",
+            ))
+    }
 }
 
 pub async fn fetch_jumper_bridged_accounts(

@@ -6,21 +6,14 @@ mod gmx_v1_liquidity;
 mod hold_fungible_asset;
 mod liquity_v2;
 mod partner_actions;
-mod updates_processor;
 
 use std::sync::Arc;
 
-use alloy::primitives::U256;
-use amm_pool_liquidity::process_amm_pool_liquidity_campaign;
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use gmx_v1_liquidity::process_gmx_v1_liquidity_campaign;
-use liquity_v2::{
-    debt::process_liquity_v2_debt_campaign,
-    stability_pool::process_liquity_v2_stability_pool_campaign,
-};
 use metrom_commons::types::{
-    address::Address, chain_type::ChainType, specification::Specification,
+    address::Address, campaign_target::CampaignTarget, chain_type::ChainType,
+    specification::Specification,
 };
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::DataSource};
 use metrom_resolver_client::ResolverClient;
@@ -29,19 +22,12 @@ use tracing::Instrument;
 
 use crate::{
     tasks::campaigns::process::{
-        aave_v3::{
-            borrow::process_aave_v3_borrow_campaign,
-            net_supply::process_aave_v3_net_supply_campaign,
-            supply::process_aave_v3_supply_campaign,
-        },
-        empty::process_empty_campaign,
-        hold_fungible_asset::process_hold_fungible_asset_campaign,
-        partner_actions::{
-            aave_v3_bridge_and_supply::process_aave_v3_bridge_and_supply_campaign,
-            jumper_whitelisted_amm_pool_supply::process_jumper_whitelisted_amm_pool_liquidity_campaign,
-        },
+        aave_v3::AaveV3Action,
+        liquity_v2::{debt::DebtLiquityV2Marker, stability_pool::StabilityPoolLiquityV2Marker},
     },
-    types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+    types::campaigns::{
+        CampaignProcessor, DistributionPeriod, ProcessCampaignContext, ProcessableBundle,
+    },
     utils::{f64_to_scaled_u256, get_elapsed_seconds},
 };
 
@@ -56,15 +42,14 @@ pub async fn process_campaigns(
     resolver: Arc<ResolverClient>,
     data_sources: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
-    let processable_campaigns = db
-        .get_processable_campaigns(chain_type, chain_id, &to_timestamp)
-        .in_current_span()
+    let processable_bundles = db
+        .get_processable_bundles(chain_type, chain_id, &to_timestamp)
         .await?;
 
-    if !processable_campaigns.is_empty() {
+    if !processable_bundles.is_empty() {
         tracing::info!(
             "{} campaign(s) are in an processable state",
-            processable_campaigns.len()
+            processable_bundles.len()
         );
     } else {
         tracing::info!("No processable campaigns found, returning early");
@@ -72,14 +57,14 @@ pub async fn process_campaigns(
     }
 
     let mut join_set = JoinSet::new();
-    for campaign in processable_campaigns.into_iter() {
+    for bundle in processable_bundles.into_iter() {
         join_set.spawn(
-            process_campaign(
+            process_bundle(
                 chain_type,
                 chain_id,
                 db.clone(),
                 to_timestamp,
-                campaign,
+                bundle,
                 resolver.clone(),
                 data_sources.clone(),
             )
@@ -87,7 +72,7 @@ pub async fn process_campaigns(
         );
     }
 
-    while let Some(join_result) = join_set.join_next().in_current_span().await {
+    while let Some(join_result) = join_set.join_next().await {
         match join_result {
             Err(err) => {
                 tracing::error!(
@@ -105,15 +90,17 @@ pub async fn process_campaigns(
     Ok(())
 }
 
-pub async fn process_campaign(
+pub async fn process_bundle(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
     to_timestamp: NaiveDateTime,
-    campaign: ProcessableCampaign,
+    bundle: ProcessableBundle,
     resolver_client: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
 ) -> anyhow::Result<()> {
+    let ProcessableBundle { campaign, target } = bundle;
+
     let distribution_period = process_distribution_period(
         campaign.from,
         campaign.to,
@@ -123,341 +110,49 @@ pub async fn process_campaign(
 
     if distribution_period.duration == 0.0 {
         tracing::warn!(
-            "Empty range for campaign with id {}, skipping processing cycle",
+            "Empty distribution range for campaign with id {}, skipping processing cycle",
             campaign.id
         );
         return Ok(());
     }
 
-    match campaign.target {
-        ProcessableTarget::AmmPoolLiquidity(amm_pool) => process_amm_pool_liquidity_campaign(
-            chain_type,
-            chain_id,
-            db.clone(),
-            distribution_period,
-            ProcessableTargetedCampaign {
-                id: campaign.id,
-                from: campaign.from,
-                to: campaign.to,
-                target: amm_pool,
-                specification: campaign.specification,
-                updated_at: campaign.updated_at,
-                distributables: campaign.distributables,
-            },
-            resolver_client.clone(),
-            data_sources_registry.clone(),
-            None,
-            None,
-        )
-        .in_current_span()
-        .await
-        .with_context(|| {
-            format!(
-                "Could not process AMM pool liquidity campaign with id {}",
-                campaign.id
-            )
-        }),
-        ProcessableTarget::LiquityV2Debt(target) => {
-            let data_source =
-                data_sources_registry.try_get_liquity_v2(chain_type, chain_id, &target.brand)?;
-            process_liquity_v2_debt_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                data_source,
-                None,
-                None,
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process Liquity v2 campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::LiquityV2StabilityPool(target) => {
-            let data_source =
-                data_sources_registry.try_get_liquity_v2(chain_type, chain_id, &target.brand)?;
-            process_liquity_v2_stability_pool_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                data_source,
-                None,
-                None,
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process Liquidity v2 stability pool campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::GmxV1Liquidity(target) => {
-            let data_source =
-                data_sources_registry.try_get_gmx_v1(chain_type, chain_id, &target.brand)?;
-            process_gmx_v1_liquidity_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                data_source,
-                None,
-                None,
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process GMX v1 liquidity campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::Empty => process_empty_campaign(
-            chain_type,
-            chain_id,
-            db.clone(),
-            distribution_period,
-            ProcessableTargetedCampaign {
-                id: campaign.id,
-                from: campaign.from,
-                to: campaign.to,
-                target: (),
-                specification: campaign.specification,
-                updated_at: campaign.updated_at,
-                distributables: campaign.distributables,
-            },
-        )
-        .await
-        .with_context(|| format!("Could not process empty campaign with id {}", campaign.id)),
-        ProcessableTarget::AaveV3Supply(target) => {
-            let data_source =
-                data_sources_registry.try_get_aave_v3(chain_type, chain_id, &target.brand)?;
-            process_aave_v3_supply_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                data_source,
-                None,
-                None,
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process Aave v3 supply campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::AaveV3Borrow(target) => {
-            let data_source =
-                data_sources_registry.try_get_aave_v3(chain_type, chain_id, &target.brand)?;
-            process_aave_v3_borrow_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                data_source,
-                None,
-                None,
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process Aave v3 borrow campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::AaveV3NetSupply(target) => {
-            let data_source =
-                data_sources_registry.try_get_aave_v3(chain_type, chain_id, &target.brand)?;
-            process_aave_v3_net_supply_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                data_source,
-                None,
-                None,
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process Aave v3 net supply campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::AaveV3BridgeAndSupply(target) => {
-            let bridge_data_source =
-                data_sources_registry.try_get_bridge(chain_type, chain_id, &target.bridge_brand)?;
-            let aave_v3_data_source = data_sources_registry.try_get_aave_v3(
-                chain_type,
-                chain_id,
-                &target.aave_v3_brand,
-            )?;
-            process_aave_v3_bridge_and_supply_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                bridge_data_source,
-                aave_v3_data_source,
-                None,
-                None,
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process Aave v3 bridge and supply campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
-            process_jumper_whitelisted_amm_pool_liquidity_campaign(
-                chain_type,
-                chain_id,
-                db.clone(),
-                distribution_period,
-                ProcessableTargetedCampaign {
-                    id: campaign.id,
-                    from: campaign.from,
-                    to: campaign.to,
-                    target,
-                    specification: campaign.specification,
-                    updated_at: campaign.updated_at,
-                    distributables: campaign.distributables,
-                },
-                resolver_client.clone(),
-                data_sources_registry.clone(),
-            )
-            .in_current_span()
-            .await
-            .with_context(|| {
-                format!(
-                    "Could not process Jumper whitelisted AMM pool liquidity campaign with id {}",
-                    campaign.id,
-                )
-            })
-        }
-        ProcessableTarget::HoldFungibleAsset(target) => process_hold_fungible_asset_campaign(
-            chain_type,
-            chain_id,
-            db.clone(),
-            distribution_period,
-            ProcessableTargetedCampaign {
-                id: campaign.id,
-                from: campaign.from,
-                to: campaign.to,
-                target,
-                specification: campaign.specification,
-                updated_at: campaign.updated_at,
-                distributables: campaign.distributables,
-            },
-            data_sources_registry.try_get_fungible_asset(chain_type, chain_id)?,
-        )
-        .in_current_span()
-        .await
-        .with_context(|| {
-            format!(
-                "Could not process hold fungible asset campaign with id {}",
-                campaign.id,
-            )
-        }),
-    }
-}
+    let campaign_id = campaign.id;
 
-#[derive(Debug, Copy, Clone)]
-pub struct DistributionPeriod {
-    pub needs_initialization: bool,
-    pub from: NaiveDateTime,
-    pub to: NaiveDateTime,
-    pub duration: f64,
-    pub distributable_percentage: U256,
+    let context = ProcessCampaignContext {
+        chain_type,
+        chain_id,
+        distribution_period,
+        campaign,
+        db: db.clone(),
+        resolver_client,
+        data_sources_registry,
+        additional_whitelist: None,
+        additional_blacklist: None,
+    };
+
+    let processed_bundle = match target {
+        CampaignTarget::AmmPoolLiquidity(target) => target.process((), context),
+        CampaignTarget::LiquityV2Debt(target) => target.process(DebtLiquityV2Marker, context),
+        CampaignTarget::LiquityV2StabilityPool(target) => {
+            target.process(StabilityPoolLiquityV2Marker, context)
+        }
+        CampaignTarget::GmxV1Liquidity(target) => target.process((), context),
+        CampaignTarget::Empty(target) => target.process((), context),
+        CampaignTarget::AaveV3Supply(target) => target.process(AaveV3Action::Supply, context),
+        CampaignTarget::AaveV3Borrow(target) => target.process(AaveV3Action::Borrow, context),
+        CampaignTarget::AaveV3NetSupply(target) => target.process(AaveV3Action::NetSupply, context),
+        CampaignTarget::AaveV3BridgeAndSupply(target) => target.process((), context),
+        CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => target.process((), context),
+        CampaignTarget::HoldFungibleAsset(target) => target.process((), context),
+    }
+    .await
+    .with_context(|| format!("Could not process campaign with id {campaign_id}"))?;
+
+    db.save_processed_bundle(chain_type, chain_id, processed_bundle)
+        .await
+        .with_context(|| {
+            format!("Could not store processed bundle for campaign with id {campaign_id}")
+        })
 }
 
 pub fn process_distribution_period(

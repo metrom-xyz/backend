@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
-use alloy::{hex::ToHexExt, primitives::U256};
+use alloy::{
+    hex::ToHexExt,
+    primitives::{Bytes, U256},
+};
 use chrono::NaiveDateTime;
 use cynic::{QueryBuilder, QueryFragment, QueryVariables};
 use metrom_commons::{
     types::{
-        address::Address,
         amm_pool_id::AmmPoolId,
         positions::TokenizedVaultPosition,
         serde::{SerdeI256, SerdeU256},
@@ -152,7 +154,7 @@ impl AlmDataSource for SteerSubgraphClient {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<HashMap<Address, TokenizedVaultPosition>> {
+    ) -> anyhow::Result<HashMap<Bytes, TokenizedVaultPosition>> {
         let mut last_id: cynic::Id = "".into();
         let mut positions = HashMap::new();
 
@@ -177,14 +179,14 @@ impl AlmDataSource for SteerSubgraphClient {
             };
 
             for subgraph_position in subgraph_positions.into_iter() {
-                let vault_id: Address = subgraph_position.vault.id.inner().parse()?;
+                let vault_id: Bytes = subgraph_position.vault.id.inner().parse()?;
 
                 positions.insert(
-                    vault_id,
+                    vault_id.clone(),
                     TokenizedVaultPosition {
                         owner: subgraph_position.account.parse()?,
                         shares: subgraph_position.shares.0,
-                        vault_id: vault_id.into(),
+                        vault_id,
                     },
                 );
             }

@@ -1,11 +1,8 @@
 use alloy::primitives::{Bytes, I256, U256};
 
-use crate::{
-    constants::{I256_1_000_000, U256_1_000_000},
-    types::{
-        address::Address,
-        positions::{Positions, TokenizedVaultPosition, TokenizedVaultPositionExt},
-    },
+use crate::types::{
+    address::Address,
+    positions::{Position, Positions},
 };
 
 #[derive(Debug)]
@@ -93,32 +90,17 @@ impl BaseWeightedPosition {
     }
 }
 
-impl TokenizedVaultPositionExt for BaseWeightedPosition {
-    fn id(&self) -> &Bytes {
-        &self.id
+impl Position for BaseWeightedPosition {
+    fn id(&self) -> Bytes {
+        self.id.clone()
     }
 
-    fn vault_id(&self) -> Option<&Bytes> {
-        self.tokenized_vault_id.as_ref()
+    fn owner(&self) -> Address {
+        self.owner
     }
 
-    fn resolved(
-        &self,
-        tokenized_vault_position: &TokenizedVaultPosition,
-        weight_contribution: U256,
-    ) -> Self {
-        let owner_bytes: Bytes = tokenized_vault_position.owner.into();
-
-        Self {
-            id: [tokenized_vault_position.vault_id.clone(), owner_bytes]
-                .concat()
-                .into(),
-            owner: tokenized_vault_position.owner,
-            virtual_weight: self.virtual_weight * weight_contribution / U256_1_000_000,
-            // the from_raw call can overflow, but it's reasonably safe as it supports values up to 2^255 - 1
-            weight: self.weight * I256::from_raw(weight_contribution) / I256_1_000_000,
-            tokenized_vault_id: None,
-        }
+    fn tokenized_vault_id(&self) -> Option<Bytes> {
+        self.tokenized_vault_id.clone()
     }
 }
 

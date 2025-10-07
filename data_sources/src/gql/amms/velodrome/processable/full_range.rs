@@ -16,7 +16,6 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    humanize_u256,
     gql::{
         PAGE_SIZE,
         amms::velodrome::{
@@ -27,6 +26,7 @@ use crate::{
             },
         },
     },
+    humanize_u256,
     traits::{
         BaseUpdateEvent, Update,
         amm::full_range_liquidity::{

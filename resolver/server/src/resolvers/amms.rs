@@ -14,7 +14,9 @@ use moka::future::Cache;
 
 use crate::{
     db::Db,
-    resolvers::{prices::PricesResolver, utils::resolve_priceable_pools_tvl},
+    resolvers::{
+        coingecko::CoingeckoResolver, prices::PricesResolver, utils::resolve_priceable_pools_tvl,
+    },
 };
 
 pub struct AmmResolver {
@@ -65,6 +67,7 @@ impl AmmResolver {
     pub async fn resolve_pools(
         &self,
         ids: HashSet<AmmPoolId>,
+        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
         with_tvl: bool,
         with_liquidity: bool,
@@ -158,7 +161,7 @@ impl AmmResolver {
 
         let mut resolved_usd_tvls = if with_tvl {
             let base_token_usd_prices = prices_resolver
-                .resolve_base_token_usd_prices()
+                .resolve_base_token_usd_prices(coingecko_resolver)
                 .await
                 .with_context(|| {
                     format!(
@@ -265,6 +268,7 @@ impl AmmResolver {
     pub async fn resolve_all_pools_with_usd_tvl(
         &self,
         dex: String,
+        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
     ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
         if let Some(cached) = self.all_pools_with_tvl_cache.get(&dex).await {
@@ -272,7 +276,7 @@ impl AmmResolver {
         }
 
         let base_token_usd_prices = prices_resolver
-            .resolve_base_token_usd_prices()
+            .resolve_base_token_usd_prices(coingecko_resolver)
             .await
             .context("Could not resolve base token USD prices")?;
 

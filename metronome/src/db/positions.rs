@@ -8,7 +8,6 @@ use metrom_commons::types::{
     },
 };
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -22,7 +21,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -40,7 +38,6 @@ impl Db {
                     (&campaign_id, Type::BYTEA),
                 ],
             )
-            .in_current_span()
             .await?;
 
         let mut positions = ConcentratedAmmPoolLiquidityPositions::default();
@@ -51,7 +48,7 @@ impl Db {
                 .try_get::<_, Option<Vec<u8>>>("tokenized_vault_id")?
                 .map(Bytes::from);
 
-            positions.insert_base(ConcentratedAmmPoolLiquidityPosition {
+            positions.insert_base_position(ConcentratedAmmPoolLiquidityPosition {
                 id: id.into(),
                 owner: row.try_get("owner")?,
                 liquidity: row.try_get("liquidity")?,
@@ -70,7 +67,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT owner, shares, vault_id
@@ -84,13 +80,12 @@ impl Db {
                     (&tokenized_vault_ids, Type::BYTEA_ARRAY),
                 ],
             )
-            .in_current_span()
             .await?;
 
         for row in rows.into_iter() {
             let tokenized_vault_id: Vec<u8> = row.try_get("vault_id")?;
 
-            positions.insert_tokenized_vault(TokenizedVaultPosition {
+            positions.insert_tokenized_vault_position(TokenizedVaultPosition {
                 owner: row.try_get("owner")?,
                 shares: row.try_get("shares")?,
                 vault_id: Bytes::from(tokenized_vault_id),
@@ -109,7 +104,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT id, owner, weight
@@ -121,7 +115,6 @@ impl Db {
                     (&campaign_id, Type::BYTEA),
                 ],
             )
-            .in_current_span()
             .await?;
 
         let mut positions = vec![];
@@ -148,7 +141,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT id, owner, net_bridged, bridged_weight, base_weight
@@ -160,7 +152,6 @@ impl Db {
                     (&campaign_id, Type::BYTEA),
                 ],
             )
-            .in_current_span()
             .await?;
 
         let mut positions = vec![];
@@ -188,7 +179,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT account
@@ -202,7 +192,6 @@ impl Db {
                     (&campaign_id, Type::BYTEA),
                 ],
             )
-            .in_current_span()
             .await?;
 
         let mut out = vec![];
@@ -222,7 +211,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT account
@@ -236,7 +224,6 @@ impl Db {
                     (&campaign_id, Type::BYTEA),
                 ],
             )
-            .in_current_span()
             .await?;
 
         let mut out = vec![];

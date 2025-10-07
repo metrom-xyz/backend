@@ -3,7 +3,6 @@ use metrom_commons::types::{
     campaign_kind::CampaignKind, chain_type::ChainType, specification::KpiSpecification,
 };
 use tokio_postgres::{Row, types::Type};
-use tracing::Instrument;
 
 use crate::{
     db::Db,
@@ -25,7 +24,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -67,7 +65,6 @@ impl Db {
                     (&measurement_time, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await?;
 
         let mut campaigns = vec![];

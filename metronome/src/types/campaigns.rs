@@ -8,8 +8,9 @@ pub use measurable::{
 };
 
 pub use processable::{
-    Distributions, KpiMeasurement, PointAssignment, ProcessableAmmPool, ProcessableCampaign,
-    ProcessableDistributables, ProcessableTarget, ProcessableTargetedCampaign, Reward,
+    Assignment, Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
+    KpiMeasurement, ProcessCampaignContext, ProcessableBundle, ProcessedBundle,
+    StoreableCampaignTarget, StoreablePositions, UpdatedPositions, UpdatesProcessor,
 };
 
 pub use snapshottable::SnapshottableCampaign;

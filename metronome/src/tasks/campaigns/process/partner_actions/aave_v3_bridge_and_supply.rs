@@ -1,87 +1,48 @@
-use std::sync::Arc;
-
 use alloy::primitives::{Bytes, I256, U256};
-use metrom_commons::types::{
-    aave_v3::AaveV3BridgeAndSupplyTarget,
-    address::Address,
-    chain_type::ChainType,
-    positions::{BridgedWeightedPosition, BridgedWeightedPositions},
+use anyhow::Context;
+use metrom_commons::{
+    constants::U256_1_000_000,
+    types::{
+        campaign_target::{AaveV3BridgeAndSupplyTarget, CampaignTarget},
+        positions::{BridgedWeightedPosition, BridgedWeightedPositions},
+    },
 };
-use metrom_data_sources::traits::{
-    Update,
-    aave_v3::{AaveV3DataSource, AaveV3UpdateEvent},
-    bridge::{BridgeDataSource, BridgeUpdateEvent},
-};
-use metrom_resolver_client::ResolverClient;
-use tracing::Instrument;
+use metrom_data_sources::traits::{Update, aave_v3::AaveV3UpdateEvent, bridge::BridgeUpdateEvent};
 
 use crate::{
-    db::UpdatedPositions,
     tasks::campaigns::process::{
-        DistributionPeriod, ProcessedWhitelistAndBlacklist,
-        distributor::{DistributablePosition, Distributor, FinalizedDistributionsBundle},
-        enforce_data_source_ready, process_whitelist_and_blacklist,
+        ProcessedWhitelistAndBlacklist, distributor::Distributor, enforce_data_source_ready,
+        process_whitelist_and_blacklist,
     },
-    types::campaigns::{ProcessableCampaign, ProcessableTarget, ProcessableTargetedCampaign},
+    types::campaigns::{
+        Campaign, CampaignProcessor, DistributablePosition, ProcessCampaignContext,
+        ProcessedBundle, StoreableCampaignTarget, UpdatesProcessor,
+    },
 };
-
-use super::super::updates_processor::UpdatesProcessor;
-
-#[cfg_attr(test, mockall_double::double)]
-use crate::db::Db;
 
 enum UnifiedUpdate {
     Bridge(BridgeUpdateEvent),
     Supply(AaveV3UpdateEvent),
 }
 
-impl DistributablePosition<AaveV3BridgeAndSupplyTarget> for BridgedWeightedPosition {
-    fn owner(&self) -> metrom_commons::types::address::Address {
-        self.owner
-    }
-
-    fn active_weight(
+impl DistributablePosition<AaveV3BridgeAndSupplyTarget, 1> for BridgedWeightedPosition {
+    fn weights(
         &self,
-        campaign: &ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
-    ) -> anyhow::Result<U256> {
-        Ok(self.weight(campaign.target.boosting_factor))
+        _: &Campaign,
+        goal: &AaveV3BridgeAndSupplyTarget,
+        _: [U256; 1],
+    ) -> anyhow::Result<[U256; 1]> {
+        Ok([self.weight(goal.boosting_factor)])
     }
 }
 
-struct Processor(pub Distributor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition>);
-
-impl Processor {
-    pub async fn new(
-        chain_type: ChainType,
-        campaign: ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
-        distribution_period: DistributionPeriod,
-        positions: BridgedWeightedPositions,
-        whitelist: Option<Vec<Address>>,
-        blacklist: Option<Vec<Address>>,
-    ) -> Self {
-        Self(
-            Distributor::new(
-                chain_type,
-                campaign,
-                distribution_period,
-                positions,
-                None,
-                whitelist,
-                blacklist,
-            )
-            .in_current_span()
-            .await,
-        )
-    }
-}
-
-impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition, UnifiedUpdate>
-    for Processor
+impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, 1, BridgedWeightedPosition, UnifiedUpdate>
+    for Distributor<AaveV3BridgeAndSupplyTarget, 1, BridgedWeightedPosition>
 {
-    fn process_update(&mut self, update: Update<UnifiedUpdate>) -> anyhow::Result<()> {
-        self.0.distribute(update.timestamp)?;
+    fn process(&mut self, update: Update<UnifiedUpdate>) -> anyhow::Result<()> {
+        self.distribute(update.timestamp)?;
 
-        let positions = self.0.positions();
+        let positions = self.positions();
 
         match update.event {
             UnifiedUpdate::Bridge(event) => {
@@ -92,7 +53,7 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition, Unif
                         position.apply_bridge_delta(event.delta);
                     }
                     None => {
-                        positions.insert_base(BridgedWeightedPosition::new(
+                        positions.insert_base_position(BridgedWeightedPosition::new(
                             event.account.into(),
                             event.account,
                             event.delta,
@@ -116,7 +77,7 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition, Unif
                             position.apply_supply_delta(delta);
                         }
                         None => {
-                            positions.insert_base(BridgedWeightedPosition::new(
+                            positions.insert_base_position(BridgedWeightedPosition::new(
                                 owner.into(),
                                 owner,
                                 I256::ZERO,
@@ -132,172 +93,156 @@ impl UpdatesProcessor<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition, Unif
         Ok(())
     }
 
-    fn finalize(
-        self,
-    ) -> anyhow::Result<
-        FinalizedDistributionsBundle<AaveV3BridgeAndSupplyTarget, BridgedWeightedPosition>,
-    > {
-        let finalized_bundle = self.0.finalize()?;
-
-        Ok(FinalizedDistributionsBundle {
-            campaign: finalized_bundle.campaign,
-            distributions: finalized_bundle.distributions,
-            kpi_measurement: finalized_bundle.kpi_measurement,
-            positions: finalized_bundle.positions,
-        })
+    fn finalize(self) -> anyhow::Result<ProcessedBundle> {
+        self.finalize()
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn process_aave_v3_bridge_and_supply_campaign(
-    chain_type: ChainType,
-    chain_id: i32,
-    db: Arc<Db>,
-    distribution_period: DistributionPeriod,
-    mut campaign: ProcessableTargetedCampaign<AaveV3BridgeAndSupplyTarget>,
-    resolver_client: Arc<ResolverClient>,
-    bridge_data_source: &dyn BridgeDataSource,
-    aave_v3_data_source: &dyn AaveV3DataSource,
-    additional_whitelist_items: Option<Vec<Address>>,
-    additional_blacklist_items: Option<Vec<Address>>,
-) -> anyhow::Result<()> {
-    enforce_data_source_ready(
-        aave_v3_data_source,
-        distribution_period.to,
-        "Aave v3",
-        &campaign.target.aave_v3_brand,
-    )
-    .await?;
-    enforce_data_source_ready(
-        aave_v3_data_source,
-        distribution_period.to,
-        "Bridge",
-        &campaign.target.bridge_brand,
-    )
-    .await?;
+impl StoreableCampaignTarget for AaveV3BridgeAndSupplyTarget {
+    fn wrap_for_update(self) -> Option<CampaignTarget> {
+        None
+    }
+}
 
-    let positions: BridgedWeightedPositions = if !distribution_period.needs_initialization {
-        db.get_campaign_bridged_weighted_positions(chain_type, chain_id, campaign.id)
-            .in_current_span()
-            .await?
-            .into()
-    } else {
-        let campaign_activation_block = resolver_client
-            .resolve_block_at(chain_type, chain_id, campaign.from)
-            .await?;
+#[async_trait::async_trait]
+impl CampaignProcessor<()> for AaveV3BridgeAndSupplyTarget {
+    async fn process(
+        self,
+        _: (),
+        context: ProcessCampaignContext,
+    ) -> anyhow::Result<ProcessedBundle> {
+        let ProcessCampaignContext {
+            chain_type,
+            chain_id,
+            db,
+            distribution_period,
+            mut campaign,
+            data_sources_registry,
+            resolver_client,
+            additional_whitelist,
+            additional_blacklist,
+        } = context;
 
-        let raw_positions = aave_v3_data_source
-            .fetch_supply_positions_at_block(
-                campaign_activation_block.number,
-                campaign.target.aave_v3_market,
-                campaign.target.aave_v3_collateral,
-            )
-            .in_current_span()
-            .await?;
+        let aave_v3_data_source = data_sources_registry.try_get_aave_v3(chain_type, chain_id, &self.aave_v3_brand).with_context(|| format!("Could not get Aave v3 data source for brand {} in chain with type {} and id {}", &self.aave_v3_brand, chain_type, chain_id))?;
+        let bridge_data_source = data_sources_registry
+            .try_get_bridge(chain_type, chain_id, &self.bridge_brand)
+            .with_context(|| {
+                format!(
+                    "Could not get bridge data source for brand {} in chain with type {} and id {}",
+                    &self.bridge_brand, chain_type, chain_id
+                )
+            })?;
 
-        let mut positions = vec![];
+        enforce_data_source_ready(
+            aave_v3_data_source,
+            distribution_period.to,
+            "Aave v3",
+            &self.aave_v3_brand,
+        )
+        .await?;
+        enforce_data_source_ready(
+            aave_v3_data_source,
+            distribution_period.to,
+            "Bridge",
+            &self.bridge_brand,
+        )
+        .await?;
 
-        for raw_position in raw_positions.standalone.into_values() {
-            let supplied = raw_position.weight();
+        let positions: BridgedWeightedPositions = if !distribution_period.needs_initialization {
+            db.get_campaign_bridged_weighted_positions(chain_type, chain_id, campaign.id)
+                .await?
+                .into()
+        } else {
+            let campaign_activation_block = resolver_client
+                .resolve_block_at(chain_type, chain_id, campaign.from)
+                .await?;
 
-            positions.push(BridgedWeightedPosition::new(
-                raw_position.owner.into(),
-                raw_position.owner,
-                I256::ZERO,
-                I256::ZERO,
-                supplied,
-            ));
-        }
+            let raw_positions = aave_v3_data_source
+                .fetch_supply_positions_at_block(
+                    campaign_activation_block.number,
+                    self.aave_v3_market,
+                    self.aave_v3_collateral,
+                )
+                .await?;
 
-        campaign.updated_at = Some(campaign.from);
+            let mut positions = vec![];
 
-        positions.into()
-    };
+            for raw_position in raw_positions.standalone.into_values() {
+                positions.push(BridgedWeightedPosition::new(
+                    raw_position.owner.into(),
+                    raw_position.owner,
+                    I256::ZERO,
+                    I256::ZERO,
+                    raw_position.weight(),
+                ));
+            }
 
-    let market_address = campaign.target.aave_v3_market;
-    let collateral_address = campaign.target.aave_v3_collateral;
+            campaign.updated_at = Some(campaign.from);
 
-    let ProcessedWhitelistAndBlacklist {
-        whitelist,
-        blacklist,
-    } = process_whitelist_and_blacklist(
-        campaign.specification.as_ref(),
-        additional_whitelist_items.clone(),
-        additional_blacklist_items.clone(),
-    );
+            positions.into()
+        };
 
-    let mut updates_processor = Box::new(
-        Processor::new(
+        let market_address = self.aave_v3_market;
+        let collateral_address = self.aave_v3_collateral;
+
+        let ProcessedWhitelistAndBlacklist {
+            whitelist,
+            blacklist,
+        } = process_whitelist_and_blacklist(
+            campaign.specification.as_ref(),
+            additional_whitelist.clone(),
+            additional_blacklist.clone(),
+        );
+
+        let mut distributor = Distributor::new(
             chain_type,
             campaign,
+            self,
             distribution_period,
+            // just one partition, i.e. no partitioning supported for this campaign type
+            [U256_1_000_000],
             positions,
+            None,
             whitelist,
             blacklist,
         )
-        .in_current_span()
-        .await,
-    );
+        .await?;
 
-    let mut updates: Vec<Update<UnifiedUpdate>> = bridge_data_source
-        .fetch_updates_in_range(
-            distribution_period.from,
-            distribution_period.to,
-            collateral_address,
-        )
-        .in_current_span()
-        .await?
-        .into_iter()
-        .map(|update| Update {
-            timestamp: update.timestamp,
-            event: UnifiedUpdate::Bridge(update.event),
-        })
-        .collect();
-
-    updates.extend(
-        aave_v3_data_source
-            .fetch_supply_updates_in_range(
+        let mut updates: Vec<Update<UnifiedUpdate>> = bridge_data_source
+            .fetch_updates_in_range(
                 distribution_period.from,
                 distribution_period.to,
-                market_address,
                 collateral_address,
             )
-            .in_current_span()
             .await?
             .into_iter()
             .map(|update| Update {
                 timestamp: update.timestamp,
-                event: UnifiedUpdate::Supply(update.event),
-            }),
-    );
-    updates.sort_by_key(|update| update.timestamp);
+                event: UnifiedUpdate::Bridge(update.event),
+            })
+            .collect();
 
-    for update in updates.into_iter() {
-        updates_processor.process_update(update)?;
+        updates.extend(
+            aave_v3_data_source
+                .fetch_supply_updates_in_range(
+                    distribution_period.from,
+                    distribution_period.to,
+                    market_address,
+                    collateral_address,
+                )
+                .await?
+                .into_iter()
+                .map(|update| Update {
+                    timestamp: update.timestamp,
+                    event: UnifiedUpdate::Supply(update.event),
+                }),
+        );
+        updates.sort_by_key(|update| update.timestamp);
+
+        for update in updates.into_iter() {
+            distributor.process(update)?;
+        }
+
+        distributor.finalize()
     }
-
-    let finalized_updates_bundle = updates_processor.finalize()?;
-
-    db.save_processed_campaign(
-        chain_type,
-        chain_id,
-        ProcessableCampaign {
-            id: finalized_updates_bundle.campaign.id,
-            from: finalized_updates_bundle.campaign.from,
-            to: finalized_updates_bundle.campaign.to,
-            target: ProcessableTarget::AaveV3BridgeAndSupply(
-                finalized_updates_bundle.campaign.target,
-            ),
-            specification: finalized_updates_bundle.campaign.specification,
-            updated_at: finalized_updates_bundle.campaign.updated_at,
-            distributables: finalized_updates_bundle.campaign.distributables,
-        },
-        finalized_updates_bundle.distributions,
-        UpdatedPositions::BridgedWeighted(finalized_updates_bundle.positions),
-        additional_whitelist_items,
-        additional_blacklist_items,
-        finalized_updates_bundle.kpi_measurement,
-    )
-    .in_current_span()
-    .await
 }

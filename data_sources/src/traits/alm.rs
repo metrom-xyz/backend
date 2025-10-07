@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use alloy::primitives::{Bytes, I256, U256};
+use alloy::primitives::{Bytes, I256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
     address::Address, amm_pool_id::AmmPoolId, positions::TokenizedVaultPosition,
@@ -19,7 +19,7 @@ pub enum TokenizedVaultUpdateEvent {
         vault_id: Bytes,
         owner: Address,
         to: Address,
-        amount: U256,
+        amount: I256,
     },
 }
 
@@ -29,7 +29,7 @@ pub trait AlmDataSource: DataSource {
         &self,
         block_number: i64,
         pool_id: AmmPoolId,
-    ) -> anyhow::Result<HashMap<Address, TokenizedVaultPosition>>;
+    ) -> anyhow::Result<HashMap<Bytes, TokenizedVaultPosition>>;
 
     async fn fetch_updates_in_range(
         &self,
@@ -48,7 +48,7 @@ mockall::mock! {
             &self,
             block_number: i64,
             pool_id: AmmPoolId,
-        ) -> anyhow::Result<HashMap<Address, TokenizedVaultPosition>>;
+        ) -> anyhow::Result<HashMap<Bytes, TokenizedVaultPosition>>;
 
         async fn fetch_updates_in_range(
             &self,

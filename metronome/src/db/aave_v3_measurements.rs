@@ -1,7 +1,6 @@
 use chrono::NaiveDateTime;
 use metrom_commons::types::{address::Address, chain_type::ChainType};
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -35,7 +34,6 @@ impl Db {
 
         self.0
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO aave_v3_measurements(chain_type, chain_id, measured_at, brand, market, collateral, supply, debt)
@@ -44,7 +42,6 @@ impl Db {
                 AS t(brand, market, collateral, supply, debt)",
                 &[&chain_type, &chain_id, &measured_at, &brands, &markets, &collaterals, &supplies, &debts],
             )
-            .in_current_span()
             .await?;
 
         Ok(())
@@ -64,7 +61,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT
@@ -87,7 +83,6 @@ impl Db {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await?;
 
         Ok(if let Some(row) = rows.first() {

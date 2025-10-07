@@ -3,7 +3,11 @@ mod resolvers;
 mod routes;
 mod types;
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
@@ -19,7 +23,8 @@ use warp::Filter;
 use crate::{
     db::Db,
     resolvers::{
-        aave_v3::AaveV3Resolver, amms::AmmResolver, prices::PricesResolver, tokens::TokensResolver,
+        aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
+        prices::PricesResolver, tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
@@ -54,14 +59,15 @@ pub async fn start() {
     let token_usd_price_and_tvl_cache_ttl =
         Duration::from_secs(config.caching.token_usd_price_and_tvl_cache_ttl);
 
-    let coingecko_client = Arc::new(
-        CoingeckoClient::new(config.coingecko_api_key)
-            .expect("Could not instantiate Coingecko client"),
-    );
+    let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
+        .expect("Could not instantiate Coingecko client");
 
+    let mut base_token_coingecko_ids = HashSet::new();
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_type, chains) in config.chains.into_iter() {
         for (chain_id, chain_config) in chains.configs.into_iter() {
+            base_token_coingecko_ids.extend(chain_config.base_tokens.values().cloned());
+
             let mut data_sources_builder = DataSourcesRegistry::builder();
 
             for (dex, config) in chain_config.data_sources.dexes.into_iter() {
@@ -109,7 +115,6 @@ pub async fn start() {
                 chain_id,
                 prices_cache_ttl,
                 chain_config.base_tokens,
-                coingecko_client.clone(),
                 data_sources.clone(),
             );
 
@@ -166,7 +171,11 @@ pub async fn start() {
             );
         }
     }
-    let call_context = Arc::new(CallContext::new(call_context));
+
+    let coingecko_resolver =
+        CoingeckoResolver::new(prices_cache_ttl, base_token_coingecko_ids, coingecko_client);
+
+    let call_context = Arc::new(CallContext::new(coingecko_resolver, call_context));
 
     let global_filter = warp::any().map(move || call_context.clone());
 

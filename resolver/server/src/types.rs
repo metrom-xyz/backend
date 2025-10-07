@@ -7,8 +7,9 @@ use metrom_data_sources::registry::{DataSourceConfig, DexDataSourceConfig};
 use serde::Deserialize;
 
 use crate::resolvers::{
-    aave_v3::AaveV3Resolver, amms::AmmResolver, gmx_v1::GmxV1Resolver,
-    liquity_v2::LiquityV2Resolver, prices::PricesResolver, tokens::TokensResolver,
+    aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
+    gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
+    tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -84,11 +85,20 @@ pub struct ChainCallContext {
     pub resolvers: Resolvers,
 }
 
-pub struct CallContext(ByChainTypeAndId<ChainCallContext>);
+pub struct CallContext {
+    pub coingecko_resolver: CoingeckoResolver,
+    chain_contexts: ByChainTypeAndId<ChainCallContext>,
+}
 
 impl CallContext {
-    pub fn new(context: ByChainTypeAndId<ChainCallContext>) -> Self {
-        Self(context)
+    pub fn new(
+        coingecko_resolver: CoingeckoResolver,
+        chain_contexts: ByChainTypeAndId<ChainCallContext>,
+    ) -> Self {
+        Self {
+            coingecko_resolver,
+            chain_contexts,
+        }
     }
 
     pub fn by_chain_type_and_id(
@@ -96,7 +106,7 @@ impl CallContext {
         chain_type: ChainType,
         chain_id: i32,
     ) -> anyhow::Result<&ChainCallContext> {
-        self.0
+        self.chain_contexts
             .get(&chain_type)
             .with_context(|| format!("No call context available for chain type {chain_type}"))?
             .get(&chain_id)

@@ -87,7 +87,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
         }
 
         for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
-            for (_, position) in tokenized_vault.underlying_positions.into_iter() {
+            for position in tokenized_vault.underlying_positions_iter() {
                 positions.insert_base_position(
                     ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                         position.id.clone(),
@@ -96,20 +96,20 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
                         position.lower_tick,
                         position.upper_tick,
                         position.liquidity,
-                        position.tokenized_vault_id,
+                        position.tokenized_vault_id.clone(),
                         &data,
                     )?,
                 );
             }
 
-            for (_, position) in tokenized_vault.positions.into_iter() {
+            for position in tokenized_vault.positions_iter() {
                 positions.insert_tokenized_vault_position(
                     position.owner,
                     campaign.from,
                     None,
                     None,
                     position.shares,
-                    position.vault_id,
+                    position.vault_id.clone(),
                 )?;
             }
         }
@@ -271,6 +271,10 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
                     to,
                     amount,
                 } => {
+                    let amount: U256 = amount
+                        .try_into()
+                        .context("Could not convert I256 to U256")?;
+
                     if let Some(tokenized_vault) = positions.tokenized_vault_by_id(&vault_id) {
                         if let Some(position) = tokenized_vault.vault_position_by_owner(&owner) {
                             position.shares -= amount;

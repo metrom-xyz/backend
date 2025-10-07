@@ -10,8 +10,9 @@ use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::{
     constants::U256_1_000_000,
     types::{
-        ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType,
-        serde::SerdeU256, specification::KpiGoal,
+        ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
+        campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
+        specification::KpiGoal,
     },
     unwrap_or_api_error,
 };
@@ -26,10 +27,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     constants::{F64_100, MAX_APR, SECONDS_IN_YEAR},
-    db::campaigns::{
-        Campaign, CampaignDistributables, CampaignStatus, CampaignTarget,
-        SpecificationWithKpiMeasurement,
-    },
+    db::campaigns::{Campaign, CampaignStatus, SpecificationWithKpiMeasurement},
     types::{
         AaveV3CollateralWithoutAddress, AmmPool, CallContext, LiquityV2CollateralWithoutAddress,
     },
@@ -40,7 +38,6 @@ use crate::{
 #[into_params(parameter_in = Query)]
 pub struct GetCampaignsQuery {
     /// Optionally filters the campaigns by their status.
-    #[param(inline)]
     pub status: Option<CampaignStatus>,
     /// Optionally filters the campaigns by their owner.
     pub owner: Option<Address>,
@@ -454,14 +451,14 @@ pub async fn process_campaigns(
         |mut acc: ResolverSelectors, campaign| {
             let campaign_ended = campaign.ended();
 
-            if let CampaignDistributables::Rewards(ref rewards) = campaign.distributables {
-                for reward in rewards.iter() {
+            for distributable in &campaign.distributables {
+                if let Some(asset) = distributable.asset {
                     acc.priced_token_addresses
                         .entry(campaign.chain_type)
                         .or_default()
                         .entry(campaign.chain_id)
                         .or_default()
-                        .insert(reward.address);
+                        .insert(asset);
                 }
             }
 
@@ -474,14 +471,14 @@ pub async fn process_campaigns(
                             .or_default()
                             .entry(campaign.chain_id)
                             .or_default()
-                            .insert(target.pool_id);
+                            .insert(target.pool);
                     } else {
                         acc.pool_ids_with_tvl
                             .entry(campaign.chain_type)
                             .or_default()
                             .entry(campaign.chain_id)
                             .or_default()
-                            .insert(target.pool_id);
+                            .insert(target.pool);
 
                         if let Some(price_range) = campaign
                             .specification
@@ -494,7 +491,7 @@ pub async fn process_campaigns(
                                 .entry(campaign.chain_id)
                                 .or_default()
                                 .insert(AmmPoolWithRange {
-                                    pool_id: target.pool_id,
+                                    pool_id: target.pool,
                                     dex: target.dex.clone(),
                                     from: price_range.from,
                                     to: price_range.to,
@@ -508,7 +505,7 @@ pub async fn process_campaigns(
                                     .or_default()
                                     .entry(campaign.chain_id)
                                     .or_default()
-                                    .entry(target.pool_id)
+                                    .entry(target.pool)
                                     .or_default()
                                     .extend(whitelist.iter().cloned());
                             }
@@ -519,7 +516,7 @@ pub async fn process_campaigns(
                                     .or_default()
                                     .entry(campaign.chain_id)
                                     .or_default()
-                                    .entry(target.pool_id)
+                                    .entry(target.pool)
                                     .or_default()
                                     .extend(blacklist.iter().cloned());
                             }
@@ -543,7 +540,7 @@ pub async fn process_campaigns(
                         .or_default()
                         .insert(target.brand.clone());
                 }
-                CampaignTarget::Empty => {
+                CampaignTarget::Empty(_) => {
                     // do nothing
                 }
                 CampaignTarget::AaveV3Supply(ref target)
@@ -573,8 +570,8 @@ pub async fn process_campaigns(
                         .insert(target.aave_v3_collateral);
                 }
                 CampaignTarget::HoldFungibleAsset(ref target) => {
-                    let mut token_addresses = vec![target.asset_address];
-                    token_addresses.extend(target.staking_asset_addresses.iter().copied());
+                    let mut token_addresses = vec![target.asset];
+                    token_addresses.extend(target.staking_assets.iter().copied());
 
                     acc.priced_token_with_tvl_addresses
                         .entry(campaign.chain_type)
@@ -914,7 +911,7 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
                 chain_type: campaign.chain_type,
                 chain_id: campaign.chain_id,
                 payload: ProcessedCampaignTargetPayload::AmmPoolLiquidity {
-                    pool_id: target.pool_id,
+                    pool_id: target.pool,
                 },
             }
         }
@@ -923,7 +920,7 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::LiquityV2Debt {
                 brand: target.brand.clone(),
-                collateral: target.collateral_address,
+                collateral: target.collateral,
             },
         },
         CampaignTarget::LiquityV2StabilityPool(ref target) => ProcessedCampaignTarget {
@@ -931,7 +928,7 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::LiquityV2StabilityPool {
                 brand: target.brand.clone(),
-                collateral: target.collateral_address,
+                collateral: target.collateral,
             },
         },
         CampaignTarget::GmxV1Liquidity(ref target) => ProcessedCampaignTarget {
@@ -941,7 +938,7 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
                 brand: target.brand.clone(),
             },
         },
-        CampaignTarget::Empty => ProcessedCampaignTarget {
+        CampaignTarget::Empty(_) => ProcessedCampaignTarget {
             chain_type: campaign.chain_type,
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::Empty,
@@ -988,8 +985,8 @@ fn process_target(campaign: &Campaign) -> ProcessedCampaignTarget {
             chain_type: campaign.chain_type,
             chain_id: campaign.chain_id,
             payload: ProcessedCampaignTargetPayload::HoldFungibleAsset {
-                address: target.asset_address,
-                staking_asset_addresses: target.staking_asset_addresses.clone(),
+                address: target.asset,
+                staking_asset_addresses: target.staking_assets.clone(),
             },
         },
     }
@@ -1013,31 +1010,36 @@ fn process_distributables(
     .try_into()
     .context("Could not convert remaining duration")?;
 
-    match campaign.distributables {
-        CampaignDistributables::Rewards(ref rewards) => {
+    Ok(
+        if campaign
+            .distributables
+            .first()
+            .is_some_and(|distributable| distributable.asset.is_none())
+        {
+            (
+                ProcessedCampaignDistributables::Points {
+                    amount: (campaign.distributables.first().unwrap().amount).into(),
+                },
+                campaign.updated_at,
+            )
+        } else {
             let mut processed_rewards = vec![];
-            for reward in rewards.iter() {
+            for reward in &campaign.distributables {
                 processed_rewards.push(ProcessedReward {
-                    token: reward.address,
+                    token: reward.asset.unwrap(),
                     amount: reward.amount.into(),
                     remaining: (reward.amount * remaining_duration / full_duration).into(),
                 });
             }
 
-            Ok((
+            (
                 ProcessedCampaignDistributables::Tokens {
                     list: processed_rewards,
                 },
                 campaign.snapshotted_at,
-            ))
-        }
-        CampaignDistributables::Points(ref points) => Ok((
-            ProcessedCampaignDistributables::Points {
-                amount: (*points).into(),
-            },
-            campaign.updated_at,
-        )),
-    }
+            )
+        },
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1055,81 +1057,80 @@ fn process_apr(
         HashMap<Address, HashMap<Address, AaveV3Collateral>>,
     >,
 ) -> anyhow::Result<Option<f64>> {
-    let apr = match campaign.distributables {
-        CampaignDistributables::Rewards(ref rewards) => {
-            let mut rewards_usd_value = 0.0;
-            for reward in rewards.iter() {
-                let resolved_reward =
-                    resolved_priced_tokens
-                        .get(&reward.address)
-                        .with_context(|| {
-                            format!(
-                                "Missing resolved reward in chain with id {} with address {}",
-                                campaign.chain_id, reward.address
-                            )
-                        })?;
+    if campaign
+        .distributables
+        .first()
+        .is_some_and(|distributable| distributable.asset.is_none())
+    {
+        return Ok(None);
+    }
 
-                let humanized_amount: f64 =
-                    format_units(reward.amount, resolved_reward.decimals as u8)?.parse()?;
+    let mut rewards_usd_value = 0.0;
+    for reward in &campaign.distributables {
+        let asset = reward.asset.unwrap();
 
-                rewards_usd_value += humanized_amount * resolved_reward.usd_price;
-            }
-
-            let usd_tvl = process_usd_tvl(
-                campaign,
-                resolved_priced_token_with_tvls,
-                resolved_amm_pools,
-                resolved_liquidities_in_range,
-                resolved_liquity_v2_collaterals,
-                resolved_gmx_v1_collaterals,
-                resolved_liquidities_by_addresses_by_pool_id,
-                resolved_aave_v3_collaterals,
+        let resolved_reward = resolved_priced_tokens.get(&asset).with_context(|| {
+            format!(
+                "Missing resolved reward in chain with id {} with address {}",
+                campaign.chain_id, asset
             )
-            .with_context(|| {
-                format!(
-                    "Could not process USD TVL for campaign with id {} in chain with id {}",
-                    campaign.id, campaign.chain_id
-                )
-            })?;
+        })?;
 
-            if usd_tvl == 0.0 {
-                Some(MAX_APR)
-            } else {
-                if let Some(specification) = &campaign.specification
-                    && let Some(kpi) = &specification.kpi
-                {
-                    match kpi.goal {
-                        KpiGoal::RangePoolTvl {
-                            lower_usd_target,
-                            upper_usd_target,
-                        } => {
-                            let total_range = upper_usd_target - lower_usd_target;
-                            let reached_range = usd_tvl - lower_usd_target;
-                            let goal_reached_percentage = reached_range / total_range;
-                            let minimum_payout_percentage =
-                                kpi.minimum_payout_percentage.unwrap_or(0.0);
-                            let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-                            let kpi_reached_percentage =
-                                kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-                            let distributable_percentage =
-                                minimum_payout_percentage + kpi_reached_percentage;
-                            rewards_usd_value *= distributable_percentage;
-                        }
-                    }
+        let humanized_amount: f64 =
+            format_units(reward.amount, resolved_reward.decimals as u8)?.parse()?;
+
+        rewards_usd_value += humanized_amount * resolved_reward.usd_price;
+    }
+
+    let usd_tvl = process_usd_tvl(
+        campaign,
+        resolved_priced_token_with_tvls,
+        resolved_amm_pools,
+        resolved_liquidities_in_range,
+        resolved_liquity_v2_collaterals,
+        resolved_gmx_v1_collaterals,
+        resolved_liquidities_by_addresses_by_pool_id,
+        resolved_aave_v3_collaterals,
+    )
+    .with_context(|| {
+        format!(
+            "Could not process USD TVL for campaign with id {} in chain with id {}",
+            campaign.id, campaign.chain_id
+        )
+    })?;
+
+    Ok(if usd_tvl == 0.0 {
+        Some(MAX_APR)
+    } else {
+        if let Some(specification) = &campaign.specification
+            && let Some(kpi) = &specification.kpi
+        {
+            match kpi.goal {
+                KpiGoal::RangePoolTvl {
+                    lower_usd_target,
+                    upper_usd_target,
+                } => {
+                    let total_range = upper_usd_target - lower_usd_target;
+                    let reached_range = usd_tvl - lower_usd_target;
+                    let goal_reached_percentage = reached_range / total_range;
+                    let minimum_payout_percentage = kpi.minimum_payout_percentage.unwrap_or(0.0);
+                    let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+                    let kpi_reached_percentage =
+                        kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+                    let distributable_percentage =
+                        minimum_payout_percentage + kpi_reached_percentage;
+                    rewards_usd_value *= distributable_percentage;
                 }
-
-                let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
-
-                let full_duration: f64 = (campaign.to - campaign.from).into();
-                let year_multiplier = SECONDS_IN_YEAR / full_duration;
-
-                Some(rewards_tvl_ratio * year_multiplier * F64_100)
             }
         }
-        CampaignDistributables::Points(_) => None,
-    };
 
-    Ok(apr)
+        let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
+
+        let full_duration: f64 = (campaign.to - campaign.from).into();
+        let year_multiplier = SECONDS_IN_YEAR / full_duration;
+
+        Some(rewards_tvl_ratio * year_multiplier * F64_100)
+    })
 }
 
 fn process_usd_tvl(
@@ -1148,10 +1149,10 @@ fn process_usd_tvl(
     match campaign.target {
         CampaignTarget::AmmPoolLiquidity(ref target) |
             CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
-            let resolved_amm_pool = resolved_amm_pools.get(&target.pool_id).with_context(|| {
+            let resolved_amm_pool = resolved_amm_pools.get(&target.pool).with_context(|| {
                 format!(
                     "Missing resolved pool in chain with id {} with pool id {}",
-                    campaign.chain_id, target.pool_id
+                    campaign.chain_id, target.pool
                 )
             })?;
 
@@ -1159,7 +1160,7 @@ fn process_usd_tvl(
                 if let Some(ref price_range) = specification.price_range {
                     if let Some(range_liquidity) =
                         resolved_liquidities_in_range.get(&AmmPoolWithRange {
-                            pool_id: target.pool_id,
+                            pool_id: target.pool,
                             dex: target.dex.clone(),
                             from: price_range.from,
                             to: price_range.to,
@@ -1173,7 +1174,7 @@ fn process_usd_tvl(
                     let mut valid_liquidity = U256::ZERO;
                     for address in whitelist {
                         if let Some(Some(liquidity)) = resolved_liquidities_by_addresses_by_pool_id
-                            .get(&target.pool_id)
+                            .get(&target.pool)
                             .map(|by_pool| by_pool.get(address))
                         {
                             valid_liquidity += liquidity;
@@ -1184,7 +1185,7 @@ fn process_usd_tvl(
                     let mut valid_liquidity = resolved_amm_pool.liquidity;
                     for address in blacklist {
                         if let Some(Some(liquidity)) = resolved_liquidities_by_addresses_by_pool_id
-                            .get(&target.pool_id)
+                            .get(&target.pool)
                             .map(|by_pool| by_pool.get(address))
                         {
                             if let Some(new_valid_liquidity) =
@@ -1221,11 +1222,11 @@ fn process_usd_tvl(
                     target.brand, campaign.chain_id
                 )
             })?
-            .get(&target.collateral_address)
+            .get(&target.collateral)
             .with_context(|| {
                 format!(
                     "Missing resolved collateral with address {} for brand {} in chain with id {}",
-                    target.collateral_address, target.brand, campaign.chain_id
+                    target.collateral, target.brand, campaign.chain_id
                 )
             })?
             .minted_debt),
@@ -1237,11 +1238,11 @@ fn process_usd_tvl(
                     target.brand, campaign.chain_id
                 )
             })?
-            .get(&target.collateral_address)
+            .get(&target.collateral)
             .with_context(|| {
                 format!(
                     "Missing resolved collateral with address {} for brand {} in chain with id {}",
-                    target.collateral_address, target.brand, campaign.chain_id
+                    target.collateral, target.brand, campaign.chain_id
                 )
             })?
             .stability_pool_debt),
@@ -1255,7 +1256,7 @@ fn process_usd_tvl(
             })?
             .iter()
             .fold(0.0, |acc, (_, collateral)| acc + collateral.usd_tvl)),
-        CampaignTarget::Empty => Ok(0.0),
+        CampaignTarget::Empty(_) => Ok(0.0),
         CampaignTarget::AaveV3Supply(ref target) => Ok(resolved_aave_v3_collaterals
             .get(&target.brand)
             .with_context(|| {
@@ -1347,11 +1348,11 @@ fn process_usd_tvl(
                 )
             })?.usd_supply),
         CampaignTarget::HoldFungibleAsset(ref target) => Ok(resolved_priced_token_with_tvls
-            .get(&target.asset_address)
+            .get(&target.asset)
             .with_context(|| {
                 format!(
                     "Missing resolved priced tokens with TVL for asset {} in chain with id {}",
-                    target.asset_address, campaign.chain_id
+                    target.asset, campaign.chain_id
                 )
             })?.usd_tvl)
     }

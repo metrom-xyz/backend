@@ -6,12 +6,11 @@ use std::{
 
 use anyhow::Context;
 use futures::{StreamExt, stream::FuturesUnordered};
-use metrom_commons::{
-    clients::coingecko::CoingeckoClient,
-    types::{address::Address, chain_type::ChainType},
-};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use moka::future::Cache;
+
+use crate::resolvers::coingecko::CoingeckoResolver;
 
 use super::utils::resolve_priceable_pool_token_prices;
 
@@ -20,7 +19,6 @@ pub struct PricesResolver {
     chain_id: i32,
     cache: Cache<Address, f64>,
     base_tokens: HashMap<Address, String>,
-    coingecko_client: Arc<CoingeckoClient>,
     data_sources: Arc<DataSourcesRegistry>,
 }
 
@@ -30,7 +28,6 @@ impl PricesResolver {
         chain_id: i32,
         cache_ttl: Duration,
         base_tokens: HashMap<Address, String>,
-        coingecko_client: Arc<CoingeckoClient>,
         data_sources: Arc<DataSourcesRegistry>,
     ) -> Self {
         Self {
@@ -41,45 +38,26 @@ impl PricesResolver {
                 .time_to_live(cache_ttl)
                 .build(),
             base_tokens,
-            coingecko_client,
             data_sources,
         }
     }
 
-    pub async fn resolve_base_token_usd_prices(&self) -> anyhow::Result<HashMap<Address, f64>> {
+    pub async fn resolve_base_token_usd_prices(
+        &self,
+        coingecko_resolver: &CoingeckoResolver,
+    ) -> anyhow::Result<HashMap<Address, f64>> {
         let mut resolved = HashMap::new();
 
-        let mut to_be_fetched: HashMap<String, Vec<Address>> = HashMap::new();
-        for (address, coingecko_id) in self.base_tokens.iter() {
-            if let Some(cached_base_token_price) = self.cache.get(address).await {
-                resolved.insert(*address, cached_base_token_price);
-            } else {
-                to_be_fetched
-                    .entry(coingecko_id.clone())
-                    .or_default()
-                    .push(*address);
-            }
-        }
-
-        if to_be_fetched.is_empty() {
-            return Ok(resolved);
-        }
-
-        for (id, usd_price) in self
-            .coingecko_client
-            .fetch_prices(to_be_fetched.keys().cloned().collect())
+        let fetched = coingecko_resolver
+            .resolve()
             .await
-            .context("Could not fetch base token USD prices from Coingecko")?
-            .into_iter()
-        {
-            for address in to_be_fetched
-                .remove(&id)
-                .with_context(|| format!("Could not map Coingecko id {id} back to address"))?
-                .into_iter()
-            {
-                self.cache.insert(address, usd_price).await;
-                resolved.insert(address, usd_price);
-            }
+            .context("Could not fetch base token USD prices from Coingecko")?;
+
+        for (address, coingecko_id) in &self.base_tokens {
+            let usd_price = fetched.get(coingecko_id).with_context(|| {
+                format!("Could not find resolved USD price for base token with Coingecko id {coingecko_id} and address {address}")
+            })?;
+            resolved.insert(*address, *usd_price);
         }
 
         Ok(resolved)
@@ -88,6 +66,7 @@ impl PricesResolver {
     pub async fn resolve(
         &self,
         addresses: HashSet<Address>,
+        coingecko_resolver: &CoingeckoResolver,
     ) -> anyhow::Result<HashMap<Address, f64>> {
         let mut resolved = HashMap::new();
 
@@ -109,7 +88,7 @@ impl PricesResolver {
         }
 
         let base_token_usd_prices = self
-            .resolve_base_token_usd_prices()
+            .resolve_base_token_usd_prices(coingecko_resolver)
             .await
             .context("Could not fetch base token USD prices")?;
 
@@ -174,6 +153,7 @@ impl PricesResolver {
 
 #[cfg(test)]
 mod test {
+    use metrom_commons::clients::coingecko::CoingeckoClient;
     use serde_json::json;
     use wiremock::{
         Mock, ResponseTemplate,
@@ -195,12 +175,20 @@ mod test {
         let address_2 = Address::random();
         base_tokens.insert(address_2, "foo".to_string());
 
+        let base_token_coingecko_ids = base_tokens.values().cloned().collect();
+        let base_token_addresses = base_tokens.keys().copied().collect();
+
+        let coingecko_resolver = CoingeckoResolver::new(
+            Duration::from_secs(0),
+            base_token_coingecko_ids,
+            coingecko_client,
+        );
+
         let resolver = PricesResolver::new(
             ChainType::Evm,
             1,
             Duration::from_secs(0),
             base_tokens,
-            Arc::new(coingecko_client),
             Arc::new(DataSourcesRegistry::builder().build()),
         );
 
@@ -217,7 +205,10 @@ mod test {
             .mount(&mock_server)
             .await;
 
-        let mut resolved = resolver.resolve_base_token_usd_prices().await.unwrap();
+        let mut resolved = resolver
+            .resolve(base_token_addresses, &coingecko_resolver)
+            .await
+            .unwrap();
 
         assert_eq!(resolved.remove(&address_1).unwrap(), 1.0);
         assert_eq!(resolved.remove(&address_2).unwrap(), 1.0);

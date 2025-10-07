@@ -46,7 +46,11 @@ pub async fn resolve(
             futures.push(
                 chain_resolvers
                     .aave_v3
-                    .resolve_collaterals(deduped_brands_and_markets, &chain_resolvers.prices)
+                    .resolve_collaterals(
+                        deduped_brands_and_markets,
+                        &call_context.coingecko_resolver,
+                        &chain_resolvers.prices,
+                    )
                     .map_ok(move |collaterals| (chain_type, chain_id, collaterals)),
             );
         }

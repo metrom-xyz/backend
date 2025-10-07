@@ -104,7 +104,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 }
 
                 for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
-                    for (_, raw_position) in tokenized_vault.underlying_positions {
+                    for raw_position in tokenized_vault.underlying_positions_iter() {
                         positions.insert_base_position(
                             ConcentratedLiquidityAmmPoolPosition::new_without_usd_value(
                                 raw_position.id.clone(),
@@ -113,20 +113,20 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                                 raw_position.lower_tick,
                                 raw_position.upper_tick,
                                 raw_position.liquidity,
-                                raw_position.tokenized_vault_id,
+                                raw_position.tokenized_vault_id.clone(),
                                 &data,
                             )?,
                         );
                     }
 
-                    for (_, position) in tokenized_vault.positions {
+                    for position in tokenized_vault.positions_iter() {
                         positions.insert_tokenized_vault_position(
                             position.owner,
                             campaign.from,
                             None,
                             None,
                             position.shares,
-                            position.vault_id,
+                            position.vault_id.clone(),
                         )?;
                     }
                 }
@@ -165,26 +165,26 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                 }
 
                 for tokenized_vault in raw_positions.tokenized_vaults.into_values() {
-                    for (_, raw_position) in tokenized_vault.underlying_positions {
+                    for raw_position in tokenized_vault.underlying_positions_iter() {
                         positions.insert_base_position(
                             FullRangeLiquidityAmmPoolPosition::new_without_usd_value(
                                 raw_position.owner,
                                 campaign.from,
                                 raw_position.virtual_weight(),
-                                raw_position.tokenized_vault_id,
+                                raw_position.tokenized_vault_id.clone(),
                                 &data,
                             )?,
                         );
                     }
 
-                    for (_, position) in tokenized_vault.positions {
+                    for position in tokenized_vault.positions_iter() {
                         positions.insert_tokenized_vault_position(
                             position.owner,
                             campaign.from,
                             None,
                             None,
                             position.shares,
-                            position.vault_id,
+                            position.vault_id.clone(),
                         )?;
                     }
                 }

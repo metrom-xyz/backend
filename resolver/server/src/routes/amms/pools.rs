@@ -36,6 +36,7 @@ pub async fn resolve(
                     .amm
                     .resolve_pools(
                         addresses.into_iter().collect(),
+                        &call_context.coingecko_resolver,
                         &chain_resolvers.prices,
                         query.with_usd_tvls.unwrap_or(false),
                         query.with_liquidity.unwrap_or(false),
@@ -75,7 +76,11 @@ pub async fn get_all_with_usd_tvls(
         chain_context
             .resolvers
             .amm
-            .resolve_all_pools_with_usd_tvl(dex, &chain_context.resolvers.prices)
+            .resolve_all_pools_with_usd_tvl(
+                dex,
+                &call_context.coingecko_resolver,
+                &chain_context.resolvers.prices
+            )
             .await,
         "Could not resolve all pools with USD TVL"
     )))

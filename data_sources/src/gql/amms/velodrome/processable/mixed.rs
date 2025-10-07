@@ -19,7 +19,6 @@ use metrom_commons::{
 use tracing::Instrument;
 
 use crate::{
-    humanize_u256,
     gql::{
         PAGE_SIZE,
         amms::velodrome::{
@@ -29,6 +28,7 @@ use crate::{
             },
         },
     },
+    humanize_u256,
     traits::{
         BaseUpdateEvent, Update,
         alm::TokenizedVaultUpdateEvent,
@@ -219,7 +219,7 @@ impl VelodromeSubgraphClient {
         let mut last_id = first_page.last().unwrap().id.0.clone();
 
         for initial_position in first_page.into_iter() {
-            positions.insert_base(initial_position.into());
+            positions.insert_base_position(initial_position.into());
         }
 
         if first_page_len < PAGE_SIZE {
@@ -249,7 +249,7 @@ impl VelodromeSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_base(initial_position.into());
+                positions.insert_base_position(initial_position.into());
             }
 
             if last_id.is_empty() {
@@ -282,7 +282,7 @@ impl VelodromeSubgraphClient {
             };
 
             for initial_position in initial_positions.into_iter() {
-                positions.insert_tokenized_vault(initial_position.into())?;
+                positions.insert_tokenized_vault_position(initial_position.into())?;
             }
 
             if last_id.is_empty() {

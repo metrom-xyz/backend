@@ -11,7 +11,7 @@ use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::LiquityV2Collateral;
 use moka::future::Cache;
 
-use crate::resolvers::prices::PricesResolver;
+use crate::resolvers::{coingecko::CoingeckoResolver, prices::PricesResolver};
 
 // TODO: to improve caching here we could store the full list of collateral addresses
 // for a brand in a cache, and then use that to fetch the cached collaterals from the
@@ -45,6 +45,7 @@ impl LiquityV2Resolver {
     pub async fn resolve_collaterals(
         &self,
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
+        coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
     ) -> anyhow::Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>> {
         let mut resolved = HashMap::new();
@@ -108,13 +109,16 @@ impl LiquityV2Resolver {
         }
 
         let resolved_prices = prices_resolver
-            .resolve(partially_resolved_by_brand.iter().fold(
-                HashSet::new(),
-                |mut acc, (_, collaterals)| {
-                    acc.extend(collaterals.keys());
-                    acc
-                },
-            ))
+            .resolve(
+                partially_resolved_by_brand.iter().fold(
+                    HashSet::new(),
+                    |mut acc, (_, collaterals)| {
+                        acc.extend(collaterals.keys());
+                        acc
+                    },
+                ),
+                coingecko_resolver,
+            )
             .await
             .context("Could not find resolved prices")?;
 

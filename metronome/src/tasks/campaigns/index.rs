@@ -31,13 +31,11 @@ pub async fn index_campaigns(
         })?;
 
     let from_block = resolve_from_block(chain_type, chain_id, db.clone(), metrom_data_source)
-        .in_current_span()
         .await
         .context("Could not resolve from block for indexing operation")?;
 
     let indexed_campaigns = metrom_data_source
         .fetch_new_campaigns_in_blocks_range(from_block, to_block)
-        .in_current_span()
         .await
         .with_context(|| {
             format!("Could not fetch new campaigns in block range {from_block} to {to_block}")
@@ -60,7 +58,7 @@ pub async fn index_campaigns(
     }
 
     let mut indexed_campaigns = vec![];
-    while let Some(join_result) = join_set.join_next().in_current_span().await {
+    while let Some(join_result) = join_set.join_next().await {
         match join_result {
             Err(err) => {
                 tracing::error!(
@@ -73,7 +71,6 @@ pub async fn index_campaigns(
 
     let (valid, invalid) = db
         .advance_indexing(chain_type, chain_id, to_block, indexed_campaigns)
-        .in_current_span()
         .await
         .context("Could not advance indexing in the database")?;
 
@@ -105,7 +102,6 @@ pub async fn resolve_from_block(
 ) -> anyhow::Result<i64> {
     let checkpoint_block_number = db
         .get_checkpoint_block_number(chain_type, chain_id)
-        .in_current_span()
         .await
         .context("Could not get checkpoint block number from the database")?;
 
@@ -114,7 +110,6 @@ pub async fn resolve_from_block(
     } else {
         metrom_data_source
             .fetch_metrom_deployment_block()
-            .in_current_span()
             .await
             .context("Could not fetch Metrom deployment block from the data source")?
             .number

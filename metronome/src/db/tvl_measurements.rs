@@ -1,7 +1,6 @@
 use chrono::NaiveDateTime;
 use metrom_commons::types::{amm_pool_id::AmmPoolId, chain_type::ChainType};
 use tokio_postgres::types::Type;
-use tracing::Instrument;
 
 use super::Db;
 
@@ -24,7 +23,6 @@ impl Db {
 
         self.0
             .get()
-            .in_current_span()
             .await?
             .execute(
                 "INSERT INTO tvl_measurements(chain_type, chain_id, measured_at, pool_id, value)
@@ -33,7 +31,6 @@ impl Db {
                 AS t(pool_id, value)",
                 &[&chain_type, &chain_id, &measured_at, &pool_ids, &values],
             )
-            .in_current_span()
             .await?;
 
         Ok(())
@@ -50,7 +47,6 @@ impl Db {
         let rows = self
             .0
             .get()
-            .in_current_span()
             .await?
             .query_typed(
                 "SELECT AVG(value) AS average_tvl
@@ -67,7 +63,6 @@ impl Db {
                     (&to, Type::TIMESTAMP),
                 ],
             )
-            .in_current_span()
             .await?;
 
         Ok(if let Some(row) = rows.first() {
