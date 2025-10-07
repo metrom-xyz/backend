@@ -38,7 +38,6 @@ impl Db {
                     c.from,
                     c.to,
                     c.updated_at,
-                    c.kind,
                     t.body AS target,
                     d.asset AS distributable_asset,
                     d.amount AS distributable_amount,
