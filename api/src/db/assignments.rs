@@ -85,15 +85,16 @@ impl Db {
                 "SELECT
                     c.updated_at,
                     c.snapshotted_at,
-                    p.amount AS points
+                    bool_or(d.asset IS NULL) AS points
                 FROM campaigns c
-                    LEFT JOIN points p
-                        ON c.chain_type = p.chain_type
-                        AND c.chain_id = p.chain_id
-                        AND c.id = p.campaign_id
+                    JOIN distributables d
+                        ON c.chain_type = d.chain_type
+                        AND c.chain_id = d.chain_id
+                        AND c.id = d.campaign_id
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
-                    AND c.id = $3",
+                    AND c.id = $3
+                GROUP BY c.updated_at, c.snapshotted_at;",
                 &[&chain_type, &chain_id, &campaign_id],
             )
             .await?;
@@ -108,9 +109,9 @@ impl Db {
             });
         }
 
-        let points: Option<U256> = row.try_get("points")?;
+        let points: bool = row.try_get("points")?;
 
-        let leaderboard = if points.is_none() {
+        let leaderboard = if !points {
             // dealing with a tokens campaign
 
             let rows = self
@@ -212,25 +213,27 @@ impl Db {
                 .query_typed(
                     "WITH total_points AS (
                         SELECT SUM(amount) AS total_amount
-                        FROM point_assignments
+                        FROM assignments
                         WHERE chain_type = $1
                             AND chain_id = $2
                             AND campaign_id = $3
+                            AND asset IS NULL
                             AND account != '\\x0000000000000000000000000000000000000000'::BYTEA
                             AND account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     ),
                     ranked_point_assignments AS (
                         SELECT
-                            pa.account,
-                            pa.amount,
-                            ROUND((pa.amount / dp.total_amount), 4)::DOUBLE PRECISION AS weight,
-                            ROW_NUMBER() OVER (ORDER BY pa.amount DESC) AS rank
-                        FROM point_assignments pa, total_points dp
-                        WHERE pa.chain_type = $1
-                            AND pa.chain_id = $2
-                            AND pa.campaign_id = $3
-                            AND pa.account != '\\x0000000000000000000000000000000000000000'::BYTEA
-                            AND pa.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
+                            a.account,
+                            a.amount,
+                            ROUND((a.amount / dp.total_amount), 4)::DOUBLE PRECISION AS weight,
+                            ROW_NUMBER() OVER (ORDER BY a.amount DESC) AS rank
+                        FROM assignments a, total_points dp
+                        WHERE a.chain_type = $1
+                            AND a.chain_id = $2
+                            AND a.campaign_id = $3
+                            AND a.asset IS NULL
+                            AND a.account != '\\x0000000000000000000000000000000000000000'::BYTEA
+                            AND a.account != '\\x0000000000000000000000000000000000000000000000000000000000000000'::BYTEA
                     )
                     SELECT
                         account,

@@ -10,7 +10,7 @@ CREATE TABLE distributables (
     asset BYTEA,
     amount NUMERIC NOT NULL,
     CONSTRAINT fk_campaign FOREIGN KEY (chain_type, chain_id, campaign_id) REFERENCES campaigns(chain_type, chain_id, id),
-    CONSTRAINT unique_distributable_per_campaign UNIQUE (chain_type, chain_id, campaign_id, asset)
+    CONSTRAINT unique_distributable UNIQUE (chain_type, chain_id, campaign_id, asset)
 );
 ---
 INSERT INTO distributables(
@@ -40,6 +40,56 @@ SELECT chain_type,
     NULL,
     amount
 FROM points;
+-- Create and populate assignments table
+CREATE TABLE assignments (
+    chain_type VARCHAR(32) NOT NULL,
+    chain_id INTEGER NOT NULL,
+    campaign_id BYTEA NOT NULL,
+    id SERIAL PRIMARY KEY,
+    account BYTEA NOT NULL,
+    asset BYTEA,
+    amount NUMERIC NOT NULL,
+    CONSTRAINT fk_campaign FOREIGN KEY (chain_type, chain_id, campaign_id) REFERENCES campaigns(chain_type, chain_id, id),
+    CONSTRAINT unique_assignment UNIQUE (
+        chain_type,
+        chain_id,
+        campaign_id,
+        asset,
+        account
+    )
+);
+---
+INSERT INTO assignments(
+        chain_type,
+        chain_id,
+        campaign_id,
+        account,
+        asset,
+        amount
+    )
+SELECT chain_type,
+    chain_id,
+    campaign_id,
+    account,
+    token_address,
+    amount
+FROM reward_assignments;
+---
+INSERT INTO assignments(
+        chain_type,
+        chain_id,
+        campaign_id,
+        account,
+        asset,
+        amount
+    )
+SELECT chain_type,
+    chain_id,
+    campaign_id,
+    account,
+    NULL,
+    amount
+FROM point_assignments;
 -- Create and populate campaign targets table
 CREATE TABLE campaign_targets (
     campaign_chain_type VARCHAR(32) NOT NULL,
@@ -88,7 +138,7 @@ SELECT t.chain_type,
         'tick',
         t.tick,
         'sqrt_price_x96',
-        t.sqrt_price_x96
+        t.sqrt_price_x96::TEXT
     ) AS body
 FROM campaigns c
     JOIN amm_pools t ON c.chain_type = t.chain_type
@@ -202,7 +252,7 @@ SELECT chain_type,
         'aave_v3_collateral',
         aave_v3_collateral_address,
         'boosting_factor',
-        boosting_factor
+        boosting_factor::TEXT
     ) AS body
 FROM aave_v3_bridge_and_supply_targets;
 ---
