@@ -45,7 +45,7 @@ pub async fn update_campaigns(params: Arc<UpdateCampaignsParams>) {
             params.db.clone(),
             params.s3.clone(),
             params.data_manager.clone(),
-            latest_valid_block.number,
+            latest_valid_block,
             params.data_sources.clone(),
             params.resolver.clone(),
         ),

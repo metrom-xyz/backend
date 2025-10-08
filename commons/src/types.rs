@@ -40,7 +40,7 @@ where
     i64::from_str(&s).map_err(serde_extern::de::Error::custom)
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockNumberAndTimestamp {
     #[serde(

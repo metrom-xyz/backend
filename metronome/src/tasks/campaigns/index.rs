@@ -1,7 +1,7 @@
 mod validate;
 
 use anyhow::Context;
-use metrom_commons::types::chain_type::ChainType;
+use metrom_commons::types::{BlockNumberAndTimestamp, chain_type::ChainType};
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::metrom::MetromDataSource};
 use metrom_resolver_client::ResolverClient;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ pub async fn index_campaigns(
     db: Arc<Db>,
     s3: Arc<S3Client>,
     data_manager: Arc<DataManagerClient>,
-    to_block: i64,
+    to_block: BlockNumberAndTimestamp,
     data_sources_registry: Arc<DataSourcesRegistry>,
     resolver: Arc<ResolverClient>,
 ) -> anyhow::Result<()> {
@@ -29,16 +29,27 @@ pub async fn index_campaigns(
         .with_context(|| {
             format!("No Metrom data source for chain with type {chain_type} and id {chain_id}")
         })?;
-
-    let from_block = resolve_from_block(chain_type, chain_id, db.clone(), metrom_data_source)
+    if !metrom_data_source
+        .ready(to_block.timestamp)
         .await
-        .context("Could not resolve from block for indexing operation")?;
+        .with_context(|| format!("Could not determine ready state for Metrrom data source"))?
+    {
+        anyhow::bail!("Metrom data source is not ready",);
+    }
+
+    let from_block_number =
+        resolve_from_block_number(chain_type, chain_id, db.clone(), metrom_data_source)
+            .await
+            .context("Could not resolve from block for indexing operation")?;
 
     let indexed_campaigns = metrom_data_source
-        .fetch_new_campaigns_in_blocks_range(from_block, to_block)
+        .fetch_new_campaigns_in_blocks_range(from_block_number, to_block.number)
         .await
         .with_context(|| {
-            format!("Could not fetch new campaigns in block range {from_block} to {to_block}")
+            format!(
+                "Could not fetch new campaigns in block range {} to {}",
+                from_block_number, to_block.number
+            )
         })?;
 
     let mut join_set = JoinSet::new();
@@ -70,22 +81,22 @@ pub async fn index_campaigns(
     }
 
     let (valid, invalid) = db
-        .advance_indexing(chain_type, chain_id, to_block, indexed_campaigns)
+        .advance_indexing(chain_type, chain_id, to_block.number, indexed_campaigns)
         .await
         .context("Could not advance indexing in the database")?;
 
     if valid + invalid == 0 {
         tracing::info!(
             "No new campaigns indexed in range {} to {}",
-            from_block,
-            to_block
+            from_block_number,
+            to_block.number
         );
     } else {
         tracing::info!(
             "{} new campaigns indexed in range {} to {} ({} valid, {} invalid)",
             valid + invalid,
-            from_block,
-            to_block,
+            from_block_number,
+            to_block.number,
             valid,
             invalid
         );
@@ -94,7 +105,7 @@ pub async fn index_campaigns(
     Ok(())
 }
 
-pub async fn resolve_from_block(
+pub async fn resolve_from_block_number(
     chain_type: ChainType,
     chain_id: i32,
     db: Arc<Db>,
@@ -122,7 +133,7 @@ pub async fn resolve_from_block(
 mod test {
     use std::time::Duration;
 
-    use chrono::DateTime;
+    use chrono::{DateTime, Utc};
     use metrom_commons::types::BlockNumberAndTimestamp;
     use metrom_data_sources::traits::metrom::MockMetrom;
 
@@ -134,8 +145,13 @@ mod test {
         let chain_id = 1i32;
         let mocked_resolver = ResolverClient::new("mocked".into(), Duration::from_secs(0)).unwrap();
         let mocked_s3 = S3Client::default();
-        let mocked_metrom_data_source = MockMetrom::default();
         let mocked_data_manager = DataManagerClient::default();
+
+        let mut mocked_metrom_data_source = MockMetrom::default();
+        mocked_metrom_data_source
+            .expect_ready()
+            .times(1)
+            .return_once(|_| Ok(true));
 
         let mut data_sources_registry = DataSourcesRegistry::builder().build();
         data_sources_registry
@@ -156,7 +172,10 @@ mod test {
                 Arc::new(mocked_db),
                 Arc::new(mocked_s3),
                 Arc::new(mocked_data_manager),
-                0,
+                BlockNumberAndTimestamp {
+                    number: 0,
+                    timestamp: Utc::now().naive_utc()
+                },
                 Arc::new(data_sources_registry),
                 Arc::new(mocked_resolver),
             )
@@ -170,12 +189,20 @@ mod test {
         let mut mocked_db = Db::default();
         let mocked_resolver = ResolverClient::new("mocked".into(), Duration::from_secs(0)).unwrap();
         let mocked_s3 = S3Client::default();
-        let mut mocked_metrom_data_source = MockMetrom::default();
         let mocked_data_manager = DataManagerClient::default();
         let chain_id = 1i32;
 
         let from_block = 1234;
-        let to_block = 12345;
+        let to_block = BlockNumberAndTimestamp {
+            number: 12345,
+            timestamp: Utc::now().naive_utc(),
+        };
+
+        let mut mocked_metrom_data_source = MockMetrom::default();
+        mocked_metrom_data_source
+            .expect_ready()
+            .times(1)
+            .return_once(|_| Ok(true));
 
         mocked_db
             .expect_get_checkpoint_block_number()
@@ -223,7 +250,7 @@ mod test {
             .return_once(|_, _| Err(anyhow::anyhow!("Foo")));
 
         assert!(
-            resolve_from_block(
+            resolve_from_block_number(
                 chain_type,
                 chain_id,
                 Arc::new(mocked_db),
@@ -255,10 +282,10 @@ mod test {
         mocked_metrom_data_source
             .expect_fetch_metrom_deployment_block()
             .times(1)
-            .return_once(|| Ok(returned_from_block));
+            .return_once(move || Ok(returned_from_block));
 
         assert_eq!(
-            resolve_from_block(
+            resolve_from_block_number(
                 chain_type,
                 chain_id,
                 Arc::new(mocked_db),
@@ -285,7 +312,7 @@ mod test {
             .return_once(move |_, _| Ok(Some(expected_from_block)));
 
         assert_eq!(
-            resolve_from_block(
+            resolve_from_block_number(
                 chain_type,
                 chain_id,
                 Arc::new(mocked_db),
