@@ -216,6 +216,11 @@ pub struct AaveV3CollateralWithAddress {
     /// The collateral USD supply
     pub usd_supply: f64,
     #[schema(value_type = String, example = "10000000")]
+    /// The collateral net supply
+    pub net_supply: SerdeU256,
+    /// The collateral USD net supply
+    pub usd_net_supply: f64,
+    #[schema(value_type = String, example = "10000000")]
     /// The collateral debt
     pub debt: SerdeU256,
     /// The collateral USD debt
@@ -230,6 +235,11 @@ pub struct AaveV3CollateralWithoutAddress {
     pub supply: SerdeU256,
     /// The collateral USD supply
     pub usd_supply: f64,
+    #[schema(value_type = String, example = "10000000")]
+    /// The collateral net supply
+    pub net_supply: SerdeU256,
+    /// The collateral USD net supply
+    pub usd_net_supply: f64,
     #[schema(value_type = String, example = "10000000")]
     /// The collateral debt
     pub debt: SerdeU256,

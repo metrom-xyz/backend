@@ -82,6 +82,8 @@ pub async fn get_collaterals(
             address,
             supply: collateral.supply.into(),
             usd_supply: collateral.usd_supply,
+            net_supply: collateral.net_supply.into(),
+            usd_net_supply: collateral.usd_net_supply,
             debt: collateral.debt.into(),
             usd_debt: collateral.usd_debt,
         });
