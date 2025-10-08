@@ -367,23 +367,34 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     ORDER BY rv.reserve_token, rv.block_number DESC
                 ),
                 latest_positions AS (
-                    SELECT DISTINCT ON (p.user_address, p.reserve_token)
+                    SELECT DISTINCT ON (p.account, p.reserve_token, p.debt)
+                        p.account,
                         p.reserve_token,
-                        p.user_address,
-                        p.supply,
-                        p.debt
-                    FROM position_versions p
-                    WHERE p.chain_id = $1
-                        AND p.reserve_pool = $2
-                    ORDER BY p.user_address, p.reserve_token, p.block_number DESC
+                        p.debt,
+                        pv.balance
+                    FROM position_versions pv
+                        JOIN positions p
+                            ON p.chain_id = pv.chain_id
+                            AND p.id = pv.position_id
+                    WHERE p.chain_id = $1 AND p.reserve_pool = $2
+                    ORDER BY p.account, p.reserve_token, p.debt, pv.block_number DESC
+                ),
+                aggregated_positions AS (
+                    SELECT
+                        lp_user.reserve_token,
+                        lp_user.user_address,
+                        COALESCE(MAX(lp_user.balance) FILTER (WHERE lp_user.debt = FALSE), 0) AS supply,
+                        COALESCE(MAX(lp_user.balance) FILTER (WHERE lp_user.debt = TRUE), 0) AS debt
+                    FROM latest_positions lp_user
+                    GROUP BY lp_user.reserve_token, lp_user.user_address
                 ),
                 net_supply_per_token AS (
                     SELECT
-                        lp.reserve_token,
-                        SUM(GREATEST(lp.supply - lp.debt, 0)) AS net_supply
-                    FROM latest_positions lp
-                    WHERE lp.supply > 0
-                    GROUP BY lp.reserve_token
+                        ap.reserve_token,
+                        SUM(GREATEST(ap.supply - ap.debt, 0)) AS net_supply
+                    FROM aggregated_positions ap
+                    WHERE ap.supply > 0
+                    GROUP BY ap.reserve_token
                 )
                 SELECT
                     t.address,
