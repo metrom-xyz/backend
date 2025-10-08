@@ -79,6 +79,7 @@ impl TransactionsManager {
             .boxed()
         })
         .expect("Could not start transactions refresh task")
+        .in_current_span()
         .await
         .expect("The refresh task stopped")
         .expect("The refresh task stopped");

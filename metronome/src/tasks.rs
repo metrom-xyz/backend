@@ -202,6 +202,7 @@ pub async fn start(params: StartTasksParams) -> anyhow::Result<()> {
                     )
                 }
             }
+            .in_current_span()
             .boxed()
         }).expect("Could not start campaigns update task").in_current_span()
     );

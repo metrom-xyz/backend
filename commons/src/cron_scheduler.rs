@@ -50,30 +50,30 @@ where
             .parse::<Schedule>()
             .map_err(StartTaskError::Schedule)?;
 
-        let current_span = tracing::Span::current();
-
-        Ok(tokio::spawn(async move {
-            let params = Arc::new(params);
-            let mut last_execution_time = None;
-            loop {
-                let execution_time = if let Some(last_execution_time) = last_execution_time {
-                    schedule.after(&last_execution_time)
-                } else {
-                    schedule.upcoming(Utc)
+        Ok(tokio::spawn(
+            async move {
+                let params = Arc::new(params);
+                let mut last_execution_time = None;
+                loop {
+                    let execution_time = if let Some(last_execution_time) = last_execution_time {
+                        schedule.after(&last_execution_time)
+                    } else {
+                        schedule.upcoming(Utc)
+                    }
+                    .next()
+                    .ok_or(TaskError::Upcoming)?;
+                    let wait_millis = execution_time
+                        .signed_duration_since(Utc::now())
+                        .num_milliseconds();
+                    if wait_millis > 0 {
+                        sleep(Duration::from_millis(wait_millis as u64)).await;
+                    }
+                    task(execution_time, params.clone()).await;
+                    last_execution_time = Some(execution_time);
                 }
-                .next()
-                .ok_or(TaskError::Upcoming)?;
-                let wait_millis = execution_time
-                    .signed_duration_since(Utc::now())
-                    .num_milliseconds();
-                if wait_millis > 0 {
-                    sleep(Duration::from_millis(wait_millis as u64)).await;
-                }
-                let _entered = current_span.enter();
-                task(execution_time, params.clone()).await;
-                last_execution_time = Some(execution_time);
             }
-        }))
+            .in_current_span(),
+        ))
     }
 
     pub fn new(
