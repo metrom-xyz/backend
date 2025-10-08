@@ -118,12 +118,12 @@ async fn reached_goal_percentage(
                 )
                 .await?;
 
-            if let Some((average_supply, average_debt)) = average_measurements {
+            if let Some((average_supply, average_net_supply, average_debt)) = average_measurements {
                 let total_range = upper_usd_target - lower_usd_target;
                 let measurement = match action {
                     AaveV3Action::Supply => average_supply,
                     AaveV3Action::Borrow => average_debt,
-                    AaveV3Action::NetSupply => average_supply - average_debt,
+                    AaveV3Action::NetSupply => average_net_supply,
                 };
                 let reached_range = measurement - lower_usd_target;
                 reached_range / total_range

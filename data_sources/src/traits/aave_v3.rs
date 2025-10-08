@@ -22,6 +22,7 @@ pub struct AaveV3Collateral {
     pub symbol: String,
     pub decimals: i32,
     pub supply: U256,
+    pub net_supply: U256,
     pub debt: U256,
 }
 

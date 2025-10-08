@@ -1,0 +1,1 @@
+ALTER TABLE aave_v3_measurements DROP COLUMN net_supply;

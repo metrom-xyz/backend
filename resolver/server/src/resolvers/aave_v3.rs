@@ -144,6 +144,16 @@ impl AaveV3Resolver {
                         format!("Could not humanize supply for collateral with address {address}")
                     })?;
 
+                    let humanized_net_supply = humanize_u256(
+                        partial_collateral.net_supply,
+                        partial_collateral.decimals as u8,
+                    )
+                    .with_context(|| {
+                        format!(
+                            "Could not humanize net supply for collateral with address {address}"
+                        )
+                    })?;
+
                     let humanized_debt =
                         humanize_u256(partial_collateral.debt, partial_collateral.decimals as u8)
                             .with_context(|| {
@@ -156,6 +166,8 @@ impl AaveV3Resolver {
                         name: partial_collateral.name,
                         supply: partial_collateral.supply,
                         usd_supply: humanized_supply * resolved_price,
+                        net_supply: partial_collateral.net_supply,
+                        usd_net_supply: humanized_net_supply * resolved_price,
                         debt: partial_collateral.debt,
                         usd_debt: humanized_debt * resolved_price,
                         usd_price: resolved_price,

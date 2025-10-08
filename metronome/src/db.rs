@@ -166,7 +166,7 @@ mockall::mock! {
             collateral: Address,
             from: NaiveDateTime,
             to: NaiveDateTime,
-        ) -> anyhow::Result<Option<(f64, f64)>>;
+        ) -> anyhow::Result<Option<(f64, f64, f64)>>;
 
         // processable campaigns
 

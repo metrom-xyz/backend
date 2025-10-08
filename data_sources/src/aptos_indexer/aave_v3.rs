@@ -12,7 +12,7 @@ use metrom_commons::{
         positions::{BaseWeightedPosition, BaseWeightedPositions},
     },
 };
-use tokio_postgres::types::{ToSql, Type};
+use tokio_postgres::types::Type;
 use tracing::Instrument;
 
 use crate::{
@@ -349,36 +349,66 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
     ) -> anyhow::Result<HashMap<Address, AaveV3Collateral>> {
         let addresses: Vec<Address> = addresses.into_iter().collect();
 
-        let mut params: Vec<(&(dyn ToSql + Sync), Type)> =
-            vec![(&self.chain_id, Type::INT4), (&market, Type::BYTEA)];
-        let mut query: String = "SELECT DISTINCT ON (rv.reserve_token)
-            t.address,
-            t.name,
-            t.symbol,
-            t.decimals,
-            rv.liquidity_index,
-            rv.borrow_index,
-            rv.supply,
-            rv.debt
-        FROM reserve_versions rv JOIN tokens t
-            ON rv.chain_id = t.chain_id
-                AND rv.reserve_token = t.address
-        WHERE rv.chain_id = $1 AND rv.reserve_pool = $2"
-            .into();
-
-        if !addresses.is_empty() {
-            params.push((&addresses, Type::BYTEA_ARRAY));
-            query.push_str(&format!(" AND t.address = ANY(${}) ", params.len()));
-        }
-
-        query.push_str(" ORDER BY rv.reserve_token, rv.block_number DESC");
-
         let rows = self
             .pool
             .get()
             .in_current_span()
             .await?
-            .query_typed(&query, &params)
+            .query_typed(
+                "WITH latest_reserves AS (
+                    SELECT DISTINCT ON (rv.reserve_token)
+                        rv.reserve_token,
+                        rv.liquidity_index,
+                        rv.borrow_index,
+                        rv.supply,
+                        rv.debt
+                    FROM reserve_versions rv
+                    WHERE rv.chain_id = $1 AND rv.reserve_pool = $2
+                    ORDER BY rv.reserve_token, rv.block_number DESC
+                ),
+                latest_positions AS (
+                    SELECT DISTINCT ON (p.user_address, p.reserve_token)
+                        p.reserve_token,
+                        p.user_address,
+                        p.supply,
+                        p.debt
+                    FROM position_versions p
+                    WHERE p.chain_id = $1
+                        AND p.reserve_pool = $2
+                    ORDER BY p.user_address, p.reserve_token, p.block_number DESC
+                ),
+                net_supply_per_token AS (
+                    SELECT
+                        lp.reserve_token,
+                        SUM(GREATEST(lp.supply - lp.debt, 0)) AS net_supply
+                    FROM latest_positions lp
+                    WHERE lp.supply > 0
+                    GROUP BY lp.reserve_token
+                )
+                SELECT
+                    t.address,
+                    t.name,
+                    t.symbol,
+                    t.decimals,
+                    lr.liquidity_index,
+                    lr.borrow_index,
+                    lr.supply,
+                    lr.debt,
+                    COALESCE(nsp.net_supply, 0) AS net_supply
+                FROM latest_reserves lr
+                    JOIN tokens t
+                        ON lr.reserve_token = t.address
+                        AND t.chain_id = $1
+                    LEFT JOIN net_supply_per_token nsp
+                        ON nsp.reserve_token = lr.reserve_token
+                WHERE (array_length($3::BYTEA[], 1) IS NULL OR t.address = ANY($3))
+                    ORDER BY lr.reserve_token",
+                &[
+                    (&self.chain_id, Type::INT4),
+                    (&market, Type::BYTEA),
+                    (&addresses, Type::BYTEA_ARRAY),
+                ],
+            )
             .in_current_span()
             .await
             .with_context(|| {
@@ -393,13 +423,15 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             let address: Address = row.try_get("address")?;
 
             let liquidity_index: U256 = row.try_get("liquidity_index")?;
-            let supply: U256 = row.try_get("supply")?;
-
             let borrow_index: U256 = row.try_get("borrow_index")?;
+
+            let supply: U256 = row.try_get("supply")?;
             let debt: U256 = row.try_get("debt")?;
+            let net_supply: U256 = row.try_get("net_supply")?;
 
             let supply = supply * liquidity_index / U256_AAVE_V3_RAY;
             let debt = debt * borrow_index / U256_AAVE_V3_RAY;
+            let net_supply = net_supply * liquidity_index / U256_AAVE_V3_RAY;
 
             collaterals.insert(
                 address,
@@ -408,6 +440,7 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     symbol: row.try_get("symbol")?,
                     decimals: row.try_get("decimals")?,
                     supply,
+                    net_supply,
                     debt,
                 },
             );

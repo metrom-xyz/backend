@@ -9,6 +9,7 @@ pub struct InsertableAaveV3CollateralMeasurement {
     pub market: Address,
     pub collateral: Address,
     pub supply: f64,
+    pub net_supply: f64,
     pub debt: f64,
 }
 
@@ -20,27 +21,29 @@ impl Db {
         measured_at: NaiveDateTime,
         measurements: Vec<InsertableAaveV3CollateralMeasurement>,
     ) -> anyhow::Result<()> {
-        let (brands, markets, collaterals, supplies, debts) = measurements.into_iter().fold(
-            (vec![], vec![], vec![], vec![], vec![]),
-            |mut acc, measurement| {
-                acc.0.push(measurement.brand);
-                acc.1.push(measurement.market);
-                acc.2.push(measurement.collateral);
-                acc.3.push(measurement.supply);
-                acc.4.push(measurement.debt);
-                acc
-            },
-        );
+        let (brands, markets, collaterals, supplies, net_supplies, debts) =
+            measurements.into_iter().fold(
+                (vec![], vec![], vec![], vec![], vec![], vec![]),
+                |mut acc, measurement| {
+                    acc.0.push(measurement.brand);
+                    acc.1.push(measurement.market);
+                    acc.2.push(measurement.collateral);
+                    acc.3.push(measurement.supply);
+                    acc.4.push(measurement.net_supply);
+                    acc.5.push(measurement.debt);
+                    acc
+                },
+            );
 
         self.0
             .get()
             .await?
             .execute(
-                "INSERT INTO aave_v3_measurements(chain_type, chain_id, measured_at, brand, market, collateral, supply, debt)
-                SELECT $1, $2, $3, brand, market, collateral, supply, debt
-                FROM UNNEST ($4::VARCHAR[], $5::BYTEA[], $6::BYTEA[], $7::DOUBLE PRECISION[], $8::DOUBLE PRECISION[])
-                AS t(brand, market, collateral, supply, debt)",
-                &[&chain_type, &chain_id, &measured_at, &brands, &markets, &collaterals, &supplies, &debts],
+                "INSERT INTO aave_v3_measurements(chain_type, chain_id, measured_at, brand, market, collateral, supply, net_supply, debt)
+                SELECT $1, $2, $3, brand, market, collateral, supply, net_supply, debt
+                FROM UNNEST ($4::VARCHAR[], $5::BYTEA[], $6::BYTEA[], $7::DOUBLE PRECISION[], $8::DOUBLE PRECISION[], $9::DOUBLE PRECISION[])
+                AS t(brand, market, collateral, supply, net_supply, debt)",
+                &[&chain_type, &chain_id, &measured_at, &brands, &markets, &collaterals, &supplies, &net_supplies, &debts],
             )
             .await?;
 
@@ -57,7 +60,7 @@ impl Db {
         collateral: Address,
         from: NaiveDateTime,
         to: NaiveDateTime,
-    ) -> anyhow::Result<Option<(f64, f64)>> {
+    ) -> anyhow::Result<Option<(f64, f64, f64)>> {
         let rows = self
             .0
             .get()
@@ -65,6 +68,7 @@ impl Db {
             .query_typed(
                 "SELECT
                     AVG(supply) AS average_supply,
+                    AVG(net_supply) AS average_net_supply,
                     AVG(debt) AS average_debt
                 FROM aave_v3_measurements
                 WHERE chain_type = $1
@@ -86,7 +90,11 @@ impl Db {
             .await?;
 
         Ok(if let Some(row) = rows.first() {
-            Some((row.try_get("average_supply")?, row.try_get("average_debt")?))
+            Some((
+                row.try_get("average_supply")?,
+                row.try_get("average_net_supply")?,
+                row.try_get("average_debt")?,
+            ))
         } else {
             None
         })

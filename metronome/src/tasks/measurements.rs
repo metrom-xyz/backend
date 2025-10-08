@@ -290,6 +290,7 @@ async fn process_aave_v3_measurements(
                         market,
                         collateral,
                         supply: resolved_collateral.usd_supply,
+                        net_supply: resolved_collateral.usd_net_supply,
                         debt: resolved_collateral.usd_debt,
                     });
                     continue;
