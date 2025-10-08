@@ -381,12 +381,12 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                 ),
                 aggregated_positions AS (
                     SELECT
-                        lp_user.reserve_token,
-                        lp_user.user_address,
-                        COALESCE(MAX(lp_user.balance) FILTER (WHERE lp_user.debt = FALSE), 0) AS supply,
-                        COALESCE(MAX(lp_user.balance) FILTER (WHERE lp_user.debt = TRUE), 0) AS debt
-                    FROM latest_positions lp_user
-                    GROUP BY lp_user.reserve_token, lp_user.user_address
+                        lp.reserve_token,
+                        lp.account,
+                        COALESCE(MAX(lp.balance) FILTER (WHERE lp.debt = FALSE), 0) AS supply,
+                        COALESCE(MAX(lp.balance) FILTER (WHERE lp.debt = TRUE), 0) AS debt
+                    FROM latest_positions lp
+                    GROUP BY lp.reserve_token, lp.account
                 ),
                 net_supply_per_token AS (
                     SELECT
