@@ -113,9 +113,7 @@ impl BlocksResolver {
                             })?
                             .naive_utc(),
                     };
-                    self.block_at_timestamp_cache
-                        .insert(timestamp, block.clone())
-                        .await;
+                    self.block_at_timestamp_cache.insert(timestamp, block).await;
                     return Ok(block);
                 }
             }

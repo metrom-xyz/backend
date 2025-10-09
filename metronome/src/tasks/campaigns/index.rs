@@ -32,7 +32,7 @@ pub async fn index_campaigns(
     if !metrom_data_source
         .ready(to_block.timestamp)
         .await
-        .with_context(|| format!("Could not determine ready state for Metrrom data source"))?
+        .context("Could not determine ready state for Metrrom data source")?
     {
         anyhow::bail!("Metrom data source is not ready",);
     }
