@@ -395,7 +395,10 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     GROUP BY reserve_token
                 )
                 SELECT
+                    t.address,
+                    t.name,
                     t.symbol,
+                    t.decimals,
                     lr.supply,
                     lr.debt,
                     COALESCE(nsp.net_supply, 0) AS net_supply
