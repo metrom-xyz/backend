@@ -367,57 +367,43 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     ORDER BY rv.reserve_token, rv.block_number DESC
                 ),
                 latest_positions AS (
-                    SELECT DISTINCT ON (pv.chain_id, pv.position_id)
-                        pv.chain_id,
+                    SELECT DISTINCT ON (pv.position_id)
                         pv.position_id,
-                        pv.balance
-                    FROM position_versions pv
-                    ORDER BY pv.chain_id, pv.position_id, pv.block_number DESC
-                ),
-                user_positions AS (
-                    SELECT
                         p.account,
                         p.reserve_token,
                         p.debt,
-                        lp.balance
-                    FROM latest_positions lp
-                        JOIN positions p ON p.chain_id = lp.chain_id
-                            AND p.id = lp.position_id
-                    WHERE p.chain_id = $1 AND p.reserve_pool = $2
+                        pv.balance
+                    FROM position_versions pv
+                        JOIN positions p ON p.chain_id = pv.chain_id
+                            AND p.id = pv.position_id
+                    WHERE pv.chain_id = $1 AND p.reserve_pool = $2
+                    ORDER BY pv.position_id, pv.block_number DESC
                 ),
                 aggregated_user_positions AS (
                     SELECT
-                        up.account,
-                        up.reserve_token,
-                        SUM(CASE WHEN up.debt = FALSE THEN up.balance ELSE 0 END) AS supply,
-                        SUM(CASE WHEN up.debt = TRUE THEN up.balance ELSE 0 END) AS debt
-                    FROM user_positions up
-                    GROUP BY up.account, up.reserve_token
+                        lp.account,
+                        lp.reserve_token,
+                        SUM(CASE WHEN lp.debt = FALSE THEN lp.balance ELSE 0 END) AS supply,
+                        SUM(CASE WHEN lp.debt = TRUE THEN lp.balance ELSE 0 END) AS debt
+                    FROM latest_positions lp
+                    GROUP BY lp.account, lp.reserve_token
                 ),
                 net_supply_per_token AS (
-                    SELECT
-                        reserve_token,
-                        SUM(supply - debt) AS net_supply
+                    SELECT reserve_token, SUM(supply - debt) AS net_supply
                     FROM aggregated_user_positions
                     WHERE (supply - debt) > 0
                     GROUP BY reserve_token
                 )
                 SELECT
-                    t.address,
-                    t.name,
                     t.symbol,
-                    t.decimals,
-                    lr.liquidity_index,
-                    lr.borrow_index,
                     lr.supply,
                     lr.debt,
                     COALESCE(nsp.net_supply, 0) AS net_supply
-                FROM latest_reserves lr JOIN tokens t
-                    ON lr.reserve_token = t.address
+                FROM latest_reserves lr JOIN tokens t ON lr.reserve_token = t.address
                     AND t.chain_id = $1
                 LEFT JOIN net_supply_per_token nsp ON nsp.reserve_token = lr.reserve_token
                 WHERE (array_length($3::BYTEA[], 1) IS NULL OR t.address = ANY($3))
-                ORDER BY lr.reserve_token;",
+                ORDER BY lr.reserve_token",
                 &[
                     (&self.chain_id, Type::INT4),
                     (&market, Type::BYTEA),
