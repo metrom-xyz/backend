@@ -399,6 +399,8 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
                     t.name,
                     t.symbol,
                     t.decimals,
+                    lr.liquidity_index,
+                    lr.borrow_index,
                     lr.supply,
                     lr.debt,
                     COALESCE(nsp.net_supply, 0) AS net_supply
