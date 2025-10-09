@@ -4746,6 +4746,8 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "cynic",
+ "cynic-codegen",
  "deadpool-postgres",
  "futures",
  "metrom-commons",

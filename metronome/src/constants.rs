@@ -27,7 +27,7 @@ pub const DATA_MANAGER_MAX_RPS: u32 = 5;
 
 pub const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
-pub const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
+pub const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
 
 // s3 related
 

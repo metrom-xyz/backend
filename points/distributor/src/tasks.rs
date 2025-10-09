@@ -8,7 +8,10 @@ use metrom_commons::{
     clients::coingecko::CoingeckoClient,
     types::{BlockNumberAndTimestamp, address::Address, chain_type::ChainType},
 };
-use metrom_data_sources::registry::DataSourcesRegistry;
+use metrom_data_sources::{
+    registry::DataSourcesRegistry,
+    traits::amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+};
 use metrom_points_commons::LiquidityLandPosition;
 use metrom_resolver_client::ResolverClient;
 use process::{
@@ -38,6 +41,7 @@ pub struct UpdateCampaignsParams {
     pub coingecko_client: Arc<CoingeckoClient>,
     pub resolver: Arc<ResolverClient>,
     pub data_sources_registry: Arc<DataSourcesRegistry>,
+    pub curves_registry: Arc<HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>>,
     pub liquidity_land_configs: HashMap<String, LiquidityLandConfig>,
 }
 
@@ -100,6 +104,7 @@ pub async fn update_campaigns_in_chain_for_brand(
             params.chain_id,
             params.resolver.clone(),
             params.data_sources_registry.clone(),
+            params.curves_registry.clone(),
             latest_valid_block.timestamp,
             campaign,
             resolved_token_prices.clone(),
@@ -132,6 +137,7 @@ async fn update_campaign(
     chain_id: i32,
     resolver: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
+    curves_registry: Arc<HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>>,
     to: NaiveDateTime,
     mut campaign: Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
@@ -181,6 +187,7 @@ async fn update_campaign(
         CampaignTarget::AmmPoolLiquidity(ref target) => process_amm_pool_liquidity_campaign(
             db.clone(),
             data_sources_registry.clone(),
+            curves_registry.clone(),
             &campaign,
             resolved_token_prices,
             activation_block,

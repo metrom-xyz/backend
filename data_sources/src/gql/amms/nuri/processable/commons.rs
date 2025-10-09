@@ -245,7 +245,6 @@ pub struct InitialFullRangePositionsQuery {
 #[derive(QueryFragment, Debug)]
 #[cynic(schema = "nuri-amm-subgraph", graphql_type = "FullRangePosition")]
 pub struct FullRangeLiquidityChangeEventPosition {
-    pub id: SerdeBytes,
     pub owner: SerdeAddress,
 }
 
@@ -361,49 +360,4 @@ pub struct InitialMixedPositionsQuery {
         where: { pool: $pool, liquidity_gt: $liquidity_gt }
     )]
     pub full_range_positions: Vec<InitialFullRangePosition>,
-}
-
-#[derive(QueryVariables, Debug)]
-pub struct MixedPoolEventsInRangeVariables {
-    pub from: Option<SerdeU256>,
-    pub to: Option<SerdeU256>,
-    pub page_size: i32,
-    pub pool: String,
-}
-
-#[derive(QueryFragment, Debug)]
-#[cynic(
-    schema = "nuri-amm-subgraph",
-    graphql_type = "Query",
-    variables = "MixedPoolEventsInRangeVariables"
-)]
-pub struct MixedPoolEventsInRangeQuery {
-    // concentrated
-    #[arguments(
-        first: $page_size,
-        where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
-    )]
-    pub concentrated_liquidity_changes: Vec<ConcentratedLiquidityChange>,
-    #[arguments(
-        first: $page_size,
-        where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
-    )]
-    pub concentrated_liquidity_transfers: Vec<ConcentratedLiquidityTransfer>,
-    #[arguments(
-        first: $page_size,
-        where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
-    )]
-    pub swap_changes: Vec<SwapChange>,
-
-    // full range
-    #[arguments(
-        first: $page_size,
-        where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
-    )]
-    pub full_range_liquidity_changes: Vec<FullRangeLiquidityChange>,
-    #[arguments(
-        first: $page_size,
-        where: { pool: $pool, timestamp_gt: $from, timestamp_lte: $to }
-    )]
-    pub full_range_liquidity_transfers: Vec<FullRangeLiquidityTransfer>,
 }

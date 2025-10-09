@@ -7,7 +7,10 @@ use std::{collections::HashMap, sync::Arc};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId};
-use metrom_data_sources::registry::DataSourcesRegistry;
+use metrom_data_sources::{
+    registry::DataSourcesRegistry,
+    traits::amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+};
 use metrom_points_commons::SupportedAmm;
 use tracing::Instrument;
 
@@ -25,6 +28,7 @@ use crate::{
 pub async fn process_amm_pool_liquidity_campaign(
     db: Arc<dyn Queryable>,
     data_sources_registry: Arc<DataSourcesRegistry>,
+    curves_registry: Arc<HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>>,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     activation_block: Option<BlockNumberAndTimestamp>,
@@ -66,13 +70,10 @@ pub async fn process_amm_pool_liquidity_campaign(
         SupportedAmm::Curve => {
             process_full_range_amm_pool_liquidity_campaign(
                 db.clone(),
-                data_sources_registry
-                    .try_get_full_range_liquidity_processable_dex(
-                        campaign.chain_type,
-                        campaign.chain_id,
-                        dex,
-                    )
-                    .with_context(|| format!("No Curve subgraph client for dex {dex}"))?,
+                curves_registry
+                    .get(dex)
+                    .with_context(|| format!("No Curve subgraph client for dex {dex}"))?
+                    .as_ref(),
                 campaign,
                 resolved_token_prices,
                 activation_block,
@@ -293,6 +294,7 @@ mod test {
             let mut processed = process_amm_pool_liquidity_campaign(
                 Arc::new(db),
                 Arc::new(data_sources_registry),
+                Arc::new(HashMap::new()),
                 &Campaign {
                     chain_type,
                     chain_id,

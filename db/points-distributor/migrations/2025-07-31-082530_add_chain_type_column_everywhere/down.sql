@@ -20,7 +20,7 @@ ALTER TABLE concentrated_liquidity_amm_pool_positions DROP COLUMN chain_type;
 
 -- concentrated_liquidity_amm_pools
 ALTER TABLE concentrated_liquidity_amm_pools DROP CONSTRAINT concentrated_liquidity_amm_pools_pkey;
-ALTER TABLE concentrated_liquidity_amm_pools ADD PRIMARY KEY (chain_id, campaign_id, id);
+ALTER TABLE concentrated_liquidity_amm_pools ADD PRIMARY KEY (chain_id, campaign_id);
 ALTER TABLE concentrated_liquidity_amm_pools DROP COLUMN chain_type;
 
 -- distribution_snapshots

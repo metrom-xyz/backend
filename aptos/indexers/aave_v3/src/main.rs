@@ -20,7 +20,7 @@ mod events;
 mod types;
 mod utils;
 
-const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
+const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[tokio::main]
 async fn main() -> Result<()> {

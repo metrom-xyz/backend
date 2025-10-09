@@ -13,21 +13,19 @@ use metrom_commons::{
     },
     utils::{naive_date_time_to_u256, u256_to_naive_date_time},
 };
-use tracing::Instrument;
-
-use crate::{
-    gql::{PAGE_SIZE, curve_amm_subgraph_schema as schema},
-    humanize_u256,
+use metrom_data_sources::{
+    GqlClient, GqlClientError, check_subgraph_ready, humanize_u256,
     traits::{
-        BaseUpdateEvent, Update,
+        BaseUpdateEvent, DataSource, Update,
         amm::full_range_liquidity::{
             FullRangeLiquidityAmmPool, FullRangeLiquidityProcessableAmmDataSource,
             TokenAddressWithTvl,
         },
     },
 };
+use tracing::Instrument;
 
-use super::CurveSubgraphClient;
+use crate::amms::{PAGE_SIZE, curve_amm_subgraph_schema as schema};
 
 // pool information query structs
 
@@ -161,6 +159,25 @@ struct PoolEventsInRangeQuery {
         }
     )]
     liquidity_transfers: Vec<LiquidityTransfer>,
+}
+
+pub struct CurveSubgraphClient {
+    client: GqlClient,
+}
+
+impl CurveSubgraphClient {
+    pub fn new(url: String) -> Result<Self, GqlClientError> {
+        Ok(Self {
+            client: GqlClient::new(url)?,
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl DataSource for CurveSubgraphClient {
+    async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
+        check_subgraph_ready(&self.client, timestamp).await
+    }
 }
 
 #[async_trait::async_trait]

@@ -1,3 +1,4 @@
+mod amms;
 mod constants;
 mod db;
 mod distributor;
@@ -10,11 +11,15 @@ use std::{collections::HashMap, process, sync::Arc};
 use constants::RESOLVER_TIMEOUT;
 use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
 use metrom_commons::{clients::coingecko::CoingeckoClient, cron_scheduler::CronScheduler};
-use metrom_data_sources::registry::DataSourcesRegistry;
+use metrom_data_sources::{
+    registry::{DataSourceConfig, DataSourcesRegistry},
+    traits::amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
+};
 use metrom_resolver_client::ResolverClient;
 use tracing::{Instrument, error_span};
 
 use crate::{
+    amms::curve::CurveSubgraphClient,
     db::{Db, Queryable},
     tasks::UpdateCampaignsParams,
     types::config::Config,
@@ -42,6 +47,10 @@ pub async fn start() {
         for (chain_id, chain_config) in chains {
             let mut liquidity_land_configs = HashMap::new();
             let mut data_sources_registry_builder = DataSourcesRegistry::builder();
+            let mut curves_registry: HashMap<
+                String,
+                Box<dyn FullRangeLiquidityProcessableAmmDataSource>,
+            > = HashMap::new();
 
             for (brand, config) in chain_config.data_sources.liquity_v2s {
                 if let Some(config) = config.liquidity_land {
@@ -93,6 +102,17 @@ pub async fn start() {
                     });
             }
 
+            for (slug, source) in chain_config.data_sources.curves.into_iter() {
+                curves_registry.insert(slug.clone(), match source {
+                    DataSourceConfig::Subgraph { url } => Box::new(CurveSubgraphClient::new(url).unwrap_or_else(|err| {
+                        panic!(
+                            "Could not add Curve with slug {slug} to Curves registry: {err:?}"
+                        )
+                    })),
+                    _ => panic!("Curve data sources only support the subgraph type")
+                });
+            }
+
             let stored = db
                 .store_campaigns(chain_type, chain_id, chain_config.campaigns)
                 .await
@@ -110,6 +130,7 @@ pub async fn start() {
                         coingecko_client: coingecko_client.clone(),
                         resolver: resolver_client.clone(),
                         data_sources_registry: Arc::new(data_sources_registry_builder.build()),
+                        curves_registry: Arc::new(curves_registry),
                         liquidity_land_configs,
                     },
                     move |_, params| {

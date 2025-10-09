@@ -21,7 +21,7 @@ use crate::{
         DistributionPeriod,
         amm_pool_liquidity::{
             carbon::CarbonAmmPoolLiquidityMarker, concentrated::ConcentratedAmmPoolLiquidityMarker,
-            full_range::FullRangeAmmPoolLiquidityMarker, mixed::MixedAmmPoolLiquidityMarker,
+            mixed::MixedAmmPoolLiquidityMarker,
         },
     },
     types::campaigns::{
@@ -53,7 +53,6 @@ impl CampaignProcessor<()> for AmmPoolLiquidityTarget {
             Amm::UniswapV3 | Amm::AlgebraIntegral | Amm::Croc | Amm::PancakeV3 | Amm::Izumi => {
                 self.process(ConcentratedAmmPoolLiquidityMarker, context)
             }
-            Amm::Curve => self.process(FullRangeAmmPoolLiquidityMarker, context),
             Amm::Carbon => self.process(CarbonAmmPoolLiquidityMarker, context),
             Amm::Nuri | Amm::Velodrome => self.process(MixedAmmPoolLiquidityMarker, context),
         }

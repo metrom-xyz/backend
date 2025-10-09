@@ -54,13 +54,6 @@ pub trait MixedLiquidityProcessableAmmDataSource:
         pool_id: AmmPoolId,
     ) -> anyhow::Result<MixedAmmPoolLiquidityPositions>;
 
-    async fn fetch_mixed_updates_in_range(
-        &self,
-        pool_id: AmmPoolId,
-        from: NaiveDateTime,
-        to: NaiveDateTime,
-    ) -> anyhow::Result<MixedLiquidityAmmPoolUpdateEvents>;
-
     fn as_concentrated_liquidity(&self) -> &dyn ConcentratedLiquidityProcessableAmmDataSource;
 
     fn as_full_range_liquidity(&self) -> &dyn FullRangeLiquidityProcessableAmmDataSource;
@@ -82,13 +75,6 @@ mockall::mock! {
             block_number: i64,
             pool_id: AmmPoolId,
         ) -> anyhow::Result<MixedAmmPoolLiquidityPositions>;
-
-        async fn fetch_mixed_updates_in_range(
-            &self,
-            pool_id: AmmPoolId,
-            from: NaiveDateTime,
-            to: NaiveDateTime,
-        ) -> anyhow::Result<MixedLiquidityAmmPoolUpdateEvents>;
 
         fn as_concentrated_liquidity(&self) -> &dyn ConcentratedLiquidityProcessableAmmDataSource;
 

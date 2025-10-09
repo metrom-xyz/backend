@@ -31,6 +31,7 @@ pub struct DataSourcesConfig {
     pub dexes: HashMap<String, DexDataSourceConfig>,
     pub swaps: HashMap<AmmPoolId, DataSourceConfig>,
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
+    pub curves: HashMap<String, DataSourceConfig>,
 }
 
 #[derive(Deserialize)]

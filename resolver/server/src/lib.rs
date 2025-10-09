@@ -30,7 +30,7 @@ use crate::{
 };
 
 const MAX_BODY_SIZE_BYTES: u64 = 1024 * 32;
-const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(10);
+const CHAIN_ADAPTER_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");

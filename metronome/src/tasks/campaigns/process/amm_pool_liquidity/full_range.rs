@@ -325,7 +325,7 @@ mod test {
                 to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
                 specification: None,
                 pool: {
-                    amm: Amm::Curve,
+                    amm: Amm::Nuri,
                     tick: Some("0".parse().unwrap()),
                     sqrt_price_x96: Some(U256::ZERO)
                 }

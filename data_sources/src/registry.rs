@@ -24,7 +24,6 @@ use crate::{
             },
             carbon::{CarbonPriceableSubgraphClient, CarbonSubgraphClient},
             croc::{CrocPriceableSubgraphClient, CrocSubgraphClient},
-            curve::{CurveBaseTokenSubgraphClient, CurveSubgraphClient},
             izumi::{IzumiPriceableSubgraphClient, IzumiSubgraphClient},
             nuri::{NuriPriceableSubgraphClient, NuriSubgraphClient},
             pancake_v3::{PancakeV3PriceableSubgraphClient, PancakeV3SubgraphClient},
@@ -252,16 +251,6 @@ impl DataSourcesRegistryBuilder {
                         )?),
                     );
                 }
-            }
-            Amm::Curve => {
-                dexes.processable.full_range_liquidity.insert(
-                    dex.clone(),
-                    Box::new(CurveSubgraphClient::new(url.clone())?),
-                );
-                dexes.base_tokens.insert(
-                    dex.clone(),
-                    Box::new(CurveBaseTokenSubgraphClient::new(dex, url)?),
-                );
             }
             Amm::Carbon => {
                 dexes.processable.carbon_liquidity.insert(

@@ -1,2 +1,2 @@
-ALTER TABLE amm_pool_liquidity_targets DROP COLUMN price_range_from INTEGER;
-ALTER TABLE amm_pool_liquidity_targets DROP COLUMN price_range_to INTEGER;
+ALTER TABLE amm_pool_liquidity_targets DROP COLUMN price_range_from;
+ALTER TABLE amm_pool_liquidity_targets DROP COLUMN price_range_to;
