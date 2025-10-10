@@ -29,6 +29,7 @@ pub async fn resolve(
                 .resolve(
                     addresses.into_iter().collect(),
                     &call_context.coingecko_resolver,
+                    &call_context.defillama_resolver,
                 )
                 .map_ok(move |prices| (chain_type, chain_id, prices)),
             );

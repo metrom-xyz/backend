@@ -10,7 +10,7 @@ use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use moka::future::Cache;
 
-use crate::resolvers::coingecko::CoingeckoResolver;
+use crate::resolvers::{coingecko::CoingeckoResolver, defillama::DefiLlamaResolver};
 
 use super::utils::resolve_priceable_pool_token_prices;
 
@@ -67,6 +67,7 @@ impl PricesResolver {
         &self,
         addresses: HashSet<Address>,
         coingecko_resolver: &CoingeckoResolver,
+        defillama_resolver: &DefiLlamaResolver,
     ) -> anyhow::Result<HashMap<Address, f64>> {
         let mut resolved = HashMap::new();
 
@@ -94,7 +95,7 @@ impl PricesResolver {
 
         // in case some of the unpriced tokens are base tokens let's directly
         // set their price without fetching info from the data source
-        let unresolved_addresses: Vec<Address> = unresolved_addresses
+        let unresolved_addresses: HashSet<Address> = unresolved_addresses
             .into_iter()
             .filter(|address| {
                 if let Some(usd_price) = base_token_usd_prices.get(address) {
@@ -109,6 +110,28 @@ impl PricesResolver {
         if unresolved_addresses.is_empty() {
             return Ok(resolved);
         }
+
+        // try with defillama now, otherwise fallback on "manual" dex based resolution
+        let defillama_resolved_prices = defillama_resolver
+            .resolve(
+                self.chain_type,
+                self.chain_id,
+                unresolved_addresses.iter().copied().collect(),
+            )
+            .await
+            .context("Could not resolve token prices on DefiLlama")?;
+
+        let unresolved_addresses: Vec<Address> = unresolved_addresses
+            .into_iter()
+            .filter(|address| {
+                if let Some(usd_price) = defillama_resolved_prices.get(address) {
+                    resolved.insert(*address, *usd_price);
+                    false
+                } else {
+                    true
+                }
+            })
+            .collect();
 
         let base_token_addresses: Vec<Address> = self.base_tokens.keys().copied().collect();
         let mut futures: FuturesUnordered<_> = self
@@ -153,7 +176,7 @@ impl PricesResolver {
 
 #[cfg(test)]
 mod test {
-    use metrom_commons::clients::coingecko::CoingeckoClient;
+    use metrom_commons::clients::{coingecko::CoingeckoClient, defillama::DefiLlamaClient};
     use serde_json::json;
     use wiremock::{
         Mock, ResponseTemplate,
@@ -167,6 +190,7 @@ mod test {
         let mock_server = wiremock::MockServer::start().await;
         let coingecko_client =
             CoingeckoClient::new_with_base_url(mock_server.uri(), "foo".into()).unwrap();
+        let defillama_client = DefiLlamaClient::new_with_base_url(mock_server.uri()).unwrap();
         let mut base_tokens = HashMap::new();
 
         let address_1 = Address::random();
@@ -183,6 +207,9 @@ mod test {
             base_token_coingecko_ids,
             coingecko_client,
         );
+
+        let defillama_resolver =
+            DefiLlamaResolver::new(Duration::from_secs(0), defillama_client, HashMap::new());
 
         let resolver = PricesResolver::new(
             ChainType::Evm,
@@ -206,7 +233,11 @@ mod test {
             .await;
 
         let mut resolved = resolver
-            .resolve(base_token_addresses, &coingecko_resolver)
+            .resolve(
+                base_token_addresses,
+                &coingecko_resolver,
+                &defillama_resolver,
+            )
             .await
             .unwrap();
 

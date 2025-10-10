@@ -49,6 +49,7 @@ pub async fn resolve(
                     .resolve_collaterals(
                         deduped_brands_and_markets,
                         &call_context.coingecko_resolver,
+                        &call_context.defillama_resolver,
                         &chain_resolvers.prices,
                     )
                     .map_ok(move |collaterals| (chain_type, chain_id, collaterals)),

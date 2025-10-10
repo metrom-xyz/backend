@@ -27,6 +27,7 @@ pub async fn resolve(
     body: ByChainTypeAndId<Vec<Address>>,
 ) -> Result<impl Reply, Rejection> {
     let coingecko_resolver = &call_context.coingecko_resolver;
+    let defillama_resolver = &call_context.defillama_resolver;
 
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body.into_iter() {
@@ -57,6 +58,7 @@ pub async fn resolve(
                                 .resolve_priced(
                                     tokens,
                                     coingecko_resolver,
+                                    defillama_resolver,
                                     &call_context.resolvers.prices,
                                 )
                                 .await
@@ -73,6 +75,7 @@ pub async fn resolve(
                                 .resolve_priced_with_usd_total_supply(
                                     tokens,
                                     coingecko_resolver,
+                                    defillama_resolver,
                                     &call_context.resolvers.prices,
                                 )
                                 .await

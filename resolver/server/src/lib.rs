@@ -11,7 +11,7 @@ use std::{
 
 use metrom_chain_adapter_client::ChainAdapterClient;
 use metrom_commons::{
-    clients::coingecko::CoingeckoClient,
+    clients::{coingecko::CoingeckoClient, defillama::DefiLlamaClient},
     types::{ByChainTypeAndId, chain_type::ChainType},
     warp::{handle_rejection, trace_route_success},
 };
@@ -24,7 +24,7 @@ use crate::{
     db::Db,
     resolvers::{
         aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-        prices::PricesResolver, tokens::TokensResolver,
+        defillama::DefiLlamaResolver, prices::PricesResolver, tokens::TokensResolver,
     },
     types::{CallContext, ChainCallContext, Config, Resolvers},
 };
@@ -61,12 +61,18 @@ pub async fn start() {
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
+    let defillama_client = DefiLlamaClient::new().expect("Could not instantiate DefiLlama client");
 
     let mut base_token_coingecko_ids = HashSet::new();
+    let mut defillama_chain_ids: ByChainTypeAndId<String> = HashMap::new();
     let mut call_context: ByChainTypeAndId<ChainCallContext> = HashMap::new();
     for (chain_type, chains) in config.chains.into_iter() {
         for (chain_id, chain_config) in chains.configs.into_iter() {
             base_token_coingecko_ids.extend(chain_config.base_tokens.values().cloned());
+            defillama_chain_ids
+                .entry(chain_type)
+                .or_default()
+                .insert(chain_id, chain_config.defillama_id);
 
             let mut data_sources_builder = DataSourcesRegistry::builder();
 
@@ -174,8 +180,14 @@ pub async fn start() {
 
     let coingecko_resolver =
         CoingeckoResolver::new(prices_cache_ttl, base_token_coingecko_ids, coingecko_client);
+    let defillama_resolver =
+        DefiLlamaResolver::new(prices_cache_ttl, defillama_client, defillama_chain_ids);
 
-    let call_context = Arc::new(CallContext::new(coingecko_resolver, call_context));
+    let call_context = Arc::new(CallContext::new(
+        coingecko_resolver,
+        defillama_resolver,
+        call_context,
+    ));
 
     let global_filter = warp::any().map(move || call_context.clone());
 

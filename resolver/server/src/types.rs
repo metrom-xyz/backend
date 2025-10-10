@@ -8,8 +8,8 @@ use serde::Deserialize;
 
 use crate::resolvers::{
     aave_v3::AaveV3Resolver, amms::AmmResolver, coingecko::CoingeckoResolver,
-    gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver, prices::PricesResolver,
-    tokens::TokensResolver,
+    defillama::DefiLlamaResolver, gmx_v1::GmxV1Resolver, liquity_v2::LiquityV2Resolver,
+    prices::PricesResolver, tokens::TokensResolver,
 };
 
 #[derive(Deserialize)]
@@ -51,6 +51,7 @@ pub struct DataSourcesConfig {
 
 #[derive(Deserialize)]
 pub struct ChainConfig {
+    pub defillama_id: String,
     pub pricing: PricingConfig,
     pub data_sources: DataSourcesConfig,
     pub base_tokens: HashMap<Address, String>,
@@ -87,16 +88,19 @@ pub struct ChainCallContext {
 
 pub struct CallContext {
     pub coingecko_resolver: CoingeckoResolver,
+    pub defillama_resolver: DefiLlamaResolver,
     chain_contexts: ByChainTypeAndId<ChainCallContext>,
 }
 
 impl CallContext {
     pub fn new(
         coingecko_resolver: CoingeckoResolver,
+        defillama_resolver: DefiLlamaResolver,
         chain_contexts: ByChainTypeAndId<ChainCallContext>,
     ) -> Self {
         Self {
             coingecko_resolver,
+            defillama_resolver,
             chain_contexts,
         }
     }

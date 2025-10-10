@@ -11,7 +11,9 @@ use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::GmxV1Collateral;
 use moka::future::Cache;
 
-use crate::resolvers::{coingecko::CoingeckoResolver, prices::PricesResolver};
+use crate::resolvers::{
+    coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
+};
 
 pub struct GmxV1Resolver {
     chain_type: ChainType,
@@ -39,6 +41,7 @@ impl GmxV1Resolver {
         &self,
         brands_and_collaterals: HashMap<String, HashSet<Address>>,
         coingecko_resolver: &CoingeckoResolver,
+        defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
     ) -> anyhow::Result<HashMap<String, HashMap<Address, GmxV1Collateral>>> {
         let mut resolved = HashMap::new();
@@ -111,6 +114,7 @@ impl GmxV1Resolver {
                     },
                 ),
                 coingecko_resolver,
+                defillama_resolver,
             )
             .await
             .context("Could not find resolved prices")?;
