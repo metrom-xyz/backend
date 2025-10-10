@@ -69,10 +69,13 @@ pub async fn start() {
     for (chain_type, chains) in config.chains.into_iter() {
         for (chain_id, chain_config) in chains.configs.into_iter() {
             base_token_coingecko_ids.extend(chain_config.base_tokens.values().cloned());
-            defillama_chain_ids
-                .entry(chain_type)
-                .or_default()
-                .insert(chain_id, chain_config.defillama_id);
+
+            if let Some(defillama_id) = chain_config.defillama_id {
+                defillama_chain_ids
+                    .entry(chain_type)
+                    .or_default()
+                    .insert(chain_id, defillama_id);
+            }
 
             let mut data_sources_builder = DataSourcesRegistry::builder();
 

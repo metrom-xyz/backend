@@ -44,6 +44,16 @@ impl DefiLlamaResolver {
             return Ok(resolved);
         }
 
+        let defillama_chain_id = match self
+            .chain_ids
+            .get(&chain_type)
+            .with_context(|| format!("Could not find chain ids for chain with type {chain_type}"))?
+            .get(&chain_id)
+        {
+            Some(id) => id,
+            None => return Ok(resolved),
+        };
+
         let mut unresolved = HashSet::new();
         for address in addresses {
             if let Some(cached_price) = self.cache.get(&(chain_type, chain_id, address)).await {
@@ -56,17 +66,6 @@ impl DefiLlamaResolver {
         if unresolved.is_empty() {
             return Ok(resolved);
         }
-
-        let defillama_chain_id = self
-            .chain_ids
-            .get(&chain_type)
-            .with_context(|| format!("Could not find chain ids for chain with type {chain_type}"))?
-            .get(&chain_id)
-            .with_context(|| {
-                format!(
-                    "Could not find chain ids for chain with type {chain_type} and id {chain_id}"
-                )
-            })?;
 
         let mut params = HashMap::new();
         params.insert(defillama_chain_id.clone(), unresolved);
