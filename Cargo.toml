@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "api",
-    "simple_http_authenticator",
     "commons",
     "metronome",
     "resolver/server",
