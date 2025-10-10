@@ -42,7 +42,7 @@ pub struct PricedToken {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct PricedTokenWithTvl {
+pub struct PricedTokenWithTotalSupply {
     /// Number of decimals the token uses
     pub decimals: i32,
     /// The symbol of the token
@@ -51,8 +51,11 @@ pub struct PricedTokenWithTvl {
     pub name: String,
     /// The USD price of the token
     pub usd_price: f64,
-    /// The USD TVL of the token
-    pub usd_tvl: f64,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String, example = "100288918"))]
+    /// The total supply of the token
+    pub total_supply: U256,
+    /// The USD total supply of the token
+    pub usd_total_supply: f64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -125,7 +128,7 @@ pub struct AaveV3Collateral {
 #[serde(rename_all = "camelCase")]
 pub struct ResolveTokensQuery {
     pub with_usd_prices: Option<bool>,
-    pub with_usd_tvls: Option<bool>,
+    pub with_usd_total_supply: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

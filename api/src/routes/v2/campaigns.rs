@@ -18,7 +18,7 @@ use metrom_commons::{
 };
 use metrom_resolver_client::{
     AaveV3Collateral, AmmPoolWithTvlAndLiquidity, GmxV1Collateral, LiquityV2Collateral,
-    PricedToken, PricedTokenWithTvl, Token,
+    PricedToken, PricedTokenWithTotalSupply, Token,
 };
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -424,7 +424,7 @@ pub async fn process_campaigns(
     struct ResolverSelectors {
         token_addresses: ByChainTypeAndId<HashSet<Address>>,
         priced_token_addresses: ByChainTypeAndId<HashSet<Address>>,
-        priced_token_with_tvl_addresses: ByChainTypeAndId<HashSet<Address>>,
+        priced_token_with_total_supplies_addresses: ByChainTypeAndId<HashSet<Address>>,
         pool_ids_without_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
         pool_ids_with_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
         pools_with_range_goal: ByChainTypeAndId<HashSet<AmmPoolWithRange>>,
@@ -439,7 +439,7 @@ pub async fn process_campaigns(
         ResolverSelectors {
             token_addresses: HashMap::new(),
             priced_token_addresses: HashMap::new(),
-            priced_token_with_tvl_addresses: HashMap::new(),
+            priced_token_with_total_supplies_addresses: HashMap::new(),
             pool_ids_without_tvl: HashMap::new(),
             pool_ids_with_tvl: HashMap::new(),
             pools_with_range_goal: HashMap::new(),
@@ -573,7 +573,7 @@ pub async fn process_campaigns(
                     let mut token_addresses = vec![target.asset];
                     token_addresses.extend(target.staking_assets.iter().copied());
 
-                    acc.priced_token_with_tvl_addresses
+                    acc.priced_token_with_total_supplies_addresses
                         .entry(campaign.chain_type)
                         .or_default()
                         .entry(campaign.chain_id)
@@ -588,7 +588,7 @@ pub async fn process_campaigns(
 
     let (
         resolved_tokens,
-        mut resolved_priced_token_with_tvls,
+        mut resolved_priced_token_with_total_supplies,
         mut resolved_priced_tokens,
         resolved_amm_pools_without_tvl,
         mut resolved_amm_pools_with_tvl_and_liquidity,
@@ -604,7 +604,9 @@ pub async fn process_campaigns(
             .map_err(|err| anyhow::anyhow!("Could not resolve unpriced tokens: {err:?}")),
         call_context
             .resolver
-            .resolve_priced_tokens_with_tvl(selectors.priced_token_with_tvl_addresses)
+            .resolve_priced_tokens_with_total_supply(
+                selectors.priced_token_with_total_supplies_addresses
+            )
             .map_err(|err| anyhow::anyhow!("Could not resolve priced token with TVLs: {err:?}")),
         call_context
             .resolver
@@ -652,7 +654,7 @@ pub async fn process_campaigns(
                 .or_default()
                 .entry(chain_id)
                 .or_default(),
-            resolved_priced_token_with_tvls
+            resolved_priced_token_with_total_supplies
                 .entry(chain_type)
                 .or_default()
                 .entry(chain_id)
@@ -859,7 +861,7 @@ pub async fn process_campaigns(
 fn process_campaign(
     campaign: Campaign,
     resolved_priced_tokens: &HashMap<Address, PricedToken>,
-    resolved_priced_token_with_tvls: &HashMap<Address, PricedTokenWithTvl>,
+    resolved_priced_token_with_total_supplies: &HashMap<Address, PricedTokenWithTotalSupply>,
     resolved_amm_pools_with_tvl_and_liquidity: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
     resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
@@ -877,7 +879,7 @@ fn process_campaign(
         process_apr(
             &campaign,
             resolved_priced_tokens,
-            resolved_priced_token_with_tvls,
+            resolved_priced_token_with_total_supplies,
             resolved_amm_pools_with_tvl_and_liquidity,
             resolved_liquidities_in_range,
             resolved_liquity_v2_collaterals,
@@ -1048,7 +1050,7 @@ fn process_distributables(
 fn process_apr(
     campaign: &Campaign,
     resolved_priced_tokens: &HashMap<Address, PricedToken>,
-    resolved_priced_token_with_tvls: &HashMap<Address, PricedTokenWithTvl>,
+    resolved_priced_token_with_total_supplies: &HashMap<Address, PricedTokenWithTotalSupply>,
     resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
     resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
@@ -1086,7 +1088,7 @@ fn process_apr(
 
     let usd_tvl = process_usd_tvl(
         campaign,
-        resolved_priced_token_with_tvls,
+        resolved_priced_token_with_total_supplies,
         resolved_amm_pools,
         resolved_liquidities_in_range,
         resolved_liquity_v2_collaterals,
@@ -1138,7 +1140,7 @@ fn process_apr(
 #[allow(clippy::too_many_arguments)]
 fn process_usd_tvl(
     campaign: &Campaign,
-    resolved_priced_token_with_tvls: &HashMap<Address, PricedTokenWithTvl>,
+    resolved_priced_token_with_total_supplies: &HashMap<Address, PricedTokenWithTotalSupply>,
     resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
     resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
@@ -1351,14 +1353,14 @@ fn process_usd_tvl(
                     target.aave_v3_collateral, target.aave_v3_market, target.aave_v3_brand, campaign.chain_id
                 )
             })?.usd_supply),
-        CampaignTarget::HoldFungibleAsset(ref target) => Ok(resolved_priced_token_with_tvls
+        CampaignTarget::HoldFungibleAsset(ref target) => Ok(resolved_priced_token_with_total_supplies
             .get(&target.asset)
             .with_context(|| {
                 format!(
                     "Missing resolved priced tokens with TVL for asset {} in chain with id {}",
                     target.asset, campaign.chain_id
                 )
-            })?.usd_tvl)
+            })?.usd_total_supply)
     }
 }
 

@@ -4,6 +4,7 @@ mod campaigns;
 mod claims;
 mod data_hashes;
 mod fee_tokens;
+mod fungible_assets;
 mod gmx_v1;
 mod kpi_measurements;
 mod leaderboards;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 
 use alloy::primitives::B256;
 use metrom_commons::{
-    types::{address::Address, amm_pool_id::AmmPoolId},
+    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
     warp::trace_route_success,
 };
 use utoipa::OpenApi;
@@ -42,6 +43,7 @@ use crate::{routes, types::CallContext};
     liquity_v2::get_collaterals,
     data_hashes::get_data_hashes,
     gmx_v1::get_collaterals,
+    fungible_assets::get_fungible_asset_data,
 ))]
 pub struct ApiDoc;
 
@@ -241,6 +243,14 @@ pub fn get_routes(
             "/v1/gmx-v1/$chainId/$brand/collaterals",
         ));
 
+    let get_fungible_asset_data = v1_filter
+        .clone()
+        .and(warp::path!("fungible-assets" / ChainType / i32 / Address))
+        .and_then(fungible_assets::get_fungible_asset_data)
+        .with(trace_route_success(
+            "/v1/fungible-assets/$chainType/$chainId/$address",
+        ));
+
     get_campaigns
         .or(get_campaign)
         .or(get_amm_pools)
@@ -259,4 +269,5 @@ pub fn get_routes(
         .or(get_liquity_v2_collaterals)
         .or(get_data_hashes)
         .or(get_gmx_v1_collaterals)
+        .or(get_fungible_asset_data)
 }

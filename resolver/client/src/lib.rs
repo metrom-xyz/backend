@@ -22,7 +22,7 @@ use thiserror::Error;
 // reexport this stuff
 pub use metrom_resolver_commons::{
     AaveV3Collateral, AmmPool, GmxV1Collateral, LiquityV2Collateral, PricedToken,
-    PricedTokenWithTvl, Token, TokenWithAddress,
+    PricedTokenWithTotalSupply, Token, TokenWithAddress,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -174,22 +174,22 @@ impl ResolverClient {
             token_addresses,
             Some(ResolveTokensQuery {
                 with_usd_prices: Some(true),
-                with_usd_tvls: Some(false),
+                with_usd_total_supply: Some(false),
             }),
         )
         .await
     }
 
-    pub async fn resolve_priced_tokens_with_tvl(
+    pub async fn resolve_priced_tokens_with_total_supply(
         &self,
         token_addresses: ByChainTypeAndId<HashSet<Address>>,
-    ) -> Result<ByChainTypeAndId<HashMap<Address, PricedTokenWithTvl>>, ResolveError> {
+    ) -> Result<ByChainTypeAndId<HashMap<Address, PricedTokenWithTotalSupply>>, ResolveError> {
         self.resolve_multiple(
             "tokens",
             token_addresses,
             Some(ResolveTokensQuery {
                 with_usd_prices: Some(false),
-                with_usd_tvls: Some(true),
+                with_usd_total_supply: Some(true),
             }),
         )
         .await
@@ -226,7 +226,7 @@ impl ResolverClient {
             vec![token_address],
             Some(ResolveTokensQuery {
                 with_usd_prices: Some(true),
-                with_usd_tvls: Some(false),
+                with_usd_total_supply: Some(false),
             }),
         )
         .await?
@@ -234,20 +234,20 @@ impl ResolverClient {
         .ok_or(ResolveError::Missing)
     }
 
-    pub async fn resolve_priced_token_with_tvl(
+    pub async fn resolve_priced_token_with_total_supply(
         &self,
         chain_type: ChainType,
         chain_id: i32,
         token_address: Address,
-    ) -> Result<PricedTokenWithTvl, ResolveError> {
-        self.resolve_single::<_, HashMap<Address, PricedTokenWithTvl>, _>(
+    ) -> Result<PricedTokenWithTotalSupply, ResolveError> {
+        self.resolve_single::<_, HashMap<Address, PricedTokenWithTotalSupply>, _>(
             "tokens",
             chain_type,
             chain_id,
             vec![token_address],
             Some(ResolveTokensQuery {
                 with_usd_prices: Some(false),
-                with_usd_tvls: Some(true),
+                with_usd_total_supply: Some(true),
             }),
         )
         .await?

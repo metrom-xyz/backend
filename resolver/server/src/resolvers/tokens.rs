@@ -12,7 +12,7 @@ use metrom_commons::types::{
     chain_type::ChainType,
 };
 use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
-use metrom_resolver_commons::{PricedToken, PricedTokenWithTvl, Token};
+use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, Token};
 use moka::future::Cache;
 
 use crate::resolvers::{coingecko::CoingeckoResolver, prices::PricesResolver};
@@ -29,15 +29,15 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
 ];
 
 #[derive(Clone)]
-struct CachedUsdPriceAndTvl {
+struct CachedUsdPriceAndTotalSupply {
     usd_price: f64,
-    usd_tvl: f64,
+    total_supply: U256,
 }
 
 pub struct TokensResolver {
     chain_type: ChainType,
     chain_id: i32,
-    usd_price_and_tvl_cache: Cache<Address, CachedUsdPriceAndTvl>,
+    usd_price_and_total_supply_cache: Cache<Address, CachedUsdPriceAndTotalSupply>,
     data_sources: Arc<DataSourcesRegistry>,
 }
 
@@ -51,7 +51,7 @@ impl TokensResolver {
         Self {
             chain_type,
             chain_id,
-            usd_price_and_tvl_cache: Cache::builder().time_to_live(cache_ttl).build(),
+            usd_price_and_total_supply_cache: Cache::builder().time_to_live(cache_ttl).build(),
             data_sources,
         }
     }
@@ -86,12 +86,12 @@ impl TokensResolver {
         Ok(resolved)
     }
 
-    pub async fn resolve_priced_with_usd_tvl(
+    pub async fn resolve_priced_with_usd_total_supply(
         &self,
         mut tokens: HashMap<Address, Token>,
         coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<HashMap<Address, PricedTokenWithTvl>> {
+    ) -> anyhow::Result<HashMap<Address, PricedTokenWithTotalSupply>> {
         let mut resolved = HashMap::new();
 
         let addresses: Vec<Address> = tokens.keys().copied().collect();
@@ -101,17 +101,21 @@ impl TokensResolver {
 
         let mut unresolved_addresses = HashSet::new();
         for address in addresses.iter() {
-            if let Some(cached) = self.usd_price_and_tvl_cache.get(address).await {
+            if let Some(cached) = self.usd_price_and_total_supply_cache.get(address).await {
                 let token_metadata = tokens.remove(address).with_context(|| format!("Could not find metadata for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
+
+                let humanized_total_supply =
+                    humanize_u256(cached.total_supply, token_metadata.decimals as u8)?;
 
                 resolved.insert(
                     *address,
-                    PricedTokenWithTvl {
+                    PricedTokenWithTotalSupply {
                         decimals: token_metadata.decimals,
                         symbol: token_metadata.symbol,
                         name: token_metadata.name,
                         usd_price: cached.usd_price,
-                        usd_tvl: cached.usd_tvl,
+                        total_supply: cached.total_supply,
+                        usd_total_supply: humanized_total_supply * cached.usd_price,
                     },
                 );
             } else {
@@ -144,7 +148,7 @@ impl TokensResolver {
             );
         }
 
-        let mut humanized_tvls = HashMap::new();
+        let mut total_supplies = HashMap::new();
         while let Some(result) = futures.next().await {
             let (address, positions) = result.with_context(|| {
                 format!(
@@ -153,9 +157,7 @@ impl TokensResolver {
                 )
             })?;
 
-            let token_decimals = tokens.get(&address).map(|token| token.decimals).with_context(|| format!("Could not find decimals for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
-
-            let tvl = positions.into_iter().fold(U256::ZERO, |acc, pos| {
+            let total_supply = positions.into_iter().fold(U256::ZERO, |acc, pos| {
                 if DEFAULT_BLACKLISTED_ADDRESSES.contains(&pos.owner) {
                     acc
                 } else {
@@ -163,10 +165,7 @@ impl TokensResolver {
                 }
             });
 
-            humanized_tvls.insert(
-                address,
-                humanize_u256(tvl, token_decimals as u8).context("Could not humanize TVL")?,
-            );
+            total_supplies.insert(address, total_supply);
         }
 
         let resolved_prices = prices_resolver
@@ -177,7 +176,7 @@ impl TokensResolver {
             .await
             .context("Could not resolve prices")?;
 
-        for (address, tvl) in humanized_tvls.into_iter() {
+        for (address, total_supply) in total_supplies.into_iter() {
             let token_metadata = tokens.remove(&address).with_context(|| format!("Could not find metadata for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
 
             let resolved_price = *resolved_prices.get(&address).with_context(|| {
@@ -187,22 +186,27 @@ impl TokensResolver {
                 )
             })?;
 
+            let humanized_total_supply =
+                humanize_u256(total_supply, token_metadata.decimals as u8)?;
+            let usd_total_supply = humanized_total_supply * resolved_price;
+
             resolved.insert(
                 address,
-                PricedTokenWithTvl {
+                PricedTokenWithTotalSupply {
                     decimals: token_metadata.decimals,
                     symbol: token_metadata.symbol,
                     name: token_metadata.name,
                     usd_price: resolved_price,
-                    usd_tvl: tvl * resolved_price,
+                    total_supply,
+                    usd_total_supply,
                 },
             );
-            self.usd_price_and_tvl_cache
+            self.usd_price_and_total_supply_cache
                 .insert(
                     address,
-                    CachedUsdPriceAndTvl {
+                    CachedUsdPriceAndTotalSupply {
                         usd_price: resolved_price,
-                        usd_tvl: tvl,
+                        total_supply,
                     },
                 )
                 .await;

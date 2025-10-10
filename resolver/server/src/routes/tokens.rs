@@ -7,7 +7,7 @@ use metrom_commons::{
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
     unwrap_or_api_error,
 };
-use metrom_resolver_commons::{PricedToken, PricedTokenWithTvl, ResolveTokensQuery};
+use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, ResolveTokensQuery};
 use serde::Serialize;
 use warp::{Rejection, Reply};
 
@@ -18,7 +18,7 @@ use crate::types::CallContext;
 enum ResolvedTokens {
     Simple(HashMap<Address, Token>),
     Priced(HashMap<Address, PricedToken>),
-    PricedWithTvl(HashMap<Address, PricedTokenWithTvl>),
+    PricedWithTvl(HashMap<Address, PricedTokenWithTotalSupply>),
 }
 
 pub async fn resolve(
@@ -63,20 +63,20 @@ pub async fn resolve(
                                 .context("Could not resolve priced tokens")?,
                         )
                     } else if query
-                        .with_usd_tvls
+                        .with_usd_total_supply
                         .is_some_and(|with_usd_tvls| with_usd_tvls)
                     {
                         ResolvedTokens::PricedWithTvl(
                             call_context
                                 .resolvers
                                 .tokens
-                                .resolve_priced_with_usd_tvl(
+                                .resolve_priced_with_usd_total_supply(
                                     tokens,
                                     coingecko_resolver,
                                     &call_context.resolvers.prices,
                                 )
                                 .await
-                                .context("Could not resolve priced tokens with USD TVL")?,
+                                .context("Could not resolve priced tokens with USD total supply")?,
                         )
                     } else {
                         ResolvedTokens::Simple(tokens)
