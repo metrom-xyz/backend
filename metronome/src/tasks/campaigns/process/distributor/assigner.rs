@@ -55,7 +55,7 @@ impl Assigner {
         partitioned_total_weight: U256,
     ) {
         let numerator = period_percentage * partition_weight * partitioned_position_weight;
-        let denominator = U256_1_000_000 * U256_1_000_000 * partitioned_total_weight;
+        let denominator = U256_1_000_000 * U256_1_000_000 * partitioned_total_weight.max(U256::ONE);
 
         for assignable in &mut self.0 {
             *assignable.allocated.entry(to).or_default() +=
