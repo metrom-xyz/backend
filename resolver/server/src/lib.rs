@@ -104,6 +104,13 @@ pub async fn start() {
                     .expect("Could not add Aave v3 data source");
             }
 
+            if let Some(source) = chain_config.data_sources.fungible_assets {
+                data_sources_builder
+                    .with_fungible_asset(chain_type, chain_id, source)
+                    .await
+                    .expect("Could not add fungible assets data source");
+            }
+
             let data_sources = Arc::new(data_sources_builder.build());
 
             let amm_resolver = AmmResolver::new(

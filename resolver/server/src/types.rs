@@ -47,6 +47,7 @@ pub struct DataSourcesConfig {
     pub liquity_v2s: HashMap<String, DataSourceConfig>,
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
     pub aave_v3s: HashMap<String, DataSourceConfig>,
+    pub fungible_assets: Option<DataSourceConfig>,
 }
 
 #[derive(Deserialize)]
