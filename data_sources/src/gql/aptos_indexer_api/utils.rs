@@ -34,17 +34,28 @@ pub async fn check_processor_ready(
     timestamp: NaiveDateTime,
     processors: Vec<&str>,
 ) -> anyhow::Result<bool> {
-    let processor_timestamp = client
+    let statuses = client
         .query(ProcessorStatusQuery::build(ProcessorStatusVariables {
-            processors: Some(processors.clone().into_iter().map(|processor| processor.into()).collect()),
+            processors: Some(
+                processors
+                    .clone()
+                    .into_iter()
+                    .map(|processor| processor.into())
+                    .collect(),
+            ),
         }))
         .in_current_span()
         .await?
-        .processor_status
-        .first()
-        .with_context(|| format!("No processor objects for {processors:?}"))?
-        .last_transaction_timestamp
-        .with_context(|| format!("No last transaction timestamp attribute on processor status entity for processor {processors:?}"))?;
+        .processor_status;
 
-    Ok(processor_timestamp >= timestamp)
+    for status in statuses {
+        let processor_timestamp = status.last_transaction_timestamp.context(
+            "No last transaction timestamp attribute on processor status entity for processor",
+        )?;
+        if processor_timestamp < timestamp {
+            return Ok(false);
+        }
+    }
+
+    Ok(true)
 }
