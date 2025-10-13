@@ -106,7 +106,7 @@ pub async fn start() {
 
             if let Some(source) = chain_config.data_sources.fungible_assets {
                 data_sources_builder
-                    .with_fungible_asset(chain_type, chain_id, source)
+                    .with_fungible_assets(chain_type, chain_id, source)
                     .await
                     .expect("Could not add fungible assets data source");
             }

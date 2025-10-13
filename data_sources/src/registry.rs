@@ -499,7 +499,7 @@ impl DataSourcesRegistryBuilder {
         Ok(())
     }
 
-    pub async fn with_fungible_asset(
+    pub async fn with_fungible_assets(
         &mut self,
         chain_type: ChainType,
         chain_id: i32,

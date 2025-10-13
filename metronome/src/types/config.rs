@@ -63,6 +63,7 @@ pub struct DataSourcesConfig {
     pub gmx_v1s: HashMap<String, DataSourceConfig>,
     pub aave_v3s: HashMap<String, DataSourceConfig>,
     pub bridges: HashMap<String, DataSourceConfig>,
+    pub fungible_assets: Option<DataSourceConfig>,
 }
 
 #[derive(Deserialize)]

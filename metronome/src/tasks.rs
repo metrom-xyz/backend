@@ -59,6 +59,12 @@ async fn get_data_sources(
             .await?;
     }
 
+    if let Some(source) = data_sources.fungible_assets {
+        builder
+            .with_fungible_assets(chain_type, chain_id, source)
+            .await?;
+    }
+
     Ok(builder.build())
 }
 
