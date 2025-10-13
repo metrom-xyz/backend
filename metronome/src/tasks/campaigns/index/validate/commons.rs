@@ -132,7 +132,7 @@ pub async fn validate_hold_fungible_asset_target(
     entry.insert(asset);
     entry.extend(staking_assets.clone());
     let resolved_assets = resolver_client
-        .resolve_unpriced_tokens(selector)
+        .resolve_priced_tokens_with_total_supply(selector)
         .await
         .context("Could not resolve assets")?
         .remove(&chain_type)
