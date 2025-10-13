@@ -13,8 +13,8 @@ struct ProcessorStatus {
 }
 
 #[derive(QueryVariables, Debug)]
-struct ProcessorStatusVariables<'a> {
-    processor: &'a str,
+struct ProcessorStatusVariables {
+    processors: Option<Vec<String>>,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -24,7 +24,7 @@ struct ProcessorStatusVariables<'a> {
     variables = "ProcessorStatusVariables"
 )]
 struct ProcessorStatusQuery {
-    #[arguments(where: { processor: { _eq: "tokens" } })]
+    #[arguments(where: { processor: { _in: $processors } })]
     #[cynic(rename = "processor_status")]
     processor_status: Vec<ProcessorStatus>,
 }
@@ -32,19 +32,19 @@ struct ProcessorStatusQuery {
 pub async fn check_processor_ready(
     client: &GqlClient,
     timestamp: NaiveDateTime,
-    processor: &str,
+    processors: Vec<&str>,
 ) -> anyhow::Result<bool> {
     let processor_timestamp = client
         .query(ProcessorStatusQuery::build(ProcessorStatusVariables {
-            processor,
+            processors: Some(processors.clone().into_iter().map(|processor| processor.into()).collect()),
         }))
         .in_current_span()
         .await?
         .processor_status
         .first()
-        .with_context(|| format!("No processor object for {}", processor))?
+        .with_context(|| format!("No processor objects for {processors:?}"))?
         .last_transaction_timestamp
-        .with_context(|| format!("No last transaction timestamp attribute on processor status entity for processor {processor}"))?;
+        .with_context(|| format!("No last transaction timestamp attribute on processor status entity for processor {processors:?}"))?;
 
     Ok(processor_timestamp >= timestamp)
 }

@@ -169,7 +169,10 @@ impl DataSource for AptosIndexerApiFungibleAssetsClient {
         check_processor_ready(
             &self.client,
             timestamp,
-            "parquet_fungible_asset_processor.current_fungible_asset_balances",
+            vec![
+                "parquet_fungible_asset_processor.current_fungible_asset_balances",
+                "parquet_fungible_asset_processor.fungible_asset_metadata",
+            ],
         )
         .await
     }
