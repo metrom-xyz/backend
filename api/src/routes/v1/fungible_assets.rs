@@ -14,6 +14,8 @@ use crate::types::CallContext;
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GetFungibleAssetDataResponse {
+    /// The resolved fungible asset's address
+    address: Address,
     /// The resolved fungible asset's name
     name: String,
     /// The resolved fungible asset's symbol
@@ -76,6 +78,7 @@ pub async fn get_fungible_asset_data(
     };
 
     Ok(warp::reply::json(&GetFungibleAssetDataResponse {
+        address,
         symbol: resolved_token.symbol,
         name: resolved_token.name,
         decimals: resolved_token.decimals,
