@@ -56,8 +56,8 @@ pub async fn start() {
             .caching
             .liquidities_by_addresses_cache_duration_seconds,
     );
-    let token_usd_price_and_tvl_cache_ttl =
-        Duration::from_secs(config.caching.token_usd_price_and_tvl_cache_ttl);
+    let token_usd_price_and_total_supply_cache_ttl =
+        Duration::from_secs(config.caching.token_usd_price_and_total_supply_cache_ttl);
 
     let coingecko_client = CoingeckoClient::new(config.coingecko_api_key)
         .expect("Could not instantiate Coingecko client");
@@ -158,7 +158,7 @@ pub async fn start() {
             let tokens_resolver = TokensResolver::new(
                 chain_type,
                 chain_id,
-                token_usd_price_and_tvl_cache_ttl,
+                token_usd_price_and_total_supply_cache_ttl,
                 data_sources.clone(),
             );
 

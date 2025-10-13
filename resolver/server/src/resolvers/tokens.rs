@@ -4,13 +4,9 @@ use std::{
     time::Duration,
 };
 
-use alloy::primitives::{U256, address, b256};
+use alloy::primitives::U256;
 use anyhow::Context;
-use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::types::{
-    address::{Address, B256Address},
-    chain_type::ChainType,
-};
+use metrom_commons::types::{address::Address, chain_type::ChainType};
 use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, Token};
 use moka::future::Cache;
@@ -18,17 +14,6 @@ use moka::future::Cache;
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
 };
-
-pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 4] = [
-    Address::B160(address!("0000000000000000000000000000000000000000")),
-    Address::B160(address!("000000000000000000000000000000000000dead")),
-    Address::B256(B256Address(b256!(
-        "0000000000000000000000000000000000000000000000000000000000000000"
-    ))),
-    Address::B256(B256Address(b256!(
-        "000000000000000000000000000000000000000000000000000000000000dead"
-    ))),
-];
 
 #[derive(Clone)]
 struct CachedUsdPriceAndTotalSupply {
@@ -147,34 +132,10 @@ impl TokensResolver {
                 )
             })?;
 
-        let mut futures = FuturesUnordered::<_>::new();
-        for address in unresolved_addresses.clone() {
-            futures.push(
-                data_source
-                    .fetch_current_positions(vec![address])
-                    .map_ok(move |positions| (address, positions)),
-            );
-        }
-
-        let mut total_supplies = HashMap::new();
-        while let Some(result) = futures.next().await {
-            let (address, positions) = result.with_context(|| {
-                format!(
-                    "Could not fetch collaterals from data source on chain with id {}",
-                    self.chain_id
-                )
-            })?;
-
-            let total_supply = positions.into_iter().fold(U256::ZERO, |acc, pos| {
-                if DEFAULT_BLACKLISTED_ADDRESSES.contains(&pos.owner) {
-                    acc
-                } else {
-                    acc + pos.virtual_weight()
-                }
-            });
-
-            total_supplies.insert(address, total_supply);
-        }
+        let total_supplies = data_source
+            .fetch_total_supplies(unresolved_addresses.clone())
+            .await
+            .context("Could not fetch total supplies from data source")?;
 
         let resolved_prices = prices_resolver
             .resolve(

@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+
+use alloy::primitives::U256;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{address::Address, positions::BaseWeightedPosition};
 
@@ -9,6 +12,11 @@ pub trait FungibleAssetsDataSource: DataSource {
         &self,
         asset_addresses: Vec<Address>,
     ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
+
+    async fn fetch_total_supplies(
+        &self,
+        asset_addresses: Vec<Address>,
+    ) -> anyhow::Result<HashMap<Address, U256>>;
 }
 
 mockall::mock! {
@@ -20,6 +28,11 @@ mockall::mock! {
             &self,
             asset_addresses: Vec<Address>,
         ) -> anyhow::Result<Vec<BaseWeightedPosition>>;
+
+        async fn fetch_total_supplies(
+            &self,
+            asset_addresses: Vec<Address>
+        ) -> anyhow::Result<HashMap<Address, U256>>;
     }
 
     #[async_trait::async_trait]
