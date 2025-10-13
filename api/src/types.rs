@@ -77,6 +77,24 @@ pub struct Config {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct PricedTokenWithTotalSupplyWithoutAddress {
+    /// Number of decimals the token uses
+    pub decimals: i32,
+    /// The symbol of the token
+    pub symbol: String,
+    /// The name of the token
+    pub name: String,
+    /// The USD price of the token
+    pub usd_price: f64,
+    #[schema(value_type = String, example = "100288918")]
+    /// The total supply of the token
+    pub total_supply: SerdeU256,
+    /// The USD total supply of the token
+    pub usd_total_supply: f64,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct AmmPoolWithTvlAndLiquidityAndId {
     /// The pool's id
     pub id: AmmPoolId,

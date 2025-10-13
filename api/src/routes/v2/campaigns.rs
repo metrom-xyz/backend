@@ -30,6 +30,7 @@ use crate::{
     db::campaigns::{Campaign, CampaignStatus, SpecificationWithKpiMeasurement},
     types::{
         AaveV3CollateralWithoutAddress, AmmPool, CallContext, LiquityV2CollateralWithoutAddress,
+        PricedTokenWithTotalSupplyWithoutAddress,
     },
 };
 
@@ -208,9 +209,9 @@ pub struct CampaignsResponse {
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, PricedToken>>>)]
     pub resolved_priced_tokens: ByChainTypeAndId<HashMap<Address, PricedToken>>,
     /// The resolved priced tokens with total supplies
-    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, PricedToken>>>)]
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, PricedTokenWithTotalSupplyWithoutAddress>>>)]
     pub resolved_priced_token_with_total_supplies:
-        ByChainTypeAndId<HashMap<Address, PricedTokenWithTotalSupply>>,
+        ByChainTypeAndId<HashMap<Address, PricedTokenWithTotalSupplyWithoutAddress>>,
     /// The resolved AMM pools
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, AmmPool>>>)]
     pub resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
@@ -329,6 +330,10 @@ pub struct CampaignResponse {
     /// The resolved priced tokens
     #[schema(value_type = ByChainTypeAndId<HashMap<String, PricedToken>>)]
     pub resolved_priced_tokens: ByChainTypeAndId<HashMap<Address, PricedToken>>,
+    /// The resolved priced tokens with total supplies
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, PricedTokenWithTotalSupplyWithoutAddress>>>)]
+    pub resolved_priced_token_with_total_supplies:
+        ByChainTypeAndId<HashMap<Address, PricedTokenWithTotalSupplyWithoutAddress>>,
     /// The resolved AMM pools
     #[schema(value_type = ByChainTypeAndId<HashMap<String, AmmPool>>)]
     pub resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
@@ -407,6 +412,8 @@ pub async fn get_campaign_internal(
     Ok(CampaignResponse {
         resolved_tokens: response.resolved_tokens,
         resolved_priced_tokens: response.resolved_priced_tokens,
+        resolved_priced_token_with_total_supplies: response
+            .resolved_priced_token_with_total_supplies,
         resolved_amm_pools: response.resolved_amm_pools,
         resolved_liquity_v2_collaterals: response.resolved_liquity_v2_collaterals,
         resolved_aave_v3_collaterals: response.resolved_aave_v3_collaterals,
@@ -762,6 +769,31 @@ pub async fn process_campaigns(
         }
     }
 
+    let mut final_resolved_priced_token_with_total_supplies: ByChainTypeAndId<
+        HashMap<Address, PricedTokenWithTotalSupplyWithoutAddress>,
+    > = HashMap::new();
+    for (chain_type, chains) in resolved_priced_token_with_total_supplies.into_iter() {
+        let by_chain_type = final_resolved_priced_token_with_total_supplies
+            .entry(chain_type)
+            .or_default();
+        for (chain_id, tokens) in chains.into_iter() {
+            let by_chain_id = by_chain_type.entry(chain_id).or_default();
+            for (address, token) in tokens.into_iter() {
+                by_chain_id.insert(
+                    address,
+                    PricedTokenWithTotalSupplyWithoutAddress {
+                        decimals: token.decimals,
+                        symbol: token.symbol,
+                        name: token.name,
+                        total_supply: token.total_supply.into(),
+                        usd_price: token.usd_price,
+                        usd_total_supply: token.usd_total_supply,
+                    },
+                );
+            }
+        }
+    }
+
     let mut final_resolved_tokens = resolved_tokens;
     let mut final_resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>> =
         HashMap::new();
@@ -855,7 +887,7 @@ pub async fn process_campaigns(
     Ok(CampaignsResponse {
         resolved_tokens: final_resolved_tokens,
         resolved_priced_tokens: final_resolved_priced_tokens,
-        resolved_priced_token_with_total_supplies,
+        resolved_priced_token_with_total_supplies: final_resolved_priced_token_with_total_supplies,
         resolved_amm_pools: final_resolved_amm_pools,
         resolved_liquity_v2_collaterals: final_resolved_liquity_v2_collaterals,
         resolved_aave_v3_collaterals: final_resolved_aave_v3_collaterals,
