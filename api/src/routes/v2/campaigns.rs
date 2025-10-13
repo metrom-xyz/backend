@@ -207,6 +207,10 @@ pub struct CampaignsResponse {
     /// The resolved priced tokens
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, PricedToken>>>)]
     pub resolved_priced_tokens: ByChainTypeAndId<HashMap<Address, PricedToken>>,
+    /// The resolved priced tokens with total supplies
+    #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, PricedToken>>>)]
+    pub resolved_priced_token_with_total_supplies:
+        ByChainTypeAndId<HashMap<Address, PricedTokenWithTotalSupply>>,
     /// The resolved AMM pools
     #[schema(value_type = HashMap<String, HashMap<i32, HashMap<String, AmmPool>>>)]
     pub resolved_amm_pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
@@ -305,6 +309,7 @@ pub async fn get_campaigns_internal(
         Ok(CampaignsResponse {
             resolved_tokens: HashMap::new(),
             resolved_priced_tokens: HashMap::new(),
+            resolved_priced_token_with_total_supplies: HashMap::new(),
             resolved_amm_pools: HashMap::new(),
             resolved_liquity_v2_collaterals: HashMap::new(),
             resolved_aave_v3_collaterals: HashMap::new(),
@@ -850,6 +855,7 @@ pub async fn process_campaigns(
     Ok(CampaignsResponse {
         resolved_tokens: final_resolved_tokens,
         resolved_priced_tokens: final_resolved_priced_tokens,
+        resolved_priced_token_with_total_supplies,
         resolved_amm_pools: final_resolved_amm_pools,
         resolved_liquity_v2_collaterals: final_resolved_liquity_v2_collaterals,
         resolved_aave_v3_collaterals: final_resolved_aave_v3_collaterals,
