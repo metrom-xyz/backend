@@ -34,7 +34,7 @@ const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 )]
 struct ApiDoc;
 
-pub async fn start() -> anyhow::Result<()> {
+pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
@@ -116,8 +116,6 @@ pub async fn start() -> anyhow::Result<()> {
     );
 
     if let Some(res) = tasks.join_next().await {
-        anyhow::bail!("A task unexpectedly stopped, address immediately: {res:?}");
+        panic!("A task unexpectedly stopped, address immediately: {res:?}");
     }
-
-    Ok(())
 }
