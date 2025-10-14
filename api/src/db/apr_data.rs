@@ -120,7 +120,8 @@ impl Db {
             .execute(
                 "INSERT INTO apr_data(chain_type, chain_id, campaign_id, usd_tvl, apr)
                 SELECT chain_type, chain_id, campaign_id, usd_tvl, apr
-                FROM UNNEST ($1::VARCHAR[], $2::BYTEA[], $3::BYTEA[], $4::DOUBLE PRECISION[], $5::DOUBLE PRECISION[])",
+                FROM UNNEST ($1::VARCHAR[], $2::BYTEA[], $3::BYTEA[], $4::DOUBLE PRECISION[], $5::DOUBLE PRECISION[])
+                AS t(chain_type, chain_id, campaign_id, usd_tvl, apr)",
                 &[&params.chain_types, &params.chain_ids, &params.ids, &params.usd_tvls, &params.aprs],
             )
             .await?;
