@@ -6,6 +6,7 @@ mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+use futures::FutureExt;
 use metrom_commons::{types::ByChainTypeAndId, warp::handle_rejection};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
@@ -112,7 +113,8 @@ pub async fn start() {
                 .with(cors)
                 .recover(handle_rejection),
         )
-        .run((config.api.host, config.api.port)),
+        .run((config.api.host, config.api.port))
+        .map(|_| Ok::<(), anyhow::Error>(())),
     );
 
     if let Some(res) = tasks.join_next().await {
