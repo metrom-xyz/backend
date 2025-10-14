@@ -88,11 +88,7 @@ impl AaveV3Resolver {
         }
 
         let mut futures = FuturesUnordered::new();
-        for (brand, data_source) in self
-            .data_sources
-            .aave_v3s(self.chain_type, self.chain_id)
-            .iter()
-        {
+        for (brand, data_source) in self.data_sources.aave_v3s(self.chain_type, self.chain_id) {
             if let Some(markets) = unresolved.remove(brand) {
                 for (market, collaterals) in markets {
                     futures.push(

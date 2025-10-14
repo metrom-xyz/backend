@@ -137,8 +137,7 @@ impl PricesResolver {
         let mut futures: FuturesUnordered<_> = self
             .data_sources
             .priceable_dexes(self.chain_type, self.chain_id)
-            .values()
-            .map(|data_source| {
+            .map(|(_, data_source)| {
                 data_source.fetch_priceable_pools_by_tokens(
                     base_token_addresses.clone(),
                     unresolved_addresses.clone(),

@@ -17,8 +17,8 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_client::{
-    AaveV3Collateral, AmmPoolWithTvlAndLiquidity, GmxV1Collateral, LiquityV2Collateral,
-    PricedToken, PricedTokenWithTotalSupply, Token,
+    AaveV3Collateral, ActiveTickAndLiquidityInRange, AmmPoolWithTvlAndLiquidity, GmxV1Collateral,
+    LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Token,
 };
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -421,14 +421,6 @@ pub async fn get_campaign_internal(
     })
 }
 
-#[derive(PartialEq, Eq, Hash)]
-struct AmmPoolWithRange {
-    pool_id: AmmPoolId,
-    dex: String,
-    from: i32,
-    to: i32,
-}
-
 pub async fn process_campaigns(
     campaigns: Vec<Campaign>,
     call_context: Arc<CallContext>,
@@ -439,7 +431,7 @@ pub async fn process_campaigns(
         priced_token_with_total_supplies_addresses: ByChainTypeAndId<HashSet<Address>>,
         pool_ids_without_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
         pool_ids_with_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
-        pools_with_range_goal: ByChainTypeAndId<HashSet<AmmPoolWithRange>>,
+        pools_with_range_goal: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<(i32, i32)>>>,
         liquity_v2_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
         gmx_v1_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
         liquidities_by_addresses_by_pool_id: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<Address>>>,
@@ -502,12 +494,9 @@ pub async fn process_campaigns(
                                 .or_default()
                                 .entry(campaign.chain_id)
                                 .or_default()
-                                .insert(AmmPoolWithRange {
-                                    pool_id: target.pool,
-                                    dex: target.dex.clone(),
-                                    from: price_range.from,
-                                    to: price_range.to,
-                                });
+                                .entry(target.pool)
+                                .or_default()
+                                .insert((price_range.from, price_range.to));
                         }
 
                         if let Some(ref specification) = campaign.specification {
@@ -604,7 +593,7 @@ pub async fn process_campaigns(
         mut resolved_priced_tokens,
         resolved_amm_pools_without_tvl,
         mut resolved_amm_pools_with_tvl_and_liquidity,
-        mut resolved_liquidity_in_range,
+        mut resolved_liquidities_in_ranges,
         mut resolved_all_liquity_v2_collaterals,
         mut resolved_all_gmx_v1_collaterals,
         mut resolved_liquidities_by_addresses_by_pool_id,
@@ -632,9 +621,14 @@ pub async fn process_campaigns(
             .resolver
             .resolve_amm_pools_with_tvl_and_liquidity(selectors.pool_ids_with_tvl)
             .map_err(|err| anyhow::anyhow!("Could not resolve AMM pools with TVL: {err:?}")),
-        resolve_liquidity_in_range(call_context.clone(), selectors.pools_with_range_goal).map_err(
-            |err| anyhow::anyhow!("Could not resolve active tick and liquidity in range: {err:?}")
-        ),
+        call_context
+            .resolver
+            .resolve_amm_pool_active_ticks_and_liquidities_in_ranges(
+                selectors.pools_with_range_goal
+            )
+            .map_err(|err| anyhow::anyhow!(
+                "Could not resolve AMM pools active ticks and liquidities in ranges: {err:?}"
+            )),
         call_context
             .resolver
             .resolve_all_liquity_v2_collaterals(selectors.liquity_v2_collaterals_brands)
@@ -676,7 +670,7 @@ pub async fn process_campaigns(
                 .or_default()
                 .entry(chain_id)
                 .or_default(),
-            resolved_liquidity_in_range
+            resolved_liquidities_in_ranges
                 .entry(chain_type)
                 .or_default()
                 .entry(chain_id)
@@ -901,7 +895,10 @@ fn process_campaign(
     resolved_priced_tokens: &HashMap<Address, PricedToken>,
     resolved_priced_token_with_total_supplies: &HashMap<Address, PricedTokenWithTotalSupply>,
     resolved_amm_pools_with_tvl_and_liquidity: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
-    resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
+    resolved_liquidities_in_range: &HashMap<
+        AmmPoolId,
+        HashMap<(i32, i32), ActiveTickAndLiquidityInRange>,
+    >,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
     resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
@@ -1090,7 +1087,10 @@ fn process_apr(
     resolved_priced_tokens: &HashMap<Address, PricedToken>,
     resolved_priced_token_with_total_supplies: &HashMap<Address, PricedTokenWithTotalSupply>,
     resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
-    resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
+    resolved_liquidities_in_range: &HashMap<
+        AmmPoolId,
+        HashMap<(i32, i32), ActiveTickAndLiquidityInRange>,
+    >,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
     resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
@@ -1180,7 +1180,10 @@ fn process_usd_tvl(
     campaign: &Campaign,
     resolved_priced_token_with_total_supplies: &HashMap<Address, PricedTokenWithTotalSupply>,
     resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
-    resolved_liquidities_in_range: &HashMap<AmmPoolWithRange, U256>,
+    resolved_liquidities_in_range: &HashMap<
+        AmmPoolId,
+        HashMap<(i32, i32), ActiveTickAndLiquidityInRange>,
+    >,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
     resolved_liquidities_by_addresses_by_pool_id: &HashMap<AmmPoolId, HashMap<Address, U256>>,
@@ -1202,14 +1205,9 @@ fn process_usd_tvl(
             let adjusted_liquidity = if let Some(ref specification) = campaign.specification {
                 if let Some(ref price_range) = specification.price_range {
                     if let Some(range_liquidity) =
-                        resolved_liquidities_in_range.get(&AmmPoolWithRange {
-                            pool_id: target.pool,
-                            dex: target.dex.clone(),
-                            from: price_range.from,
-                            to: price_range.to,
-                        })
+                        resolved_liquidities_in_range.get(&target.pool).and_then(|item| item.get(&(price_range.from, price_range.to)))
                     {
-                        *range_liquidity
+                        range_liquidity.liquidity_in_range.liquidity
                     } else {
                         resolved_amm_pool.liquidity
                     }
@@ -1400,64 +1398,4 @@ fn process_usd_tvl(
                 )
             })?.usd_total_supply)
     }
-}
-
-async fn resolve_liquidity_in_range(
-    call_context: Arc<CallContext>,
-    filter: ByChainTypeAndId<HashSet<AmmPoolWithRange>>,
-) -> anyhow::Result<ByChainTypeAndId<HashMap<AmmPoolWithRange, U256>>> {
-    let mut futures = FuturesUnordered::new();
-
-    for (chain_type, chains) in filter.into_iter() {
-        for (chain_id, amm_pool_with_range) in chains.into_iter() {
-            let chain_context = call_context
-                .chain_context_by_type_and_id(chain_type, chain_id)
-                .with_context(|| {
-                    format!("Unsupported chain with type {chain_type} and id {chain_id}")
-                })?;
-
-            for amm_pool_with_range in amm_pool_with_range {
-                futures.push(
-                    chain_context
-                        .data_sources
-                        .try_get_ticks_enabled_dex(chain_type, chain_id, &amm_pool_with_range.dex)
-                        .with_context(|| format!("Unsupported dex {}", amm_pool_with_range.dex))?
-                        .fetch_active_tick_and_liquidity_in_range(
-                            amm_pool_with_range.pool_id,
-                            amm_pool_with_range.from,
-                            amm_pool_with_range.to,
-                        )
-                        .map_ok(move |response| {
-                            (
-                                chain_type,
-                                chain_id,
-                                amm_pool_with_range.dex.clone(),
-                                amm_pool_with_range.pool_id,
-                                response,
-                            )
-                        }),
-                );
-            }
-        }
-    }
-
-    let mut out: ByChainTypeAndId<HashMap<AmmPoolWithRange, U256>> = HashMap::new();
-    while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, dex, pool_id, liquidity_in_range) = result?;
-        out.entry(chain_type)
-            .or_default()
-            .entry(chain_id)
-            .or_default()
-            .insert(
-                AmmPoolWithRange {
-                    pool_id,
-                    dex,
-                    from: liquidity_in_range.liquidity_in_range.from,
-                    to: liquidity_in_range.liquidity_in_range.to,
-                },
-                liquidity_in_range.liquidity_in_range.liquidity,
-            );
-    }
-
-    Ok(out)
 }

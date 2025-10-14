@@ -21,8 +21,8 @@ use thiserror::Error;
 
 // reexport this stuff
 pub use metrom_resolver_commons::{
-    AaveV3Collateral, AmmPool, GmxV1Collateral, LiquityV2Collateral, PricedToken,
-    PricedTokenWithTotalSupply, Token, TokenWithAddress,
+    AaveV3Collateral, ActiveTick, ActiveTickAndLiquidityInRange, AmmPool, GmxV1Collateral,
+    LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Tick, Token, TokenWithAddress,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -449,6 +449,128 @@ impl ResolverClient {
 
         self.resolve_single::<_, HashMap<AmmPoolId, HashMap<Address, U256>>, ()>(
             "amms/liquidities-by-addresses",
+            chain_type,
+            chain_id,
+            selector,
+            None,
+        )
+        .await?
+        .remove(&pool_id)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_amm_pool_active_ticks_and_liquidities_in_ranges(
+        &self,
+        ranges_by_pool_id: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<(i32, i32)>>>,
+    ) -> Result<
+        ByChainTypeAndId<HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>>,
+        ResolveError,
+    > {
+        self.resolve_multiple(
+            "amms/actives-tick-and-liquidities-in-ranges",
+            ranges_by_pool_id,
+            None::<()>,
+        )
+        .await
+    }
+
+    pub async fn resolve_amm_pool_active_tick_and_liquidity_in_ranges(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+        ranges: HashSet<(i32, i32)>,
+    ) -> Result<HashMap<(i32, i32), ActiveTickAndLiquidityInRange>, ResolveError> {
+        let mut selector = HashMap::new();
+        selector.insert(pool_id, ranges);
+
+        self.resolve_single::<_, HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>, ()>(
+            "amms/actives-tick-and-liquidities-in-ranges",
+            chain_type,
+            chain_id,
+            selector,
+            None,
+        )
+        .await?
+        .remove(&pool_id)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_amm_pool_active_tick_and_liquidity_in_range(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+        from: i32,
+        to: i32,
+    ) -> Result<ActiveTickAndLiquidityInRange, ResolveError> {
+        let mut selector: HashMap<AmmPoolId, HashSet<(i32, i32)>> = HashMap::new();
+        selector.entry(pool_id).or_default().insert((from, to));
+
+        self.resolve_single::<_, HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>, ()>(
+            "amms/actives-tick-and-liquidities-in-ranges",
+            chain_type,
+            chain_id,
+            selector,
+            None,
+        )
+        .await?
+        .remove(&pool_id)
+        .ok_or(ResolveError::Missing)?
+        .remove(&(from, to))
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_amm_pool_active_ticks(
+        &self,
+        pool_ids: ByChainTypeAndId<HashSet<AmmPoolId>>,
+    ) -> Result<ByChainTypeAndId<HashMap<AmmPoolId, ActiveTick>>, ResolveError> {
+        self.resolve_multiple("amms/active-ticks", pool_ids, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_amm_pool_active_tick(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+    ) -> Result<ActiveTick, ResolveError> {
+        let mut selector = HashSet::new();
+        selector.insert(pool_id);
+
+        self.resolve_single::<_, HashMap<AmmPoolId, ActiveTick>, ()>(
+            "amms/active-ticks",
+            chain_type,
+            chain_id,
+            selector,
+            None,
+        )
+        .await?
+        .remove(&pool_id)
+        .ok_or(ResolveError::Missing)
+    }
+
+    pub async fn resolve_amm_pool_ticks_in_ranges(
+        &self,
+        pool_ids_and_ranges: ByChainTypeAndId<HashMap<AmmPoolId, (i32, i32)>>,
+    ) -> Result<ByChainTypeAndId<HashMap<AmmPoolId, HashMap<(i32, i32), Vec<Tick>>>>, ResolveError>
+    {
+        self.resolve_multiple("amms/ticks-in-ranges", pool_ids_and_ranges, None::<()>)
+            .await
+    }
+
+    pub async fn resolve_amm_pool_ticks_in_range(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        pool_id: AmmPoolId,
+        range: (i32, i32),
+    ) -> Result<Vec<Tick>, ResolveError> {
+        let mut selector = HashMap::new();
+        selector.insert(pool_id, range);
+
+        self.resolve_single::<_, HashMap<AmmPoolId, Vec<Tick>>, ()>(
+            "amms/ticks-in-ranges",
             chain_type,
             chain_id,
             selector,

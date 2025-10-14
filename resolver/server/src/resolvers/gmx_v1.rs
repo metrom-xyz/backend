@@ -78,11 +78,7 @@ impl GmxV1Resolver {
         }
 
         let mut futures = FuturesUnordered::new();
-        for (brand, data_source) in self
-            .data_sources
-            .gmx_v1s(self.chain_type, self.chain_id)
-            .iter()
-        {
+        for (brand, data_source) in self.data_sources.gmx_v1s(self.chain_type, self.chain_id) {
             if let Some(collaterals) = unresolved_brands_and_collaterals.remove(brand) {
                 futures.push(
                     data_source

@@ -1,6 +1,7 @@
 mod constants;
 mod db;
 mod routes;
+mod tasks;
 mod types;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -8,6 +9,8 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use metrom_commons::{types::ByChainTypeAndId, warp::handle_rejection};
 use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
+use tokio::task::JoinSet;
+use tracing::{Instrument, error_span};
 use types::{ChainContext, Config};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
@@ -31,7 +34,7 @@ const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 )]
 struct ApiDoc;
 
-pub async fn start() {
+pub async fn start() -> anyhow::Result<()> {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
@@ -39,6 +42,10 @@ pub async fn start() {
         .await
         .map(Arc::new)
         .expect("Could not get database connection pool");
+
+    let resolver = ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
+        .map(Arc::new)
+        .expect("Could not instantiate resolver client");
 
     let mut chain_context: ByChainTypeAndId<ChainContext> = HashMap::new();
     for (chain_type, chains) in config.chains.into_iter() {
@@ -49,12 +56,6 @@ pub async fn start() {
                 .with_metrom(chain_type, chain_id, chain_config.data_sources.metrom)
                 .await
                 .expect("Could not initialize Metrom data source");
-
-            for (brand, source) in chain_config.data_sources.tick_enabled_dexes.into_iter() {
-                data_sources_builder
-                    .with_dex(chain_type, chain_id, brand, source)
-                    .expect("Could not initialize dex data source");
-            }
 
             let data_sources = Arc::new(data_sources_builder.build());
 
@@ -69,10 +70,8 @@ pub async fn start() {
     }
 
     let call_context = Arc::new(CallContext {
-        db,
-        resolver: ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
-            .map(Arc::new)
-            .expect("Could not instantiate resolver client"),
+        db: db.clone(),
+        resolver: resolver.clone(),
         chain_context,
     });
 
@@ -98,14 +97,27 @@ pub async fn start() {
         .allow_header("Content-Type")
         .max_age(600);
 
-    warp::serve(
-        get_swagger_json
-            .or(get_swagger_ui)
-            .or(routes::v1::get_routes(global_filter.clone()))
-            .or(routes::v2::get_routes(global_filter))
-            .with(cors)
-            .recover(handle_rejection),
-    )
-    .run((config.api.host, config.api.port))
-    .await;
+    let mut tasks = JoinSet::new();
+    tasks.spawn(
+        tasks::start(config.schedules, db.clone(), resolver.clone())
+            .instrument(error_span!("refresh-apr-data-task")),
+    );
+
+    tasks.spawn(
+        warp::serve(
+            get_swagger_json
+                .or(get_swagger_ui)
+                .or(routes::v1::get_routes(global_filter.clone()))
+                .or(routes::v2::get_routes(global_filter))
+                .with(cors)
+                .recover(handle_rejection),
+        )
+        .run((config.api.host, config.api.port)),
+    );
+
+    if let Some(res) = tasks.join_next().await {
+        anyhow::bail!("A task unexpectedly stopped, address immediately: {res:?}");
+    }
+
+    Ok(())
 }

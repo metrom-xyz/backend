@@ -594,126 +594,116 @@ impl DataSourcesRegistry {
         &self,
         chain_type: ChainType,
         chain_id: i32,
-    ) -> &HashMap<String, Box<dyn PriceableAmmDataSource>> {
+    ) -> impl Iterator<Item = (&String, &Box<dyn PriceableAmmDataSource>)> {
         static EMPTY: LazyLock<HashMap<String, Box<dyn PriceableAmmDataSource>>> =
             LazyLock::new(HashMap::new);
 
-        let by_chain_type = if let Some(by_chain_type) = self.dexes.get(&chain_type) {
-            by_chain_type
-        } else {
-            return &EMPTY;
-        };
-
-        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
-            &by_chain_id.priceable
-        } else {
-            &EMPTY
-        }
+        self.dexes
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .map(|by_chain_id| &by_chain_id.priceable)
+            .unwrap_or(&*EMPTY)
+            .iter()
     }
 
     pub fn base_token_dexes(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-    ) -> &HashMap<String, Box<dyn BaseTokenAmmDataSource>> {
+    ) -> impl Iterator<Item = (&String, &Box<dyn BaseTokenAmmDataSource>)> {
         static EMPTY: LazyLock<HashMap<String, Box<dyn BaseTokenAmmDataSource>>> =
             LazyLock::new(HashMap::new);
 
-        let by_chain_type = if let Some(by_chain_type) = self.dexes.get(&chain_type) {
-            by_chain_type
-        } else {
-            return &EMPTY;
-        };
+        self.dexes
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .map(|by_chain_id| &by_chain_id.base_tokens)
+            .unwrap_or(&*EMPTY)
+            .iter()
+    }
 
-        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
-            &by_chain_id.base_tokens
-        } else {
-            &EMPTY
+    pub fn tick_enabled_dexes(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+    ) -> Box<dyn Iterator<Item = (&String, &dyn TicksAmmDataSource)> + '_> {
+        if let Some(by_chain_type) = self.dexes.get(&chain_type) {
+            if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
+                let concentrated = by_chain_id
+                    .processable
+                    .concentrated_liquidity
+                    .iter()
+                    .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
+                let carbon = by_chain_id
+                    .processable
+                    .carbon_liquidity
+                    .iter()
+                    .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
+                return Box::new(concentrated.chain(carbon));
+            }
         }
+
+        Box::new(std::iter::empty())
     }
 
     pub fn liquity_v2s(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-    ) -> &HashMap<String, Box<dyn LiquityV2DataSource>> {
+    ) -> impl Iterator<Item = (&String, &Box<dyn LiquityV2DataSource>)> {
         static EMPTY: LazyLock<HashMap<String, Box<dyn LiquityV2DataSource>>> =
             LazyLock::new(HashMap::new);
 
-        let by_chain_type = if let Some(by_chain_type) = self.liquity_v2s.get(&chain_type) {
-            by_chain_type
-        } else {
-            return &EMPTY;
-        };
-
-        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
-            by_chain_id
-        } else {
-            &EMPTY
-        }
+        self.liquity_v2s
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .unwrap_or(&*EMPTY)
+            .iter()
     }
 
     pub fn gmx_v1s(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-    ) -> &HashMap<String, Box<dyn GmxV1DataSource>> {
+    ) -> impl Iterator<Item = (&String, &Box<dyn GmxV1DataSource>)> {
         static EMPTY: LazyLock<HashMap<String, Box<dyn GmxV1DataSource>>> =
             LazyLock::new(HashMap::new);
 
-        let by_chain_type = if let Some(by_chain_type) = self.gmx_v1s.get(&chain_type) {
-            by_chain_type
-        } else {
-            return &EMPTY;
-        };
-
-        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
-            by_chain_id
-        } else {
-            &EMPTY
-        }
+        self.gmx_v1s
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .unwrap_or(&*EMPTY)
+            .iter()
     }
 
     pub fn aave_v3s(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-    ) -> &HashMap<String, Box<dyn AaveV3DataSource>> {
+    ) -> impl Iterator<Item = (&String, &Box<dyn AaveV3DataSource>)> {
         static EMPTY: LazyLock<HashMap<String, Box<dyn AaveV3DataSource>>> =
             LazyLock::new(HashMap::new);
 
-        let by_chain_type = if let Some(by_chain_type) = self.aave_v3s.get(&chain_type) {
-            by_chain_type
-        } else {
-            return &EMPTY;
-        };
-
-        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
-            by_chain_id
-        } else {
-            &EMPTY
-        }
+        self.aave_v3s
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .unwrap_or(&*EMPTY)
+            .iter()
     }
 
     pub fn bridges(
         &self,
         chain_type: ChainType,
         chain_id: i32,
-    ) -> &HashMap<String, Box<dyn BridgeDataSource>> {
+    ) -> impl Iterator<Item = (&String, &Box<dyn BridgeDataSource>)> {
         static EMPTY: LazyLock<HashMap<String, Box<dyn BridgeDataSource>>> =
             LazyLock::new(HashMap::new);
 
-        let by_chain_type = if let Some(by_chain_type) = self.bridges.get(&chain_type) {
-            by_chain_type
-        } else {
-            return &EMPTY;
-        };
-
-        if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
-            by_chain_id
-        } else {
-            &EMPTY
-        }
+        self.bridges
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .unwrap_or(&*EMPTY)
+            .iter()
     }
 
     pub fn try_get_metrom(
@@ -724,8 +714,7 @@ impl DataSourcesRegistry {
         Ok(self
             .metrom
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Metrom)?
-            .get(&chain_id)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
             .ok_or(DataSourcesRegistryError::Metrom)?
             .as_ref()
             .ok_or(DataSourcesRegistryError::Metrom)?
@@ -741,12 +730,8 @@ impl DataSourcesRegistry {
         Ok(self
             .dexes
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .processable
-            .concentrated_liquidity
-            .get(dex)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .and_then(|by_chain_id| by_chain_id.processable.concentrated_liquidity.get(dex))
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .as_ref())
     }
@@ -760,12 +745,8 @@ impl DataSourcesRegistry {
         Ok(self
             .dexes
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .processable
-            .full_range_liquidity
-            .get(dex)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .and_then(|by_chain_id| by_chain_id.processable.full_range_liquidity.get(dex))
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .as_ref())
     }
@@ -779,12 +760,8 @@ impl DataSourcesRegistry {
         Ok(self
             .dexes
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .processable
-            .carbon_liquidity
-            .get(dex)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .and_then(|by_chain_id| by_chain_id.processable.carbon_liquidity.get(dex))
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .as_ref())
     }
@@ -798,12 +775,8 @@ impl DataSourcesRegistry {
         Ok(self
             .dexes
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .processable
-            .mixed_liquidity
-            .get(dex)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .and_then(|by_chain_id| by_chain_id.processable.mixed_liquidity.get(dex))
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .as_ref())
     }
@@ -817,11 +790,8 @@ impl DataSourcesRegistry {
         Ok(self
             .dexes
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .priceable
-            .get(dex)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .and_then(|by_chain_id| by_chain_id.priceable.get(dex))
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .as_ref())
     }
@@ -835,40 +805,8 @@ impl DataSourcesRegistry {
         Ok(self
             .dexes
             .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .base_tokens
-            .get(dex)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .as_ref())
-    }
-
-    pub fn try_get_ticks_enabled_dex(
-        &self,
-        chain_type: ChainType,
-        chain_id: i32,
-        dex: &String,
-    ) -> Result<&dyn TicksAmmDataSource, DataSourcesRegistryError> {
-        let dexes = &self
-            .dexes
-            .get(&chain_type)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .get(&chain_id)
-            .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
-            .processable;
-
-        if let Some(out) = dexes.concentrated_liquidity.get(dex) {
-            return Ok(out.as_ref());
-        }
-
-        if let Some(out) = dexes.carbon_liquidity.get(dex) {
-            return Ok(out.as_ref());
-        }
-
-        Ok(dexes
-            .mixed_liquidity
-            .get(dex)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+            .and_then(|by_chain_id| by_chain_id.base_tokens.get(dex))
             .ok_or(DataSourcesRegistryError::Dex(dex.clone()))?
             .as_ref())
     }

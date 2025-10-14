@@ -1,11 +1,11 @@
-use std::{collections::HashMap, net::IpAddr, sync::Arc};
+use std::{net::IpAddr, sync::Arc};
 
 use anyhow::Context;
 use metrom_commons::types::{
     ByChainTypeAndId, address::Address, amm::Amm, amm_pool_id::AmmPoolId,
     amm_pool_liquidity_type::AmmPoolLiquidityType, chain_type::ChainType, serde::SerdeU256,
 };
-use metrom_data_sources::registry::{DataSourceConfig, DataSourcesRegistry, DexDataSourceConfig};
+use metrom_data_sources::registry::{DataSourceConfig, DataSourcesRegistry};
 use metrom_resolver_client::{
     AmmPool as ResolverAmmPool, AmmPoolWithTvlAndLiquidity, ResolverClient,
 };
@@ -56,9 +56,13 @@ pub struct ApiConfig {
 }
 
 #[derive(Deserialize)]
+pub struct SchedulesConfig {
+    pub refresh_apr_data: String,
+}
+
+#[derive(Deserialize)]
 pub struct DataSourcesConfig {
     pub metrom: DataSourceConfig,
-    pub tick_enabled_dexes: HashMap<String, DexDataSourceConfig>,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +76,7 @@ pub struct Config {
     pub db: DbConfig,
     pub resolver_endpoint: String,
     pub api: ApiConfig,
+    pub schedules: SchedulesConfig,
     pub chains: ByChainTypeAndId<ChainConfig>,
 }
 

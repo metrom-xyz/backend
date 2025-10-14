@@ -8,7 +8,10 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
 use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType};
-use metrom_data_sources::registry::DataSourcesRegistry;
+use metrom_data_sources::{
+    registry::DataSourcesRegistry,
+    traits::amm::ticks::{ActiveTick, ActiveTickAndLiquidityInRange, Tick},
+};
 use metrom_resolver_commons::{AmmPool, TokenWithAddress};
 use moka::future::Cache;
 
@@ -25,8 +28,11 @@ pub struct AmmResolver {
     db: Arc<Db>,
     all_pools_with_tvl_cache: Cache<String, HashMap<AmmPoolId, AmmPool>>,
     tvl_cache: Cache<AmmPoolId, f64>,
+    active_ticks_cache: Cache<AmmPoolId, ActiveTick>,
     liquidity_cache: Cache<AmmPoolId, U256>,
-    liquidities_by_addresses_cache: Cache<AmmPoolId, HashMap<Address, U256>>,
+    liquidities_by_addresses_cache: Cache<(AmmPoolId, Address), U256>,
+    liquidities_by_ranges_cache: Cache<(AmmPoolId, i32, i32), ActiveTickAndLiquidityInRange>,
+    ticks_in_ranges_cache: Cache<(AmmPoolId, i32, i32), Vec<Tick>>,
     data_sources: Arc<DataSourcesRegistry>,
     base_token_addresses: Vec<Address>,
     minimum_base_token_usd_liquidity: f64,
@@ -43,7 +49,6 @@ impl AmmResolver {
         all_pools_with_tvl_cache_ttl: Duration,
         tvl_cache_ttl: Duration,
         liquidity_cache_ttl: Duration,
-        liquidities_by_addresses_cache_ttl: Duration,
         minimum_base_token_usd_liquidity: f64,
     ) -> Self {
         Self {
@@ -54,10 +59,13 @@ impl AmmResolver {
                 .time_to_live(all_pools_with_tvl_cache_ttl)
                 .build(),
             tvl_cache: Cache::builder().time_to_live(tvl_cache_ttl).build(),
+            active_ticks_cache: Cache::builder().time_to_live(liquidity_cache_ttl).build(),
             liquidity_cache: Cache::builder().time_to_live(liquidity_cache_ttl).build(),
             liquidities_by_addresses_cache: Cache::builder()
-                .time_to_live(liquidities_by_addresses_cache_ttl)
+                .time_to_live(liquidity_cache_ttl)
                 .build(),
+            liquidities_by_ranges_cache: Cache::builder().time_to_live(liquidity_cache_ttl).build(),
+            ticks_in_ranges_cache: Cache::builder().time_to_live(liquidity_cache_ttl).build(),
             data_sources,
             base_token_addresses,
             minimum_base_token_usd_liquidity,
@@ -116,14 +124,14 @@ impl AmmResolver {
         let mut priceable_futures: FuturesUnordered<_> = self
             .data_sources
             .priceable_dexes(self.chain_type, self.chain_id)
-            .values()
-            .map(|data_source| data_source.fetch_priceable_pools_by_ids(unresolved_ids.clone()))
+            .map(|(_, data_source)| {
+                data_source.fetch_priceable_pools_by_ids(unresolved_ids.clone())
+            })
             .collect();
         let mut base_token_futures: FuturesUnordered<_> = self
             .data_sources
             .base_token_dexes(self.chain_type, self.chain_id)
-            .values()
-            .map(|data_source| {
+            .map(|(_, data_source)| {
                 data_source.fetch_priceable_pools_by_ids(
                     &self.base_token_addresses,
                     unresolved_ids.clone(),
@@ -284,7 +292,6 @@ impl AmmResolver {
         let mut futures: FuturesUnordered<_> = self
             .data_sources
             .priceable_dexes(self.chain_type, self.chain_id)
-            .iter()
             .filter(|(data_source_dex, data_source)| {
                 data_source.supports_get_all_pools_with_tvl() && **data_source_dex == dex.clone()
             })
@@ -367,27 +374,22 @@ impl AmmResolver {
 
         let mut unresolved_addresses: HashMap<AmmPoolId, Vec<Address>> = HashMap::new();
         for (pool_id, addresses) in addresses_by_pool.into_iter() {
-            if let Some(liquidities_by_addresses) =
-                self.liquidities_by_addresses_cache.get(&pool_id).await
-            {
-                for address in addresses {
-                    if let Some(liquidity) = liquidities_by_addresses.get(&address) {
-                        resolved
-                            .entry(pool_id)
-                            .or_default()
-                            .insert(address, *liquidity);
-                    } else {
-                        unresolved_addresses
-                            .entry(pool_id)
-                            .or_default()
-                            .push(address);
-                    }
+            for address in addresses.into_iter() {
+                if let Some(liquidity) = self
+                    .liquidities_by_addresses_cache
+                    .get(&(pool_id, address))
+                    .await
+                {
+                    resolved
+                        .entry(pool_id)
+                        .or_default()
+                        .insert(address, liquidity);
+                } else {
+                    unresolved_addresses
+                        .entry(pool_id)
+                        .or_default()
+                        .push(address);
                 }
-            } else {
-                unresolved_addresses
-                    .entry(pool_id)
-                    .or_default()
-                    .extend(addresses.into_iter());
             }
         }
 
@@ -398,7 +400,6 @@ impl AmmResolver {
         let mut futures: FuturesUnordered<_> = self
             .data_sources
             .priceable_dexes(self.chain_type, self.chain_id)
-            .iter()
             .flat_map(|(_, data_source)| {
                 unresolved_addresses.iter().map(|(pool_id, addresses)| {
                     data_source
@@ -417,18 +418,217 @@ impl AmmResolver {
                 )
             })?;
 
-            if let Some(mut map) = self.liquidities_by_addresses_cache.get(&pool_id).await {
-                map.extend(liquidities_by_owner.clone().into_iter());
+            for (address, liquidity) in &liquidities_by_owner {
                 self.liquidities_by_addresses_cache
-                    .insert(pool_id, map)
-                    .await;
-            } else {
-                self.liquidities_by_addresses_cache
-                    .insert(pool_id, liquidities_by_owner.clone())
+                    .insert((pool_id, *address), *liquidity)
                     .await;
             }
 
             resolved.insert(pool_id, liquidities_by_owner);
+        }
+
+        Ok(resolved)
+    }
+
+    pub async fn resolve_active_ticks_and_liquidities_in_ranges(
+        &self,
+        ranges_by_pool: HashMap<AmmPoolId, HashSet<(i32, i32)>>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>>
+    {
+        if ranges_by_pool.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let mut resolved: HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>> =
+            HashMap::new();
+
+        let mut unresolved_ranges: HashMap<AmmPoolId, Vec<(i32, i32)>> = HashMap::new();
+        for (pool_id, ranges) in ranges_by_pool.into_iter() {
+            for range in ranges {
+                if let Some(liquidity) = self
+                    .liquidities_by_ranges_cache
+                    .get(&(pool_id, range.0, range.1))
+                    .await
+                {
+                    resolved
+                        .entry(pool_id)
+                        .or_default()
+                        .insert(range, liquidity);
+                } else {
+                    unresolved_ranges.entry(pool_id).or_default().push(range);
+                }
+            }
+        }
+
+        if unresolved_ranges.is_empty() {
+            return Ok(resolved);
+        }
+
+        let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+        for (_, data_source) in self
+            .data_sources
+            .tick_enabled_dexes(self.chain_type, self.chain_id)
+        {
+            for (pool_id, ranges) in &unresolved_ranges {
+                for (lower_tick, upper_tick) in ranges {
+                    futures.push(
+                        data_source
+                            .fetch_active_tick_and_liquidity_in_range(
+                                *pool_id,
+                                *lower_tick,
+                                *upper_tick,
+                            )
+                            .map_ok(|liquidity| (*pool_id, liquidity)),
+                    );
+                }
+            }
+        }
+
+        while let Some(result) = futures.next().await {
+            let (pool_id, active_tick_and_liquidity_in_range) = result.with_context(|| {
+                format!(
+                    "Could not fetch liquidities by ranges from data source on chain with id {}",
+                    self.chain_id
+                )
+            })?;
+
+            self.active_ticks_cache
+                .insert(pool_id, active_tick_and_liquidity_in_range.active_tick)
+                .await;
+            self.liquidities_by_ranges_cache
+                .insert(
+                    (
+                        pool_id,
+                        active_tick_and_liquidity_in_range.liquidity_in_range.from,
+                        active_tick_and_liquidity_in_range.liquidity_in_range.to,
+                    ),
+                    active_tick_and_liquidity_in_range,
+                )
+                .await;
+            resolved.entry(pool_id).or_default().insert(
+                (
+                    active_tick_and_liquidity_in_range.liquidity_in_range.from,
+                    active_tick_and_liquidity_in_range.liquidity_in_range.to,
+                ),
+                active_tick_and_liquidity_in_range,
+            );
+        }
+
+        Ok(resolved)
+    }
+
+    pub async fn resolve_active_ticks(
+        &self,
+        pools: HashSet<AmmPoolId>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, ActiveTick>> {
+        if pools.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let mut resolved: HashMap<AmmPoolId, ActiveTick> = HashMap::new();
+
+        let mut unresolved_pools: Vec<AmmPoolId> = vec![];
+        for pool_id in pools.into_iter() {
+            if let Some(active_tick) = self.active_ticks_cache.get(&pool_id).await {
+                resolved.insert(pool_id, active_tick);
+            } else {
+                unresolved_pools.push(pool_id);
+            }
+        }
+
+        if unresolved_pools.is_empty() {
+            return Ok(resolved);
+        }
+
+        let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+        for (_, data_source) in self
+            .data_sources
+            .tick_enabled_dexes(self.chain_type, self.chain_id)
+        {
+            for pool_id in &unresolved_pools {
+                futures.push(
+                    data_source
+                        .fetch_pool_active_tick(*pool_id)
+                        .map_ok(|active_tick| (*pool_id, active_tick)),
+                );
+            }
+        }
+
+        while let Some(result) = futures.next().await {
+            let (pool_id, active_tick) = result.with_context(|| {
+                format!(
+                    "Could not fetch active tick from data source on chain with id {}",
+                    self.chain_id
+                )
+            })?;
+
+            self.active_ticks_cache.insert(pool_id, active_tick).await;
+            resolved.insert(pool_id, active_tick);
+        }
+
+        Ok(resolved)
+    }
+
+    pub async fn resolve_ticks_in_ranges(
+        &self,
+        ranges_by_pool: HashMap<AmmPoolId, HashSet<(i32, i32)>>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<(i32, i32), Vec<Tick>>>> {
+        if ranges_by_pool.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let mut resolved: HashMap<AmmPoolId, HashMap<(i32, i32), Vec<Tick>>> = HashMap::new();
+
+        let mut unresolved_ranges: HashMap<AmmPoolId, Vec<(i32, i32)>> = HashMap::new();
+        for (pool_id, ranges) in ranges_by_pool.into_iter() {
+            for range in ranges {
+                if let Some(ticks) = self
+                    .ticks_in_ranges_cache
+                    .get(&(pool_id, range.0, range.1))
+                    .await
+                {
+                    resolved.entry(pool_id).or_default().insert(range, ticks);
+                } else {
+                    unresolved_ranges.entry(pool_id).or_default().push(range);
+                }
+            }
+        }
+
+        if unresolved_ranges.is_empty() {
+            return Ok(resolved);
+        }
+
+        let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+        for (_, data_source) in self
+            .data_sources
+            .tick_enabled_dexes(self.chain_type, self.chain_id)
+        {
+            for (pool_id, ranges) in &unresolved_ranges {
+                for (lower_tick, upper_tick) in ranges {
+                    futures.push(
+                        data_source
+                            .fetch_pool_ticks_in_range(*pool_id, *lower_tick, *upper_tick)
+                            .map_ok(|ticks| (*pool_id, *lower_tick, *upper_tick, ticks)),
+                    );
+                }
+            }
+        }
+
+        while let Some(result) = futures.next().await {
+            let (pool_id, lower_tick, upper_tick, ticks) = result.with_context(|| {
+                format!(
+                    "Could not fetch ticks in ranges from data source on chain with id {}",
+                    self.chain_id
+                )
+            })?;
+
+            self.ticks_in_ranges_cache
+                .insert((pool_id, lower_tick, upper_tick), ticks.clone())
+                .await;
+            resolved
+                .entry(pool_id)
+                .or_default()
+                .insert((lower_tick, upper_tick), ticks);
         }
 
         Ok(resolved)

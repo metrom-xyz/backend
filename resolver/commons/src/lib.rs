@@ -1,4 +1,4 @@
-use alloy::primitives::U256;
+use alloy::primitives::{I256, U256};
 use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType,
 };
@@ -122,6 +122,33 @@ pub struct AaveV3Collateral {
     pub debt: U256,
     pub usd_debt: f64,
     pub usd_price: f64,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveTick {
+    pub idx: i32,
+    pub liquidity: U256,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Tick {
+    pub idx: i32,
+    pub liquidity_net: I256,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct LiquidityInRange {
+    pub from: i32,
+    pub to: i32,
+    pub liquidity: U256,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct ActiveTickAndLiquidityInRange {
+    pub active_tick: ActiveTick,
+    pub liquidity_in_range: LiquidityInRange,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

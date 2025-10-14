@@ -12,7 +12,10 @@ use metrom_commons::{
     types::{ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
     unwrap_or_api_error,
 };
-use metrom_resolver_commons::{AmmPool, ResolveAmmPoolsQuery};
+use metrom_resolver_commons::{
+    ActiveTick, ActiveTickAndLiquidityInRange, AmmPool, LiquidityInRange, ResolveAmmPoolsQuery,
+    Tick,
+};
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
@@ -130,4 +133,180 @@ pub async fn get_liquidities_by_addresses(
     }
 
     Ok(warp::reply::json(&liquidities_by_addresses))
+}
+
+pub async fn get_active_tick_and_liquidities_in_ranges(
+    call_context: Arc<CallContext>,
+    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<(i32, i32)>>>,
+) -> Result<impl Reply, Rejection> {
+    let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+    for (chain_type, chains) in body {
+        for (chain_id, ranges) in chains {
+            let chain_resolvers = &unwrap_or_api_error!(
+                call_context.by_chain_type_and_id(chain_type, chain_id),
+                "Unsupported chain with type {chain_type} and id {chain_id}"
+            )
+            .resolvers;
+
+            let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<(i32, i32)>> = ranges
+                .into_iter()
+                .map(|(pool_id, ranges)| {
+                    let deduped_ranges: HashSet<(i32, i32)> = ranges.into_iter().collect();
+                    (pool_id, deduped_ranges)
+                })
+                .collect();
+
+            futures.push(
+                chain_resolvers
+                    .amm
+                    .resolve_active_ticks_and_liquidities_in_ranges(ranges_by_pool_id)
+                    .map_ok(move |liquidities| (chain_type, chain_id, liquidities)),
+            );
+        }
+    }
+
+    let mut active_tick_and_liquidities_by_ranges: ByChainTypeAndId<
+        HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>,
+    > = HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_type, chain_id, resolved_active_tick_and_liquidities_by_ranges) =
+            unwrap_or_api_error!(result, "Could not resolve liquidities by ranges");
+
+        let by_chain_type_and_id = active_tick_and_liquidities_by_ranges
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default();
+
+        for (pool, ranges) in resolved_active_tick_and_liquidities_by_ranges {
+            let by_pool_id = by_chain_type_and_id.entry(pool).or_default();
+
+            for (range, active_tick_and_liquidity_in_range) in ranges {
+                by_pool_id.insert(
+                    range,
+                    ActiveTickAndLiquidityInRange {
+                        active_tick: ActiveTick {
+                            idx: active_tick_and_liquidity_in_range.active_tick.idx,
+                            liquidity: active_tick_and_liquidity_in_range.active_tick.liquidity,
+                        },
+                        liquidity_in_range: LiquidityInRange {
+                            from: active_tick_and_liquidity_in_range.liquidity_in_range.from,
+                            to: active_tick_and_liquidity_in_range.liquidity_in_range.to,
+                            liquidity: active_tick_and_liquidity_in_range
+                                .liquidity_in_range
+                                .liquidity,
+                        },
+                    },
+                );
+            }
+        }
+    }
+
+    Ok(warp::reply::json(&active_tick_and_liquidities_by_ranges))
+}
+
+pub async fn get_active_ticks(
+    call_context: Arc<CallContext>,
+    body: ByChainTypeAndId<Vec<AmmPoolId>>,
+) -> Result<impl Reply, Rejection> {
+    let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+    for (chain_type, chains) in body {
+        for (chain_id, pools) in chains {
+            let chain_resolvers = &unwrap_or_api_error!(
+                call_context.by_chain_type_and_id(chain_type, chain_id),
+                "Unsupported chain with type {chain_type} and id {chain_id}"
+            )
+            .resolvers;
+
+            futures.push(
+                chain_resolvers
+                    .amm
+                    .resolve_active_ticks(pools.into_iter().collect())
+                    .map_ok(move |active_ticks| (chain_type, chain_id, active_ticks)),
+            );
+        }
+    }
+
+    let mut resolved: ByChainTypeAndId<HashMap<AmmPoolId, ActiveTick>> = HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_type, chain_id, active_ticks) =
+            unwrap_or_api_error!(result, "Could not resolve active ticks");
+        resolved
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default()
+            .extend(active_ticks.into_iter().map(|(pool, tick)| {
+                (
+                    pool,
+                    ActiveTick {
+                        idx: tick.idx,
+                        liquidity: tick.liquidity,
+                    },
+                )
+            }));
+    }
+
+    Ok(warp::reply::json(&resolved))
+}
+
+pub async fn get_ticks_in_ranges(
+    call_context: Arc<CallContext>,
+    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<(i32, i32)>>>,
+) -> Result<impl Reply, Rejection> {
+    let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
+    for (chain_type, chains) in body {
+        for (chain_id, ranges) in chains {
+            let chain_resolvers = &unwrap_or_api_error!(
+                call_context.by_chain_type_and_id(chain_type, chain_id),
+                "Unsupported chain with type {chain_type} and id {chain_id}"
+            )
+            .resolvers;
+
+            let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<(i32, i32)>> = ranges
+                .into_iter()
+                .map(|(pool_id, ranges)| {
+                    let deduped_ranges: HashSet<(i32, i32)> = ranges.into_iter().collect();
+                    (pool_id, deduped_ranges)
+                })
+                .collect();
+
+            futures.push(
+                chain_resolvers
+                    .amm
+                    .resolve_ticks_in_ranges(ranges_by_pool_id)
+                    .map_ok(move |ticks| (chain_type, chain_id, ticks)),
+            );
+        }
+    }
+
+    let mut ticks_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashMap<(i32, i32), Vec<Tick>>>> =
+        HashMap::new();
+    while let Some(result) = futures.next().await {
+        let (chain_type, chain_id, resolved_ticks_in_ranges) =
+            unwrap_or_api_error!(result, "Could not resolve ticks in ranges");
+
+        let by_chain_type_and_id = ticks_in_ranges
+            .entry(chain_type)
+            .or_default()
+            .entry(chain_id)
+            .or_default();
+
+        for (pool, ranges) in resolved_ticks_in_ranges {
+            let by_pool_id = by_chain_type_and_id.entry(pool).or_default();
+
+            for (range, ticks) in ranges {
+                let mut processed_ticks = vec![];
+                for tick in ticks {
+                    processed_ticks.push(Tick {
+                        idx: tick.idx,
+                        liquidity_net: tick.liquidity_net,
+                    });
+                }
+                by_pool_id.insert(range, processed_ticks);
+            }
+        }
+    }
+
+    Ok(warp::reply::json(&ticks_in_ranges))
 }

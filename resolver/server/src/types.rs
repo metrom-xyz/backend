@@ -37,7 +37,6 @@ pub struct CachingConfig {
     pub liquity_v2_collaterals_cache_duration_seconds: u64,
     pub gmx_v1_collaterals_cache_duration_seconds: u64,
     pub aave_v3_collaterals_cache_duration_seconds: u64,
-    pub liquidities_by_addresses_cache_duration_seconds: u64,
     pub token_usd_price_and_total_supply_cache_ttl: u64,
 }
 

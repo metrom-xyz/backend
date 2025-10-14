@@ -9,7 +9,7 @@ use metrom_commons::{
     },
     unwrap_or_api_error,
 };
-use metrom_data_sources::traits::amm::ticks::ActiveTickAndLiquidityInRange;
+use metrom_resolver_client::ActiveTickAndLiquidityInRange;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -98,38 +98,20 @@ pub async fn get_initialized_ticks(
         ));
     }
 
-    let pool = unwrap_or_api_error!(
+    let active_tick = unwrap_or_api_error!(
         call_context
             .resolver
-            .resolve_amm_pool_without_tvl(chain_type, chain_id, pool_id)
+            .resolve_amm_pool_active_tick(chain_type, chain_id, pool_id)
             .await,
-        "Could not resolve AMM pool {pool_id} without TVL in chain with id {chain_id}"
-    );
-
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context_by_type_and_id(chain_type, chain_id),
-        "Unsupported chain with type {chain_type} and id {chain_id}"
-    );
-
-    let data_source = unwrap_or_api_error!(
-        chain_context
-            .data_sources
-            .try_get_ticks_enabled_dex(chain_type, chain_id, &pool.dex),
-        "Unsupported dex {} in chain with id {}",
-        pool.dex,
-        chain_id
-    );
-
-    let active_tick = unwrap_or_api_error!(
-        data_source.fetch_pool_active_tick(pool_id).await,
-        "Could not fetch active tick for pool {pool_id} in chain with id {chain_id}"
+        "Could not fetch active tick for pool with address {pool_id} for chain with type {chain_type} and id {chain_id}"
     );
 
     let range_from = active_tick.idx - query.surrounding_ticks_amount;
     let range_to = active_tick.idx + query.surrounding_ticks_amount;
     let ticks = unwrap_or_api_error!(
-        data_source
-            .fetch_pool_ticks_in_range(pool_id, range_from, range_to)
+        call_context
+            .resolver
+            .resolve_amm_pool_ticks_in_range(chain_type, chain_id, pool_id, (range_from, range_to))
             .await,
         "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
     );
@@ -206,35 +188,15 @@ pub async fn get_liquidity_in_range(
         ));
     }
 
-    let chain_context = unwrap_or_api_error!(
-        call_context.chain_context_by_type_and_id(chain_type, chain_id),
-        "Unsupported chain with type {chain_type} and id {chain_id}"
-    );
-
-    let pool = unwrap_or_api_error!(
-        call_context
-            .resolver
-            .resolve_amm_pool_without_tvl(chain_type, chain_id, pool_id)
-            .await,
-        "Could not resolve pool {pool_id} in chain with id {chain_id}"
-    );
-
-    let data_source = unwrap_or_api_error!(
-        chain_context
-            .data_sources
-            .try_get_ticks_enabled_dex(chain_type, chain_id, &pool.dex),
-        "Unsupported dex {} for pool {} in chain with id {}",
-        pool.dex,
-        pool_id,
-        chain_id
-    );
-
     let ActiveTickAndLiquidityInRange {
         active_tick,
         liquidity_in_range,
     } = unwrap_or_api_error!(
-        data_source
-            .fetch_active_tick_and_liquidity_in_range(pool_id, query.from, query.to)
+        call_context
+            .resolver
+            .resolve_amm_pool_active_tick_and_liquidity_in_range(
+                chain_type, chain_id, pool_id, query.from, query.to
+            )
             .await,
         "Could not fetch active tick and liquidity in range {} -> {} for pool {} in chain with id {}",
         query.from,

@@ -51,11 +51,6 @@ pub async fn start() {
         Duration::from_secs(config.caching.gmx_v1_collaterals_cache_duration_seconds);
     let aave_v3_collaterals_cache_ttl =
         Duration::from_secs(config.caching.aave_v3_collaterals_cache_duration_seconds);
-    let liquidities_by_addresses_cache_ttl = Duration::from_secs(
-        config
-            .caching
-            .liquidities_by_addresses_cache_duration_seconds,
-    );
     let token_usd_price_and_total_supply_cache_ttl =
         Duration::from_secs(config.caching.token_usd_price_and_total_supply_cache_ttl);
 
@@ -122,7 +117,6 @@ pub async fn start() {
                 prices_cache_ttl,
                 tvl_cache_ttl,
                 liquidity_cache_ttl,
-                liquidities_by_addresses_cache_ttl,
                 chain_config.pricing.minimum_base_token_usd_liquidity,
             );
 
@@ -267,6 +261,35 @@ pub async fn start() {
             "/v1/resolvers/amms/liquidities-by-addresses",
         ));
 
+    let amm_pools_active_tick_and_liquidities_in_ranges_resolver = v1_amm_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("active-ticks-and-liquidities-in-ranges"))
+        .and(warp::body::json())
+        .and_then(routes::amms::pools::get_active_tick_and_liquidities_in_ranges)
+        .with(trace_route_success(
+            "/v1/resolvers/amms/active-ticks-and-liquidities-in-ranges",
+        ));
+
+    let amm_pools_active_ticks_resolver = v1_amm_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("active-ticks"))
+        .and(warp::body::json())
+        .and_then(routes::amms::pools::get_active_ticks)
+        .with(trace_route_success("/v1/resolvers/amms/active-ticks"));
+
+    let amm_pools_ticks_in_range_resolver = v1_amm_resolvers_filter
+        .clone()
+        .and(warp::post())
+        .and(warp::body::content_length_limit(MAX_BODY_SIZE_BYTES))
+        .and(warp::path!("ticks-in-ranges"))
+        .and(warp::body::json())
+        .and_then(routes::amms::pools::get_ticks_in_ranges)
+        .with(trace_route_success("/v1/resolvers/amms/ticks-in-ranges"));
+
     let v1_liquity_v2_resolvers_filter = v1_resolvers_filter.clone().and(warp::path("liquity-v2"));
 
     let liquity_v2_collaterals_resolver = v1_liquity_v2_resolvers_filter
@@ -325,6 +348,9 @@ pub async fn start() {
             .or(amm_pool_tvls_resolver)
             .or(amm_pools_with_usd_tvls_resolver)
             .or(amm_pools_liquidities_by_addresses_resolver)
+            .or(amm_pools_active_tick_and_liquidities_in_ranges_resolver)
+            .or(amm_pools_active_ticks_resolver)
+            .or(amm_pools_ticks_in_range_resolver)
             .or(liquity_v2_collaterals_resolver)
             .or(gmx_v1_collaterals_resolver)
             .or(aave_v3_collaterals_resolver)

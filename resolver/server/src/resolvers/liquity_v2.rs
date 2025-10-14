@@ -88,7 +88,6 @@ impl LiquityV2Resolver {
         for (brand, data_source) in self
             .data_sources
             .liquity_v2s(self.chain_type, self.chain_id)
-            .iter()
         {
             if let Some(collaterals) = unresolved_brands_and_collaterals.remove(brand) {
                 futures.push(

@@ -8,22 +8,26 @@ pub struct ConcentratedLiquidityPoolState {
     pub sqrt_price_x96: U256,
 }
 
+#[derive(Clone, Copy)]
 pub struct ActiveTick {
     pub idx: i32,
     pub liquidity: U256,
 }
 
+#[derive(Clone, Copy)]
 pub struct LiquidityInRange {
     pub from: i32,
     pub to: i32,
     pub liquidity: U256,
 }
 
+#[derive(Clone, Copy)]
 pub struct Tick {
     pub idx: i32,
     pub liquidity_net: I256,
 }
 
+#[derive(Clone, Copy)]
 pub struct ActiveTickAndLiquidityInRange {
     pub active_tick: ActiveTick,
     pub liquidity_in_range: LiquidityInRange,
