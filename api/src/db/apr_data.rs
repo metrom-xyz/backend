@@ -118,7 +118,7 @@ impl Db {
             .get()
             .await?
             .execute(
-                "INSERT INTO kpi_measurements(chain_type, chain_id, campaign_id, usd_tvl, apr)
+                "INSERT INTO apr_data(chain_type, chain_id, campaign_id, usd_tvl, apr)
                 SELECT chain_type, chain_id, campaign_id, usd_tvl, apr
                 FROM UNNEST ($1::VARCHAR[], $2::BYTEA[], $3::BYTEA[], $4::DOUBLE PRECISION[], $5::DOUBLE PRECISION[])",
                 &[&params.chain_types, &params.chain_ids, &params.ids, &params.usd_tvls, &params.aprs],
