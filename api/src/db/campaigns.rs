@@ -145,11 +145,16 @@ impl Db {
                 AND c.id = d.campaign_id
             JOIN (
                 SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                    chain_type,
+                    chain_id,
+                    campaign_id,
                     apr,
                     usd_tvl
                 FROM api_data
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            ) a USING (chain_type, chain_id, campaign_id)
+            ) a ON c.chain_type = a.chain_type
+                AND c.chain_id = a.chain_id
+                AND c.id = a.campaign_id
             LEFT JOIN (
                 SELECT DISTINCT ON (distributable_id)
                     distributable_id,
@@ -292,11 +297,16 @@ impl Db {
                         JOIN average_kpi_measurement kpi ON TRUE
                         JOIN (
                             SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                                chain_type,
+                                chain_id,
+                                campaign_id,
                                 apr,
                                 usd_tvl
                             FROM api_data
                             ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-                        ) a USING (chain_type, chain_id, campaign_id)
+                        ) a ON c.chain_type = a.chain_type
+                            AND c.chain_id = a.chain_id
+                            AND c.id = a.campaign_id
                         LEFT JOIN (
                             SELECT DISTINCT ON (distributable_id)
                                 distributable_id,
