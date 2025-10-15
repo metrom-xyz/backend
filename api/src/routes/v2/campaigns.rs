@@ -29,7 +29,7 @@ use crate::{
         PaginatedCampaigns, SpecificationWithKpiMeasurement,
     },
     get_nested, nested_entry_or_default,
-    types::call_context::CallContext,
+    types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
 
 const MAX_PAGE_SIZE: usize = 20;
@@ -112,7 +112,7 @@ pub struct AaveV3Target {
 pub enum ProcessedCampaignTargetPayload {
     Empty,
     #[serde(rename_all = "camelCase")]
-    AmmPoolLiquidity(AmmPool),
+    AmmPoolLiquidity(AmmPoolWithId),
     #[serde(rename_all = "camelCase")]
     LiquityV2Debt(LiquityV2Target),
     #[serde(rename_all = "camelCase")]
@@ -464,7 +464,10 @@ fn process_target(
     let payload = match target {
         CampaignTarget::AmmPoolLiquidity(target)
         | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
-            ProcessedCampaignTargetPayload::AmmPoolLiquidity(get_nested!(resolved_amm_pools, chain_type, chain_id, target.pool).with_context(|| format!("Could not find resolved AMM pool with id {} in chain with type {} and id {}", target.pool, chain_type, chain_id))?.clone())
+            ProcessedCampaignTargetPayload::AmmPoolLiquidity(AmmPoolWithId {
+                base: get_nested!(resolved_amm_pools, chain_type, chain_id, target.pool).with_context(|| format!("Could not find resolved AMM pool with id {} in chain with type {} and id {}", target.pool, chain_type, chain_id))?.clone(),
+                id: target.pool,
+            })
         }
         CampaignTarget::LiquityV2Debt(target) => {
             ProcessedCampaignTargetPayload::LiquityV2Debt(LiquityV2Target { brand: target.brand, collateral: resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.collateral)? })

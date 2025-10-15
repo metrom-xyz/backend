@@ -2,8 +2,18 @@ use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_id::AmmPoolId,
     amm_pool_liquidity_type::AmmPoolLiquidityType, serde::SerdeU256,
 };
+use metrom_resolver_client::AmmPool;
 use serde::Serialize;
 use utoipa::ToSchema;
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AmmPoolWithId {
+    #[serde(flatten)]
+    pub base: AmmPool,
+    /// The pool's id
+    pub id: AmmPoolId,
+}
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
