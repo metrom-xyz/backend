@@ -201,7 +201,7 @@ pub struct ProcessedCampaign {
     /// The campaign's APR
     apr: Option<f64>,
     /// The campaign's target USD TVL
-    usd_tvl: f64,
+    usd_tvl: Option<f64>,
 }
 
 #[derive(Serialize, ToSchema)]

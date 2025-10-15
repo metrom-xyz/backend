@@ -97,7 +97,7 @@ pub struct Campaign {
     pub target: CampaignTarget,
     pub distributables: Vec<PricedDistributable>,
     pub apr: Option<f64>,
-    pub usd_tvl: f64,
+    pub usd_tvl: Option<f64>,
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
 
@@ -143,7 +143,7 @@ impl Db {
             JOIN distributables d ON c.chain_type = d.chain_type
                 AND c.chain_id = d.chain_id
                 AND c.id = d.campaign_id
-            JOIN (
+            LEFT JOIN (
                 SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
                     chain_type,
                     chain_id,
@@ -237,7 +237,6 @@ impl Db {
         params.push((&limit, Type::INT4));
         params.push((&offset, Type::INT4));
 
-
         let rows = self.0.get().await?.query_typed(&query, &params).await?;
 
         let total_items = if let Some(row) = rows.first() {
@@ -264,63 +263,63 @@ impl Db {
             .await?
             .query_typed(
                 "WITH average_kpi_measurement AS (
-                        SELECT AVG(LEAST(percentage, 1)) AS percentage
-                        FROM kpi_measurements
-                        WHERE chain_type = $1
-                            AND chain_id = $2
-                            AND campaign_id = $3
-                    )
-                    SELECT 
-                        c.chain_type,
-                        c.chain_id,
-                        c.id,
-                        EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
-                        EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
-                        EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
-                        EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
-                        EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                        t.body AS target,
-                        d.asset AS distributable_asset,
-                        d.amount AS distributable_amount,
-                        dp.usd_price AS distributable_usd_price,
-                        a.apr,
-                        a.usd_tvl,
-                        s.body AS specification,
-                        kpi.percentage AS kpi_measurement
-                    FROM campaigns c
-                        JOIN campaign_targets t ON c.chain_type = t.chain_type
-                            AND c.chain_id = t.chain_id
-                            AND c.id = t.campaign_id
-                        JOIN distributables d ON c.chain_type = d.chain_type
-                            AND c.chain_id = d.chain_id
-                            AND c.id = d.campaign_id
-                        JOIN average_kpi_measurement kpi ON TRUE
-                        JOIN (
-                            SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                                chain_type,
-                                chain_id,
-                                campaign_id,
-                                apr,
-                                usd_tvl
-                            FROM api_data
-                            ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-                        ) a ON c.chain_type = a.chain_type
-                            AND c.chain_id = a.chain_id
-                            AND c.id = a.campaign_id
-                        LEFT JOIN (
-                            SELECT DISTINCT ON (distributable_id)
-                                distributable_id,
-                                usd_price
-                            FROM distributable_usd_prices
-                            ORDER BY distributable_id, inserted_at DESC
-                        ) dp ON dp.distributable_id = d.id
-                        LEFT JOIN specifications s ON c.chain_type = s.chain_type
-                            AND c.chain_id = s.chain_id
-                            AND c.id = s.campaign_id
-                    WHERE c.valid = TRUE
-                        AND c.chain_type = $1
-                        AND c.chain_id = $2
-                        AND c.id = $3",
+                    SELECT AVG(LEAST(percentage, 1)) AS percentage
+                    FROM kpi_measurements
+                    WHERE chain_type = $1
+                        AND chain_id = $2
+                        AND campaign_id = $3
+                )
+                SELECT 
+                    c.chain_type,
+                    c.chain_id,
+                    c.id,
+                    EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
+                    EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
+                    EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
+                    EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
+                    EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
+                    t.body AS target,
+                    d.asset AS distributable_asset,
+                    d.amount AS distributable_amount,
+                    dp.usd_price AS distributable_usd_price,
+                    a.apr,
+                    a.usd_tvl,
+                    s.body AS specification,
+                    kpi.percentage AS kpi_measurement
+                FROM campaigns c
+                    JOIN campaign_targets t ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                    JOIN distributables d ON c.chain_type = d.chain_type
+                        AND c.chain_id = d.chain_id
+                        AND c.id = d.campaign_id
+                    JOIN average_kpi_measurement kpi ON TRUE
+                    LEFT JOIN (
+                        SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                            chain_type,
+                            chain_id,
+                            campaign_id,
+                            apr,
+                            usd_tvl
+                        FROM api_data
+                        ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+                    ) a ON c.chain_type = a.chain_type
+                        AND c.chain_id = a.chain_id
+                        AND c.id = a.campaign_id
+                    LEFT JOIN (
+                        SELECT DISTINCT ON (distributable_id)
+                            distributable_id,
+                            usd_price
+                        FROM distributable_usd_prices
+                        ORDER BY distributable_id, inserted_at DESC
+                    ) dp ON dp.distributable_id = d.id
+                    LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                        AND c.chain_id = s.chain_id
+                        AND c.id = s.campaign_id
+                WHERE c.valid = TRUE
+                    AND c.chain_type = $1
+                    AND c.chain_id = $2
+                    AND c.id = $3",
                 &[
                     (&chain_type, Type::VARCHAR),
                     (&chain_id, Type::INT4),
@@ -358,7 +357,7 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
 
                 let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
 
-                let apr: f64 = row.try_get("apr")?;
+                let apr: Option<f64> = row.try_get("apr")?;
 
                 entry.insert(Campaign {
                     chain_type,
@@ -371,7 +370,11 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                     snapshotted_at: row.try_get("snapshotted_at")?,
                     target,
                     distributables: vec![priced_distributable],
-                    apr: if apr == 0.0 { None } else { Some(apr) },
+                    apr: if let Some(apr) = apr {
+                        if apr == 0.0 { None } else { Some(apr) }
+                    } else {
+                        None
+                    },
                     usd_tvl: row.try_get("usd_tvl")?,
                     specification: specification.map(|specification| {
                         SpecificationWithKpiMeasurement {
