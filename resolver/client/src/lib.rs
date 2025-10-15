@@ -467,7 +467,7 @@ impl ResolverClient {
         ResolveError,
     > {
         self.resolve_multiple(
-            "amms/actives-tick-and-liquidities-in-ranges",
+            "amms/active-ticks-and-liquidities-in-ranges",
             ranges_by_pool_id,
             None::<()>,
         )
@@ -485,7 +485,7 @@ impl ResolverClient {
         selector.insert(pool_id, ranges);
 
         self.resolve_single::<_, HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>, ()>(
-            "amms/actives-tick-and-liquidities-in-ranges",
+            "amms/active-ticks-and-liquidities-in-ranges",
             chain_type,
             chain_id,
             selector,
@@ -508,7 +508,7 @@ impl ResolverClient {
         selector.entry(pool_id).or_default().insert((from, to));
 
         self.resolve_single::<_, HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>, ()>(
-            "amms/actives-tick-and-liquidities-in-ranges",
+            "amms/active-ticks-and-liquidities-in-ranges",
             chain_type,
             chain_id,
             selector,
