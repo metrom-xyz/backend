@@ -1,26 +1,17 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 
-use metrom_commons::{
-    types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
-};
-use metrom_resolver_client::Token;
+use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::types::{call_context::CallContext, utoipa::GmxV1CollateralWithAddress};
+use crate::types::{call_context::CallContext, utoipa::GmxV1Collateral};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GetGmxV1CollateralsResponse {
-    /// The resolved tokens
-    resolved_tokens: HashMap<Address, Token>,
     /// The collaterals
-    collaterals: Vec<GmxV1CollateralWithAddress>,
+    collaterals: Vec<GmxV1Collateral>,
 }
 
 /// Gets GMX v1 collaterals.
@@ -66,27 +57,19 @@ pub async fn get_collaterals(
         "No resolved collateral for brand {brand} in chain with type {chain_type} and id {chain_id}"
     );
 
-    let mut resolved_tokens: HashMap<Address, Token> = HashMap::new();
-    let mut collaterals: Vec<GmxV1CollateralWithAddress> =
-        Vec::with_capacity(raw_collaterals.len());
+    let mut collaterals: Vec<GmxV1Collateral> = Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
-        resolved_tokens.insert(
+        collaterals.push(GmxV1Collateral {
             address,
-            Token {
-                decimals: collateral.decimals,
-                symbol: collateral.symbol,
-                name: collateral.name,
-            },
-        );
-        collaterals.push(GmxV1CollateralWithAddress {
-            address,
+            decimals: collateral.decimals,
+            symbol: collateral.symbol,
+            name: collateral.name,
             tvl: collateral.tvl.into(),
             usd_tvl: collateral.usd_tvl,
         });
     }
 
     Ok(warp::reply::json(&GetGmxV1CollateralsResponse {
-        resolved_tokens,
         collaterals,
     }))
 }

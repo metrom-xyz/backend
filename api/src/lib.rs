@@ -34,10 +34,7 @@ const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
         description = "Metrom API",
         contact(name = "Metrom team", email = "tech@metrom.xyz",)
     ),
-    nest(
-        (path = "/v2", api = routes::v2::ApiDoc),
-        (path = "/v3", api = routes::v3::ApiDoc)
-    ),
+    nest((path = "/v2", api = routes::v2::ApiDoc)),
 )]
 struct ApiDoc;
 
@@ -114,8 +111,7 @@ pub async fn start() {
         warp::serve(
             get_swagger_json
                 .or(get_swagger_ui)
-                .or(routes::v2::get_routes(global_filter.clone()))
-                .or(routes::v3::get_routes(global_filter))
+                .or(routes::v2::get_routes(global_filter))
                 .with(cors)
                 .recover(handle_rejection),
         )

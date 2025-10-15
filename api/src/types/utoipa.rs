@@ -2,7 +2,6 @@ use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_id::AmmPoolId,
     amm_pool_liquidity_type::AmmPoolLiquidityType, serde::SerdeU256,
 };
-use metrom_resolver_client::AmmPoolWithTvlAndLiquidity;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -32,26 +31,19 @@ pub struct AmmPoolWithTvlAndLiquidityAndId {
     pub liquidity: SerdeU256,
 }
 
-impl From<(AmmPoolId, AmmPoolWithTvlAndLiquidity)> for AmmPoolWithTvlAndLiquidityAndId {
-    fn from((id, pool): (AmmPoolId, AmmPoolWithTvlAndLiquidity)) -> Self {
-        Self {
-            id,
-            dex: pool.dex,
-            amm: pool.amm,
-            liquidity_type: pool.liquidity_type,
-            tokens: pool.tokens.into_iter().map(|token| token.address).collect(),
-            usd_tvl: pool.usd_tvl,
-            fee: pool.fee,
-            liquidity: pool.liquidity.into(),
-        }
-    }
-}
-
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct LiquityV2CollateralWithAddress {
+pub struct LiquityV2Collateral {
     /// The collateral address
     pub address: Address,
+    /// The collateral deicmals
+    pub decimals: i32,
+    /// The collateral symbol
+    pub symbol: String,
+    /// The collateral name
+    pub name: String,
+    /// The collateral USD price
+    pub usd_price: f64,
     #[schema(value_type = String, example = "10000000")]
     /// The collateral TVL
     pub tvl: SerdeU256,
@@ -65,9 +57,15 @@ pub struct LiquityV2CollateralWithAddress {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct GmxV1CollateralWithAddress {
+pub struct GmxV1Collateral {
     /// The collateral address
     pub address: Address,
+    /// The collateral deicmals
+    pub decimals: i32,
+    /// The collateral symbol
+    pub symbol: String,
+    /// The collateral name
+    pub name: String,
     #[schema(value_type = String, example = "10000000")]
     /// The collateral TVL
     pub tvl: SerdeU256,
@@ -77,9 +75,15 @@ pub struct GmxV1CollateralWithAddress {
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct AaveV3CollateralWithAddress {
+pub struct AaveV3Collateral {
     /// The collateral address
     pub address: Address,
+    /// The collateral deicmals
+    pub decimals: i32,
+    /// The collateral symbol
+    pub symbol: String,
+    /// The collateral name
+    pub name: String,
     #[schema(value_type = String, example = "10000000")]
     /// The collateral supply
     pub supply: SerdeU256,

@@ -1,6 +1,7 @@
 pub mod aave_v3;
 pub mod activities;
 pub mod amm_pools;
+pub mod campaigns;
 pub mod claims;
 pub mod data_hashes;
 pub mod fee_tokens;
@@ -26,6 +27,8 @@ use crate::types::call_context::CallContext;
 
 #[derive(OpenApi)]
 #[openapi(paths(
+    campaigns::get_campaigns,
+    campaigns::get_campaign,
     amm_pools::get_amm_pools,
     amm_pools::get_amm_pool,
     amm_pools::get_amm_pool_liquidities_by_addresses,
@@ -50,6 +53,21 @@ pub fn get_routes(
     global_filter: BoxedFilter<(Arc<CallContext>,)>,
 ) -> impl Filter<Extract = impl warp::Reply, Error = warp::Rejection> + Clone {
     let v2_filter = global_filter.and(warp::get()).and(warp::path("v2"));
+
+    let get_campaigns = v2_filter
+        .clone()
+        .and(warp::query::<campaigns::GetCampaignsQuery>())
+        .and(warp::path!("campaigns"))
+        .and_then(campaigns::get_campaigns)
+        .with(trace_route_success("/v2/campaigns"));
+
+    let get_campaign = v2_filter
+        .clone()
+        .and(warp::path!("campaigns" / ChainType / i32 / B256))
+        .and_then(campaigns::get_campaign)
+        .with(trace_route_success(
+            "/v2/campaigns/$chainType/$chainId/$campaignId",
+        ));
 
     let get_amm_pools = v2_filter
         .clone()
@@ -211,7 +229,9 @@ pub fn get_routes(
             "/v2/fungible-assets/$chainType/$chainId/$address",
         ));
 
-    get_amm_pools
+    get_campaigns
+        .or(get_campaign)
+        .or(get_amm_pools)
         .or(get_amm_pool)
         .or(get_amm_pool_liquidities_by_addresses)
         .or(get_reward_tokens)

@@ -1,26 +1,17 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 
-use metrom_commons::{
-    types::{address::Address, chain_type::ChainType},
-    unwrap_or_api_error,
-};
-use metrom_resolver_client::PricedToken;
+use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::types::{call_context::CallContext, utoipa::LiquityV2CollateralWithAddress};
+use crate::types::{call_context::CallContext, utoipa::LiquityV2Collateral};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GetLiquityV2CollateralsResponse {
-    /// The resolved tokens
-    resolved_priced_tokens: HashMap<Address, PricedToken>,
     /// The collaterals
-    collaterals: Vec<LiquityV2CollateralWithAddress>,
+    collaterals: Vec<LiquityV2Collateral>,
 }
 
 /// Gets Liquity v2 collaterals.
@@ -66,21 +57,14 @@ pub async fn get_collaterals(
         "No resolved collateral for brand {brand} in chain with type {chain_type} and id {chain_id}"
     );
 
-    let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
-    let mut collaterals: Vec<LiquityV2CollateralWithAddress> =
-        Vec::with_capacity(raw_collaterals.len());
+    let mut collaterals: Vec<LiquityV2Collateral> = Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
-        resolved_priced_tokens.insert(
+        collaterals.push(LiquityV2Collateral {
             address,
-            PricedToken {
-                decimals: collateral.decimals,
-                symbol: collateral.symbol.clone(),
-                name: collateral.name.clone(),
-                usd_price: collateral.usd_price,
-            },
-        );
-        collaterals.push(LiquityV2CollateralWithAddress {
-            address,
+            decimals: collateral.decimals,
+            symbol: collateral.symbol.clone(),
+            name: collateral.name.clone(),
+            usd_price: collateral.usd_price,
             tvl: collateral.tvl.into(),
             usd_tvl: collateral.usd_tvl,
             minted_debt: collateral.minted_debt,
@@ -89,7 +73,6 @@ pub async fn get_collaterals(
     }
 
     Ok(warp::reply::json(&GetLiquityV2CollateralsResponse {
-        resolved_priced_tokens,
         collaterals,
     }))
 }

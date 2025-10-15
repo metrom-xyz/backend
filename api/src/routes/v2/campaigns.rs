@@ -75,6 +75,7 @@ pub struct GetCampaignsQuery {
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedReward {
     /// The reward token
+    #[serde(flatten)]
     pub asset: TokenWithAddress,
     #[schema(value_type = String, example = "10000000")]
     /// The reward total amount

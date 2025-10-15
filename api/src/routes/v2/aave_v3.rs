@@ -1,26 +1,20 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 
 use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
 };
-use metrom_resolver_client::Token;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::types::{call_context::CallContext, utoipa::AaveV3CollateralWithAddress};
+use crate::types::{call_context::CallContext, utoipa::AaveV3Collateral};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GetAaveV3CollateralsResponse {
-    /// The resolved tokens
-    resolved_tokens: HashMap<Address, Token>,
     /// The collaterals
-    collaterals: Vec<AaveV3CollateralWithAddress>,
+    collaterals: Vec<AaveV3Collateral>,
 }
 
 /// Gets Aave v3 collaterals.
@@ -66,20 +60,13 @@ pub async fn get_collaterals(
         "Could not resolve Aave v3 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand} and market {market}"
     );
 
-    let mut resolved_tokens: HashMap<Address, Token> = HashMap::new();
-    let mut collaterals: Vec<AaveV3CollateralWithAddress> =
-        Vec::with_capacity(raw_collaterals.len());
+    let mut collaterals: Vec<AaveV3Collateral> = Vec::with_capacity(raw_collaterals.len());
     for (address, collateral) in raw_collaterals.into_iter() {
-        resolved_tokens.insert(
+        collaterals.push(AaveV3Collateral {
             address,
-            Token {
-                decimals: collateral.decimals,
-                symbol: collateral.symbol,
-                name: collateral.name,
-            },
-        );
-        collaterals.push(AaveV3CollateralWithAddress {
-            address,
+            decimals: collateral.decimals,
+            symbol: collateral.symbol,
+            name: collateral.name,
             supply: collateral.supply.into(),
             usd_supply: collateral.usd_supply,
             net_supply: collateral.net_supply.into(),
@@ -90,7 +77,6 @@ pub async fn get_collaterals(
     }
 
     Ok(warp::reply::json(&GetAaveV3CollateralsResponse {
-        resolved_tokens,
         collaterals,
     }))
 }
