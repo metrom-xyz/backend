@@ -81,7 +81,7 @@ pub struct ProcessedReward {
     /// The reward total amount
     pub amount: SerdeU256,
     /// The reward asset USD price
-    pub usd_price: f64,
+    pub usd_price: Option<f64>,
     #[schema(value_type = String, example = "50000000")]
     /// The reward remaining amount
     pub remaining: SerdeU256,
@@ -545,7 +545,7 @@ fn process_distributables(
                         reward.asset.unwrap(),
                     )?,
                     amount: reward.amount.into(),
-                    usd_price: reward.usd_price.unwrap(),
+                    usd_price: reward.usd_price,
                     remaining: (reward.amount * remaining_duration / full_duration).into(),
                 });
             }
