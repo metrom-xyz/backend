@@ -1,0 +1,1 @@
+DROP TABLE distributable_usd_prices;

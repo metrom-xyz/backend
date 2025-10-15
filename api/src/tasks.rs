@@ -1,4 +1,4 @@
-mod refresh_apr_data;
+mod refresh_api_data;
 
 use std::sync::Arc;
 
@@ -10,8 +10,8 @@ use tracing::Instrument;
 
 use crate::{
     db::Db,
-    tasks::refresh_apr_data::{RefreshAprDataParams, refresh_apr_data},
-    types::SchedulesConfig,
+    tasks::refresh_api_data::{RefreshApiDataParams, refresh_api_data},
+    types::config::SchedulesConfig,
 };
 
 pub async fn start(
@@ -23,16 +23,16 @@ pub async fn start(
 
     tasks.spawn(
         CronScheduler::start(
-            schedules.refresh_apr_data,
-            RefreshAprDataParams {
+            schedules.refresh_api_data,
+            RefreshApiDataParams {
                 db: db.clone(),
                 resolver: resolver.clone(),
             },
             |_, params| {
                 async move {
-                    if let Err(err) = refresh_apr_data(params).await {
+                    if let Err(err) = refresh_api_data(params).await {
                         tracing::error!(
-                            "An error occurred while executing an APR data refresh task: {err:?}"
+                            "An error occurred while executing an API data refresh task: {err:?}"
                         )
                     }
                 }
@@ -40,7 +40,7 @@ pub async fn start(
                 .boxed()
             },
         )
-        .expect("Could not setup cron-scheduled APR data refresh task")
+        .expect("Could not setup cron-scheduled API data refresh task")
         .in_current_span(),
     );
 

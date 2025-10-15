@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};
 
-use crate::types::{AmmPoolWithTvlAndLiquidityAndId, CallContext};
+use crate::types::{call_context::CallContext, utoipa::AmmPoolWithTvlAndLiquidityAndId};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

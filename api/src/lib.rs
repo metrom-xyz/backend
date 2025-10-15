@@ -1,5 +1,6 @@
 mod constants;
 mod db;
+mod macros;
 mod routes;
 mod tasks;
 mod types;
@@ -12,12 +13,17 @@ use metrom_data_sources::registry::DataSourcesRegistry;
 use metrom_resolver_client::ResolverClient;
 use tokio::task::JoinSet;
 use tracing::{Instrument, error_span};
-use types::{ChainContext, Config};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::Config as SwaggerUiConfig;
 use warp::Filter;
 
-use crate::{db::Db, types::CallContext};
+use crate::{
+    db::Db,
+    types::{
+        call_context::{CallContext, ChainContext},
+        config::Config,
+    },
+};
 
 const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -29,8 +35,8 @@ const RESOLVER_TIMEOUT: Duration = Duration::from_secs(20);
         contact(name = "Metrom team", email = "tech@metrom.xyz",)
     ),
     nest(
-        (path = "/v1", api = routes::v1::ApiDoc),
-        (path = "/v2", api = routes::v2::ApiDoc)
+        (path = "/v2", api = routes::v2::ApiDoc),
+        (path = "/v3", api = routes::v3::ApiDoc)
     ),
 )]
 struct ApiDoc;
@@ -108,8 +114,8 @@ pub async fn start() {
         warp::serve(
             get_swagger_json
                 .or(get_swagger_ui)
-                .or(routes::v1::get_routes(global_filter.clone()))
-                .or(routes::v2::get_routes(global_filter))
+                .or(routes::v2::get_routes(global_filter.clone()))
+                .or(routes::v3::get_routes(global_filter))
                 .with(cors)
                 .recover(handle_rejection),
         )

@@ -9,7 +9,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{reject::Rejection, reply::Reply};
 
-use crate::types::CallContext;
+use crate::types::call_context::CallContext;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +35,7 @@ pub struct GetFungibleAssetDataResponse {
 /// In case the provided data does not identify a valid fungible asset, 404 will be returned.
 #[utoipa::path(
     get,
-    operation_id = "get-fungible-asset-data-v1",
+    operation_id = "get-fungible-asset-data-v2",
     path = "/fungible-assets/{chainType}/{chainId}/{address}",
     tag = "Fungible assets",
     params(

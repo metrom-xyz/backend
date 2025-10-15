@@ -1,0 +1,182 @@
+use std::collections::{HashMap, hash_map::Entry};
+
+use alloy::primitives::B256;
+use anyhow::Context;
+use chrono::NaiveDateTime;
+use metrom_commons::types::{
+    campaign_target::CampaignTarget, chain_type::ChainType, distributable::Distributable,
+    specification::Specification,
+};
+
+use super::Db;
+
+pub struct ApiMeasurableCampaign {
+    pub chain_type: ChainType,
+    pub chain_id: i32,
+    pub id: B256,
+    pub from: NaiveDateTime,
+    pub to: NaiveDateTime,
+    pub distributables: HashMap<i32, Distributable>,
+    pub target: CampaignTarget,
+    pub specification: Option<Specification>,
+}
+
+pub struct ApiDataBundle {
+    pub chain_type: ChainType,
+    pub chain_id: i32,
+    pub id: B256,
+    pub apr: f64,
+    pub usd_tvl: f64,
+    pub distributable_usd_prices: HashMap<i32, f64>,
+}
+
+impl Db {
+    pub async fn get_api_measurable_campaigns(&self) -> anyhow::Result<Vec<ApiMeasurableCampaign>> {
+        let rows = self
+            .0
+            .get()
+            .await?
+            .query_typed(
+                "SELECT
+                    c.chain_type,
+                    c.chain_id,
+                    c.id,
+                    c.from,
+                    c.to,
+                    t.body AS target,
+                    d.id AS distributable_id,
+                    d.asset AS distributable_asset,
+                    d.amount AS distributable_amount,
+                    s.body AS specification
+                FROM campaigns c
+                    JOIN campaign_targets t ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                    JOIN distributables d ON c.chain_type = d.chain_type
+                        AND c.chain_id = d.chain_id
+                        AND c.id = d.campaign_id
+                    LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                        AND c.chain_id = s.chain_id
+                        AND c.id = s.campaign_id
+                WHERE c.valid = TRUE
+                    AND c.to >= NOW()",
+                &[],
+            )
+            .await?;
+
+        let mut campaigns: HashMap<(ChainType, i32, B256), ApiMeasurableCampaign> = HashMap::new();
+        for row in rows.into_iter() {
+            let chain_type: ChainType = row.try_get("chain_type")?;
+            let chain_id: i32 = row.try_get("chain_id")?;
+            let id = row.try_get("id")?;
+
+            let distributable_id: i32 = row.try_get("distributable_id")?;
+            let distributable = Distributable {
+                amount: row.try_get("distributable_amount")?,
+                asset: row.try_get("distributable_asset")?,
+            };
+
+            match campaigns.entry((chain_type, chain_id, id)) {
+                Entry::Vacant(entry) => {
+                    let mut distributables = HashMap::new();
+                    distributables.insert(distributable_id, distributable);
+
+                    entry.insert(ApiMeasurableCampaign {
+                        chain_type,
+                        chain_id,
+                        id,
+                        from: row.try_get("from")?,
+                        to: row.try_get("to")?,
+                        target: row.try_get("target")?,
+                        distributables,
+                        specification: row.try_get("specification")?,
+                    });
+                }
+                Entry::Occupied(entry) => {
+                    // The points table is in a 1:1 relationship with the campaigns table,
+                    // so if we arrive here it must be that we're dealing with a rewards
+                    // campaign, as it means that multiple rows for a single campaign id were
+                    // returned from the database (due to the join with the distributables table).
+                    // That's why we throw if an address is present in the distributable, as that
+                    // indicates a rewards distributable, which we don't expect here.
+                    distributable.asset.with_context(|| {
+                        format!("Multiple rows returned for points campaign with id {id}")
+                    })?;
+                    entry
+                        .into_mut()
+                        .distributables
+                        .insert(distributable_id, distributable);
+                }
+            };
+        }
+
+        Ok(campaigns.into_values().collect())
+    }
+
+    pub async fn store_api_data(&self, bundles: Vec<ApiDataBundle>) -> anyhow::Result<()> {
+        #[derive(Default)]
+        struct ApiDataParams {
+            chain_types: Vec<ChainType>,
+            chain_ids: Vec<i32>,
+            ids: Vec<B256>,
+            usd_tvls: Vec<f64>,
+            aprs: Vec<f64>,
+        }
+
+        #[derive(Default)]
+        struct DistributableUsdPriceParams {
+            chain_types: Vec<ChainType>,
+            chain_ids: Vec<i32>,
+            campaign_ids: Vec<B256>,
+            distributable_ids: Vec<i32>,
+            usd_prices: Vec<f64>,
+        }
+
+        let mut api_data_params = ApiDataParams::default();
+        let mut distributable_usd_prices_params = DistributableUsdPriceParams::default();
+        for bundle in bundles {
+            api_data_params.chain_types.push(bundle.chain_type);
+            api_data_params.chain_ids.push(bundle.chain_id);
+            api_data_params.ids.push(bundle.id);
+            api_data_params.usd_tvls.push(bundle.usd_tvl);
+            api_data_params.aprs.push(bundle.apr);
+
+            for (id, usd_price) in bundle.distributable_usd_prices {
+                distributable_usd_prices_params
+                    .chain_types
+                    .push(bundle.chain_type);
+                distributable_usd_prices_params
+                    .chain_ids
+                    .push(bundle.chain_id);
+                distributable_usd_prices_params.campaign_ids.push(bundle.id);
+                distributable_usd_prices_params.distributable_ids.push(id);
+                distributable_usd_prices_params.usd_prices.push(usd_price);
+            }
+        }
+
+        let mut connection = self.0.get().await?;
+        let transaction = connection.transaction().await?;
+
+        transaction
+            .execute(
+                "INSERT INTO api_data(chain_type, chain_id, campaign_id, usd_tvl, apr)
+                SELECT chain_type, chain_id, campaign_id, usd_tvl, apr
+                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::DOUBLE PRECISION[], $5::DOUBLE PRECISION[])
+                AS t(chain_type, chain_id, campaign_id, usd_tvl, apr)",
+                &[&api_data_params.chain_types, &api_data_params.chain_ids, &api_data_params.ids, &api_data_params.usd_tvls, &api_data_params.aprs],
+            )
+            .await?;
+
+        transaction
+            .execute(
+                "INSERT INTO distributable_usd_prices(chain_type, chain_id, campaign_id, distributable_id, usd_price)
+                SELECT chain_type, chain_id, campaign_id, distributable_id, usd_price
+                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::INTEGER[], $5::DOUBLE PRECISION[])
+                AS t(chain_type, chain_id, campaign_id, distributable_id, usd_price)",
+                &[&distributable_usd_prices_params.chain_types, &distributable_usd_prices_params.chain_ids, &distributable_usd_prices_params.campaign_ids, &distributable_usd_prices_params.distributable_ids, &distributable_usd_prices_params.usd_prices],
+            )
+            .await?;
+
+        Ok(())
+    }
+}

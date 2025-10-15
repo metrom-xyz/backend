@@ -11,7 +11,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::types::CallContext;
+use crate::types::call_context::CallContext;
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

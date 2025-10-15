@@ -1,0 +1,42 @@
+use std::net::IpAddr;
+
+use metrom_commons::types::ByChainTypeAndId;
+use metrom_data_sources::registry::DataSourceConfig;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct DbConfig {
+    pub connection_string: String,
+    pub ca_certificate_path: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ApiConfig {
+    pub host: IpAddr,
+    pub port: u16,
+}
+
+#[derive(Deserialize)]
+pub struct SchedulesConfig {
+    pub refresh_api_data: String,
+}
+
+#[derive(Deserialize)]
+pub struct DataSourcesConfig {
+    pub metrom: DataSourceConfig,
+}
+
+#[derive(Deserialize)]
+pub struct ChainConfig {
+    pub pools_minimum_usd_tvl: f64,
+    pub data_sources: DataSourcesConfig,
+}
+
+#[derive(Deserialize)]
+pub struct Config {
+    pub db: DbConfig,
+    pub resolver_endpoint: String,
+    pub api: ApiConfig,
+    pub schedules: SchedulesConfig,
+    pub chains: ByChainTypeAndId<ChainConfig>,
+}

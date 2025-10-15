@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
-use crate::{db::claims::Claim, types::CallContext};
+use crate::{db::claims::Claim, types::call_context::CallContext};
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]

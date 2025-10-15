@@ -1,13 +1,14 @@
-use std::collections::{HashMap, hash_map::Entry};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    fmt::Write,
+};
 
-use alloy::primitives::B256;
+use alloy::primitives::{B256, U256};
 use anyhow::Context;
-use chrono::Utc;
 use metrom_commons::types::{
     address::Address,
     campaign_target::CampaignTarget,
     chain_type::ChainType,
-    distributable::Distributable,
     specification::{KpiGoal, PriceRange, Weighting},
 };
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,31 @@ pub enum CampaignStatus {
     Expired,
 }
 
+#[derive(Serialize, Deserialize, Debug, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum CampaignOrderBy {
+    Apr,
+    UsdTvl,
+    CreatedAt,
+}
+
+#[derive(Serialize, Deserialize, Debug, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum CampaignType {
+    Rewards,
+    Points,
+}
+
+#[derive(Debug, Default)]
+pub struct CampaignFilters {
+    pub chain_type: Option<ChainType>,
+    pub chain_id: Option<i32>,
+    pub r#type: Option<CampaignType>,
+    pub protocol: Option<String>,
+    pub status: Option<CampaignStatus>,
+    pub tvl_range: Option<(f64, f64)>,
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KpiSpecificationWithMeasurement {
@@ -34,6 +60,12 @@ pub struct KpiSpecificationWithMeasurement {
     pub goal: KpiGoal,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub measurement: Option<f64>,
+}
+
+pub struct PricedDistributable {
+    pub asset: Option<Address>,
+    pub amount: U256,
+    pub usd_price: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
@@ -63,151 +95,160 @@ pub struct Campaign {
     pub updated_at: Option<i32>,
     pub snapshotted_at: Option<i32>,
     pub target: CampaignTarget,
-    pub distributables: Vec<Distributable>,
+    pub distributables: Vec<PricedDistributable>,
+    pub apr: Option<f64>,
+    pub usd_tvl: f64,
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
 
-impl Campaign {
-    pub fn ended(&self) -> bool {
-        Utc::now().timestamp() >= self.to as i64
-    }
+pub struct PaginatedCampaigns {
+    pub total_items: i32,
+    pub campaigns: Vec<Campaign>,
 }
 
 impl Db {
     pub async fn get_campaigns(
         &self,
-        chain_type: Option<ChainType>,
-        chain_id: Option<i32>,
-        protocol: Option<String>,
-        status: Option<CampaignStatus>,
-    ) -> anyhow::Result<Vec<Campaign>> {
+        page_index: i32,
+        page_size: i32,
+        order_by: CampaignOrderBy,
+        order_direction_asc: bool,
+        filters: CampaignFilters,
+    ) -> anyhow::Result<PaginatedCampaigns> {
         // in the following query we explicitly pick null as the kpi measurements as we
         // don't want to compute that when fetching multiple campaigns
-        let mut query: String = "
-            SELECT 
-                c.chain_type,
-                c.chain_id,
-                c.id,
-                EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
-                EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
-                EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
-                EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
-                EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                t.body AS target,
-                d.asset AS distributable_asset,
-                d.amount AS distributable_amount,
-                s.body AS specification,
-                NULL::DOUBLE PRECISION AS kpi_measurement
-            FROM campaigns c
-                JOIN campaign_targets t ON c.chain_type = t.chain_type
-                    AND c.chain_id = t.chain_id
-                    AND c.id = t.campaign_id
-                JOIN distributables d ON c.chain_type = d.chain_type
-                    AND c.chain_id = d.chain_id
-                    AND c.id = d.campaign_id
-                LEFT JOIN specifications s ON c.chain_type = s.chain_type
-                    AND c.chain_id = s.chain_id
-                    AND c.id = s.campaign_id
-            WHERE c.valid = TRUE"
+
+        let mut query: String = "SELECT 
+            c.chain_type,
+            c.chain_id,
+            c.id,
+            EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
+            EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
+            EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
+            EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
+            EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
+            t.body AS target,
+            d.asset AS distributable_asset,
+            d.amount AS distributable_amount,
+            dp.usd_price AS distributable_usd_price,
+            a.apr,
+            a.usd_tvl,
+            s.body AS specification,
+            NULL::DOUBLE PRECISION AS kpi_measurement,
+            COUNT(*) OVER() AS total_items
+        FROM campaigns c
+            JOIN campaign_targets t ON c.chain_type = t.chain_type
+                AND c.chain_id = t.chain_id
+                AND c.id = t.campaign_id
+            JOIN distributables d ON c.chain_type = d.chain_type
+                AND c.chain_id = d.chain_id
+                AND c.id = d.campaign_id
+            JOIN (
+                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                    chain_type,
+                    chain_id,
+                    campaign_id,
+                    apr,
+                    usd_tvl
+                FROM api_data
+                ORDER BY chain_type, chain_id, campaign_id, timestamp DESC
+            ) a USING (chain_type, chain_id, campaign_id)
+            LEFT JOIN (
+                SELECT DISTINCT ON (distributable_id)
+                    distributable_id,
+                    usd_price
+                FROM distributable_usd_prices
+                ORDER BY distributable_id, timestamp DESC
+            ) dp ON dp.distributable_id = d.id
+            LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                AND c.chain_id = s.chain_id
+                AND c.id = s.campaign_id
+        WHERE c.valid = TRUE"
             .into();
 
         let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
-        if let Some(chain_type) = chain_type.as_ref() {
+        if let Some(ref chain_type) = filters.chain_type {
+            write!(query, " AND c.chain_type = ${}", params.len() + 1).unwrap();
             params.push((chain_type, Type::VARCHAR));
-            query.push_str(&format!(" AND c.chain_type = ${}", params.len()));
         }
 
-        if let Some(chain_id) = chain_id.as_ref() {
+        if let Some(ref chain_id) = filters.chain_id {
+            write!(query, " AND c.chain_id = ${}", params.len() + 1).unwrap();
             params.push((chain_id, Type::INT4));
-            query.push_str(&format!(" AND c.chain_id = ${}", params.len()));
         }
 
-        if let Some(protocol) = protocol.as_ref() {
-            params.push((protocol, Type::VARCHAR));
-            query.push_str(&format!(
-                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ${}",
-                params.len()
-            ));
-        }
-
-        let now = Utc::now().naive_utc();
-        if let Some(status) = status.as_ref() {
-            params.push((&now, Type::TIMESTAMP));
-            let param_index = params.len();
-            query.push_str(&match status {
-                CampaignStatus::Upcoming => format!(" AND c.from > ${param_index}"),
-                CampaignStatus::Active => {
-                    format!(" AND c.from <= ${param_index} AND c.to >= ${param_index}")
-                }
-                CampaignStatus::Expired => format!(" AND c.to < ${param_index}"),
+        if let Some(ref r#type) = filters.r#type {
+            query.push_str(match r#type {
+                CampaignType::Points => " AND d.asset IS NULL",
+                CampaignType::Rewards => " AND d.asset IS NOT NULL",
             });
         }
 
+        if let Some(ref protocol) = filters.protocol {
+            write!(
+                query,
+                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ${}",
+                params.len() + 1
+            )
+            .unwrap();
+            params.push((protocol, Type::VARCHAR));
+        }
+
+        if let Some(ref status) = filters.status {
+            query.push_str(match status {
+                CampaignStatus::Upcoming => " AND c.from > NOW()",
+                CampaignStatus::Active => " AND c.from <= NOW() AND c.to >= NOW()",
+                CampaignStatus::Expired => " AND c.to < NOW()",
+            });
+        }
+
+        if let Some(ref tvl_range) = filters.tvl_range {
+            write!(
+                query,
+                " AND a.usd_tvl BETWEEN ${} AND ${}",
+                params.len() + 1,
+                params.len() + 2
+            )
+            .unwrap();
+            params.push((&tvl_range.0, Type::FLOAT8));
+            params.push((&tvl_range.1, Type::FLOAT8));
+        }
+
+        let order_col = match order_by {
+            CampaignOrderBy::Apr => "a.apr",
+            CampaignOrderBy::UsdTvl => "a.usd_tvl",
+            CampaignOrderBy::CreatedAt => "c.created_at",
+        };
+        let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
+        write!(query, " ORDER BY {order_col} {order_direction}").unwrap();
+
+        write!(
+            query,
+            " LIMIT ${} OFFSET ${}",
+            params.len() + 1,
+            params.len() + 2
+        )
+        .unwrap();
+        let limit = page_size;
+        let offset = page_index * page_size;
+        params.push((&limit, Type::INT4));
+        params.push((&offset, Type::INT4));
+
+        println!("{}", query);
+
         let rows = self.0.get().await?.query_typed(&query, &params).await?;
 
-        campaigns_from_rows(rows)
-    }
+        let total_items = if let Some(row) = rows.first() {
+            row.try_get("total_items")?
+        } else {
+            0
+        };
 
-    pub async fn get_campaigns_by_chain_type_chain_id_and_id(
-        &self,
-        chain_type_chain_id_and_ids: Vec<(ChainType, i32, B256)>,
-    ) -> anyhow::Result<Vec<Campaign>> {
-        let (chain_types, chain_ids, campaign_ids) = chain_type_chain_id_and_ids.into_iter().fold(
-            (vec![], vec![], vec![]),
-            |mut acc, (chain_type, chain_id, campaign_id)| {
-                acc.0.push(chain_type);
-                acc.1.push(chain_id);
-                acc.2.push(campaign_id);
-
-                acc
-            },
-        );
-
-        let rows = self
-            .0
-            .get()
-            .await?
-            .query_typed(
-                // in the following query we explicitly pick null as the kpi measurements as we
-                // don't want to compute that when fetching multiple campaigns
-                "SELECT 
-                    c.chain_type,
-                    c.chain_id,
-                    c.id,
-                    EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
-                    EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
-                    EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
-                    EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
-                    EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-                    t.body AS target,
-                    d.asset AS distributable_asset,
-                    d.amount AS distributable_amount,
-                    s.body AS specification,
-                    NULL::DOUBLE PRECISION AS kpi_measurement
-                FROM campaigns c
-                    JOIN campaign_targets t ON c.chain_type = t.chain_type
-                        AND c.chain_id = t.chain_id
-                        AND c.id = t.campaign_id
-                    JOIN distributables d ON c.chain_type = d.chain_type
-                        AND c.chain_id = d.chain_id
-                        AND c.id = d.campaign_id
-                    LEFT JOIN specifications s ON c.chain_type = s.chain_type
-                        AND c.chain_id = s.chain_id
-                        AND c.id = s.campaign_id
-                WHERE c.valid = TRUE
-                    AND (c.chain_type, c.chain_id, c.id) IN (
-                        SELECT UNNEST($1::VARCHAR[]), UNNEST($2::INTEGER[]), UNNEST($3::BYTEA[])
-                    )",
-                &[
-                    (&chain_types, Type::VARCHAR_ARRAY),
-                    (&chain_ids, Type::INT4_ARRAY),
-                    (&campaign_ids, Type::BYTEA_ARRAY),
-                ],
-            )
-            .await?;
-
-        campaigns_from_rows(rows)
+        Ok(PaginatedCampaigns {
+            total_items,
+            campaigns: campaigns_from_rows(rows)?,
+        })
     }
 
     pub async fn get_campaign_by_id(
@@ -240,8 +281,11 @@ impl Db {
                         t.body AS target,
                         d.asset AS distributable_asset,
                         d.amount AS distributable_amount,
+                        dp.usd_price AS distributable_usd_price,
+                        a.apr,
+                        a.usd_tvl,
                         s.body AS specification,
-                        a.percentage AS kpi_measurement
+                        kpi.percentage AS kpi_measurement
                     FROM campaigns c
                         JOIN campaign_targets t ON c.chain_type = t.chain_type
                             AND c.chain_id = t.chain_id
@@ -249,11 +293,28 @@ impl Db {
                         JOIN distributables d ON c.chain_type = d.chain_type
                             AND c.chain_id = d.chain_id
                             AND c.id = d.campaign_id
-                        JOIN average_kpi_measurement a ON TRUE
+                        JOIN average_kpi_measurement kpi ON TRUE
+                        JOIN (
+                            SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                                chain_type,
+                                chain_id,
+                                campaign_id,
+                                apr,
+                                usd_tvl
+                            FROM api_data
+                            ORDER BY chain_type, chain_id, campaign_id, timestamp DESC
+                        ) a USING (chain_type, chain_id, campaign_id)
+                        LEFT JOIN (
+                            SELECT DISTINCT ON (distributable_id)
+                                distributable_id,
+                                usd_price
+                            FROM distributable_usd_prices
+                            ORDER BY distributable_id, timestamp DESC
+                        ) dp ON dp.distributable_id = d.id
                         LEFT JOIN specifications s ON c.chain_type = s.chain_type
                             AND c.chain_id = s.chain_id
                             AND c.id = s.campaign_id
-                    WHERE c.valid = TRUE 
+                    WHERE c.valid = TRUE
                         AND c.chain_type = $1
                         AND c.chain_id = $2
                         AND c.id = $3",
@@ -279,9 +340,10 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
         let chain_id: i32 = row.try_get("chain_id")?;
         let id = row.try_get("id")?;
 
-        let distributable = Distributable {
-            amount: row.try_get("distributable_amount")?,
+        let priced_distributable = PricedDistributable {
             asset: row.try_get("distributable_asset")?,
+            amount: row.try_get("distributable_amount")?,
+            usd_price: row.try_get("distributable_usd_price")?,
         };
 
         match campaigns.entry((chain_type, chain_id, id)) {
@@ -293,6 +355,8 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
 
                 let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
 
+                let apr: f64 = row.try_get("apr")?;
+
                 entry.insert(Campaign {
                     chain_type,
                     chain_id,
@@ -303,7 +367,9 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                     updated_at: row.try_get("updated_at")?,
                     snapshotted_at: row.try_get("snapshotted_at")?,
                     target,
-                    distributables: vec![distributable],
+                    distributables: vec![priced_distributable],
+                    apr: if apr == 0.0 { None } else { Some(apr) },
+                    usd_tvl: row.try_get("usd_tvl")?,
                     specification: specification.map(|specification| {
                         SpecificationWithKpiMeasurement {
                             blacklist: specification.blacklist,
@@ -328,10 +394,10 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
                 // returned from the database (due to the join with the distributables table).
                 // That's why we throw if an address is present in the distributable, as that
                 // indicates a rewards distributable, which we don't expect here.
-                distributable.asset.with_context(|| {
+                priced_distributable.asset.with_context(|| {
                     format!("Multiple rows returned for points campaign with id {id}")
                 })?;
-                entry.into_mut().distributables.push(distributable);
+                entry.into_mut().distributables.push(priced_distributable);
             }
         };
     }

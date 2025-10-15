@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
 
-use crate::{db::assignments::LeaderboardRanks, types::CallContext};
+use crate::{db::assignments::LeaderboardRanks, types::call_context::CallContext};
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]

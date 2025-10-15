@@ -1,10 +1,10 @@
 pub mod aave_v3;
 pub mod activities;
 pub mod amm_pools;
-pub mod campaigns;
 pub mod claims;
 pub mod data_hashes;
 pub mod fee_tokens;
+pub mod fungible_assets;
 pub mod gmx_v1;
 pub mod kpi_measurements;
 pub mod leaderboards;
@@ -22,15 +22,13 @@ use metrom_commons::{
 use utoipa::OpenApi;
 use warp::{Filter, filters::BoxedFilter};
 
-use crate::types::CallContext;
+use crate::types::call_context::CallContext;
 
 #[derive(OpenApi)]
 #[openapi(paths(
     amm_pools::get_amm_pools,
     amm_pools::get_amm_pool,
     amm_pools::get_amm_pool_liquidities_by_addresses,
-    campaigns::get_campaigns,
-    campaigns::get_campaign,
     reward_tokens::get_reward_tokens,
     fee_tokens::get_fee_tokens,
     activities::get_activities,
@@ -44,6 +42,7 @@ use crate::types::CallContext;
     data_hashes::get_data_hashes,
     gmx_v1::get_collaterals,
     aave_v3::get_collaterals,
+    fungible_assets::get_fungible_asset_data,
 ))]
 pub struct ApiDoc;
 
@@ -84,19 +83,6 @@ pub fn get_routes(
         .with(trace_route_success(
             "/v2/amm-pools/$chainType/$chainId/$id/liquidities-by-addresses",
         ));
-
-    let get_campaigns = v2_filter
-        .clone()
-        .and(warp::path!("campaigns"))
-        .and(warp::query::<campaigns::GetCampaignsQuery>())
-        .and_then(campaigns::get_campaigns)
-        .with(trace_route_success("/v2/campaigns"));
-
-    let get_campaign = v2_filter
-        .clone()
-        .and(warp::path!("campaigns" / ChainType / i32 / B256))
-        .and_then(campaigns::get_campaign)
-        .with(trace_route_success("/v2/campaigns/$chainType/$chainId/$id"));
 
     let get_reward_tokens = v2_filter
         .clone()
@@ -217,9 +203,15 @@ pub fn get_routes(
             "/v2/aave-v3/$chainType/$chainId/$brand/$market/collaterals",
         ));
 
-    get_campaigns
-        .or(get_campaign)
-        .or(get_amm_pools)
+    let get_fungible_assets_data = v2_filter
+        .clone()
+        .and(warp::path!("fungible-assets" / ChainType / i32 / Address))
+        .and_then(fungible_assets::get_fungible_asset_data)
+        .with(trace_route_success(
+            "/v2/fungible-assets/$chainType/$chainId/$address",
+        ));
+
+    get_amm_pools
         .or(get_amm_pool)
         .or(get_amm_pool_liquidities_by_addresses)
         .or(get_reward_tokens)
@@ -236,4 +228,5 @@ pub fn get_routes(
         .or(get_data_hashes)
         .or(get_gmx_v1_collaterals)
         .or(get_aave_v3_collaterals)
+        .or(get_fungible_assets_data)
 }

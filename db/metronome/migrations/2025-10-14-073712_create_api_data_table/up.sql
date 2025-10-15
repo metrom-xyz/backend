@@ -1,4 +1,4 @@
-CREATE TABLE apr_data (
+CREATE TABLE api_data (
     chain_type VARCHAR(32) NOT NULL,
     chain_id INTEGER NOT NULL,
     campaign_id BYTEA NOT NULL,

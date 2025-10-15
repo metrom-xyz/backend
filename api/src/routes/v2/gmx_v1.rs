@@ -12,7 +12,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
 
-use crate::types::{CallContext, GmxV1CollateralWithAddress};
+use crate::types::{call_context::CallContext, utoipa::GmxV1CollateralWithAddress};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

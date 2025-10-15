@@ -17,32 +17,23 @@ use metrom_resolver_client::ResolverClient;
 
 use crate::{
     constants::{F64_100, MAX_APR, SECONDS_IN_YEAR},
-    db::{Db, apr_data::AprDataBundle},
+    db::{Db, api_data::ApiDataBundle},
+    get_nested, nested_entry_or_default,
 };
 
-macro_rules! nested {
-    ($map:expr, $($a:expr),+) => {
-        $map$(.entry($a).or_default())*
-    };
-}
-
-macro_rules! get_nested {
-    ($map:expr, $a:expr, $($b:expr),+) => {
-        $map.get(&$a)$(.and_then(|item| item.get(&$b)))*
-    };
-}
-
-pub struct RefreshAprDataParams {
+pub struct RefreshApiDataParams {
     pub db: Arc<Db>,
     pub resolver: Arc<ResolverClient>,
 }
 
-pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Result<()> {
+pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Result<()> {
+    tracing::info!("Refreshing API datas");
+
     let campaigns = params
         .db
-        .get_apr_measurable_campaigns()
+        .get_api_measurable_campaigns()
         .await
-        .context("Could not fetch APR measurable campaigns")?;
+        .context("Could not fetch API measurable campaigns")?;
 
     #[derive(Default)]
     struct ResolverSelectors {
@@ -61,23 +52,25 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 
-        for distributable in &campaign.distributables {
+        for distributable in campaign.distributables.values() {
             if let Some(asset) = distributable.asset {
-                nested!(selectors.priced_tokens, chain_type, chain_id).insert(asset);
+                nested_entry_or_default!(selectors.priced_tokens, chain_type, chain_id)
+                    .insert(asset);
             }
         }
 
         match campaign.target {
             CampaignTarget::AmmPoolLiquidity(ref target)
             | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
-                nested!(selectors.amm_pools_with_tvl, chain_type, chain_id).insert(target.pool);
+                nested_entry_or_default!(selectors.amm_pools_with_tvl, chain_type, chain_id)
+                    .insert(target.pool);
 
                 if let Some(price_range) = campaign
                     .specification
                     .as_ref()
                     .and_then(|specification| specification.price_range.as_ref())
                 {
-                    nested!(
+                    nested_entry_or_default!(
                         selectors.amm_pool_liquidities_in_ranges,
                         chain_type,
                         chain_id,
@@ -87,7 +80,7 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
                 }
 
                 if let Some(ref specification) = campaign.specification {
-                    let selector = nested!(
+                    let selector = nested_entry_or_default!(
                         selectors.amm_pool_liquidities_by_addresses,
                         chain_type,
                         chain_id,
@@ -104,11 +97,11 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
             }
             CampaignTarget::LiquityV2Debt(ref target)
             | CampaignTarget::LiquityV2StabilityPool(ref target) => {
-                nested!(selectors.liquity_v2_collaterals, chain_type, chain_id)
+                nested_entry_or_default!(selectors.liquity_v2_collaterals, chain_type, chain_id)
                     .insert(target.brand.clone());
             }
             CampaignTarget::GmxV1Liquidity(ref target) => {
-                nested!(selectors.gmx_v1_collaterals, chain_type, chain_id)
+                nested_entry_or_default!(selectors.gmx_v1_collaterals, chain_type, chain_id)
                     .insert(target.brand.clone());
             }
             CampaignTarget::Empty(_) => {
@@ -117,7 +110,7 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
             CampaignTarget::AaveV3Supply(ref target)
             | CampaignTarget::AaveV3Borrow(ref target)
             | CampaignTarget::AaveV3NetSupply(ref target) => {
-                nested!(
+                nested_entry_or_default!(
                     selectors.aave_v3_collaterals,
                     chain_type,
                     chain_id,
@@ -127,7 +120,7 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
                 .insert(target.collateral);
             }
             CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
-                nested!(
+                nested_entry_or_default!(
                     selectors.aave_v3_collaterals,
                     chain_type,
                     chain_id,
@@ -140,7 +133,7 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
                 let mut token_addresses = vec![target.asset];
                 token_addresses.extend(target.staking_assets.iter().copied());
 
-                nested!(
+                nested_entry_or_default!(
                     selectors.priced_tokens_with_total_supplies,
                     chain_type,
                     chain_id
@@ -201,20 +194,29 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
     )?;
 
     let mut bundles = vec![];
-    for campaign in &campaigns {
+    for campaign in campaigns {
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 
+        let mut distributable_usd_prices = HashMap::new();
         let mut rewards_usd_value = 0.0;
-        for reward in &campaign.distributables {
-            let asset = reward.asset.unwrap();
+        for (id, distributable) in campaign.distributables {
+            let asset = if let Some(asset) = distributable.asset {
+                asset
+            } else {
+                // dealing with a points campaign
+                break;
+            };
+
             let resolved_reward = get_nested!(priced_tokens, chain_type, chain_id, asset).with_context(|| {
                 format!(
                     "Missing resolved reward in chain with type {chain_type} and id {chain_id} with address {asset}"
                 )
             })?;
             let humanized_amount: f64 =
-                format_units(reward.amount, resolved_reward.decimals as u8)?.parse()?;
+                format_units(distributable.amount, resolved_reward.decimals as u8)?.parse()?;
+
+            distributable_usd_prices.insert(id, resolved_reward.usd_price);
             rewards_usd_value += humanized_amount * resolved_reward.usd_price;
         }
 
@@ -382,14 +384,21 @@ pub async fn refresh_apr_data(params: Arc<RefreshAprDataParams>) -> anyhow::Resu
             rewards_tvl_ratio * year_multiplier * F64_100
         };
 
-        bundles.push(AprDataBundle {
+        bundles.push(ApiDataBundle {
             chain_type,
             chain_id,
             id: campaign.id,
             apr,
             usd_tvl,
+            distributable_usd_prices,
         });
     }
 
-    params.db.store_apr_data(bundles).await
+    let bundles_len = bundles.len();
+
+    params.db.store_api_data(bundles).await?;
+
+    tracing::info!("Refreshed API datas for {bundles_len} campaigns");
+
+    Ok(())
 }

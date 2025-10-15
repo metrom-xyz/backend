@@ -1,0 +1,573 @@
+use std::{
+    collections::{HashMap, HashSet},
+    i32,
+    sync::Arc,
+};
+
+use alloy::primitives::{B256, U256};
+use anyhow::Context;
+use chrono::Utc;
+use futures::TryFutureExt;
+use metrom_commons::{
+    api_error,
+    types::{
+        ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
+        campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
+    },
+    unwrap_or_api_error,
+};
+use metrom_resolver_client::{AmmPool, Token, TokenWithAddress};
+use serde::{Deserialize, Serialize};
+use tokio::try_join;
+use utoipa::{IntoParams, ToSchema};
+use warp::{Rejection, Reply};
+
+use crate::{
+    constants::MAX_APR,
+    db::campaigns::{
+        Campaign, CampaignFilters, CampaignOrderBy, CampaignStatus, CampaignType,
+        PaginatedCampaigns, SpecificationWithKpiMeasurement,
+    },
+    get_nested, nested_entry_or_default,
+    types::call_context::CallContext,
+};
+
+const MAX_PAGE_SIZE: usize = 20;
+
+#[derive(Deserialize, IntoParams, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct TvlRangeQuery {
+    /// The lower range of the TVL filter.
+    pub tvl_from: f64,
+    /// The upper range of the TVL filter.
+    pub tvl_to: f64,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
+pub struct GetCampaignsQuery {
+    /// The page to fetch (this is not 0 based).
+    pub page: i32,
+    /// The size of the page to fetch.
+    pub page_size: i32,
+    /// Optionally sorts the results by this parameter.
+    pub order_by: Option<CampaignOrderBy>,
+    /// Whether the sorting must be performed in ascending order or not.
+    pub asc: Option<bool>,
+    /// Optionally filters the campaigns by the chain type where they live in.
+    pub chain_type: Option<ChainType>,
+    /// Optionally filters the campaigns by the chain where they live in.
+    pub chain_id: Option<i32>,
+    /// Optionally filters the campaigns by their type.
+    pub r#type: Option<CampaignType>,
+    /// Optionally filters the campaigns by their targeted protocol.
+    pub protocol: Option<String>,
+    /// Optionally filters the campaigns by their status.
+    pub status: Option<CampaignStatus>,
+    /// Optionally filters the campaigns by their underlying target's TVL.
+    #[serde(flatten)]
+    pub tvl_range: Option<TvlRangeQuery>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedReward {
+    /// The reward token
+    pub asset: TokenWithAddress,
+    #[schema(value_type = String, example = "10000000")]
+    /// The reward total amount
+    pub amount: SerdeU256,
+    /// The reward asset USD price
+    pub usd_price: f64,
+    #[schema(value_type = String, example = "50000000")]
+    /// The reward remaining amount
+    pub remaining: SerdeU256,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiquityV2Target {
+    /// The targeted Liquity v2 brand
+    pub brand: String,
+    /// The targeted collateral token.
+    pub collateral: TokenWithAddress,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AaveV3Target {
+    /// The targeted Aave v3 brand
+    pub brand: String,
+    /// The targeted Aave v3 market
+    pub market: Address,
+    /// The targeted collateral token.
+    pub collateral: TokenWithAddress,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum ProcessedCampaignTargetPayload {
+    Empty,
+    #[serde(rename_all = "camelCase")]
+    AmmPoolLiquidity(AmmPool),
+    #[serde(rename_all = "camelCase")]
+    LiquityV2Debt(LiquityV2Target),
+    #[serde(rename_all = "camelCase")]
+    LiquityV2StabilityPool(LiquityV2Target),
+    #[serde(rename_all = "camelCase")]
+    GmxV1Liquidity {
+        /// The targeted GMX v1 brand
+        brand: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    AaveV3Supply(AaveV3Target),
+    #[serde(rename_all = "camelCase")]
+    AaveV3Borrow(AaveV3Target),
+    #[serde(rename_all = "camelCase")]
+    AaveV3NetSupply(AaveV3Target),
+    #[serde(rename_all = "camelCase")]
+    AaveV3BridgeAndSupply {
+        /// The targeted bridge brand
+        bridge_brand: String,
+        /// The targeted Aave v3 brand
+        aave_v3_brand: String,
+        /// The targeted Aave v3 market
+        aave_v3_market: Address,
+        /// The targeted Aave v3 collateral
+        aave_v3_collateral: TokenWithAddress,
+        #[schema(value_type = String, example = "50000000")]
+        /// The boosting factor in ppm for bridge-and-supply weights
+        boosting_factor: SerdeU256,
+    },
+    #[serde(rename_all = "camelCase")]
+    HoldFungibleAsset {
+        /// The targeted asset address
+        asset: TokenWithAddress,
+        /// A list of asset addresses that can represent a staking position for the tracked asset
+        staking_assets: Vec<TokenWithAddress>,
+    },
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedCampaignTarget {
+    chain_type: ChainType,
+    chain_id: i32,
+    #[serde(flatten)]
+    payload: ProcessedCampaignTargetPayload,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProcessedCampaignDistributables {
+    Rewards(Vec<ProcessedReward>),
+    #[schema(value_type = String, example = "50000000")]
+    Points(SerdeU256),
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedCampaign {
+    /// The chain type
+    chain_type: ChainType,
+    /// The chain id
+    chain_id: i32,
+    #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
+    /// The campaign id
+    id: B256,
+    /// The campaign type
+    r#type: CampaignType,
+    /// Start timestamp
+    from: i32,
+    /// End timestamp
+    to: i32,
+    /// Creation timestamp
+    created_at: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Last snapshot timestamp
+    snapshotted_at: Option<i32>,
+    /// The campaign's target
+    target: ProcessedCampaignTarget,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The campaign's specification
+    specification: Option<SpecificationWithKpiMeasurement>,
+    /// The campaign's distributables (rewards or points)
+    #[serde(flatten)]
+    distributables: ProcessedCampaignDistributables,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The campaign's APR
+    apr: Option<f64>,
+    /// The campaign's target USD TVL
+    usd_tvl: f64,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignsResponse {
+    /// The campaigns
+    pub campaigns: Vec<ProcessedCampaign>,
+    /// The total amount of items
+    pub total_items: i32,
+}
+
+/// Gets Metrom campaigns.
+///
+/// Gets all the valid paginated campaigns that have been created in Metrom. Supports optional filtering.
+#[utoipa::path(
+    get,
+    operation_id = "get-campaigns-v3",
+    path = "/campaigns",
+    tag = "Campaigns",
+    params(GetCampaignsQuery),
+    responses(
+        (status = 200, description = "A list of Metrom campaigns respecting the given filtering rules.", body = CampaignsResponse)
+    )
+)]
+pub async fn get_campaigns(
+    call_context: Arc<CallContext>,
+    query: GetCampaignsQuery,
+) -> Result<impl Reply, Rejection> {
+    if query.page <= 0 {
+        api_error!("Invalid page index {} given", query.page);
+    };
+
+    if query.page_size > 20 {
+        api_error!(
+            "Invalid page size {} given: can't be more than {}",
+            query.page_size,
+            MAX_PAGE_SIZE
+        );
+    };
+
+    let tvl_range = if let Some(range) = query.tvl_range {
+        if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
+            api_error!(
+                "Invalid TVL range {} to {} provided",
+                range.tvl_from,
+                range.tvl_to
+            );
+        }
+        Some((range.tvl_from, range.tvl_to))
+    } else {
+        None
+    };
+
+    let PaginatedCampaigns {
+        campaigns: raw_campaigns,
+        total_items,
+    } = unwrap_or_api_error!(
+        call_context
+            .db
+            .get_campaigns(
+                query.page,
+                query.page_size,
+                query.order_by.unwrap_or(CampaignOrderBy::Apr),
+                query.asc.unwrap_or_default(),
+                CampaignFilters {
+                    chain_type: query.chain_type,
+                    chain_id: query.chain_id,
+                    r#type: query.r#type,
+                    protocol: query.protocol,
+                    status: query.status,
+                    tvl_range,
+                },
+            )
+            .await,
+        "Could not read campaigns from the database"
+    );
+
+    let processed_campaigns = unwrap_or_api_error!(
+        process_campaigns(call_context, raw_campaigns).await,
+        "Could not process campaigns"
+    );
+
+    Ok(warp::reply::json(&CampaignsResponse {
+        campaigns: processed_campaigns,
+        total_items,
+    }))
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignResponse {
+    /// The campaign
+    pub campaign: ProcessedCampaign,
+}
+
+/// Gets a single Metrom campaign by chain type, chain id and id.
+///
+/// Gets the Metrom campaign that lives on the given chain and has the given id, if any.
+#[utoipa::path(
+    get,
+    operation_id = "get-campaign-v3",
+    path = "/campaigns/{chainType}/{chainId}/{id}",
+    tag = "Campaigns",
+    params(
+        ("chainType" = ChainType, Path, description = "The type of the chain where the campaign lives on."),
+        ("chainId" = i32, Path, description = "The id of the chain where the campaign lives on."),
+        ("id" = String, Path, description = "The id of the campaign.")
+    ),
+    responses(
+        (status = 200, description = "The campaign that lives on the given chain and has the given id.", body = CampaignResponse)
+    )
+)]
+pub async fn get_campaign(
+    call_context: Arc<CallContext>,
+    chain_type: ChainType,
+    chain_id: i32,
+    id: B256,
+) -> Result<impl Reply, Rejection> {
+    let campaign = unwrap_or_api_error!(
+        call_context
+            .db
+            .get_campaign_by_id(chain_type, chain_id, id)
+            .await,
+        "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
+    );
+
+    let mut processed_campaigns = unwrap_or_api_error!(
+        process_campaigns(call_context, vec![campaign]).await,
+        "Could not process campaign with id {id} in chain with type {chain_type} and id {chain_id}"
+    );
+
+    let processed_campaigns_len = processed_campaigns.len();
+    if processed_campaigns_len != 1 {
+        api_error!(
+            "Inconsistent number of processed campaigns {processed_campaigns_len}: expected 1 while getting campaign with id {id} in chain with type {chain_type} and id {chain_id}"
+        );
+    }
+
+    Ok(warp::reply::json(&CampaignResponse {
+        campaign: processed_campaigns.pop().unwrap(),
+    }))
+}
+
+pub async fn process_campaigns(
+    call_context: Arc<CallContext>,
+    campaigns: Vec<Campaign>,
+) -> anyhow::Result<Vec<ProcessedCampaign>> {
+    struct ResolverSelectors {
+        tokens: ByChainTypeAndId<HashSet<Address>>,
+        amm_pools: ByChainTypeAndId<HashSet<AmmPoolId>>,
+    }
+
+    let selectors = campaigns.iter().fold(
+        ResolverSelectors {
+            tokens: HashMap::new(),
+            amm_pools: HashMap::new(),
+        },
+        |mut acc: ResolverSelectors, campaign| {
+            let chain_type = campaign.chain_type;
+            let chain_id = campaign.chain_id;
+
+            for distributable in &campaign.distributables {
+                if let Some(asset) = distributable.asset {
+                    nested_entry_or_default!(acc.tokens, chain_type, chain_id).insert(asset);
+                }
+            }
+
+            match campaign.target {
+                CampaignTarget::AmmPoolLiquidity(ref target)
+                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
+                    nested_entry_or_default!(acc.amm_pools, chain_type, chain_id)
+                        .insert(target.pool);
+                }
+                CampaignTarget::LiquityV2Debt(ref target)
+                | CampaignTarget::LiquityV2StabilityPool(ref target) => {
+                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                }
+                CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
+                    // do nothing
+                }
+                CampaignTarget::AaveV3Supply(ref target)
+                | CampaignTarget::AaveV3Borrow(ref target)
+                | CampaignTarget::AaveV3NetSupply(ref target) => {
+                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                }
+                CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
+                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
+                        .insert(target.aave_v3_collateral);
+                }
+                CampaignTarget::HoldFungibleAsset(ref target) => {
+                    nested_entry_or_default!(acc.tokens, chain_type, chain_id).insert(target.asset);
+                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
+                        .extend(target.staking_assets.iter().copied());
+                }
+            };
+
+            acc
+        },
+    );
+
+    let (resolved_tokens, resolved_amm_pools) = try_join!(
+        call_context
+            .resolver
+            .resolve_unpriced_tokens(selectors.tokens)
+            .map_err(|err| anyhow::anyhow!("Could not resolve tokens: {err:?}")),
+        call_context
+            .resolver
+            .resolve_amm_pools_without_tvl(selectors.amm_pools)
+            .map_err(|err| anyhow::anyhow!("Could not resolve AMM pools: {err:?}")),
+    )?;
+
+    let mut processed_campaigns = vec![];
+    for campaign in campaigns.into_iter() {
+        let chain_type = campaign.chain_type;
+        let chain_id = campaign.chain_id;
+
+        let (distributables, snapshotted_at) = process_distributables(&resolved_tokens, &campaign)?;
+
+        processed_campaigns.push(ProcessedCampaign {
+            chain_type,
+            chain_id,
+            id: campaign.id,
+            r#type: match distributables {
+                ProcessedCampaignDistributables::Points { .. } => CampaignType::Points,
+                ProcessedCampaignDistributables::Rewards { .. } => CampaignType::Rewards,
+            },
+            from: campaign.from,
+            to: campaign.to,
+            created_at: campaign.created_at,
+            snapshotted_at,
+            target: process_target(
+                chain_type,
+                chain_id,
+                campaign.target,
+                &resolved_tokens,
+                &resolved_amm_pools,
+            )?,
+            specification: campaign.specification,
+            distributables,
+            apr: campaign.apr,
+            usd_tvl: campaign.usd_tvl,
+        });
+    }
+
+    Ok(processed_campaigns)
+}
+
+// TODO: when implementing cross-chain campaigns this should come
+// directly from the pool, it won't necessarily be the same as the
+// campaign's chain id
+fn process_target(
+    chain_type: ChainType,
+    chain_id: i32,
+    target: CampaignTarget,
+    resolved_tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
+    resolved_amm_pools: &ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
+) -> anyhow::Result<ProcessedCampaignTarget> {
+    let payload = match target {
+        CampaignTarget::AmmPoolLiquidity(target)
+        | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+            ProcessedCampaignTargetPayload::AmmPoolLiquidity(get_nested!(resolved_amm_pools, chain_type, chain_id, target.pool).with_context(|| format!("Could not find resolved AMM pool with id {} in chain with type {} and id {}", target.pool, chain_type, chain_id))?.clone())
+        }
+        CampaignTarget::LiquityV2Debt(target) => {
+            ProcessedCampaignTargetPayload::LiquityV2Debt(LiquityV2Target { brand: target.brand, collateral: resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.collateral)? })
+        },
+        CampaignTarget::LiquityV2StabilityPool(target) => {
+            ProcessedCampaignTargetPayload::LiquityV2StabilityPool(LiquityV2Target { brand: target.brand, collateral: resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.collateral)? })
+        }
+        CampaignTarget::GmxV1Liquidity(target) => ProcessedCampaignTargetPayload::GmxV1Liquidity {
+                brand: target.brand.clone(),
+        },
+        CampaignTarget::Empty(_) =>
+            ProcessedCampaignTargetPayload::Empty,
+        CampaignTarget::AaveV3Supply(target) =>
+            ProcessedCampaignTargetPayload::AaveV3Supply(AaveV3Target { brand: target.brand, market: target.market, collateral: resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.collateral)? }),
+        CampaignTarget::AaveV3Borrow(target) =>
+            ProcessedCampaignTargetPayload::AaveV3Borrow(AaveV3Target { brand: target.brand, market: target.market, collateral: resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.collateral)? }),
+            CampaignTarget::AaveV3NetSupply(target) =>
+            ProcessedCampaignTargetPayload::AaveV3NetSupply(AaveV3Target { brand: target.brand, market: target.market, collateral: resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.collateral)? }),
+        CampaignTarget::AaveV3BridgeAndSupply(target) =>
+            ProcessedCampaignTargetPayload::AaveV3BridgeAndSupply { bridge_brand: target.bridge_brand, aave_v3_brand: target.aave_v3_brand, aave_v3_market: target.aave_v3_market, aave_v3_collateral: resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.aave_v3_collateral)?, boosting_factor: target.boosting_factor.into() },
+        CampaignTarget::HoldFungibleAsset(target) => {
+            let asset = resolve_token_with_address(resolved_tokens, chain_type, chain_id, target.asset)?;
+            let mut staking_assets = vec![];
+            for asset in target.staking_assets {
+                staking_assets.push(resolve_token_with_address(resolved_tokens, chain_type, chain_id, asset)?);
+            }
+
+            ProcessedCampaignTargetPayload::HoldFungibleAsset { asset, staking_assets }
+        }
+    };
+
+    Ok(ProcessedCampaignTarget {
+        chain_type,
+        chain_id,
+        payload,
+    })
+}
+
+fn process_distributables(
+    resolved_tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
+    campaign: &Campaign,
+) -> anyhow::Result<(ProcessedCampaignDistributables, Option<i32>)> {
+    let full_duration = campaign.to - campaign.from;
+    let full_duration: U256 = full_duration
+        .try_into()
+        .context("Could not convert full duration")?;
+    let now = Utc::now().timestamp() as i32;
+    let remaining_duration: U256 = if now < campaign.from {
+        campaign.to - campaign.from
+    } else if campaign.from <= now && now < campaign.to {
+        campaign.to - now
+    } else {
+        0
+    }
+    .try_into()
+    .context("Could not convert remaining duration")?;
+
+    Ok(
+        if campaign
+            .distributables
+            .first()
+            .is_some_and(|distributable| distributable.asset.is_none())
+        {
+            (
+                ProcessedCampaignDistributables::Points(
+                    campaign.distributables.first().unwrap().amount.into(),
+                ),
+                campaign.updated_at,
+            )
+        } else {
+            let mut processed_rewards = vec![];
+            for reward in &campaign.distributables {
+                processed_rewards.push(ProcessedReward {
+                    asset: resolve_token_with_address(
+                        resolved_tokens,
+                        campaign.chain_type,
+                        campaign.chain_id,
+                        reward.asset.unwrap(),
+                    )?,
+                    amount: reward.amount.into(),
+                    usd_price: reward.usd_price.unwrap(),
+                    remaining: (reward.amount * remaining_duration / full_duration).into(),
+                });
+            }
+
+            (
+                ProcessedCampaignDistributables::Rewards(processed_rewards),
+                campaign.snapshotted_at,
+            )
+        },
+    )
+}
+
+fn resolve_token_with_address(
+    resolved_tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
+    chain_type: ChainType,
+    chain_id: i32,
+    address: Address,
+) -> anyhow::Result<TokenWithAddress> {
+    let resolved = get_nested!(resolved_tokens, chain_type, chain_id, address).with_context(|| format!("Could not find resolved token with address {address} in chain with type {chain_type} and id {chain_id}"))?;
+    Ok(TokenWithAddress {
+        address,
+        decimals: resolved.decimals,
+        symbol: resolved.symbol.clone(),
+        name: resolved.name.clone(),
+    })
+}

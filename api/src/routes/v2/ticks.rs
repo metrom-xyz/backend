@@ -16,7 +16,7 @@ use warp::{Rejection, Reply};
 
 use crate::{
     constants::{MAX_RANGE_TICKS_AMOUNT, MAX_SURROUNDING_TICKS_AMOUNT},
-    types::CallContext,
+    types::call_context::CallContext,
 };
 
 #[derive(Deserialize, IntoParams)]

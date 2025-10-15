@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};
 
-use crate::{constants::ACTIVITIES_MAX_TIME_RANGE_SECONDS, types::CallContext};
+use crate::{constants::ACTIVITIES_MAX_TIME_RANGE_SECONDS, types::call_context::CallContext};
 
 #[derive(Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
