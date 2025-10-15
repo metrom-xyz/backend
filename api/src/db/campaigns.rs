@@ -151,14 +151,14 @@ impl Db {
                     apr,
                     usd_tvl
                 FROM api_data
-                ORDER BY chain_type, chain_id, campaign_id, timestamp DESC
+                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
             ) a USING (chain_type, chain_id, campaign_id)
             LEFT JOIN (
                 SELECT DISTINCT ON (distributable_id)
                     distributable_id,
                     usd_price
                 FROM distributable_usd_prices
-                ORDER BY distributable_id, timestamp DESC
+                ORDER BY distributable_id, inserted_at DESC
             ) dp ON dp.distributable_id = d.id
             LEFT JOIN specifications s ON c.chain_type = s.chain_type
                 AND c.chain_id = s.chain_id
@@ -235,7 +235,6 @@ impl Db {
         params.push((&limit, Type::INT4));
         params.push((&offset, Type::INT4));
 
-        println!("{}", query);
 
         let rows = self.0.get().await?.query_typed(&query, &params).await?;
 
@@ -302,14 +301,14 @@ impl Db {
                                 apr,
                                 usd_tvl
                             FROM api_data
-                            ORDER BY chain_type, chain_id, campaign_id, timestamp DESC
+                            ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
                         ) a USING (chain_type, chain_id, campaign_id)
                         LEFT JOIN (
                             SELECT DISTINCT ON (distributable_id)
                                 distributable_id,
                                 usd_price
                             FROM distributable_usd_prices
-                            ORDER BY distributable_id, timestamp DESC
+                            ORDER BY distributable_id, inserted_at DESC
                         ) dp ON dp.distributable_id = d.id
                         LEFT JOIN specifications s ON c.chain_type = s.chain_type
                             AND c.chain_id = s.chain_id
