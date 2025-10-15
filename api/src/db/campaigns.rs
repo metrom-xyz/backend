@@ -102,7 +102,7 @@ pub struct Campaign {
 }
 
 pub struct PaginatedCampaigns {
-    pub total_items: i32,
+    pub total_items: i64,
     pub campaigns: Vec<Campaign>,
 }
 

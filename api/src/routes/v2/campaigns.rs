@@ -210,7 +210,7 @@ pub struct CampaignsResponse {
     /// The campaigns
     pub campaigns: Vec<ProcessedCampaign>,
     /// The total amount of items
-    pub total_items: i32,
+    pub total_items: i64,
 }
 
 /// Gets Metrom campaigns.
