@@ -145,9 +145,6 @@ impl Db {
                 AND c.id = d.campaign_id
             JOIN (
                 SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                    chain_type,
-                    chain_id,
-                    campaign_id,
                     apr,
                     usd_tvl
                 FROM api_data
@@ -295,9 +292,6 @@ impl Db {
                         JOIN average_kpi_measurement kpi ON TRUE
                         JOIN (
                             SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                                chain_type,
-                                chain_id,
-                                campaign_id,
                                 apr,
                                 usd_tvl
                             FROM api_data
