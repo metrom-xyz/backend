@@ -166,15 +166,7 @@ impl AptosIndexerApiFungibleAssetsClient {
 #[async_trait::async_trait]
 impl DataSource for AptosIndexerApiFungibleAssetsClient {
     async fn ready(&self, timestamp: NaiveDateTime) -> anyhow::Result<bool> {
-        check_processor_ready(
-            &self.client,
-            timestamp,
-            vec![
-                "parquet_fungible_asset_processor.current_fungible_asset_balances",
-                "parquet_fungible_asset_processor.fungible_asset_metadata",
-            ],
-        )
-        .await
+        check_processor_ready(&self.client, timestamp, vec!["fungible_asset_processor"]).await
     }
 }
 
