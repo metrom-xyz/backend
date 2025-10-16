@@ -7,9 +7,9 @@ use metrom_commons::{
     api_error,
     types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
-    warp::ApiError,
 };
 use metrom_resolver_client::{ResolveError, Token};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};
@@ -56,6 +56,7 @@ pub async fn get_amm_pools(
 ) -> Result<impl Reply, Rejection> {
     let pools_minimum_usd_tvl = unwrap_or_api_error!(
         call_context.chain_context_by_type_and_id(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "Unsupported chain with type {chain_type} and id {chain_id}"
     )
     .pools_minimum_usd_tvl;
@@ -65,6 +66,7 @@ pub async fn get_amm_pools(
             .resolver
             .get_amm_pools_with_usd_tvl_and_liquidity(chain_type, chain_id, dex.clone())
             .await,
+        StatusCode::BAD_REQUEST,
         "Could not resolve pools with TVL in chain with type {chain_type} and id {chain_id} for dex {dex}"
     );
 
@@ -124,20 +126,28 @@ pub async fn get_amm_pool(
 ) -> Result<impl Reply, Rejection> {
     let pools_minimum_usd_tvl = unwrap_or_api_error!(
         call_context.chain_context_by_type_and_id(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "Unsupported chain with type {chain_type} and id {chain_id}"
     )
     .pools_minimum_usd_tvl;
 
-    let pool = call_context
+    let pool = match call_context
         .resolver
         .resolve_amm_pool_with_tvl_and_liquidity(chain_type, chain_id, id)
         .await
-        .map_err(|err| match err {
-            ResolveError::Missing => warp::reject::not_found(),
-            _ => warp::reject::custom(ApiError(anyhow::anyhow!(
+    {
+        Ok(pool) => pool,
+        Err(err) => match err {
+            ResolveError::Missing => api_error!(
+                StatusCode::NOT_FOUND,
+                "No pool with id {id} in chain with type {chain_type} and id {chain_id}"
+            ),
+            _ => api_error!(
+                StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not get pool with id {id} in chain with type {chain_type} and id {chain_id}"
-            ))),
-        })?;
+            ),
+        },
+    };
 
     let mut pools = HashMap::new();
     pools.insert(id, pool);
@@ -145,9 +155,10 @@ pub async fn get_amm_pool(
     let mut processed_pools = process_pools(pools, pools_minimum_usd_tvl);
 
     if processed_pools.amm_pools.len() != 1 {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::NOT_FOUND,
             "No pool with id {id} in chain with type {chain_type} and id {chain_id}"
-        ));
+        );
     }
 
     Ok(warp::reply::json(&GetPoolResponse {
@@ -204,7 +215,11 @@ pub async fn get_amm_pool_liquidities_by_addresses(
 ) -> Result<impl Reply, Rejection> {
     let mut addresses = HashSet::new();
     for string in query.addresses.split(",") {
-        let address: Address = unwrap_or_api_error!(string.parse(), "Invalid address {string}");
+        let address: Address = unwrap_or_api_error!(
+            string.parse(),
+            StatusCode::BAD_REQUEST,
+            "Invalid address {string}"
+        );
         addresses.insert(address);
     }
 
@@ -219,6 +234,7 @@ pub async fn get_amm_pool_liquidities_by_addresses(
             .resolver
             .resolve_amm_pool_liquidity_by_addresses(chain_type, chain_id, id, addresses)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve AMM pool liqudiity by addresses on chain with type {chain_type} and id {chain_id}"
     );
 

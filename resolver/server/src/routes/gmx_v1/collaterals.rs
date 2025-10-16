@@ -12,6 +12,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_commons::GmxV1Collateral;
+use reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
@@ -25,6 +26,7 @@ pub async fn resolve(
         for (chain_id, brands_and_collaterals) in chains.into_iter() {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             )
             .resolvers;
@@ -53,8 +55,11 @@ pub async fn resolve(
     let mut collaterals: ByChainTypeAndId<HashMap<String, HashMap<Address, GmxV1Collateral>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_collaterals) =
-            unwrap_or_api_error!(result, "Could not resolve collaterals");
+        let (chain_type, chain_id, resolved_collaterals) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve collaterals"
+        );
         collaterals
             .entry(chain_type)
             .or_default()

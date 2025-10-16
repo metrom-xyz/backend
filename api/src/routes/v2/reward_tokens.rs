@@ -7,6 +7,7 @@ use metrom_commons::{
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType, serde::SerdeU256},
     unwrap_or_api_error,
 };
+use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
@@ -61,6 +62,7 @@ pub async fn get_reward_tokens(
 ) -> Result<impl Reply, Rejection> {
     let chain_context = unwrap_or_api_error!(
         call_context.chain_context_by_type_and_id(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "Unsupported chain with type {chain_type} and id {chain_id}"
     );
 
@@ -68,11 +70,13 @@ pub async fn get_reward_tokens(
         chain_context
             .data_sources
             .try_get_metrom(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "No Metrom data source"
     );
 
     let reward_token_minimum_rates = unwrap_or_api_error!(
         metrom_data_source.fetch_whitelisted_reward_tokens().await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch reward token minimum rates in chain with id {chain_id}"
     );
 
@@ -104,15 +108,18 @@ pub async fn get_reward_tokens(
             .resolver
             .resolve_priced_tokens(addresses_by_chain)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve priced tokens in chain with id {chain_id}"
     );
 
     let mut resolved_tokens = unwrap_or_api_error!(
         resolved_tokens.remove(&chain_type),
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Missing resolved priced tokens in chain with type {chain_type}"
     );
     let resolved_tokens = unwrap_or_api_error!(
         resolved_tokens.remove(&chain_id),
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Missing resolved priced tokens in chain with type {chain_type} and id {chain_id}"
     );
 
@@ -120,6 +127,7 @@ pub async fn get_reward_tokens(
     for (address, token) in resolved_tokens.into_iter() {
         let minimum_rate = unwrap_or_api_error!(
             reward_token_minimum_rates.remove(&address),
+            StatusCode::INTERNAL_SERVER_ERROR,
             "No reward token minimum rate found with address {address}"
         );
 

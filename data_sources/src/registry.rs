@@ -627,25 +627,27 @@ impl DataSourcesRegistry {
         chain_type: ChainType,
         chain_id: i32,
     ) -> Box<dyn Iterator<Item = (&String, &dyn TicksAmmDataSource)> + '_> {
-        if let Some(by_chain_type) = self.dexes.get(&chain_type) {
-            if let Some(by_chain_id) = by_chain_type.get(&chain_id) {
-                let concentrated = by_chain_id
-                    .processable
-                    .concentrated_liquidity
-                    .iter()
-                    .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
-                let carbon = by_chain_id
-                    .processable
-                    .carbon_liquidity
-                    .iter()
-                    .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
-                let mixed = by_chain_id
-                    .processable
-                    .mixed_liquidity
-                    .iter()
-                    .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
-                return Box::new(concentrated.chain(carbon).chain(mixed));
-            }
+        if let Some(by_chain_id) = self
+            .dexes
+            .get(&chain_type)
+            .and_then(|by_chain_type| by_chain_type.get(&chain_id))
+        {
+            let concentrated = by_chain_id
+                .processable
+                .concentrated_liquidity
+                .iter()
+                .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
+            let carbon = by_chain_id
+                .processable
+                .carbon_liquidity
+                .iter()
+                .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
+            let mixed = by_chain_id
+                .processable
+                .mixed_liquidity
+                .iter()
+                .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
+            return Box::new(concentrated.chain(carbon).chain(mixed));
         }
 
         Box::new(std::iter::empty())

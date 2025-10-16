@@ -10,6 +10,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_client::{ActiveTickAndLiquidityInRange, TickRange};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -91,11 +92,12 @@ pub async fn get_initialized_ticks(
     if query.surrounding_ticks_amount < 0
         || query.surrounding_ticks_amount > MAX_SURROUNDING_TICKS_AMOUNT
     {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "Invalid surrounding ticks amount given: {}, the maximum is {}",
             query.surrounding_ticks_amount,
             MAX_SURROUNDING_TICKS_AMOUNT
-        ));
+        );
     }
 
     let active_tick = unwrap_or_api_error!(
@@ -103,6 +105,7 @@ pub async fn get_initialized_ticks(
             .resolver
             .resolve_amm_pool_active_tick(chain_type, chain_id, pool_id)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch active tick for pool with address {pool_id} for chain with type {chain_type} and id {chain_id}"
     );
 
@@ -121,6 +124,7 @@ pub async fn get_initialized_ticks(
                 }
             )
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
     );
 
@@ -191,9 +195,10 @@ pub async fn get_liquidity_in_range(
 ) -> Result<impl Reply, Rejection> {
     let range = query.to - query.from;
     if range <= 0 || range > MAX_RANGE_TICKS_AMOUNT {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "Invalid range given: {range} (the maximum allowed is {MAX_RANGE_TICKS_AMOUNT})"
-        ));
+        );
     }
 
     let ActiveTickAndLiquidityInRange {
@@ -212,6 +217,7 @@ pub async fn get_liquidity_in_range(
                 }
             )
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch active tick and liquidity in range {} -> {} for pool {} in chain with id {}",
         query.from,
         query.to,

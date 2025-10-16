@@ -8,6 +8,7 @@ use metrom_commons::{
     types::{ByChainTypeAndId, address::Address},
     unwrap_or_api_error,
 };
+use reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
@@ -22,6 +23,7 @@ pub async fn resolve(
             futures.push(
                 unwrap_or_api_error!(
                     call_context.by_chain_type_and_id(chain_type, chain_id),
+                    StatusCode::BAD_REQUEST,
                     "Unsupported chain with type {chain_type} and id {chain_id}"
                 )
                 .resolvers
@@ -38,8 +40,11 @@ pub async fn resolve(
 
     let mut prices: ByChainTypeAndId<HashMap<Address, f64>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_prices) =
-            unwrap_or_api_error!(result, "Could not resolve prices");
+        let (chain_type, chain_id, resolved_prices) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve prices"
+        );
         prices
             .entry(chain_type)
             .or_default()

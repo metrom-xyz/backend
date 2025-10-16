@@ -14,6 +14,7 @@ use metrom_data_sources::traits::metrom::{
     ActivitiesPayload as DataSourceActivitiesPayload, ActivityTransactionId,
 };
 use metrom_resolver_client::Token;
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};
@@ -121,40 +122,53 @@ pub async fn get_activities(
     query: Query,
 ) -> Result<impl Reply, Rejection> {
     if query.to <= query.from {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "Invalid range: to ({}) comes before or is the same as from ({})",
             query.to,
             query.from
-        ));
+        );
     }
 
     let range = query.to - query.from;
     if range > ACTIVITIES_MAX_TIME_RANGE_SECONDS {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "The provided time range is {range} seconds, but {ACTIVITIES_MAX_TIME_RANGE_SECONDS} is the maximum allowed"
-        ));
+        );
     }
 
     let chain_context = unwrap_or_api_error!(
         call_context.chain_context_by_type_and_id(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "No chain context for chain with type {chain_type} and id {chain_id}"
     );
     let metrom_data_source = unwrap_or_api_error!(
         chain_context
             .data_sources
             .try_get_metrom(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "No Metrom data source"
     );
 
-    let from = DateTime::from_timestamp(query.from as i64, 0)
-        .ok_or(api_error!("Could not convert {} to timestamp", query.from))?
-        .naive_utc();
-    let to = DateTime::from_timestamp(query.to as i64, 0)
-        .ok_or(api_error!("Could not convert {} to timestamp", query.to))?
-        .naive_utc();
+    let from = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.from as i64, 0),
+        StatusCode::BAD_REQUEST,
+        "Could not convert {} to timestamp",
+        query.from
+    )
+    .naive_utc();
+    let to = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.to as i64, 0),
+        StatusCode::BAD_REQUEST,
+        "Could not convert {} to timestamp",
+        query.to
+    )
+    .naive_utc();
 
     let mut raw_activities = unwrap_or_api_error!(
         metrom_data_source.fetch_activities(user, from, to).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch activities from the data source in chain with id {chain_id} for user {user}"
     );
 
@@ -185,6 +199,7 @@ pub async fn get_activities(
             .resolver
             .resolve_unpriced_tokens(selector)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve unpriced tokens in chain with type {chain_type} and id {chain_id}"
     );
 
@@ -197,10 +212,12 @@ pub async fn get_activities(
 
     let mut resolved_tokens = unwrap_or_api_error!(
         resolved_tokens.remove(&chain_type),
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not find any resolved token in chain with type {chain_type}"
     );
     let resolved_tokens = unwrap_or_api_error!(
         resolved_tokens.remove(&chain_id),
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not find any resolved token in chain with type {chain_type} and id {chain_id}"
     );
 
@@ -221,12 +238,13 @@ pub async fn get_activities(
             payload: match raw_activity.payload {
                 DataSourceActivitiesPayload::ClaimReward(claim_reward) => {
                     if !resolved_tokens.contains_key(&claim_reward.token_address) {
-                        return Err(api_error!(
+                        api_error!(
+                            StatusCode::INTERNAL_SERVER_ERROR,
                             "Could not find resolved unpriced tokens in chain with type {} and id {} with address {}",
                             chain_type,
                             chain_id,
                             claim_reward.token_address
-                        ));
+                        );
                     }
 
                     ActivitiesPayload::ClaimReward(ClaimReward {

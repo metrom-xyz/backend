@@ -10,6 +10,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_client::PricedToken;
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -71,6 +72,7 @@ pub async fn get_leaderboards(
             .db
             .get_leaderboard(chain_type, chain_id, campaign_id, query.account,)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch leaderboard for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from the database"
     );
 
@@ -99,15 +101,18 @@ pub async fn get_leaderboards(
 
             let mut resolved_priced_tokens = unwrap_or_api_error!(
                 call_context.resolver.resolve_priced_tokens(selector).await,
+                StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not resolve priced tokens"
             );
 
             let mut resolved_priced_tokens = unwrap_or_api_error!(
                 resolved_priced_tokens.remove(&chain_type),
+                StatusCode::INTERNAL_SERVER_ERROR,
                 "No resolved tokens in chain with type {chain_type}"
             );
             let resolved_priced_tokens = unwrap_or_api_error!(
                 resolved_priced_tokens.remove(&chain_id),
+                StatusCode::INTERNAL_SERVER_ERROR,
                 "No resolved tokens in chain with type {chain_type} and id {chain_id}"
             );
 
@@ -115,7 +120,11 @@ pub async fn get_leaderboards(
             for rank in ranks.iter() {
                 for distro in rank.distributed.iter() {
                     if !resolved_priced_tokens.contains_key(&distro.address) {
-                        return Err(api_error!("Missing resolved token {}", distro.address));
+                        api_error!(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Missing resolved token {}",
+                            distro.address
+                        );
                     }
                 }
             }

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::Utc;
 use metrom_commons::{types::address::Address, unwrap_or_api_error};
 use metrom_points_commons::LiquidityLandPosition;
+use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
@@ -34,12 +35,14 @@ pub async fn get_accounts(
     if let Some(liquidity_land_endpoint) = liquidity_land_endpoint {
         let response = unwrap_or_api_error!(
             reqwest::get(liquidity_land_endpoint.clone()).await,
+            StatusCode::INTERNAL_SERVER_ERROR,
             "Could not fetch Liquidity Land positions from endpoint {}",
             liquidity_land_endpoint
         );
 
         let response: Vec<LiquidityLandPosition> = unwrap_or_api_error!(
             response.json().await,
+            StatusCode::INTERNAL_SERVER_ERROR,
             "Could not deserialize Liquidity Land positions from endpoint {}",
             liquidity_land_endpoint
         );

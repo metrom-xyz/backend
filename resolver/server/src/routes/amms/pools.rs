@@ -16,6 +16,7 @@ use metrom_resolver_commons::{
     ActiveTick, ActiveTickAndLiquidityInRange, AmmPool, LiquidityInRange, ResolveAmmPoolsQuery,
     Tick, TickRange,
 };
+use reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
@@ -30,6 +31,7 @@ pub async fn resolve(
         for (chain_id, addresses) in chains.into_iter() {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             )
             .resolvers;
@@ -51,8 +53,11 @@ pub async fn resolve(
 
     let mut pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_pools) =
-            unwrap_or_api_error!(result, "Could not resolve pools");
+        let (chain_type, chain_id, resolved_pools) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve pools"
+        );
         pools
             .entry(chain_type)
             .or_default()
@@ -72,6 +77,7 @@ pub async fn get_all_with_usd_tvls(
 ) -> Result<impl Reply, Rejection> {
     let chain_context = unwrap_or_api_error!(
         call_context.by_chain_type_and_id(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "Unsupported chain with type {chain_type} and id {chain_id}"
     );
 
@@ -85,6 +91,7 @@ pub async fn get_all_with_usd_tvls(
                 &chain_context.resolvers.prices
             )
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve all pools with USD TVL"
     )))
 }
@@ -98,6 +105,7 @@ pub async fn get_liquidities_by_addresses(
         for (chain_id, addresses_by_pool_id) in chains.into_iter() {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             )
             .resolvers;
@@ -122,8 +130,11 @@ pub async fn get_liquidities_by_addresses(
     let mut liquidities_by_addresses: ByChainTypeAndId<HashMap<AmmPoolId, HashMap<Address, U256>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_liquidities_by_addresses) =
-            unwrap_or_api_error!(result, "Could not resolve liquidities by addresses");
+        let (chain_type, chain_id, resolved_liquidities_by_addresses) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve liquidities by addresses"
+        );
         liquidities_by_addresses
             .entry(chain_type)
             .or_default()
@@ -144,6 +155,7 @@ pub async fn get_active_tick_and_liquidities_in_ranges(
         for (chain_id, ranges) in chains {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             )
             .resolvers;
@@ -169,8 +181,11 @@ pub async fn get_active_tick_and_liquidities_in_ranges(
         HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>>,
     > = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_active_tick_and_liquidities_by_ranges) =
-            unwrap_or_api_error!(result, "Could not resolve liquidities by ranges");
+        let (chain_type, chain_id, resolved_active_tick_and_liquidities_by_ranges) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve liquidities by ranges"
+        );
 
         let by_chain_type_and_id = active_tick_and_liquidities_by_ranges
             .entry(chain_type)
@@ -214,6 +229,7 @@ pub async fn get_active_ticks(
         for (chain_id, pools) in chains {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             )
             .resolvers;
@@ -229,8 +245,11 @@ pub async fn get_active_ticks(
 
     let mut resolved: ByChainTypeAndId<HashMap<AmmPoolId, ActiveTick>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, active_ticks) =
-            unwrap_or_api_error!(result, "Could not resolve active ticks");
+        let (chain_type, chain_id, active_ticks) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve active ticks"
+        );
         resolved
             .entry(chain_type)
             .or_default()
@@ -259,6 +278,7 @@ pub async fn get_ticks_in_ranges(
         for (chain_id, ranges) in chains {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             )
             .resolvers;
@@ -283,8 +303,11 @@ pub async fn get_ticks_in_ranges(
     let mut ticks_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_ticks_in_ranges) =
-            unwrap_or_api_error!(result, "Could not resolve ticks in ranges");
+        let (chain_type, chain_id, resolved_ticks_in_ranges) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve ticks in ranges"
+        );
 
         let by_chain_type_and_id = ticks_in_ranges
             .entry(chain_type)

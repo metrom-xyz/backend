@@ -9,27 +9,36 @@ use warp::{
 };
 
 #[derive(Debug)]
-pub struct ApiError(pub anyhow::Error);
+pub struct ApiError {
+    pub status: StatusCode,
+    pub cause: anyhow::Error,
+}
 
 impl Reject for ApiError {}
 
 #[macro_export]
 macro_rules! api_error {
-    ($($i:expr),*) => {
-        warp::reject::custom(metrom_commons::warp::ApiError(anyhow::anyhow!($($i),*)));
+    ($status:expr, $($i:expr),*) => {
+        Err(warp::reject::custom(metrom_commons::warp::ApiError {
+            status: $status,
+            cause: anyhow::anyhow!($($i),*)
+        }))?;
     };
 }
 
 #[macro_export]
 macro_rules! unwrap_or_api_error {
-    ($res:expr, $($i:expr),*) => {
+    ($res:expr, $status:expr, $($i:expr),*) => {
         anyhow::Context::with_context($res, || format!($($i),*))
-            .map_err(|err| warp::reject::custom(metrom_commons::warp::ApiError(err)))?
+            .map_err(|err| warp::reject::custom(metrom_commons::warp::ApiError {
+                status: $status,
+                cause: err
+            }))?
     };
 }
 
 pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_>) + Clone> {
-    use tracing::field::{Empty, display};
+    use tracing::field::Empty;
     warp::log::custom(move |info: warp::log::Info| {
         if !info.status().is_success() {
             return;
@@ -42,12 +51,8 @@ pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_
             method = %info.method(),
             path = %info.path(),
             version = ?info.version(),
-            referer = Empty,
+            referer = info.referer().map(display),
         );
-
-        if let Some(referer) = info.referer() {
-            span.record("referer", display(referer));
-        }
 
         let _entered = span.enter();
 
@@ -57,39 +62,54 @@ pub fn trace_route_success(name: &'static str) -> warp::log::Log<impl Fn(Info<'_
 
 pub trait ProcessingError {}
 
-#[derive(Serialize)]
-pub struct ErrorResponse {
-    pub message: String,
-}
-
 pub async fn handle_rejection(rejection: Rejection) -> Result<impl Reply, Infallible> {
-    let code;
+    struct Error {
+        pub status: StatusCode,
+        pub message: String,
+    }
 
-    let response: ErrorResponse = if rejection.is_not_found() {
-        code = StatusCode::NOT_FOUND;
-        ErrorResponse {
+    let error = if rejection.is_not_found() {
+        Error {
+            status: StatusCode::NOT_FOUND,
             message: "Not found".into(),
         }
-    } else {
-        if let Some(error) = rejection.find::<ApiError>() {
-            let mut message = vec![];
-            for error in error.0.chain() {
-                message.push(format!("{error:?}"));
-            }
-
-            tracing::error!(
-                "Request processing failed with known error: {}",
-                message.join(" -> ")
-            );
-        } else {
-            tracing::error!("Request processing failed with unknown rejection: {rejection:?}");
+    } else if let Some(error) = rejection.find::<ApiError>() {
+        let mut message = vec![];
+        for error in error.cause.chain() {
+            message.push(format!("{error:?}"));
         }
 
-        code = StatusCode::INTERNAL_SERVER_ERROR;
-        ErrorResponse {
+        tracing::error!(
+            "Request processing failed with known error: {}",
+            message.join(" -> ")
+        );
+
+        Error {
+            status: error.status,
+            message: if error.status.is_server_error() {
+                "Request processing failed".into()
+            } else {
+                error.cause.to_string()
+            },
+        }
+    } else {
+        tracing::error!("Request processing failed with unknown rejection: {rejection:?}");
+
+        Error {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
             message: "Request processing failed".into(),
         }
     };
 
-    Ok(warp::reply::with_status(warp::reply::json(&response), code))
+    #[derive(Serialize)]
+    struct Response {
+        message: String,
+    }
+
+    Ok(warp::reply::with_status(
+        warp::reply::json(&Response {
+            message: error.message,
+        }),
+        error.status,
+    ))
 }

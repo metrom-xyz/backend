@@ -1,6 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use metrom_commons::{api_error, types::address::Address, unwrap_or_api_error};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -38,6 +39,7 @@ pub async fn get_user_points(
     let breakdown = unwrap_or_api_error!(
         db.get_user_distribution_breakdown(brand.clone(), user)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not get points breakdown for brand {brand} and user {user}"
     );
 
@@ -83,6 +85,7 @@ pub async fn get_campaign_distributions(
     for id in query.ids.split(",") {
         ids.push(unwrap_or_api_error!(
             id.parse::<i32>(),
+            StatusCode::BAD_REQUEST,
             "Could not parse {} to i32",
             id
         ));
@@ -90,6 +93,7 @@ pub async fn get_campaign_distributions(
 
     let distributions = unwrap_or_api_error!(
         db.get_campaign_distributions(brand.clone(), &ids).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not get distributions list for campaign with ids {:?} on brand {}",
         ids,
         brand
@@ -129,6 +133,7 @@ pub async fn get_leaderboard(
 ) -> Result<impl Reply, Rejection> {
     if query.page_size > MAX_PAGE_SIZE {
         api_error!(
+            StatusCode::BAD_REQUEST,
             "{} exceeds the maximum allowed page size ({})",
             query.page_size,
             MAX_PAGE_SIZE
@@ -138,6 +143,7 @@ pub async fn get_leaderboard(
     let response = unwrap_or_api_error!(
         db.get_points_leaderboard(brand.clone(), query.page, query.page_size, query.account)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not get points leaderboard for brand {} at page {} with size {} and with specific account {:?}",
         brand,
         query.page,

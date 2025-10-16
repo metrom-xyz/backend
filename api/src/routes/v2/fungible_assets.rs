@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use metrom_commons::{
+    api_error,
     types::{address::Address, chain_type::ChainType, serde::SerdeU256},
-    warp::ApiError,
 };
 use metrom_resolver_client::ResolveError;
+use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{reject::Rejection, reply::Reply};
@@ -68,12 +69,14 @@ pub async fn get_fungible_asset_data(
     {
         Ok(resolved) => resolved,
         Err(err) => match err {
-            ResolveError::Missing => return Err(warp::reject::not_found()),
-            _ => {
-                return Err(warp::reject::custom(ApiError(anyhow::anyhow!(
-                    "Could not resolve unpriced token with TVL for chain with type {chain_type}, id {chain_id} and address {address}"
-                ))));
-            }
+            ResolveError::Missing => api_error!(
+                StatusCode::NOT_FOUND,
+                "No fungible asset with address {address} found for chain with type {chain_type} and id {chain_id}"
+            ),
+            _ => api_error!(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not resolve unpriced token with TVL for chain with type {chain_type}, id {chain_id} and address {address}"
+            ),
         },
     };
 

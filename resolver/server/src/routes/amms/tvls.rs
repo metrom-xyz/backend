@@ -8,6 +8,7 @@ use metrom_commons::{
     types::{ByChainTypeAndId, amm_pool_id::AmmPoolId},
     unwrap_or_api_error,
 };
+use reqwest::StatusCode;
 use warp::{Rejection, Reply};
 
 use crate::types::CallContext;
@@ -21,6 +22,7 @@ pub async fn resolve(
         for (chain_id, ids) in chains.into_iter() {
             let chain_resolvers = &unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             )
             .resolvers;
@@ -42,8 +44,11 @@ pub async fn resolve(
 
     let mut tvls: ByChainTypeAndId<HashMap<AmmPoolId, f64>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_pools) =
-            unwrap_or_api_error!(result, "Could not resolve pools");
+        let (chain_type, chain_id, resolved_pools) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve pools"
+        );
 
         let mut resolved_tvls = HashMap::new();
         for (address, pool) in resolved_pools.into_iter() {

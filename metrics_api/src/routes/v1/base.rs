@@ -3,6 +3,7 @@ use std::{
     sync::Arc,
 };
 
+use alloy::transports::http::reqwest::StatusCode;
 use metrom_commons::{
     types::{ByChainTypeAndId, address::Address},
     unwrap_or_api_error,
@@ -63,6 +64,7 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
             .db
             .get_token_distributions_across_chains()
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not get distributions aross chains from the database"
     );
 
@@ -90,6 +92,7 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
 
     let mut priced_tokens = unwrap_or_api_error!(
         call_context.resolver.resolve_priced_tokens(selector).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch resolved priced tokens"
     );
 
@@ -120,6 +123,7 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
                 if let Some(priced_token) = by_chain_id.remove(&token_address) {
                     let humanized_distributed_amount = unwrap_or_api_error!(
                         humanize_u256(amounts.distributed, priced_token.decimals as u8),
+                        StatusCode::INTERNAL_SERVER_ERROR,
                         "Could not humanize distributed amount for token {} in chain with type {} and id {}",
                         token_address,
                         chain_type,
@@ -129,6 +133,7 @@ pub async fn get_base(call_context: Arc<CallContext>) -> Result<impl Reply, Reje
 
                     let humanized_recovered_amount = unwrap_or_api_error!(
                         humanize_u256(amounts.recovered, priced_token.decimals as u8),
+                        StatusCode::INTERNAL_SERVER_ERROR,
                         "Could not humanize recovered amount for token {} in chain with type {} and id {}",
                         token_address,
                         chain_type,

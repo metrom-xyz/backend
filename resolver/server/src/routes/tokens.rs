@@ -8,6 +8,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, ResolveTokensQuery};
+use reqwest::StatusCode;
 use serde::Serialize;
 use warp::{Rejection, Reply};
 
@@ -34,6 +35,7 @@ pub async fn resolve(
         for (chain_id, addresses) in chains.into_iter() {
             let call_context = unwrap_or_api_error!(
                 call_context.by_chain_type_and_id(chain_type, chain_id),
+                StatusCode::BAD_REQUEST,
                 "Unsupported chain with type {chain_type} and id {chain_id}"
             );
 
@@ -91,8 +93,11 @@ pub async fn resolve(
 
     let mut out: ByChainTypeAndId<ResolvedTokens> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_tokens) =
-            unwrap_or_api_error!(result, "Could not resolve tokens");
+        let (chain_type, chain_id, resolved_tokens) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not resolve tokens"
+        );
         out.entry(chain_type)
             .or_default()
             .entry(chain_id)

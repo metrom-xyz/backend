@@ -4,6 +4,7 @@ use metrom_commons::{
     types::{address::Address, chain_type::ChainType},
     unwrap_or_api_error,
 };
+use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
@@ -57,6 +58,7 @@ pub async fn get_collaterals(
                 HashSet::new()
             )
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve Aave v3 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand} and market {market}"
     );
 

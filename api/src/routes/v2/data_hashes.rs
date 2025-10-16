@@ -3,6 +3,7 @@ use std::sync::Arc;
 use alloy::primitives::B256;
 use chrono::DateTime;
 use metrom_commons::{api_error, types::chain_type::ChainType, unwrap_or_api_error};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Reply, reject::Rejection};
@@ -67,36 +68,48 @@ pub async fn get_data_hashes(
     query: Query,
 ) -> Result<impl Reply, Rejection> {
     if query.to <= query.from {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "Invalid range: to ({}) comes before or is the same as from ({})",
             query.to,
             query.from
-        ));
+        );
     }
 
     let range = query.to - query.from;
     if range > DATA_HASHES_MAX_TIME_RANGE_SECONDS {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "The provided time range is {range} seconds, but {DATA_HASHES_MAX_TIME_RANGE_SECONDS} is the maximum allowed"
-        ));
+        );
     }
 
     let chain_context = unwrap_or_api_error!(
         call_context.chain_context_by_type_and_id(chain_type, chain_id),
+        StatusCode::INTERNAL_SERVER_ERROR,
         "No Metrom data source for chain with type {chain_type} and id {chain_id}"
     );
 
-    let from = DateTime::from_timestamp(query.from as i64, 0)
-        .ok_or(api_error!("Could not convert {} to timestamp", query.from))?
-        .naive_utc();
-    let to = DateTime::from_timestamp(query.to as i64, 0)
-        .ok_or(api_error!("Could not convert {} to timestamp", query.to))?
-        .naive_utc();
+    let from = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.from as i64, 0),
+        StatusCode::BAD_REQUEST,
+        "Could not convert {} to timestamp",
+        query.from
+    )
+    .naive_utc();
+    let to = unwrap_or_api_error!(
+        DateTime::from_timestamp(query.to as i64, 0),
+        StatusCode::BAD_REQUEST,
+        "Could not convert {} to timestamp",
+        query.to
+    )
+    .naive_utc();
 
     let metrom_data_source = unwrap_or_api_error!(
         chain_context
             .data_sources
             .try_get_metrom(chain_type, chain_id),
+        StatusCode::BAD_REQUEST,
         "No Metrom data source"
     );
 
@@ -104,6 +117,7 @@ pub async fn get_data_hashes(
         metrom_data_source
             .fetch_data_hashes_in_range(campaign_id, from, to)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch data hashes from the data source in chain with type {chain_type} and id {chain_id} for campaign with id {campaign_id} between {from} to {to}"
     );
 

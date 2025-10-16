@@ -3,6 +3,7 @@ use std::sync::Arc;
 use alloy::primitives::B256;
 use chrono::DateTime;
 use metrom_commons::{api_error, types::chain_type::ChainType, unwrap_or_api_error};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -65,28 +66,32 @@ pub async fn get_kpi_measurements(
     query: Query,
 ) -> Result<impl Reply, Rejection> {
     if query.to <= query.from {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "Invalid time range: to ({}) comes before or is the same as from ({})",
             query.to,
             query.from
-        ));
+        );
     }
 
     let range = query.to - query.from;
     if range > KPI_MEASUREMENTS_MAX_TIME_RANGE_SECONDS {
-        return Err(api_error!(
+        api_error!(
+            StatusCode::BAD_REQUEST,
             "The provided time range is too long: {range} while the maximum is {KPI_MEASUREMENTS_MAX_TIME_RANGE_SECONDS}"
-        ));
+        );
     }
 
     let from = unwrap_or_api_error!(
         DateTime::from_timestamp(query.from as i64, 0),
+        StatusCode::BAD_REQUEST,
         "Could not convert from timestamp {}",
         query.from
     )
     .naive_utc();
     let to = unwrap_or_api_error!(
         DateTime::from_timestamp(query.to as i64, 0),
+        StatusCode::BAD_REQUEST,
         "Could not convert to timestamp {}",
         query.to
     )
@@ -98,6 +103,7 @@ pub async fn get_kpi_measurements(
             .db
             .get_kpi_measurements(chain_type, chain_id, campaign_id, from, to)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not get KPI measurements from the database for campaign with id {campaign_id} in chain with type {chain_type} and id {chain_id} from {from} to {to}"
     ).into_iter()
     {

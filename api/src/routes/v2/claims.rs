@@ -17,6 +17,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_client::{PricedToken, ResolverClient};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use warp::{Rejection, Reply};
@@ -87,30 +88,26 @@ pub async fn get_claims(
     user: Address,
     query: GetClaimsQuery,
 ) -> Result<impl Reply, Rejection> {
+    let claims = unwrap_or_api_error!(
+        call_context
+            .db
+            .get_claims(
+                user,
+                query.chain_type,
+                query.chain_id,
+                query.dex.as_ref(),
+                query.pool,
+            )
+            .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not get claims from the database for user {user}"
+    );
+
     Ok(warp::reply::json(&unwrap_or_api_error!(
-        get_claims_internal(call_context, user, query).await,
-        "Could not fetch claims"
+        process_claims(claims, call_context.resolver.clone()).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not process claims"
     )))
-}
-
-pub async fn get_claims_internal(
-    call_context: Arc<CallContext>,
-    user: Address,
-    query: GetClaimsQuery,
-) -> anyhow::Result<ClaimsResponse> {
-    let claims = call_context
-        .db
-        .get_claims(
-            user,
-            query.chain_type,
-            query.chain_id,
-            query.dex.as_ref(),
-            query.pool,
-        )
-        .await
-        .with_context(|| format!("Could not get claims from the database for user {user}"))?;
-
-    process_claims(claims, call_context.resolver.clone()).await
 }
 
 #[derive(Serialize, ToSchema)]
@@ -138,40 +135,37 @@ pub struct ClaimAccountsResponse {
     )
 )]
 pub async fn get_claim_accounts(call_context: Arc<CallContext>) -> Result<impl Reply, Rejection> {
-    Ok(warp::reply::json(&unwrap_or_api_error!(
-        get_claim_accounts_internal(call_context).await,
-        "Could not fetch claim accounts"
-    )))
-}
-
-pub async fn get_claim_accounts_internal(
-    call_context: Arc<CallContext>,
-) -> anyhow::Result<ClaimAccountsResponse> {
     let mut futures = FuturesUnordered::<_>::new();
     for (chain_type, chains) in call_context.chain_context.iter() {
         for (chain_id, chain_context) in chains.iter() {
             futures.push(
-                chain_context
-                    .data_sources
-                    .try_get_metrom(*chain_type, *chain_id)
-                    .context("No Metrom data source")?
-                    .fetch_claim_accounts()
-                    .map_ok(|accounts| (*chain_type, *chain_id, accounts)),
+                unwrap_or_api_error!(
+                    chain_context
+                        .data_sources
+                        .try_get_metrom(*chain_type, *chain_id),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "No Metrom data source"
+                )
+                .fetch_claim_accounts()
+                .map_ok(|accounts| (*chain_type, *chain_id, accounts)),
             );
         }
     }
 
     let mut accounts: ByChainTypeAndId<HashSet<Address>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, accounts_in_chain) =
-            result.context("Could not fetch claim accounts")?;
+        let (chain_type, chain_id, accounts_in_chain) = unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not fetch claim accounts"
+        );
         accounts
             .entry(chain_type)
             .or_default()
             .insert(chain_id, accounts_in_chain);
     }
 
-    Ok(ClaimAccountsResponse { accounts })
+    Ok(warp::reply::json(&ClaimAccountsResponse { accounts }))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -202,61 +196,51 @@ pub async fn get_reimbursements(
     call_context: Arc<CallContext>,
     user: Address,
 ) -> Result<impl Reply, Rejection> {
-    Ok(warp::reply::json(&unwrap_or_api_error!(
-        get_reimbursements_internal(call_context, None, user).await,
-        "Could not fetch reimbursements"
-    )))
-}
-
-pub async fn get_reimbursements_internal(
-    call_context: Arc<CallContext>,
-    chain_type: Option<ChainType>,
-    user: Address,
-) -> anyhow::Result<ReimbursementsResponse> {
     let mut futures = FuturesUnordered::<_>::new();
     for (context_chain_type, chains) in call_context.chain_context.iter() {
-        if chain_type.is_some_and(|chain_type| chain_type != *context_chain_type) {
-            continue;
-        }
-
         for (chain_id, chain_context) in chains.iter() {
             futures.push(
-                chain_context
-                    .data_sources
-                    .try_get_metrom(*context_chain_type, *chain_id)
-                    .context("No Metrom data source")?
-                    .fetch_campaign_ids_by_owner(user)
-                    .map_ok(|ids| {
-                        ids.into_iter()
-                            .map(|id| (*context_chain_type, *chain_id, id))
-                    }),
+                unwrap_or_api_error!(
+                    chain_context
+                        .data_sources
+                        .try_get_metrom(*context_chain_type, *chain_id),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "No Metrom data source"
+                )
+                .fetch_campaign_ids_by_owner(user)
+                .map_ok(|ids| {
+                    ids.into_iter()
+                        .map(|id| (*context_chain_type, *chain_id, id))
+                }),
             );
         }
     }
 
     let mut tuples = vec![];
     while let Some(result) = futures.next().await {
-        tuples.extend(
-            result.with_context(|| format!("Could not fetch campaign ids owned by {user}"))?,
-        );
+        tuples.extend(unwrap_or_api_error!(
+            result,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not fetch campaign ids owned by {user}"
+        ));
     }
 
-    let reimbursements = call_context
-        .db
-        .get_reimbursements(tuples)
-        .await
-        .with_context(|| {
-            format!("Could not get reimbursements for user {user} from the database")
-        })?;
+    let reimbursements = unwrap_or_api_error!(
+        call_context.db.get_reimbursements(tuples).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not get reimbursements for user {user} from the database"
+    );
 
-    let processed_reimbursements = process_claims(reimbursements, call_context.resolver.clone())
-        .await
-        .with_context(|| format!("Could not process reimbursements for user {user}"))?;
+    let processed = unwrap_or_api_error!(
+        process_claims(reimbursements, call_context.resolver.clone()).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not process reimbursements for user {user}"
+    );
 
-    Ok(ReimbursementsResponse {
-        resolved_priced_tokens: processed_reimbursements.resolved_priced_tokens,
-        reimbursements: processed_reimbursements.claims,
-    })
+    Ok(warp::reply::json(&ReimbursementsResponse {
+        resolved_priced_tokens: processed.resolved_priced_tokens,
+        reimbursements: processed.claims,
+    }))
 }
 
 async fn process_claims(

@@ -17,6 +17,7 @@ use metrom_commons::{
     unwrap_or_api_error,
 };
 use metrom_resolver_client::{AmmPool, Token, TokenWithAddress};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
 use utoipa::{IntoParams, ToSchema};
@@ -32,7 +33,7 @@ use crate::{
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
 
-const MAX_PAGE_SIZE: usize = 20;
+const MAX_PAGE_SIZE: i32 = 20;
 
 #[derive(Deserialize, IntoParams, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -231,11 +232,12 @@ pub async fn get_campaigns(
     query: GetCampaignsQuery,
 ) -> Result<impl Reply, Rejection> {
     if query.page <= 0 {
-        api_error!("Invalid page index {} given", query.page);
+        api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
     };
 
-    if query.page_size > 20 {
+    if query.page_size > MAX_PAGE_SIZE {
         api_error!(
+            StatusCode::BAD_REQUEST,
             "Invalid page size {} given: can't be more than {}",
             query.page_size,
             MAX_PAGE_SIZE
@@ -245,6 +247,7 @@ pub async fn get_campaigns(
     let tvl_range = if let Some(range) = query.tvl_range {
         if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
             api_error!(
+                StatusCode::BAD_REQUEST,
                 "Invalid TVL range {} to {} provided",
                 range.tvl_from,
                 range.tvl_to
@@ -276,11 +279,13 @@ pub async fn get_campaigns(
                 },
             )
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not read campaigns from the database"
     );
 
     let processed_campaigns = unwrap_or_api_error!(
         process_campaigns(call_context, raw_campaigns).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not process campaigns"
     );
 
@@ -325,17 +330,20 @@ pub async fn get_campaign(
             .db
             .get_campaign_by_id(chain_type, chain_id, id)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not read campaign with id {id} in chain with type {chain_type} and id {chain_id} from the database"
     );
 
     let mut processed_campaigns = unwrap_or_api_error!(
         process_campaigns(call_context, vec![campaign]).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not process campaign with id {id} in chain with type {chain_type} and id {chain_id}"
     );
 
     let processed_campaigns_len = processed_campaigns.len();
     if processed_campaigns_len != 1 {
         api_error!(
+            StatusCode::INTERNAL_SERVER_ERROR,
             "Inconsistent number of processed campaigns {processed_campaigns_len}: expected 1 while getting campaign with id {id} in chain with type {chain_type} and id {chain_id}"
         );
     }

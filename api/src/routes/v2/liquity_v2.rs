@@ -1,6 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use metrom_commons::{types::chain_type::ChainType, unwrap_or_api_error};
+use reqwest::StatusCode;
 use serde::Serialize;
 use utoipa::ToSchema;
 use warp::{Rejection, Reply};
@@ -49,11 +50,13 @@ pub async fn get_collaterals(
             .resolver
             .resolve_all_liquity_v2_collaterals_in_chain(chain_type, chain_id, brands)
             .await,
+        StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve Liquity v2 collaterals in chain with type {chain_type} and id {chain_id} for brand {brand}"
     );
 
     let raw_collaterals = unwrap_or_api_error!(
         raw_collaterals.remove(&brand),
+        StatusCode::INTERNAL_SERVER_ERROR,
         "No resolved collateral for brand {brand} in chain with type {chain_type} and id {chain_id}"
     );
 
