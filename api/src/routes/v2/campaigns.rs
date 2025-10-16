@@ -6,7 +6,7 @@ use std::{
 
 use alloy::primitives::{B256, U256};
 use anyhow::Context;
-use chrono::{NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use futures::TryFutureExt;
 use metrom_commons::{
     api_error,
@@ -181,14 +181,14 @@ pub struct ProcessedCampaign {
     /// The campaign id
     id: B256,
     /// Start timestamp
-    from: NaiveDateTime,
+    from: DateTime<Utc>,
     /// End timestamp
-    to: NaiveDateTime,
+    to: DateTime<Utc>,
     /// Creation timestamp
-    created_at: NaiveDateTime,
+    created_at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// Last snapshot timestamp
-    snapshotted_at: Option<NaiveDateTime>,
+    snapshotted_at: Option<DateTime<Utc>>,
     /// The campaign's target
     target: ProcessedCampaignTarget,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -460,10 +460,10 @@ pub async fn process_campaigns(
             chain_type,
             chain_id,
             id: campaign.id,
-            from: campaign.from,
-            to: campaign.to,
-            created_at: campaign.created_at,
-            snapshotted_at,
+            from: campaign.from.and_utc(),
+            to: campaign.to.and_utc(),
+            created_at: campaign.created_at.and_utc(),
+            snapshotted_at: snapshotted_at.map(|time| time.and_utc()),
             target: process_target(
                 chain_type,
                 chain_id,
