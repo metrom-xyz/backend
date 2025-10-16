@@ -4432,7 +4432,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-api"
-version = "2.42.0-rc.11"
+version = "2.42.0-rc.12"
 dependencies = [
  "alloy",
  "anyhow",
