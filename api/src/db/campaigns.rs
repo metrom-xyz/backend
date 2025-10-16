@@ -118,70 +118,31 @@ impl Db {
         // in the following query we explicitly pick null as the kpi measurements as we
         // don't want to compute that when fetching multiple campaigns
 
-        let mut query: String = "SELECT 
-            c.chain_type,
-            c.chain_id,
-            c.id,
-            EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
-            EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
-            EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
-            EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
-            EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
-            t.body AS target,
-            d.asset AS distributable_asset,
-            d.amount AS distributable_amount,
-            dp.usd_price AS distributable_usd_price,
-            a.apr,
-            a.usd_tvl,
-            s.body AS specification,
-            NULL::DOUBLE PRECISION AS kpi_measurement,
-            COUNT(*) OVER() AS total_items
-        FROM campaigns c
-            JOIN campaign_targets t ON c.chain_type = t.chain_type
-                AND c.chain_id = t.chain_id
-                AND c.id = t.campaign_id
-            JOIN distributables d ON c.chain_type = d.chain_type
-                AND c.chain_id = d.chain_id
-                AND c.id = d.campaign_id
-            LEFT JOIN (
-                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                    chain_type,
-                    chain_id,
-                    campaign_id,
-                    apr,
-                    usd_tvl
-                FROM api_data
-                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            ) a ON c.chain_type = a.chain_type
-                AND c.chain_id = a.chain_id
-                AND c.id = a.campaign_id
-            LEFT JOIN (
-                SELECT DISTINCT ON (distributable_id)
-                    distributable_id,
-                    usd_price
-                FROM distributable_usd_prices
-                ORDER BY distributable_id, inserted_at DESC
-            ) dp ON dp.distributable_id = d.id
-            LEFT JOIN specifications s ON c.chain_type = s.chain_type
-                AND c.chain_id = s.chain_id
-                AND c.id = s.campaign_id
-        WHERE c.valid = TRUE"
-            .into();
-
-        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
+        let mut where_clause: String = "c.valid = TRUE".into();
+        let mut count_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
         if let Some(ref chain_type) = filters.chain_type {
-            write!(query, " AND c.chain_type = ${}", params.len() + 1).unwrap();
-            params.push((chain_type, Type::VARCHAR));
+            write!(
+                where_clause,
+                " AND c.chain_type = ${}",
+                count_params.len() + 1
+            )
+            .unwrap();
+            count_params.push((chain_type, Type::VARCHAR));
         }
 
         if let Some(ref chain_id) = filters.chain_id {
-            write!(query, " AND c.chain_id = ${}", params.len() + 1).unwrap();
-            params.push((chain_id, Type::INT4));
+            write!(
+                where_clause,
+                " AND c.chain_id = ${}",
+                count_params.len() + 1
+            )
+            .unwrap();
+            count_params.push((chain_id, Type::INT4));
         }
 
         if let Some(ref r#type) = filters.r#type {
-            query.push_str(match r#type {
+            where_clause.push_str(match r#type {
                 CampaignType::Points => " AND d.asset IS NULL",
                 CampaignType::Rewards => " AND d.asset IS NOT NULL",
             });
@@ -189,16 +150,16 @@ impl Db {
 
         if let Some(ref protocol) = filters.protocol {
             write!(
-                query,
+                where_clause,
                 " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ${}",
-                params.len() + 1
+                count_params.len() + 1
             )
             .unwrap();
-            params.push((protocol, Type::VARCHAR));
+            count_params.push((protocol, Type::VARCHAR));
         }
 
         if let Some(ref status) = filters.status {
-            query.push_str(match status {
+            where_clause.push_str(match status {
                 CampaignStatus::Upcoming => " AND c.from > NOW()",
                 CampaignStatus::Active => " AND c.from <= NOW() AND c.to >= NOW()",
                 CampaignStatus::Expired => " AND c.to < NOW()",
@@ -207,15 +168,101 @@ impl Db {
 
         if let Some(ref tvl_range) = filters.tvl_range {
             write!(
-                query,
+                where_clause,
                 " AND a.usd_tvl BETWEEN ${} AND ${}",
-                params.len() + 1,
-                params.len() + 2
+                count_params.len() + 1,
+                count_params.len() + 2
             )
             .unwrap();
-            params.push((&tvl_range.0, Type::FLOAT8));
-            params.push((&tvl_range.1, Type::FLOAT8));
+            count_params.push((&tvl_range.0, Type::FLOAT8));
+            count_params.push((&tvl_range.1, Type::FLOAT8));
         }
+
+        let count_query: String = format!(
+            "SELECT COUNT(DISTINCT c.chain_type, c.chain_id, c.id) AS total_items
+            FROM campaigns c
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN (
+                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                        chain_type,
+                        chain_id,
+                        campaign_id,
+                        usd_tvl
+                    FROM api_data
+                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+                ) a ON c.chain_type = a.chain_type
+                    AND c.chain_id = a.chain_id
+                    AND c.id = a.campaign_id
+            WHERE {where_clause}",
+        );
+
+        // clone params just for extra safety
+        let mut data_params = count_params.clone();
+
+        let connection = self.0.get().await?;
+        let rows = connection.query_typed(&count_query, &count_params).await?;
+        let rows_len = rows.len();
+        if rows_len != 1 {
+            anyhow::bail!(
+                "Expected exactly one row to be returned in count query, got {rows_len} instead"
+            );
+        }
+        let total_items: i64 = rows.first().unwrap().try_get("total_items")?;
+
+        let mut data_query: String = format!(
+            "SELECT
+                c.chain_type,
+                c.chain_id,
+                c.id,
+                EXTRACT(EPOCH FROM c.from)::INTEGER AS from,
+                EXTRACT(EPOCH FROM c.to)::INTEGER AS to,
+                EXTRACT(EPOCH FROM c.created_at)::INTEGER AS created_at,
+                EXTRACT(EPOCH FROM c.updated_at)::INTEGER AS updated_at,
+                EXTRACT(EPOCH FROM c.snapshotted_at)::INTEGER AS snapshotted_at,
+                t.body AS target,
+                d.asset AS distributable_asset,
+                d.amount AS distributable_amount,
+                dp.usd_price AS distributable_usd_price,
+                a.apr,
+                a.usd_tvl,
+                s.body AS specification,
+                NULL::DOUBLE PRECISION AS kpi_measurement
+            FROM campaigns c
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN (
+                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                        chain_type,
+                        chain_id,
+                        campaign_id,
+                        apr,
+                        usd_tvl
+                    FROM api_data
+                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+                ) a ON c.chain_type = a.chain_type
+                    AND c.chain_id = a.chain_id
+                    AND c.id = a.campaign_id
+                LEFT JOIN (
+                    SELECT DISTINCT ON (distributable_id)
+                        distributable_id,
+                        usd_price
+                    FROM distributable_usd_prices
+                    ORDER BY distributable_id, inserted_at DESC
+                ) dp ON dp.distributable_id = d.id
+                LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                    AND c.chain_id = s.chain_id
+                    AND c.id = s.campaign_id
+            WHERE {where_clause}",
+        );
 
         let order_col = match order_by {
             CampaignOrderBy::Apr => "a.apr",
@@ -223,31 +270,26 @@ impl Db {
             CampaignOrderBy::CreatedAt => "c.created_at",
         };
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
-        write!(query, " ORDER BY {order_col} {order_direction}").unwrap();
+        write!(data_query, " ORDER BY {order_col} {order_direction}").unwrap();
 
         write!(
-            query,
+            data_query,
             " LIMIT ${} OFFSET ${}",
-            params.len() + 1,
-            params.len() + 2
+            data_params.len() + 1,
+            data_params.len() + 2
         )
         .unwrap();
         let limit = page_size;
         let offset = page_index * page_size;
-        params.push((&limit, Type::INT4));
-        params.push((&offset, Type::INT4));
+        data_params.push((&limit, Type::INT4));
+        data_params.push((&offset, Type::INT4));
 
-        let rows = self.0.get().await?.query_typed(&query, &params).await?;
-
-        let total_items = if let Some(row) = rows.first() {
-            row.try_get("total_items")?
-        } else {
-            0
-        };
+        let rows = connection.query_typed(&data_query, &data_params).await?;
+        let campaigns = campaigns_from_rows(rows)?;
 
         Ok(PaginatedCampaigns {
             total_items,
-            campaigns: campaigns_from_rows(rows)?,
+            campaigns,
         })
     }
 
