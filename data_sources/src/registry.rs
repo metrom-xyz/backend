@@ -639,7 +639,12 @@ impl DataSourcesRegistry {
                     .carbon_liquidity
                     .iter()
                     .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
-                return Box::new(concentrated.chain(carbon));
+                let mixed = by_chain_id
+                    .processable
+                    .mixed_liquidity
+                    .iter()
+                    .map(|(k, v)| (k, v.as_ref() as &dyn TicksAmmDataSource));
+                return Box::new(concentrated.chain(carbon).chain(mixed));
             }
         }
 
