@@ -179,7 +179,7 @@ impl Db {
         }
 
         let count_query: String = format!(
-            "SELECT COUNT(DISTINCT c.chain_type, c.chain_id, c.id) AS total_items
+            "SELECT COUNT(DISTINCT (c.chain_type, c.chain_id, c.id)) AS total_items
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
