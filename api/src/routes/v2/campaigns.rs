@@ -233,7 +233,7 @@ pub async fn get_campaigns(
 ) -> Result<impl Reply, Rejection> {
     if query.page <= 0 {
         api_error!(StatusCode::BAD_REQUEST, "Negative page size given");
-    };
+    }
 
     if query.page_size > MAX_PAGE_SIZE {
         api_error!(
@@ -265,7 +265,7 @@ pub async fn get_campaigns(
         call_context
             .db
             .get_campaigns(
-                query.page,
+                query.page - 1,
                 query.page_size,
                 query.order_by.unwrap_or(CampaignOrderBy::Apr),
                 query.asc.unwrap_or_default(),
