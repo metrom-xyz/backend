@@ -1,8 +1,10 @@
+use std::fmt;
+
 use alloy::primitives::{I256, U256};
 use metrom_commons::types::{
     address::Address, amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 // reexport this stuff
 pub use metrom_chain_adapter_commons::Token;
@@ -163,4 +165,41 @@ pub struct ResolveTokensQuery {
 pub struct ResolveAmmPoolsQuery {
     pub with_usd_tvls: Option<bool>,
     pub with_liquidity: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TickRange {
+    pub from: i32,
+    pub to: i32,
+}
+
+impl Serialize for TickRange {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&format!("{}:{}", self.from, self.to))
+    }
+}
+
+impl<'de> Deserialize<'de> for TickRange {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        let parts: Vec<&str> = s.split(':').collect();
+        if parts.len() != 2 {
+            return Err(serde::de::Error::custom("invalid range format"));
+        }
+        let from = parts[0].parse::<i32>().map_err(serde::de::Error::custom)?;
+        let to = parts[1].parse::<i32>().map_err(serde::de::Error::custom)?;
+        Ok(Self { from, to })
+    }
+}
+
+impl fmt::Display for TickRange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} -> {}", self.from, self.to)
+    }
 }

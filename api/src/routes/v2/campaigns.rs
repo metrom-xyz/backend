@@ -18,7 +18,7 @@ use metrom_commons::{
 };
 use metrom_resolver_client::{
     AaveV3Collateral, ActiveTickAndLiquidityInRange, AmmPoolWithTvlAndLiquidity, GmxV1Collateral,
-    LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, Token,
+    LiquityV2Collateral, PricedToken, PricedTokenWithTotalSupply, TickRange, Token,
 };
 use serde::{Deserialize, Serialize};
 use tokio::try_join;
@@ -431,7 +431,7 @@ pub async fn process_campaigns(
         priced_token_with_total_supplies_addresses: ByChainTypeAndId<HashSet<Address>>,
         pool_ids_without_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
         pool_ids_with_tvl: ByChainTypeAndId<HashSet<AmmPoolId>>,
-        pools_with_range_goal: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<(i32, i32)>>>,
+        pools_with_range_goal: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<TickRange>>>,
         liquity_v2_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
         gmx_v1_collaterals_brands: ByChainTypeAndId<HashSet<String>>,
         liquidities_by_addresses_by_pool_id: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<Address>>>,
@@ -496,7 +496,10 @@ pub async fn process_campaigns(
                                 .or_default()
                                 .entry(target.pool)
                                 .or_default()
-                                .insert((price_range.from, price_range.to));
+                                .insert(TickRange {
+                                    from: price_range.from,
+                                    to: price_range.to,
+                                });
                         }
 
                         if let Some(ref specification) = campaign.specification {
@@ -897,7 +900,7 @@ fn process_campaign(
     resolved_amm_pools_with_tvl_and_liquidity: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
     resolved_liquidities_in_range: &HashMap<
         AmmPoolId,
-        HashMap<(i32, i32), ActiveTickAndLiquidityInRange>,
+        HashMap<TickRange, ActiveTickAndLiquidityInRange>,
     >,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
@@ -1089,7 +1092,7 @@ fn process_apr(
     resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
     resolved_liquidities_in_range: &HashMap<
         AmmPoolId,
-        HashMap<(i32, i32), ActiveTickAndLiquidityInRange>,
+        HashMap<TickRange, ActiveTickAndLiquidityInRange>,
     >,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
@@ -1182,7 +1185,7 @@ fn process_usd_tvl(
     resolved_amm_pools: &HashMap<AmmPoolId, AmmPoolWithTvlAndLiquidity>,
     resolved_liquidities_in_range: &HashMap<
         AmmPoolId,
-        HashMap<(i32, i32), ActiveTickAndLiquidityInRange>,
+        HashMap<TickRange, ActiveTickAndLiquidityInRange>,
     >,
     resolved_liquity_v2_collaterals: &HashMap<String, HashMap<Address, LiquityV2Collateral>>,
     resolved_gmx_v1_collaterals: &HashMap<String, HashMap<Address, GmxV1Collateral>>,
@@ -1205,7 +1208,7 @@ fn process_usd_tvl(
             let adjusted_liquidity = if let Some(ref specification) = campaign.specification {
                 if let Some(ref price_range) = specification.price_range {
                     if let Some(range_liquidity) =
-                        resolved_liquidities_in_range.get(&target.pool).and_then(|item| item.get(&(price_range.from, price_range.to)))
+                        resolved_liquidities_in_range.get(&target.pool).and_then(|item| item.get(&TickRange {from: price_range.from, to: price_range.to}))
                     {
                         range_liquidity.liquidity_in_range.liquidity
                     } else {
