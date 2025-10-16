@@ -130,10 +130,85 @@ impl Db {
         order_direction_asc: bool,
         filters: CampaignFilters,
     ) -> anyhow::Result<PaginatedCampaigns> {
-        // in the following query we explicitly pick null as the kpi measurements as we
-        // don't want to compute that when fetching multiple campaigns
+        // Build the WHERE clause dynamically
+        let mut where_clause = String::from("c.valid = TRUE");
+        where_clause.push_str(match r#type {
+            CampaignType::Points => " AND d.asset IS NULL",
+            CampaignType::Rewards => " AND d.asset IS NOT NULL",
+        });
 
-        let mut query: String = format!(
+        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
+
+        if let Some(ref chain_types) = filters.chain_types {
+            write!(
+                where_clause,
+                " AND c.chain_type = ANY(${})",
+                params.len() + 1
+            )
+            .unwrap();
+            params.push((chain_types, Type::VARCHAR_ARRAY));
+        }
+
+        if let Some(ref chain_ids) = filters.chain_ids {
+            write!(where_clause, " AND c.chain_id = ANY(${})", params.len() + 1).unwrap();
+            params.push((chain_ids, Type::INT4_ARRAY));
+        }
+
+        if let Some(ref protocols) = filters.protocols {
+            write!(
+            where_clause,
+            " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ANY(${})",
+            params.len() + 1
+        ).unwrap();
+            params.push((protocols, Type::VARCHAR_ARRAY));
+        }
+
+        if let Some(ref statuses) = filters.statuses {
+            let mut or_chain = vec![];
+            for status in statuses {
+                match status {
+                    CampaignStatus::Upcoming => or_chain.push("c.from > NOW()"),
+                    CampaignStatus::Active => or_chain.push("c.from <= NOW() AND c.to >= NOW()"),
+                    CampaignStatus::Expired => or_chain.push("c.to < NOW()"),
+                }
+            }
+            write!(where_clause, " AND ({})", or_chain.join(" OR ")).unwrap();
+        }
+
+        if let Some(ref tvl_range) = filters.tvl_range {
+            write!(
+                where_clause,
+                " AND a.usd_tvl BETWEEN ${} AND ${}",
+                params.len() + 1,
+                params.len() + 2
+            )
+            .unwrap();
+            params.push((&tvl_range.0, Type::FLOAT8));
+            params.push((&tvl_range.1, Type::FLOAT8));
+        }
+
+        let connection = self.0.get().await?;
+
+        let count_query = format!(
+            "SELECT COUNT(DISTINCT (c.chain_type, c.chain_id, c.id)) AS total_items
+            FROM campaigns c
+            JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
+            JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
+            LEFT JOIN (
+                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                    chain_type, chain_id, campaign_id, usd_tvl
+                FROM api_data
+                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+            ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
+            WHERE {where_clause}"
+        );
+
+        let rows = connection.query_typed(&count_query, &params).await?;
+        let total_items: i64 = rows
+            .first()
+            .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
+
+        let mut data_query = format!(
             "SELECT
                 c.chain_type,
                 c.chain_id,
@@ -150,106 +225,38 @@ impl Db {
                 a.apr,
                 a.usd_tvl,
                 s.body AS specification,
-                NULL::DOUBLE PRECISION AS kpi_measurement,
-                COUNT(DISTINCT (c.chain_type, c.chain_id, c.id)) OVER() as total_items
+                NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
-                JOIN campaign_targets t ON c.chain_type = t.chain_type
-                    AND c.chain_id = t.chain_id
-                    AND c.id = t.campaign_id
-                JOIN distributables d ON c.chain_type = d.chain_type
-                    AND c.chain_id = d.chain_id
-                    AND c.id = d.campaign_id
-                LEFT JOIN (
-                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                        chain_type,
-                        chain_id,
-                        campaign_id,
-                        apr,
-                        usd_tvl
-                    FROM api_data
-                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-                ) a ON c.chain_type = a.chain_type
-                    AND c.chain_id = a.chain_id
-                    AND c.id = a.campaign_id
-                LEFT JOIN (
-                    SELECT DISTINCT ON (distributable_id)
-                        distributable_id,
-                        usd_price
-                    FROM distributable_usd_prices
-                    ORDER BY distributable_id, inserted_at DESC
-                ) dp ON dp.distributable_id = d.id
-                LEFT JOIN specifications s ON c.chain_type = s.chain_type
-                    AND c.chain_id = s.chain_id
-                    AND c.id = s.campaign_id
-            WHERE c.valid = TRUE
-                AND d.asset IS {}",
-            match r#type {
-                CampaignType::Points => "NULL",
-                CampaignType::Rewards => "NOT NULL",
-            }
+            JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
+            JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
+            LEFT JOIN (
+                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                    chain_type, chain_id, campaign_id, apr, usd_tvl
+                FROM api_data
+                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+            ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
+            LEFT JOIN (
+                SELECT DISTINCT ON (distributable_id)
+                    distributable_id, usd_price
+                FROM distributable_usd_prices
+                ORDER BY distributable_id, inserted_at DESC
+            ) dp ON dp.distributable_id = d.id
+            LEFT JOIN specifications s ON c.chain_type = s.chain_type AND c.chain_id = s.chain_id AND c.id = s.campaign_id
+            WHERE {where_clause}"
         );
-
-        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
-
-        if let Some(ref chain_types) = filters.chain_types {
-            write!(query, " AND c.chain_type = ANY(${})", params.len() + 1).unwrap();
-            params.push((chain_types, Type::VARCHAR_ARRAY));
-        }
-
-        if let Some(ref chain_ids) = filters.chain_ids {
-            write!(query, " AND c.chain_id = ANY(${})", params.len() + 1).unwrap();
-            params.push((chain_ids, Type::INT4_ARRAY));
-        }
-
-        if let Some(ref protocols) = filters.protocols {
-            write!(
-                query,
-                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ANY(${})",
-                params.len() + 1
-            )
-            .unwrap();
-            params.push((protocols, Type::VARCHAR_ARRAY));
-        }
-
-        if let Some(ref statuses) = filters.statuses {
-            let mut or_chain = vec![];
-            for status in statuses {
-                match status {
-                    CampaignStatus::Upcoming => or_chain.push("c.from > NOW()"),
-                    CampaignStatus::Active => or_chain.push("c.from <= NOW() AND c.to >= NOW()"),
-                    CampaignStatus::Expired => or_chain.push("c.to < NOW()"),
-                }
-            }
-
-            write!(query, " AND ({})", or_chain.join(" OR ")).unwrap();
-        }
-
-        if let Some(ref tvl_range) = filters.tvl_range {
-            write!(
-                query,
-                " AND a.usd_tvl BETWEEN ${} AND ${}",
-                params.len() + 1,
-                params.len() + 2
-            )
-            .unwrap();
-            params.push((&tvl_range.0, Type::FLOAT8));
-            params.push((&tvl_range.1, Type::FLOAT8));
-        }
 
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
-            CampaignOrderBy::Apr => {
-                format!("a.apr {order_direction} NULLS LAST, c.from DESC")
-            }
+            CampaignOrderBy::Apr => format!("a.apr {order_direction} NULLS LAST, c.from DESC"),
             CampaignOrderBy::UsdTvl => {
                 format!("a.usd_tvl {order_direction} NULLS LAST, c.from DESC")
             }
             CampaignOrderBy::From => format!("c.from {order_direction}"),
         };
-        write!(query, " ORDER BY {order_clause}").unwrap();
+        write!(data_query, " ORDER BY {order_clause}").unwrap();
 
         write!(
-            query,
+            data_query,
             " LIMIT ${} OFFSET ${}",
             params.len() + 1,
             params.len() + 2
@@ -257,15 +264,12 @@ impl Db {
         .unwrap();
         let limit = page_size;
         let offset = page_index * page_size;
-        params.push((&limit, Type::INT4));
-        params.push((&offset, Type::INT4));
 
-        let rows = self.0.get().await?.query_typed(&query, &params).await?;
-        let total_items = if let Some(row) = rows.first() {
-            row.try_get("total_items")?
-        } else {
-            0
-        };
+        let mut data_params = params.clone();
+        data_params.push((&limit, Type::INT4));
+        data_params.push((&offset, Type::INT4));
+
+        let rows = connection.query_typed(&data_query, &data_params).await?;
         let campaigns = campaigns_from_rows(rows)?;
 
         Ok(PaginatedCampaigns {
