@@ -2,20 +2,17 @@ use std::{collections::HashMap, sync::Arc};
 
 use alloy::{primitives::U256, sol_types::SolCall};
 use metrom_chain_adapter_commons::{UpdateWhitelistedTokenRatesRequestBody, WhitelistedTokenRates};
-use metrom_commons::{types::address::Address, unwrap_or_api_error};
+use metrom_commons::{types::address::Address, unwrap_or_api_error, utils::decode_vector_query};
 use reqwest::StatusCode;
 use serde::Deserialize;
 use warp::{Rejection, Reply};
 
-use crate::{
-    types::{
-        context::CallContext,
-        contracts::{
-            Metrom::{minimumFeeTokenRateCall, minimumRewardTokenRateCall},
-            Multicall3::Call3,
-        },
+use crate::types::{
+    context::CallContext,
+    contracts::{
+        Metrom::{minimumFeeTokenRateCall, minimumRewardTokenRateCall},
+        Multicall3::Call3,
     },
-    utils::decode_vector_query,
 };
 
 #[derive(Deserialize)]

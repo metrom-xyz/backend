@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, hash_map::Entry},
     fmt::Write,
+    str::FromStr,
 };
 
 use alloy::primitives::{B256, U256};
@@ -21,12 +22,25 @@ use utoipa::ToSchema;
 
 use crate::db::Db;
 
-#[derive(Serialize, Deserialize, Debug, ToSchema)]
+#[derive(Serialize, Deserialize, Debug, ToSchema, PartialEq, Eq, Hash)]
 #[serde(rename_all = "kebab-case")]
 pub enum CampaignStatus {
     Upcoming,
     Active,
     Expired,
+}
+
+impl FromStr for CampaignStatus {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s {
+            "upcoming" => Self::Upcoming,
+            "active" => Self::Active,
+            "expired" => Self::Expired,
+            _ => anyhow::bail!("Invalid campaign status value {s}"),
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, ToSchema)]
@@ -46,11 +60,10 @@ pub enum CampaignType {
 
 #[derive(Debug, Default)]
 pub struct CampaignFilters {
-    pub chain_type: Option<ChainType>,
-    pub chain_id: Option<i32>,
-    pub r#type: Option<CampaignType>,
-    pub protocol: Option<String>,
-    pub status: Option<CampaignStatus>,
+    pub chain_types: Option<Vec<ChainType>>,
+    pub chain_ids: Option<Vec<i32>>,
+    pub protocols: Option<Vec<String>>,
+    pub statuses: Option<Vec<CampaignStatus>>,
     pub tvl_range: Option<(f64, f64)>,
 }
 
@@ -112,6 +125,7 @@ impl Db {
         &self,
         page_index: i32,
         page_size: i32,
+        r#type: CampaignType,
         order_by: CampaignOrderBy,
         order_direction_asc: bool,
         filters: CampaignFilters,
@@ -119,103 +133,7 @@ impl Db {
         // in the following query we explicitly pick null as the kpi measurements as we
         // don't want to compute that when fetching multiple campaigns
 
-        let mut where_clause: String = "c.valid = TRUE".into();
-        let mut count_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
-
-        if let Some(ref chain_type) = filters.chain_type {
-            write!(
-                where_clause,
-                " AND c.chain_type = ${}",
-                count_params.len() + 1
-            )
-            .unwrap();
-            count_params.push((chain_type, Type::VARCHAR));
-        }
-
-        if let Some(ref chain_id) = filters.chain_id {
-            write!(
-                where_clause,
-                " AND c.chain_id = ${}",
-                count_params.len() + 1
-            )
-            .unwrap();
-            count_params.push((chain_id, Type::INT4));
-        }
-
-        if let Some(ref r#type) = filters.r#type {
-            where_clause.push_str(match r#type {
-                CampaignType::Points => " AND d.asset IS NULL",
-                CampaignType::Rewards => " AND d.asset IS NOT NULL",
-            });
-        }
-
-        if let Some(ref protocol) = filters.protocol {
-            write!(
-                where_clause,
-                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ${}",
-                count_params.len() + 1
-            )
-            .unwrap();
-            count_params.push((protocol, Type::VARCHAR));
-        }
-
-        if let Some(ref status) = filters.status {
-            where_clause.push_str(match status {
-                CampaignStatus::Upcoming => " AND c.from > NOW()",
-                CampaignStatus::Active => " AND c.from <= NOW() AND c.to >= NOW()",
-                CampaignStatus::Expired => " AND c.to < NOW()",
-            });
-        }
-
-        if let Some(ref tvl_range) = filters.tvl_range {
-            write!(
-                where_clause,
-                " AND a.usd_tvl BETWEEN ${} AND ${}",
-                count_params.len() + 1,
-                count_params.len() + 2
-            )
-            .unwrap();
-            count_params.push((&tvl_range.0, Type::FLOAT8));
-            count_params.push((&tvl_range.1, Type::FLOAT8));
-        }
-
-        let count_query: String = format!(
-            "SELECT COUNT(DISTINCT (c.chain_type, c.chain_id, c.id)) AS total_items
-            FROM campaigns c
-                JOIN campaign_targets t ON c.chain_type = t.chain_type
-                    AND c.chain_id = t.chain_id
-                    AND c.id = t.campaign_id
-                JOIN distributables d ON c.chain_type = d.chain_type
-                    AND c.chain_id = d.chain_id
-                    AND c.id = d.campaign_id
-                LEFT JOIN (
-                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                        chain_type,
-                        chain_id,
-                        campaign_id,
-                        usd_tvl
-                    FROM api_data
-                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-                ) a ON c.chain_type = a.chain_type
-                    AND c.chain_id = a.chain_id
-                    AND c.id = a.campaign_id
-            WHERE {where_clause}",
-        );
-
-        // clone params just for extra safety
-        let mut data_params = count_params.clone();
-
-        let connection = self.0.get().await?;
-        let rows = connection.query_typed(&count_query, &count_params).await?;
-        let rows_len = rows.len();
-        if rows_len != 1 {
-            anyhow::bail!(
-                "Expected exactly one row to be returned in count query, got {rows_len} instead"
-            );
-        }
-        let total_items: i64 = rows.first().unwrap().try_get("total_items")?;
-
-        let mut data_query: String = format!(
+        let mut query: String = format!(
             "SELECT
                 c.chain_type,
                 c.chain_id,
@@ -232,7 +150,8 @@ impl Db {
                 a.apr,
                 a.usd_tvl,
                 s.body AS specification,
-                NULL::DOUBLE PRECISION AS kpi_measurement
+                NULL::DOUBLE PRECISION AS kpi_measurement,
+                COUNT(DISTINCT (c.chain_type, c.chain_id, c.id)) OVER() as total_items
             FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
@@ -262,30 +181,91 @@ impl Db {
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
-            WHERE {where_clause}",
+            WHERE c.valid = TRUE
+                AND d.asset IS {}",
+            match r#type {
+                CampaignType::Points => "NULL",
+                CampaignType::Rewards => "NOT NULL",
+            }
         );
 
-        let order_col = match order_by {
-            CampaignOrderBy::Apr => "a.apr",
-            CampaignOrderBy::UsdTvl => "a.usd_tvl",
-            CampaignOrderBy::CreatedAt => "c.created_at",
-        };
+        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
+
+        if let Some(ref chain_types) = filters.chain_types {
+            write!(query, " AND c.chain_type = ANY(${})", params.len() + 1).unwrap();
+            params.push((chain_types, Type::VARCHAR_ARRAY));
+        }
+
+        if let Some(ref chain_ids) = filters.chain_ids {
+            write!(query, " AND c.chain_id = ANY(${})", params.len() + 1).unwrap();
+            params.push((chain_ids, Type::INT4_ARRAY));
+        }
+
+        if let Some(ref protocols) = filters.protocols {
+            write!(
+                query,
+                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ANY(${})",
+                params.len() + 1
+            )
+            .unwrap();
+            params.push((protocols, Type::VARCHAR_ARRAY));
+        }
+
+        if let Some(ref statuses) = filters.statuses {
+            let mut or_chain = vec![];
+            for status in statuses {
+                match status {
+                    CampaignStatus::Upcoming => or_chain.push("c.from > NOW()"),
+                    CampaignStatus::Active => or_chain.push("c.from <= NOW() AND c.to >= NOW()"),
+                    CampaignStatus::Expired => or_chain.push("c.to < NOW()"),
+                }
+            }
+
+            write!(query, " AND ({})", or_chain.join(" OR ")).unwrap();
+        }
+
+        if let Some(ref tvl_range) = filters.tvl_range {
+            write!(
+                query,
+                " AND a.usd_tvl BETWEEN ${} AND ${}",
+                params.len() + 1,
+                params.len() + 2
+            )
+            .unwrap();
+            params.push((&tvl_range.0, Type::FLOAT8));
+            params.push((&tvl_range.1, Type::FLOAT8));
+        }
+
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
-        write!(data_query, " ORDER BY {order_col} {order_direction}").unwrap();
+        let order_clause = match order_by {
+            CampaignOrderBy::Apr => {
+                format!("a.apr {order_direction} NULLS LAST, c.created_at DESC")
+            }
+            CampaignOrderBy::UsdTvl => {
+                format!("a.usd_tvl {order_direction} NULLS LAST, c.created_at DESC")
+            }
+            CampaignOrderBy::CreatedAt => format!("c.created_at {order_direction}"),
+        };
+        write!(query, " ORDER BY {order_clause}").unwrap();
 
         write!(
-            data_query,
+            query,
             " LIMIT ${} OFFSET ${}",
-            data_params.len() + 1,
-            data_params.len() + 2
+            params.len() + 1,
+            params.len() + 2
         )
         .unwrap();
         let limit = page_size;
         let offset = page_index * page_size;
-        data_params.push((&limit, Type::INT4));
-        data_params.push((&offset, Type::INT4));
+        params.push((&limit, Type::INT4));
+        params.push((&offset, Type::INT4));
 
-        let rows = connection.query_typed(&data_query, &data_params).await?;
+        let rows = self.0.get().await?.query_typed(&query, &params).await?;
+        let total_items = if let Some(row) = rows.first() {
+            row.try_get("total_items")?
+        } else {
+            0
+        };
         let campaigns = campaigns_from_rows(rows)?;
 
         Ok(PaginatedCampaigns {

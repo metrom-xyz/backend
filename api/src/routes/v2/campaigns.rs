@@ -15,6 +15,7 @@ use metrom_commons::{
         campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
     },
     unwrap_or_api_error,
+    utils::decode_vector_query,
 };
 use metrom_resolver_client::{AmmPool, Token, TokenWithAddress};
 use reqwest::StatusCode;
@@ -53,20 +54,20 @@ pub struct GetCampaignsQuery {
     pub page: i32,
     /// The size of the page to fetch.
     pub page_size: i32,
+    /// Filters the campaigns by their type.
+    pub r#type: CampaignType,
     /// Optionally sorts the results by this parameter.
     pub order_by: Option<CampaignOrderBy>,
     /// Whether the sorting must be performed in ascending order or not.
     pub asc: Option<bool>,
     /// Optionally filters the campaigns by the chain type where they live in.
-    pub chain_type: Option<ChainType>,
+    pub chain_types: Option<String>,
     /// Optionally filters the campaigns by the chain where they live in.
-    pub chain_id: Option<i32>,
-    /// Optionally filters the campaigns by their type.
-    pub r#type: Option<CampaignType>,
+    pub chain_ids: Option<String>,
     /// Optionally filters the campaigns by their targeted protocol.
-    pub protocol: Option<String>,
+    pub protocols: Option<String>,
     /// Optionally filters the campaigns by their status.
-    pub status: Option<CampaignStatus>,
+    pub statuses: Option<String>,
     /// Optionally filters the campaigns by their underlying target's TVL.
     #[serde(flatten)]
     pub tvl_range: Option<TvlRangeQuery>,
@@ -242,6 +243,33 @@ pub async fn get_campaigns(
         );
     };
 
+    macro_rules! parse_vector_query {
+        ($query:expr, $error_log:expr) => {
+            if let Some(query) = $query {
+                Some(
+                    unwrap_or_api_error!(
+                        decode_vector_query(query),
+                        StatusCode::BAD_REQUEST,
+                        $error_log
+                    )
+                    .into_iter()
+                    .collect(),
+                )
+            } else {
+                None
+            }
+        };
+    }
+
+    let chain_types: Option<Vec<ChainType>> =
+        parse_vector_query!(query.chain_types, "Invalid chain types filter");
+    let chain_ids: Option<Vec<i32>> =
+        parse_vector_query!(query.chain_ids, "Invalid chain ids filter");
+    let protocols: Option<Vec<String>> =
+        parse_vector_query!(query.protocols, "Invalid protocols filter");
+    let statuses: Option<Vec<CampaignStatus>> =
+        parse_vector_query!(query.statuses, "Invalid statuses filter");
+
     let tvl_range = if let Some(range) = query.tvl_range {
         if range.tvl_from < 0.0 || range.tvl_from >= range.tvl_to || range.tvl_to > MAX_APR {
             api_error!(
@@ -265,14 +293,14 @@ pub async fn get_campaigns(
             .get_campaigns(
                 query.page - 1,
                 query.page_size,
+                query.r#type,
                 query.order_by.unwrap_or(CampaignOrderBy::Apr),
                 query.asc.unwrap_or_default(),
                 CampaignFilters {
-                    chain_type: query.chain_type,
-                    chain_id: query.chain_id,
-                    r#type: query.r#type,
-                    protocol: query.protocol,
-                    status: query.status,
+                    chain_types,
+                    chain_ids,
+                    protocols,
+                    statuses,
                     tvl_range,
                 },
             )

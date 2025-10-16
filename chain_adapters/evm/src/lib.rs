@@ -3,7 +3,6 @@ mod resolvers;
 mod routes;
 mod tx_manager;
 pub mod types; // public to make tests work
-mod utils;
 
 use std::{collections::HashMap, sync::Arc};
 
