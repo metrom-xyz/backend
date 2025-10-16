@@ -248,10 +248,16 @@ impl Db {
 
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
-            CampaignOrderBy::Apr => format!("a.apr {order_direction} NULLS LAST, c.from DESC"),
-            CampaignOrderBy::UsdTvl => {
-                format!("a.usd_tvl {order_direction} NULLS LAST, c.from DESC")
-            }
+            CampaignOrderBy::Apr => format!(
+                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
+                a.apr {order_direction} NULLS LAST,
+                c.from {order_direction}"
+            ),
+            CampaignOrderBy::UsdTvl => format!(
+                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
+                a.usd_tvl {order_direction} NULLS LAST,
+                c.from {order_direction}"
+            ),
             CampaignOrderBy::From => format!("c.from {order_direction}"),
         };
         write!(data_query, " ORDER BY {order_clause}").unwrap();
