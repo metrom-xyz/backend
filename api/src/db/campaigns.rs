@@ -250,12 +250,12 @@ impl Db {
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
                 "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
-                COALESCE(a.apr, 0) {order_direction},
+                COALESCE(a.apr, 0) {order_direction} NULLS LAST,
                 c.from {order_direction}"
             ),
             CampaignOrderBy::UsdTvl => format!(
                 "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
-                COALESCE(a.usd_tvl, 0) {order_direction},
+                COALESCE(a.usd_tvl, 0) {order_direction} NULLS LAST,
                 c.from {order_direction}"
             ),
             CampaignOrderBy::From => format!("c.from {order_direction}"),
