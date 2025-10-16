@@ -53,6 +53,7 @@ pub enum CampaignOrderBy {
 
 #[derive(Serialize, Deserialize, Debug, ToSchema)]
 #[serde(rename_all = "kebab-case")]
+#[schema(rename_all = "kebab-case")]
 pub enum CampaignType {
     Rewards,
     Points,

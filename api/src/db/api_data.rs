@@ -177,6 +177,8 @@ impl Db {
             )
             .await?;
 
+        transaction.commit().await?;
+
         Ok(())
     }
 }
