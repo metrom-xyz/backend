@@ -12,7 +12,7 @@ use metrom_data_sources::{
     registry::DataSourcesRegistry,
     traits::amm::ticks::{ActiveTick, ActiveTickAndLiquidityInRange, Tick},
 };
-use metrom_resolver_commons::{AmmPool, TokenWithAddress};
+use metrom_resolver_commons::{AmmPool, TickRange, TokenWithAddress};
 use moka::future::Cache;
 
 use crate::{
@@ -432,22 +432,21 @@ impl AmmResolver {
 
     pub async fn resolve_active_ticks_and_liquidities_in_ranges(
         &self,
-        ranges_by_pool: HashMap<AmmPoolId, HashSet<(i32, i32)>>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>>
-    {
+        ranges_by_pool: HashMap<AmmPoolId, HashSet<TickRange>>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>>> {
         if ranges_by_pool.is_empty() {
             return Ok(HashMap::new());
         }
 
-        let mut resolved: HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>> =
+        let mut resolved: HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>> =
             HashMap::new();
 
-        let mut unresolved_ranges: HashMap<AmmPoolId, Vec<(i32, i32)>> = HashMap::new();
+        let mut unresolved_ranges: HashMap<AmmPoolId, Vec<TickRange>> = HashMap::new();
         for (pool_id, ranges) in ranges_by_pool.into_iter() {
             for range in ranges {
                 if let Some(liquidity) = self
                     .liquidities_by_ranges_cache
-                    .get(&(pool_id, range.0, range.1))
+                    .get(&(pool_id, range.from, range.to))
                     .await
                 {
                     resolved
@@ -470,13 +469,11 @@ impl AmmResolver {
             .tick_enabled_dexes(self.chain_type, self.chain_id)
         {
             for (pool_id, ranges) in &unresolved_ranges {
-                for (lower_tick, upper_tick) in ranges {
+                for range in ranges {
                     futures.push(
                         data_source
                             .fetch_active_tick_and_liquidity_in_range(
-                                *pool_id,
-                                *lower_tick,
-                                *upper_tick,
+                                *pool_id, range.from, range.to,
                             )
                             .map_ok(|liquidity| (*pool_id, liquidity)),
                     );
@@ -506,10 +503,10 @@ impl AmmResolver {
                 )
                 .await;
             resolved.entry(pool_id).or_default().insert(
-                (
-                    active_tick_and_liquidity_in_range.liquidity_in_range.from,
-                    active_tick_and_liquidity_in_range.liquidity_in_range.to,
-                ),
+                TickRange {
+                    from: active_tick_and_liquidity_in_range.liquidity_in_range.from,
+                    to: active_tick_and_liquidity_in_range.liquidity_in_range.to,
+                },
                 active_tick_and_liquidity_in_range,
             );
         }
@@ -571,20 +568,20 @@ impl AmmResolver {
 
     pub async fn resolve_ticks_in_ranges(
         &self,
-        ranges_by_pool: HashMap<AmmPoolId, HashSet<(i32, i32)>>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<(i32, i32), Vec<Tick>>>> {
+        ranges_by_pool: HashMap<AmmPoolId, HashSet<TickRange>>,
+    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>> {
         if ranges_by_pool.is_empty() {
             return Ok(HashMap::new());
         }
 
-        let mut resolved: HashMap<AmmPoolId, HashMap<(i32, i32), Vec<Tick>>> = HashMap::new();
+        let mut resolved: HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>> = HashMap::new();
 
-        let mut unresolved_ranges: HashMap<AmmPoolId, Vec<(i32, i32)>> = HashMap::new();
+        let mut unresolved_ranges: HashMap<AmmPoolId, Vec<TickRange>> = HashMap::new();
         for (pool_id, ranges) in ranges_by_pool.into_iter() {
             for range in ranges {
                 if let Some(ticks) = self
                     .ticks_in_ranges_cache
-                    .get(&(pool_id, range.0, range.1))
+                    .get(&(pool_id, range.from, range.to))
                     .await
                 {
                     resolved.entry(pool_id).or_default().insert(range, ticks);
@@ -604,11 +601,11 @@ impl AmmResolver {
             .tick_enabled_dexes(self.chain_type, self.chain_id)
         {
             for (pool_id, ranges) in &unresolved_ranges {
-                for (lower_tick, upper_tick) in ranges {
+                for range in ranges {
                     futures.push(
                         data_source
-                            .fetch_pool_ticks_in_range(*pool_id, *lower_tick, *upper_tick)
-                            .map_ok(|ticks| (*pool_id, *lower_tick, *upper_tick, ticks)),
+                            .fetch_pool_ticks_in_range(*pool_id, range.from, range.to)
+                            .map_ok(|ticks| (*pool_id, range.from, range.to, ticks)),
                     );
                 }
             }
@@ -625,10 +622,13 @@ impl AmmResolver {
             self.ticks_in_ranges_cache
                 .insert((pool_id, lower_tick, upper_tick), ticks.clone())
                 .await;
-            resolved
-                .entry(pool_id)
-                .or_default()
-                .insert((lower_tick, upper_tick), ticks);
+            resolved.entry(pool_id).or_default().insert(
+                TickRange {
+                    from: lower_tick,
+                    to: upper_tick,
+                },
+                ticks,
+            );
         }
 
         Ok(resolved)

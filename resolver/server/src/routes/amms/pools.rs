@@ -14,7 +14,7 @@ use metrom_commons::{
 };
 use metrom_resolver_commons::{
     ActiveTick, ActiveTickAndLiquidityInRange, AmmPool, LiquidityInRange, ResolveAmmPoolsQuery,
-    Tick,
+    Tick, TickRange,
 };
 use warp::{Rejection, Reply};
 
@@ -137,7 +137,7 @@ pub async fn get_liquidities_by_addresses(
 
 pub async fn get_active_tick_and_liquidities_in_ranges(
     call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<(i32, i32)>>>,
+    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<TickRange>>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
@@ -148,10 +148,10 @@ pub async fn get_active_tick_and_liquidities_in_ranges(
             )
             .resolvers;
 
-            let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<(i32, i32)>> = ranges
+            let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<TickRange>> = ranges
                 .into_iter()
                 .map(|(pool_id, ranges)| {
-                    let deduped_ranges: HashSet<(i32, i32)> = ranges.into_iter().collect();
+                    let deduped_ranges: HashSet<TickRange> = ranges.into_iter().collect();
                     (pool_id, deduped_ranges)
                 })
                 .collect();
@@ -166,7 +166,7 @@ pub async fn get_active_tick_and_liquidities_in_ranges(
     }
 
     let mut active_tick_and_liquidities_by_ranges: ByChainTypeAndId<
-        HashMap<AmmPoolId, HashMap<(i32, i32), ActiveTickAndLiquidityInRange>>,
+        HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>>,
     > = HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_type, chain_id, resolved_active_tick_and_liquidities_by_ranges) =
@@ -252,7 +252,7 @@ pub async fn get_active_ticks(
 
 pub async fn get_ticks_in_ranges(
     call_context: Arc<CallContext>,
-    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<(i32, i32)>>>,
+    body: ByChainTypeAndId<HashMap<AmmPoolId, Vec<TickRange>>>,
 ) -> Result<impl Reply, Rejection> {
     let mut futures: FuturesUnordered<_> = FuturesUnordered::new();
     for (chain_type, chains) in body {
@@ -263,10 +263,10 @@ pub async fn get_ticks_in_ranges(
             )
             .resolvers;
 
-            let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<(i32, i32)>> = ranges
+            let ranges_by_pool_id: HashMap<AmmPoolId, HashSet<TickRange>> = ranges
                 .into_iter()
                 .map(|(pool_id, ranges)| {
-                    let deduped_ranges: HashSet<(i32, i32)> = ranges.into_iter().collect();
+                    let deduped_ranges: HashSet<TickRange> = ranges.into_iter().collect();
                     (pool_id, deduped_ranges)
                 })
                 .collect();
@@ -280,7 +280,7 @@ pub async fn get_ticks_in_ranges(
         }
     }
 
-    let mut ticks_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashMap<(i32, i32), Vec<Tick>>>> =
+    let mut ticks_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
         let (chain_type, chain_id, resolved_ticks_in_ranges) =
