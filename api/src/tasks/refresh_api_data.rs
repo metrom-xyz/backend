@@ -13,7 +13,7 @@ use metrom_commons::{
         campaign_target::CampaignTarget, specification::KpiGoal,
     },
 };
-use metrom_resolver_client::ResolverClient;
+use metrom_resolver_client::{ResolverClient, TickRange};
 
 use crate::{
     constants::{F64_100, MAX_APR, SECONDS_IN_YEAR},
@@ -43,7 +43,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
         liquity_v2_collaterals: ByChainTypeAndId<HashSet<String>>,
         gmx_v1_collaterals: ByChainTypeAndId<HashSet<String>>,
         amm_pool_liquidities_by_addresses: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<Address>>>,
-        amm_pool_liquidities_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<(i32, i32)>>>,
+        amm_pool_liquidities_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashSet<TickRange>>>,
         aave_v3_collaterals: ByChainTypeAndId<HashMap<String, HashMap<Address, HashSet<Address>>>>,
     }
 
@@ -76,7 +76,10 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                         chain_id,
                         target.pool
                     )
-                    .insert((price_range.from, price_range.to));
+                    .insert(TickRange {
+                        from: price_range.from,
+                        to: price_range.to,
+                    });
                 }
 
                 if let Some(ref specification) = campaign.specification {
@@ -233,7 +236,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                 let adjusted_liquidity = if let Some(ref specification) = campaign.specification {
                     if let Some(ref price_range) = specification.price_range {
                         if let Some(range_liquidity) =
-                            get_nested!(liquidities_in_range, chain_type, chain_id,pool_id, (price_range.from, price_range.to))
+                            get_nested!(liquidities_in_range, chain_type, chain_id,pool_id, TickRange { from: price_range.from, to: price_range.to })
                         {
                             range_liquidity.liquidity_in_range.liquidity
                         } else {
