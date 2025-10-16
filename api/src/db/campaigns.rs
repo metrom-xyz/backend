@@ -48,7 +48,7 @@ impl FromStr for CampaignStatus {
 pub enum CampaignOrderBy {
     Apr,
     UsdTvl,
-    CreatedAt,
+    From,
 }
 
 #[derive(Serialize, Deserialize, Debug, ToSchema)]
@@ -239,12 +239,12 @@ impl Db {
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
             CampaignOrderBy::Apr => {
-                format!("a.apr {order_direction} NULLS LAST, c.created_at DESC")
+                format!("a.apr {order_direction} NULLS LAST, c.from DESC")
             }
             CampaignOrderBy::UsdTvl => {
-                format!("a.usd_tvl {order_direction} NULLS LAST, c.created_at DESC")
+                format!("a.usd_tvl {order_direction} NULLS LAST, c.from DESC")
             }
-            CampaignOrderBy::CreatedAt => format!("c.created_at {order_direction}"),
+            CampaignOrderBy::From => format!("c.from {order_direction}"),
         };
         write!(query, " ORDER BY {order_clause}").unwrap();
 
