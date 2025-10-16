@@ -6,7 +6,7 @@ use std::{
 
 use alloy::primitives::{B256, U256};
 use anyhow::Context;
-use chrono::Utc;
+use chrono::{NaiveDateTime, Utc};
 use futures::TryFutureExt;
 use metrom_commons::{
     api_error,
@@ -70,22 +70,6 @@ pub struct GetCampaignsQuery {
     /// Optionally filters the campaigns by their underlying target's TVL.
     #[serde(flatten)]
     pub tvl_range: Option<TvlRangeQuery>,
-}
-
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessedReward {
-    /// The reward token
-    #[serde(flatten)]
-    pub asset: TokenWithAddress,
-    #[schema(value_type = String, example = "10000000")]
-    /// The reward total amount
-    pub amount: SerdeU256,
-    /// The reward asset USD price
-    pub usd_price: Option<f64>,
-    #[schema(value_type = String, example = "50000000")]
-    /// The reward remaining amount
-    pub remaining: SerdeU256,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -162,6 +146,22 @@ pub struct ProcessedCampaignTarget {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedReward {
+    /// The reward token
+    #[serde(flatten)]
+    pub asset: TokenWithAddress,
+    #[schema(value_type = String, example = "10000000")]
+    /// The reward total amount
+    pub amount: SerdeU256,
+    /// The reward asset USD price
+    pub usd_price: Option<f64>,
+    #[schema(value_type = String, example = "50000000")]
+    /// The reward remaining amount
+    pub remaining: SerdeU256,
+}
+
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignDistributables {
     Rewards(Vec<ProcessedReward>),
@@ -179,17 +179,15 @@ pub struct ProcessedCampaign {
     #[schema(value_type = String, example = "0x0000000000000000000000000000000000000000000000000000000000000001")]
     /// The campaign id
     id: B256,
-    /// The campaign type
-    r#type: CampaignType,
     /// Start timestamp
-    from: i32,
+    from: NaiveDateTime,
     /// End timestamp
-    to: i32,
+    to: NaiveDateTime,
     /// Creation timestamp
-    created_at: i32,
+    created_at: NaiveDateTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// Last snapshot timestamp
-    snapshotted_at: Option<i32>,
+    snapshotted_at: Option<NaiveDateTime>,
     /// The campaign's target
     target: ProcessedCampaignTarget,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -434,10 +432,6 @@ pub async fn process_campaigns(
             chain_type,
             chain_id,
             id: campaign.id,
-            r#type: match distributables {
-                ProcessedCampaignDistributables::Points { .. } => CampaignType::Points,
-                ProcessedCampaignDistributables::Rewards { .. } => CampaignType::Rewards,
-            },
             from: campaign.from,
             to: campaign.to,
             created_at: campaign.created_at,
@@ -517,16 +511,18 @@ fn process_target(
 fn process_distributables(
     resolved_tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
     campaign: &Campaign,
-) -> anyhow::Result<(ProcessedCampaignDistributables, Option<i32>)> {
-    let full_duration = campaign.to - campaign.from;
+) -> anyhow::Result<(ProcessedCampaignDistributables, Option<NaiveDateTime>)> {
+    let full_duration = (campaign.to - campaign.from).num_seconds();
     let full_duration: U256 = full_duration
         .try_into()
         .context("Could not convert full duration")?;
-    let now = Utc::now().timestamp() as i32;
-    let remaining_duration: U256 = if now < campaign.from {
-        campaign.to - campaign.from
-    } else if campaign.from <= now && now < campaign.to {
-        campaign.to - now
+    let now = Utc::now().timestamp();
+    let campaign_from_unix = campaign.from.and_utc().timestamp();
+    let campaign_to_unix = campaign.to.and_utc().timestamp();
+    let remaining_duration: U256 = if now < campaign_from_unix {
+        campaign_to_unix - campaign_from_unix
+    } else if campaign_from_unix <= now && now < campaign_to_unix {
+        campaign_to_unix - now
     } else {
         0
     }
