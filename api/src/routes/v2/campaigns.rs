@@ -200,6 +200,7 @@ pub struct ProcessedCampaign {
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's APR
     apr: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     /// The campaign's target USD TVL
     usd_tvl: Option<f64>,
 }
