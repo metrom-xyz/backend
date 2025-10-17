@@ -223,21 +223,31 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
             rewards_usd_value += humanized_amount * resolved_reward.usd_price;
         }
 
-        let usd_tvl = match campaign.target {
-            CampaignTarget::AmmPoolLiquidity(ref target) |
-                CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
-                    let pool_id = target.pool;
-                let resolved_amm_pool = get_nested!(amm_pools_with_tvl_and_liquidity, chain_type, chain_id, pool_id).with_context(|| {
-                    format!(
-                        "Missing resolved pool in chain with type {chain_type} and id {chain_id} with pool id {pool_id}",
-                    )
-                })?;
+        let (total_usd_tvl, apr_adjusted_usd_tvl) = match campaign.target {
+            CampaignTarget::AmmPoolLiquidity(ref target)
+            | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
+                let pool_id = target.pool;
+                let resolved_amm_pool = get_nested!(
+                    amm_pools_with_tvl_and_liquidity,
+                    chain_type,
+                    chain_id,
+                    pool_id
+                ).with_context(|| format!(
+                    "Missing resolved pool in chain with type {chain_type} and id {chain_id} with pool id {pool_id}",
+                ))?;
 
                 let adjusted_liquidity = if let Some(ref specification) = campaign.specification {
                     if let Some(ref price_range) = specification.price_range {
-                        if let Some(range_liquidity) =
-                            get_nested!(liquidities_in_range, chain_type, chain_id,pool_id, TickRange { from: price_range.from, to: price_range.to })
-                        {
+                        if let Some(range_liquidity) = get_nested!(
+                            liquidities_in_range,
+                            chain_type,
+                            chain_id,
+                            pool_id,
+                            TickRange {
+                                from: price_range.from,
+                                to: price_range.to
+                            }
+                        ) {
                             range_liquidity.liquidity_in_range.liquidity
                         } else {
                             resolved_amm_pool.liquidity
@@ -245,8 +255,13 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                     } else if let Some(ref whitelist) = specification.whitelist {
                         let mut valid_liquidity = U256::ZERO;
                         for address in whitelist {
-                            if let Some(liquidity) = get_nested!(liquidities_by_addresses, chain_type, chain_id, pool_id, address)
-                            {
+                            if let Some(liquidity) = get_nested!(
+                                liquidities_by_addresses,
+                                chain_type,
+                                chain_id,
+                                pool_id,
+                                address
+                            ) {
                                 valid_liquidity += liquidity;
                             }
                         }
@@ -254,9 +269,13 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                     } else if let Some(ref blacklist) = specification.blacklist {
                         let mut valid_liquidity = resolved_amm_pool.liquidity;
                         for address in blacklist {
-                            if let Some(liquidity) = get_nested!(liquidities_by_addresses,
-                                chain_type,chain_id,pool_id, address)
-                            {
+                            if let Some(liquidity) = get_nested!(
+                                liquidities_by_addresses,
+                                chain_type,
+                                chain_id,
+                                pool_id,
+                                address
+                            ) {
                                 if let Some(new_valid_liquidity) =
                                     valid_liquidity.checked_sub(*liquidity)
                                 {
@@ -281,77 +300,144 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                     .try_into()?;
                 let usd_tvl_multiplier = (usd_tvl_multiplier as f64) / 1_000_000.0;
 
-                resolved_amm_pool.usd_tvl * usd_tvl_multiplier
+                (
+                    resolved_amm_pool.usd_tvl,
+                    resolved_amm_pool.usd_tvl * usd_tvl_multiplier,
+                )
             }
-            CampaignTarget::LiquityV2Debt(ref target) => get_nested!(liquity_v2_collaterals, chain_type, chain_id, target.brand, target.collateral)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved Liquity v2 collateral with address {} for brand {} in chain with type {} and id {}",
-                        target.collateral, target.brand, chain_type, chain_id
-                    )
-                })?
-                .minted_debt,
-            CampaignTarget::LiquityV2StabilityPool(ref target) => get_nested!(liquity_v2_collaterals, chain_type, chain_id, target.brand, target.collateral)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved Liquity v2 collateral with address {} for brand {} in chain with type {} and id {}",
-                        target.collateral, target.brand, chain_type, chain_id
-                    )
-                })?
-                .stability_pool_debt,
-            CampaignTarget::GmxV1Liquidity(ref target) => get_nested!(gmx_v1_collaterals, chain_type, chain_id, target.brand)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved GMX v1 collaterals for brand {} in chain with type {} and id {}",
-                        target.brand, chain_type, chain_id
-                    )
-                })?
-                .values()
-                .fold(0.0, |acc, collateral| acc + collateral.usd_tvl),
-            CampaignTarget::Empty(_) => 0.0,
-            CampaignTarget::AaveV3Supply(ref target) => get_nested!(aave_v3_collaterals, chain_type, chain_id, target.brand, target.market, target.collateral)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
-                        target.brand, target.market, target.collateral, chain_type, chain_id
-                    )
-                })?
-                .usd_supply,
-            CampaignTarget::AaveV3Borrow(ref target) => get_nested!(aave_v3_collaterals, chain_type, chain_id, target.brand, target.market, target.collateral)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
-                        target.brand, target.market, target.collateral, chain_type, chain_id
-                    )
-                })?
-                .usd_debt,
-            CampaignTarget::AaveV3NetSupply(ref target) => get_nested!(aave_v3_collaterals, chain_type, chain_id, target.brand, target.market, target.collateral)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
-                        target.brand, target.market, target.collateral, chain_type, chain_id
-                    )
-                })?
-                .usd_net_supply,
-            CampaignTarget::AaveV3BridgeAndSupply(ref target) => get_nested!(aave_v3_collaterals, chain_type, chain_id, target.aave_v3_brand, target.aave_v3_market, target.aave_v3_collateral)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
-                        target.aave_v3_brand, target.aave_v3_market, target.aave_v3_collateral, chain_type, chain_id
-                    )
-                })?
-                .usd_supply,
-            CampaignTarget::HoldFungibleAsset(ref target) => get_nested!(priced_token_with_total_supplies, chain_type, chain_id, target.asset)
-                .with_context(|| {
-                    format!(
-                        "Missing resolved fungible asset with total supply for address {} in chain with type {} and id {}",
-                        target.asset, chain_type, chain_id
-                    )
-                })?
-                .usd_total_supply
+            CampaignTarget::LiquityV2Debt(ref target) => {
+                let collateral = get_nested!(
+                    liquity_v2_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.brand,
+                    target.collateral
+                )
+                .with_context(|| format!(
+                    "Missing resolved Liquity v2 collateral with address {} for brand {} in chain with type {} and id {}",
+                    target.collateral, target.brand, chain_type, chain_id
+                ))?;
+                (collateral.minted_debt, collateral.minted_debt)
+            }
+            CampaignTarget::LiquityV2StabilityPool(ref target) => {
+                let collateral = get_nested!(
+                    liquity_v2_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.brand,
+                    target.collateral
+                )
+                .with_context(|| format!(
+                    "Missing resolved Liquity v2 collateral with address {} for brand {} in chain with type {} and id {}",
+                    target.collateral, target.brand, chain_type, chain_id
+                ))?;
+
+                (
+                    collateral.stability_pool_debt,
+                    collateral.stability_pool_debt,
+                )
+            }
+            CampaignTarget::GmxV1Liquidity(ref target) => {
+                let collaterals = get_nested!(
+                    gmx_v1_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.brand
+                )
+                .with_context(|| format!(
+                    "Missing resolved GMX v1 collaterals for brand {} in chain with type {} and id {}",
+                    target.brand, chain_type, chain_id
+                ))?;
+
+                let mut usd_tvl = 0.0;
+                for collateral in collaterals.values() {
+                    usd_tvl += collateral.usd_tvl;
+                }
+
+                (usd_tvl, usd_tvl)
+            }
+            CampaignTarget::Empty(_) => (0.0, 0.0),
+            CampaignTarget::AaveV3Supply(ref target) => {
+                let collateral = get_nested!(
+                    aave_v3_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.brand,
+                    target.market,
+                    target.collateral
+                )
+                .with_context(|| format!(
+                    "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
+                    target.brand, target.market, target.collateral, chain_type, chain_id
+                ))?;
+
+                (collateral.usd_supply, collateral.usd_supply)
+            }
+            CampaignTarget::AaveV3Borrow(ref target) => {
+                let collateral = get_nested!(
+                    aave_v3_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.brand,
+                    target.market,
+                    target.collateral
+                )
+                .with_context(|| format!(
+                    "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
+                    target.brand, target.market, target.collateral, chain_type, chain_id
+                ))?;
+
+                (collateral.usd_debt, collateral.usd_debt)
+            }
+            CampaignTarget::AaveV3NetSupply(ref target) => {
+                let collateral = get_nested!(
+                    aave_v3_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.brand,
+                    target.market,
+                    target.collateral
+                )
+                .with_context(|| format!(
+                    "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
+                    target.brand, target.market, target.collateral, chain_type, chain_id
+                ))?;
+
+                (collateral.usd_net_supply, collateral.usd_net_supply)
+            }
+            CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
+                let collateral = get_nested!(
+                    aave_v3_collaterals,
+                    chain_type,
+                    chain_id,
+                    target.aave_v3_brand,
+                    target.aave_v3_market,
+                    target.aave_v3_collateral
+                )
+                .with_context(|| format!(
+                    "Missing resolved Aave v3 collateral for brand {}, market {} and address {} in chain with type {} and id {}",
+                    target.aave_v3_brand, target.aave_v3_market, target.aave_v3_collateral, chain_type, chain_id
+                ))?;
+
+                (collateral.usd_supply, collateral.usd_supply)
+            }
+            CampaignTarget::HoldFungibleAsset(ref target) => {
+                let asset = get_nested!(
+                    priced_token_with_total_supplies,
+                    chain_type,
+                    chain_id,
+                    target.asset
+                )
+                .with_context(|| format!(
+                    "Missing resolved fungible asset with total supply for address {} in chain with type {} and id {}",
+                    target.asset, chain_type, chain_id
+                ))?;
+
+                (asset.usd_total_supply, asset.usd_total_supply)
+            }
         };
 
-        let apr = if usd_tvl == 0.0 {
+        let apr = if apr_adjusted_usd_tvl == 0.0 {
             MAX_APR
         } else {
             if let Some(kpi) = &campaign
@@ -365,7 +451,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                         upper_usd_target,
                     } => {
                         let total_range = upper_usd_target - lower_usd_target;
-                        let reached_range = usd_tvl - lower_usd_target;
+                        let reached_range = apr_adjusted_usd_tvl - lower_usd_target;
                         let goal_reached_percentage = reached_range / total_range;
                         let minimum_payout_percentage =
                             kpi.minimum_payout_percentage.unwrap_or(0.0);
@@ -379,7 +465,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
                 }
             }
 
-            let rewards_tvl_ratio = rewards_usd_value / usd_tvl;
+            let rewards_tvl_ratio = rewards_usd_value / apr_adjusted_usd_tvl;
 
             let full_duration: f64 = (campaign.to - campaign.from).as_seconds_f64().abs();
             let year_multiplier = SECONDS_IN_YEAR / full_duration;
@@ -392,7 +478,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
             chain_id,
             id: campaign.id,
             apr,
-            usd_tvl,
+            usd_tvl: total_usd_tvl,
             distributable_usd_prices,
         });
     }
