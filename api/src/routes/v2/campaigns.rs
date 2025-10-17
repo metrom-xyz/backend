@@ -384,60 +384,55 @@ pub async fn process_campaigns(
     call_context: Arc<CallContext>,
     campaigns: Vec<Campaign>,
 ) -> anyhow::Result<Vec<ProcessedCampaign>> {
+    #[derive(Default)]
     struct ResolverSelectors {
         tokens: ByChainTypeAndId<HashSet<Address>>,
         amm_pools: ByChainTypeAndId<HashSet<AmmPoolId>>,
     }
 
-    let selectors = campaigns.iter().fold(
-        ResolverSelectors {
-            tokens: HashMap::new(),
-            amm_pools: HashMap::new(),
-        },
-        |mut acc: ResolverSelectors, campaign| {
-            let chain_type = campaign.chain_type;
-            let chain_id = campaign.chain_id;
+    let mut selectors = ResolverSelectors::default();
+    for campaign in &campaigns {
+        let chain_type = campaign.chain_type;
+        let chain_id = campaign.chain_id;
 
-            for distributable in &campaign.distributables {
-                if let Some(asset) = distributable.asset {
-                    nested_entry_or_default!(acc.tokens, chain_type, chain_id).insert(asset);
-                }
+        for distributable in &campaign.distributables {
+            if let Some(asset) = distributable.asset {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id).insert(asset);
             }
+        }
 
-            match campaign.target {
-                CampaignTarget::AmmPoolLiquidity(ref target)
-                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
-                    nested_entry_or_default!(acc.amm_pools, chain_type, chain_id)
-                        .insert(target.pool);
-                }
-                CampaignTarget::LiquityV2Debt(ref target)
-                | CampaignTarget::LiquityV2StabilityPool(ref target) => {
-                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
-                        .insert(target.collateral);
-                }
-                CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
-                    // do nothing
-                }
-                CampaignTarget::AaveV3Supply(ref target)
-                | CampaignTarget::AaveV3Borrow(ref target)
-                | CampaignTarget::AaveV3NetSupply(ref target) => {
-                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
-                        .insert(target.collateral);
-                }
-                CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
-                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
-                        .insert(target.aave_v3_collateral);
-                }
-                CampaignTarget::HoldFungibleAsset(ref target) => {
-                    nested_entry_or_default!(acc.tokens, chain_type, chain_id).insert(target.asset);
-                    nested_entry_or_default!(acc.tokens, chain_type, chain_id)
-                        .extend(target.staking_assets.iter().copied());
-                }
-            };
-
-            acc
-        },
-    );
+        match campaign.target {
+            CampaignTarget::AmmPoolLiquidity(ref target)
+            | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
+                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
+                    .insert(target.pool);
+            }
+            CampaignTarget::LiquityV2Debt(ref target)
+            | CampaignTarget::LiquityV2StabilityPool(ref target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.collateral);
+            }
+            CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
+                // do nothing
+            }
+            CampaignTarget::AaveV3Supply(ref target)
+            | CampaignTarget::AaveV3Borrow(ref target)
+            | CampaignTarget::AaveV3NetSupply(ref target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.collateral);
+            }
+            CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.aave_v3_collateral);
+            }
+            CampaignTarget::HoldFungibleAsset(ref target) => {
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .insert(target.asset);
+                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                    .extend(target.staking_assets.iter().copied());
+            }
+        };
+    }
 
     let (resolved_tokens, resolved_amm_pools) = try_join!(
         call_context
@@ -451,7 +446,7 @@ pub async fn process_campaigns(
     )?;
 
     let mut processed_campaigns = vec![];
-    for campaign in campaigns.into_iter() {
+    for campaign in campaigns {
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 

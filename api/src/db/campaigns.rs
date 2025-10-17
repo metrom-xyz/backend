@@ -138,30 +138,35 @@ impl Db {
             CampaignType::Rewards => " AND d.asset IS NOT NULL",
         });
 
-        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
+        let mut shared_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
         if let Some(ref chain_types) = filters.chain_types {
             write!(
                 where_clause,
                 " AND c.chain_type = ANY(${})",
-                params.len() + 1
+                shared_params.len() + 1
             )
             .unwrap();
-            params.push((chain_types, Type::VARCHAR_ARRAY));
+            shared_params.push((chain_types, Type::VARCHAR_ARRAY));
         }
 
         if let Some(ref chain_ids) = filters.chain_ids {
-            write!(where_clause, " AND c.chain_id = ANY(${})", params.len() + 1).unwrap();
-            params.push((chain_ids, Type::INT4_ARRAY));
+            write!(
+                where_clause,
+                " AND c.chain_id = ANY(${})",
+                shared_params.len() + 1
+            )
+            .unwrap();
+            shared_params.push((chain_ids, Type::INT4_ARRAY));
         }
 
         if let Some(ref protocols) = filters.protocols {
             write!(
-            where_clause,
-            " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ANY(${})",
-            params.len() + 1
-        ).unwrap();
-            params.push((protocols, Type::VARCHAR_ARRAY));
+                where_clause,
+                " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ANY(${})",
+                shared_params.len() + 1
+            ).unwrap();
+            shared_params.push((protocols, Type::VARCHAR_ARRAY));
         }
 
         if let Some(ref statuses) = filters.statuses {
@@ -180,12 +185,12 @@ impl Db {
             write!(
                 where_clause,
                 " AND a.usd_tvl BETWEEN ${} AND ${}",
-                params.len() + 1,
-                params.len() + 2
+                shared_params.len() + 1,
+                shared_params.len() + 2
             )
             .unwrap();
-            params.push((&tvl_range.0, Type::FLOAT8));
-            params.push((&tvl_range.1, Type::FLOAT8));
+            shared_params.push((&tvl_range.0, Type::FLOAT8));
+            shared_params.push((&tvl_range.1, Type::FLOAT8));
         }
 
         let connection = self.0.get().await?;
@@ -204,7 +209,10 @@ impl Db {
             WHERE {where_clause}"
         );
 
-        let rows = connection.query_typed(&count_query, &params).await?;
+        // we clone this before just in case
+        let mut data_params = shared_params.clone();
+
+        let rows = connection.query_typed(&count_query, &shared_params).await?;
         let total_items: i64 = rows
             .first()
             .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
@@ -262,17 +270,15 @@ impl Db {
         };
         write!(data_query, " ORDER BY {order_clause}").unwrap();
 
+        let limit = page_size;
+        let offset = page_index * page_size;
         write!(
             data_query,
             " LIMIT ${} OFFSET ${}",
-            params.len() + 1,
-            params.len() + 2
+            data_params.len() + 1,
+            data_params.len() + 2
         )
         .unwrap();
-        let limit = page_size;
-        let offset = page_index * page_size;
-
-        let mut data_params = params.clone();
         data_params.push((&limit, Type::INT4));
         data_params.push((&offset, Type::INT4));
 
