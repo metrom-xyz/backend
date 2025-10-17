@@ -165,9 +165,11 @@ impl Db {
             let mut or_chain = vec![];
             for status in statuses {
                 match status {
-                    CampaignStatus::Upcoming => or_chain.push("c.from > NOW()"),
-                    CampaignStatus::Active => or_chain.push("c.from <= NOW() AND c.to >= NOW()"),
-                    CampaignStatus::Expired => or_chain.push("c.to < NOW()"),
+                    CampaignStatus::Upcoming => or_chain.push("c.\"from\" > NOW()"),
+                    CampaignStatus::Active => {
+                        or_chain.push("c.\"from\" <= NOW() AND c.\"to\" >= NOW()")
+                    }
+                    CampaignStatus::Expired => or_chain.push("c.\"to\" < NOW()"),
                 }
             }
             write!(where_clause, " AND ({})", or_chain.join(" OR ")).unwrap();
@@ -209,16 +211,16 @@ impl Db {
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
-                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
+                "CASE WHEN c.\"to\" < NOW() THEN 1 ELSE 0 END ASC,
                 a.apr {order_direction} NULLS LAST,
-                c.from {order_direction}"
+                c.\"from\" {order_direction}"
             ),
             CampaignOrderBy::UsdTvl => format!(
-                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
+                "CASE WHEN c.\"to\" < NOW() THEN 1 ELSE 0 END ASC,
                 a.usd_tvl {order_direction} NULLS LAST,
-                c.from {order_direction}"
+                c.\"from\" {order_direction}"
             ),
-            CampaignOrderBy::From => format!("c.from {order_direction}"),
+            CampaignOrderBy::From => format!("c.\"from\" {order_direction}"),
         };
 
         let limit = page_size;
@@ -228,7 +230,7 @@ impl Db {
 
         let data_query = format!(
             "WITH campaign_page AS (
-                SELECT c.chain_type, c.chain_id, c.id
+                SELECT DISTINCT c.chain_type, c.chain_id, c.id, c.\"from\", c.\"to\", a.apr, a.usd_tvl
                 FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
                 JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
@@ -239,7 +241,6 @@ impl Db {
                     ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
                 ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
                 WHERE {where_clause}
-                GROUP BY c.chain_type, c.chain_id, c.id
                 ORDER BY {order_clause}
                 LIMIT ${} OFFSET ${}
             )
@@ -247,8 +248,8 @@ impl Db {
                 c.chain_type,
                 c.chain_id,
                 c.id,
-                c.from,
-                c.to,
+                c.\"from\",
+                c.\"to\",
                 c.created_at,
                 c.updated_at,
                 c.snapshotted_at,
