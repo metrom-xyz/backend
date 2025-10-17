@@ -127,7 +127,6 @@ impl Db {
         order_direction_asc: bool,
         filters: CampaignFilters,
     ) -> anyhow::Result<PaginatedCampaigns> {
-        // Build the WHERE clause dynamically
         let mut where_clause = String::from("c.valid = TRUE");
         where_clause.push_str(match r#type {
             CampaignType::Points => " AND d.asset IS NULL",
@@ -192,29 +191,76 @@ impl Db {
         let connection = self.0.get().await?;
 
         let count_query = format!(
-            "SELECT COUNT(DISTINCT (c.chain_type, c.chain_id, c.id)) AS total_items
-            FROM campaigns c
-            JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
-            JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
-            LEFT JOIN (
-                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                    chain_type, chain_id, campaign_id, usd_tvl
-                FROM api_data
-                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
-            WHERE {where_clause}"
+            "SELECT COUNT(*) AS total_items FROM (
+                SELECT DISTINCT c.chain_type, c.chain_id, c.id
+                FROM campaigns c
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN (
+                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                        chain_type, chain_id, campaign_id, usd_tvl
+                    FROM api_data
+                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+                ) a ON c.chain_type = a.chain_type
+                    AND c.chain_id = a.chain_id
+                    AND c.id = a.campaign_id
+                WHERE {where_clause}
+            ) t"
         );
-
-        // we clone this before just in case
-        let mut data_params = shared_params.clone();
 
         let rows = connection.query_typed(&count_query, &shared_params).await?;
         let total_items: i64 = rows
             .first()
             .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
 
-        let mut data_query = format!(
-            "SELECT
+        let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
+        let order_clause = match order_by {
+            CampaignOrderBy::Apr => format!(
+                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
+                a.apr {order_direction} NULLS LAST,
+                c.from {order_direction}"
+            ),
+            CampaignOrderBy::UsdTvl => format!(
+                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
+                a.usd_tvl {order_direction} NULLS LAST,
+                c.from {order_direction}"
+            ),
+            CampaignOrderBy::From => format!("c.from {order_direction}"),
+        };
+
+        let mut data_params = shared_params.clone();
+        let limit = page_size;
+        let offset = page_index * page_size;
+        data_params.push((&limit, Type::INT4));
+        data_params.push((&offset, Type::INT4));
+
+        let data_query = format!(
+            "WITH campaign_page AS (
+                SELECT DISTINCT c.chain_type, c.chain_id, c.id
+                FROM campaigns c
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN (
+                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                        chain_type, chain_id, campaign_id, apr, usd_tvl
+                    FROM api_data
+                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+                ) a ON c.chain_type = a.chain_type
+                    AND c.chain_id = a.chain_id
+                    AND c.id = a.campaign_id
+                WHERE {}
+                ORDER BY {}
+                LIMIT ${} OFFSET ${}
+            )
+            SELECT
                 c.chain_type,
                 c.chain_id,
                 c.id,
@@ -231,52 +277,40 @@ impl Db {
                 a.usd_tvl,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
-            FROM campaigns c
-            JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
-            JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
+            FROM campaign_page p
+            JOIN campaigns c ON c.chain_type = p.chain_type
+                AND c.chain_id = p.chain_id
+                AND c.id = p.id
+            JOIN campaign_targets t ON c.chain_type = t.chain_type
+                AND c.chain_id = t.chain_id
+                AND c.id = t.campaign_id
+            JOIN distributables d ON c.chain_type = d.chain_type
+                AND c.chain_id = d.chain_id
+                AND c.id = d.campaign_id
             LEFT JOIN (
                 SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
                     chain_type, chain_id, campaign_id, apr, usd_tvl
                 FROM api_data
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
+            ) a ON c.chain_type = a.chain_type
+                AND c.chain_id = a.chain_id
+                AND c.id = a.campaign_id
             LEFT JOIN (
                 SELECT DISTINCT ON (distributable_id)
                     distributable_id, usd_price
                 FROM distributable_usd_prices
                 ORDER BY distributable_id, inserted_at DESC
             ) dp ON dp.distributable_id = d.id
-            LEFT JOIN specifications s ON c.chain_type = s.chain_type AND c.chain_id = s.chain_id AND c.id = s.campaign_id
-            WHERE {where_clause}"
+            LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                AND c.chain_id = s.chain_id
+                AND c.id = s.campaign_id
+            ORDER BY {}",
+            where_clause,
+            order_clause,
+            data_params.len() - 1,
+            data_params.len(),
+            order_clause,
         );
-
-        let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
-        let order_clause = match order_by {
-            CampaignOrderBy::Apr => format!(
-                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
-                a.apr {order_direction} NULLS LAST,
-                c.from {order_direction}"
-            ),
-            CampaignOrderBy::UsdTvl => format!(
-                "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
-                a.usd_tvl {order_direction} NULLS LAST,
-                c.from {order_direction}"
-            ),
-            CampaignOrderBy::From => format!("c.from {order_direction}"),
-        };
-        write!(data_query, " ORDER BY {order_clause}").unwrap();
-
-        let limit = page_size;
-        let offset = page_index * page_size;
-        write!(
-            data_query,
-            " LIMIT ${} OFFSET ${}",
-            data_params.len() + 1,
-            data_params.len() + 2
-        )
-        .unwrap();
-        data_params.push((&limit, Type::INT4));
-        data_params.push((&offset, Type::INT4));
 
         let rows = connection.query_typed(&data_query, &data_params).await?;
         let campaigns = sorted_campaigns_from_rows(rows)?;
