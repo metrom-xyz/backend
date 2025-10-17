@@ -502,8 +502,10 @@ impl ResolverClient {
         chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
-        range: TickRange,
+        from: i32,
+        to: i32,
     ) -> Result<ActiveTickAndLiquidityInRange, ResolveError> {
+        let range = TickRange { from, to };
         let mut selector: HashMap<AmmPoolId, HashSet<TickRange>> = HashMap::new();
         selector.entry(pool_id).or_default().insert(range);
 
@@ -564,10 +566,12 @@ impl ResolverClient {
         chain_type: ChainType,
         chain_id: i32,
         pool_id: AmmPoolId,
-        range: TickRange,
+        from: i32,
+        to: i32,
     ) -> Result<Vec<Tick>, ResolveError> {
+        let range = TickRange { from, to };
         let mut selector = HashMap::new();
-        selector.insert(pool_id, range);
+        selector.insert(pool_id, vec![range]);
 
         self.resolve_single::<_, HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>, ()>(
             "amms/ticks-in-ranges",

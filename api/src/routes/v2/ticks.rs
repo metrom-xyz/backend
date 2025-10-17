@@ -9,7 +9,7 @@ use metrom_commons::{
     },
     unwrap_or_api_error,
 };
-use metrom_resolver_client::{ActiveTickAndLiquidityInRange, TickRange};
+use metrom_resolver_client::ActiveTickAndLiquidityInRange;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -114,15 +114,7 @@ pub async fn get_initialized_ticks(
     let ticks = unwrap_or_api_error!(
         call_context
             .resolver
-            .resolve_amm_pool_ticks_in_range(
-                chain_type,
-                chain_id,
-                pool_id,
-                TickRange {
-                    from: range_from,
-                    to: range_to
-                }
-            )
+            .resolve_amm_pool_ticks_in_range(chain_type, chain_id, pool_id, range_from, range_to)
             .await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not fetch ticks in range {range_from} to {range_to} for pool {pool_id} in chain with id {chain_id}"
@@ -208,13 +200,7 @@ pub async fn get_liquidity_in_range(
         call_context
             .resolver
             .resolve_amm_pool_active_tick_and_liquidity_in_range(
-                chain_type,
-                chain_id,
-                pool_id,
-                TickRange {
-                    from: query.from,
-                    to: query.to
-                }
+                chain_type, chain_id, pool_id, query.from, query.to
             )
             .await,
         StatusCode::INTERNAL_SERVER_ERROR,
