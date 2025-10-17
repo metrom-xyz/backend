@@ -226,10 +226,9 @@ impl Db {
         params.push((&limit, Type::INT4));
         params.push((&offset, Type::INT4));
 
-        // Select all rows for the campaigns in the page
         let data_query = format!(
             "WITH campaign_page AS (
-                SELECT DISTINCT (c.chain_type, c.chain_id, c.id)
+                SELECT c.chain_type, c.chain_id, c.id
                 FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
                 JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
@@ -240,6 +239,7 @@ impl Db {
                     ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
                 ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
                 WHERE {where_clause}
+                GROUP BY c.chain_type, c.chain_id, c.id
                 ORDER BY {order_clause}
                 LIMIT ${} OFFSET ${}
             )
