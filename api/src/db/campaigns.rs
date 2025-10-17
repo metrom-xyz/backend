@@ -211,14 +211,10 @@ impl Db {
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
-                "(c.\"to\" < NOW()) ASC,
-                a.apr {order_direction} NULLS LAST,
-                c.\"from\" {order_direction}"
+                "expired ASC, a.apr {order_direction} NULLS LAST, c.\"from\" {order_direction}"
             ),
             CampaignOrderBy::UsdTvl => format!(
-                "(c.\"to\" < NOW()) ASC,
-                a.usd_tvl {order_direction} NULLS LAST,
-                c.\"from\" {order_direction}"
+                "expired ASC, a.usd_tvl {order_direction} NULLS LAST, c.\"from\" {order_direction}"
             ),
             CampaignOrderBy::From => format!("c.\"from\" {order_direction}"),
         };
@@ -230,7 +226,15 @@ impl Db {
 
         let data_query = format!(
             "WITH campaign_page AS (
-                SELECT DISTINCT c.chain_type, c.chain_id, c.id, c.\"from\", c.\"to\", a.apr, a.usd_tvl
+                SELECT DISTINCT
+                    c.chain_type,
+                    c.chain_id,
+                    c.id,
+                    c.\"from\",
+                    c.\"to\",
+                    a.apr,
+                    a.usd_tvl,
+                    (c.\"to\" < NOW()) AS expired
                 FROM campaigns c
                 JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
                 JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
