@@ -257,7 +257,6 @@ impl Db {
                     AND c.chain_id = a.chain_id
                     AND c.id = a.campaign_id
                 WHERE {}
-                ORDER BY {}
                 LIMIT ${} OFFSET ${}
             )
             SELECT
@@ -306,7 +305,6 @@ impl Db {
                 AND c.id = s.campaign_id
             ORDER BY {}",
             where_clause,
-            order_clause,
             data_params.len() - 1,
             data_params.len(),
             order_clause,
