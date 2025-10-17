@@ -1,6 +1,6 @@
 [package]
 name = "metrom-api"
-version = "2.42.0-rc.32"
+version = "2.42.0-rc.33"
 edition.workspace = true
 rust-version.workspace = true
 
