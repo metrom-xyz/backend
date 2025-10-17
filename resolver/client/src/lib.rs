@@ -569,7 +569,7 @@ impl ResolverClient {
         let mut selector = HashMap::new();
         selector.insert(pool_id, range);
 
-        self.resolve_single::<_, HashMap<AmmPoolId, Vec<Tick>>, ()>(
+        self.resolve_single::<_, HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>, ()>(
             "amms/ticks-in-ranges",
             chain_type,
             chain_id,
@@ -578,6 +578,8 @@ impl ResolverClient {
         )
         .await?
         .remove(&pool_id)
+        .ok_or(ResolveError::Missing)?
+        .remove(&range)
         .ok_or(ResolveError::Missing)
     }
 
