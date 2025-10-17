@@ -567,7 +567,7 @@ impl ResolverClient {
         range: TickRange,
     ) -> Result<Vec<Tick>, ResolveError> {
         let mut selector = HashMap::new();
-        selector.insert(pool_id, range);
+        selector.insert(pool_id, vec![range]);
 
         self.resolve_single::<_, HashMap<AmmPoolId, Vec<Tick>>, ()>(
             "amms/ticks-in-ranges",
