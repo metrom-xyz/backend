@@ -40,11 +40,7 @@ pub async fn resolve(
 
     let mut prices: ByChainTypeAndId<HashMap<Address, f64>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_prices) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve prices"
-        );
+        let (chain_type, chain_id, resolved_prices) = result?;
         prices
             .entry(chain_type)
             .or_default()

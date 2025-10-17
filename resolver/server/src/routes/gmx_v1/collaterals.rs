@@ -55,11 +55,7 @@ pub async fn resolve(
     let mut collaterals: ByChainTypeAndId<HashMap<String, HashMap<Address, GmxV1Collateral>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_collaterals) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve collaterals"
-        );
+        let (chain_type, chain_id, resolved_collaterals) = result?;
         collaterals
             .entry(chain_type)
             .or_default()

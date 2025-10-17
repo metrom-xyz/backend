@@ -4,12 +4,16 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::{
+    types::{address::Address, chain_type::ChainType},
+    unwrap_or_api_error,
+};
 use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::LiquityV2Collateral;
 use moka::future::Cache;
+use reqwest::StatusCode;
+use warp::reject::Rejection;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
@@ -50,7 +54,7 @@ impl LiquityV2Resolver {
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>> {
+    ) -> Result<HashMap<String, HashMap<Address, LiquityV2Collateral>>, Rejection> {
         let mut resolved = HashMap::new();
 
         if brands_and_collaterals.is_empty() {
@@ -100,12 +104,13 @@ impl LiquityV2Resolver {
 
         let mut partially_resolved_by_brand = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, collaterals) = result.with_context(|| {
-                format!(
-                    "Could not fetch collaterals from data source on chain with id {}",
-                    self.chain_id
-                )
-            })?;
+            let (brand, collaterals) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch collaterals from data source on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            );
 
             partially_resolved_by_brand.insert(brand, collaterals);
         }
@@ -122,20 +127,27 @@ impl LiquityV2Resolver {
                 coingecko_resolver,
                 defillama_resolver,
             )
-            .await
-            .context("Could not find resolved prices")?;
+            .await?;
 
         for (brand, partial_collaterals) in partially_resolved_by_brand.into_iter() {
             for (address, partial_collateral) in partial_collaterals.into_iter() {
-                let resolved_price = *resolved_prices
-                    .get(&address)
-                    .with_context(|| format!("No resolved price for address {address}"))?;
+                let resolved_price = *unwrap_or_api_error!(
+                    resolved_prices.get(&address),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "No resolved price for address {} in chain with type {} and id {}",
+                    address,
+                    self.chain_type,
+                    self.chain_id
+                );
 
-                let humanized_tvl =
-                    humanize_u256(partial_collateral.tvl, partial_collateral.decimals as u8)
-                        .with_context(|| {
-                            format!("Could not humanize TVL for collateral with address {address}")
-                        })?;
+                let humanized_tvl = unwrap_or_api_error!(
+                    humanize_u256(partial_collateral.tvl, partial_collateral.decimals as u8),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not humanize TVL for collateral with address {} in chain with type {} and id {}",
+                    address,
+                    self.chain_type,
+                    self.chain_id
+                );
 
                 let collateral = LiquityV2Collateral {
                     decimals: partial_collateral.decimals,

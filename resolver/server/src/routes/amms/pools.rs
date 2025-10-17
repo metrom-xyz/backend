@@ -53,11 +53,7 @@ pub async fn resolve(
 
     let mut pools: ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_pools) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve pools"
-        );
+        let (chain_type, chain_id, resolved_pools) = result?;
         pools
             .entry(chain_type)
             .or_default()
@@ -81,19 +77,17 @@ pub async fn get_all_with_usd_tvls(
         "Unsupported chain with type {chain_type} and id {chain_id}"
     );
 
-    Ok(warp::reply::json(&unwrap_or_api_error!(
-        chain_context
+    Ok(warp::reply::json(
+        &chain_context
             .resolvers
             .amm
             .resolve_all_pools_with_usd_tvl(
                 dex,
                 &call_context.coingecko_resolver,
-                &chain_context.resolvers.prices
+                &chain_context.resolvers.prices,
             )
-            .await,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not resolve all pools with USD TVL"
-    )))
+            .await?,
+    ))
 }
 
 pub async fn get_liquidities_by_addresses(
@@ -130,11 +124,7 @@ pub async fn get_liquidities_by_addresses(
     let mut liquidities_by_addresses: ByChainTypeAndId<HashMap<AmmPoolId, HashMap<Address, U256>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_liquidities_by_addresses) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve liquidities by addresses"
-        );
+        let (chain_type, chain_id, resolved_liquidities_by_addresses) = result?;
         liquidities_by_addresses
             .entry(chain_type)
             .or_default()
@@ -181,11 +171,7 @@ pub async fn get_active_tick_and_liquidities_in_ranges(
         HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>>,
     > = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_active_tick_and_liquidities_by_ranges) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve liquidities by ranges"
-        );
+        let (chain_type, chain_id, resolved_active_tick_and_liquidities_by_ranges) = result?;
 
         let by_chain_type_and_id = active_tick_and_liquidities_by_ranges
             .entry(chain_type)
@@ -245,11 +231,7 @@ pub async fn get_active_ticks(
 
     let mut resolved: ByChainTypeAndId<HashMap<AmmPoolId, ActiveTick>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, active_ticks) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve active ticks"
-        );
+        let (chain_type, chain_id, active_ticks) = result?;
         resolved
             .entry(chain_type)
             .or_default()
@@ -303,11 +285,7 @@ pub async fn get_ticks_in_ranges(
     let mut ticks_in_ranges: ByChainTypeAndId<HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>> =
         HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_ticks_in_ranges) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve ticks in ranges"
-        );
+        let (chain_type, chain_id, resolved_ticks_in_ranges) = result?;
 
         let by_chain_type_and_id = ticks_in_ranges
             .entry(chain_type)

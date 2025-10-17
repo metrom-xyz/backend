@@ -1,6 +1,5 @@
 use std::{collections::HashMap, sync::Arc};
 
-use anyhow::Context;
 use futures::{StreamExt, stream::FuturesUnordered};
 use metrom_chain_adapter_client::Token;
 use metrom_commons::{
@@ -40,13 +39,16 @@ pub async fn resolve(
             );
 
             futures.push(async move {
-                let tokens = call_context
-                    .chain_adapter_client
-                    .fetch_tokens_metadata(addresses.into_iter().collect())
-                    .await
-                    .context("Could not resolve tokens metadata")?;
+                let tokens = unwrap_or_api_error!(
+                    call_context
+                        .chain_adapter_client
+                        .fetch_tokens_metadata(addresses.into_iter().collect())
+                        .await,
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not fetch tokens metadadta from chain adapter client for chain with type {chain_type} and id {chain_id}"
+                );
 
-                Ok::<(ChainType, i32, ResolvedTokens), anyhow::Error>((
+                Ok::<(ChainType, i32, ResolvedTokens), Rejection>((
                     chain_type,
                     chain_id,
                     if query
@@ -63,8 +65,7 @@ pub async fn resolve(
                                     defillama_resolver,
                                     &call_context.resolvers.prices,
                                 )
-                                .await
-                                .context("Could not resolve priced tokens")?,
+                                .await?,
                         )
                     } else if query
                         .with_usd_total_supply
@@ -80,8 +81,7 @@ pub async fn resolve(
                                     defillama_resolver,
                                     &call_context.resolvers.prices,
                                 )
-                                .await
-                                .context("Could not resolve priced tokens with USD total supply")?,
+                                .await?,
                         )
                     } else {
                         ResolvedTokens::Simple(tokens)
@@ -93,11 +93,7 @@ pub async fn resolve(
 
     let mut out: ByChainTypeAndId<ResolvedTokens> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_tokens) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve tokens"
-        );
+        let (chain_type, chain_id, resolved_tokens) = result?;
         out.entry(chain_type)
             .or_default()
             .entry(chain_id)

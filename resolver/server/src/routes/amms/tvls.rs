@@ -44,11 +44,7 @@ pub async fn resolve(
 
     let mut tvls: ByChainTypeAndId<HashMap<AmmPoolId, f64>> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_pools) = unwrap_or_api_error!(
-            result,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not resolve pools"
-        );
+        let (chain_type, chain_id, resolved_pools) = result?;
 
         let mut resolved_tvls = HashMap::new();
         for (address, pool) in resolved_pools.into_iter() {

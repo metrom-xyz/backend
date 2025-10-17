@@ -4,12 +4,16 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::{
+    types::{address::Address, chain_type::ChainType},
+    unwrap_or_api_error,
+};
 use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::AaveV3Collateral;
 use moka::future::Cache;
+use reqwest::StatusCode;
+use warp::reject::Rejection;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
@@ -43,7 +47,8 @@ impl AaveV3Resolver {
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>> {
+    ) -> Result<HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>>, Rejection>
+    {
         let mut resolved: HashMap<String, HashMap<Address, HashMap<Address, AaveV3Collateral>>> =
             HashMap::new();
 
@@ -109,12 +114,12 @@ impl AaveV3Resolver {
             >,
         > = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (brand, market, collaterals) = result.with_context(|| {
-                format!(
-                    "Could not fetch collaterals from data source on chain with id {}",
-                    self.chain_id
-                )
-            })?;
+            let (brand, market, collaterals) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch collaterals from data source on chain with id {}",
+                self.chain_id
+            );
 
             collateral_addresses.extend(collaterals.keys());
             partially_resolved
@@ -125,39 +130,46 @@ impl AaveV3Resolver {
 
         let resolved_prices = prices_resolver
             .resolve(collateral_addresses, coingecko_resolver, defillama_resolver)
-            .await
-            .context("Could not find resolved prices")?;
+            .await?;
 
         for (brand, markets) in partially_resolved.into_iter() {
             for (market, partial_collaterals) in markets.into_iter() {
                 for (address, partial_collateral) in partial_collaterals.into_iter() {
-                    let resolved_price = *resolved_prices
-                        .get(&address)
-                        .with_context(|| format!("No resolved price for address {address}"))?;
+                    let resolved_price = *unwrap_or_api_error!(
+                        resolved_prices.get(&address),
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "No resolved price for address {address}"
+                    );
 
-                    let humanized_supply = humanize_u256(
-                        partial_collateral.supply,
-                        partial_collateral.decimals as u8,
-                    )
-                    .with_context(|| {
-                        format!("Could not humanize supply for collateral with address {address}")
-                    })?;
+                    let humanized_supply = unwrap_or_api_error!(
+                        humanize_u256(partial_collateral.supply, partial_collateral.decimals as u8,),
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Could not humanize supply for collateral with address {} in chain with type {} and id {}",
+                        address,
+                        self.chain_type,
+                        self.chain_id
+                    );
 
-                    let humanized_net_supply = humanize_u256(
-                        partial_collateral.net_supply,
-                        partial_collateral.decimals as u8,
-                    )
-                    .with_context(|| {
-                        format!(
-                            "Could not humanize net supply for collateral with address {address}"
-                        )
-                    })?;
+                    let humanized_net_supply = unwrap_or_api_error!(
+                        humanize_u256(
+                            partial_collateral.net_supply,
+                            partial_collateral.decimals as u8,
+                        ),
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Could not humanize net supply for collateral with address {} in chain with type {} and id {}",
+                        address,
+                        self.chain_type,
+                        self.chain_id
+                    );
 
-                    let humanized_debt =
-                        humanize_u256(partial_collateral.debt, partial_collateral.decimals as u8)
-                            .with_context(|| {
-                            format!("Could not humanize debt for collateral with address {address}")
-                        })?;
+                    let humanized_debt = unwrap_or_api_error!(
+                        humanize_u256(partial_collateral.debt, partial_collateral.decimals as u8,),
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Could not humanize debt for collateral with address {} in chain with type {} and id {}",
+                        address,
+                        self.chain_type,
+                        self.chain_id
+                    );
 
                     let collateral = AaveV3Collateral {
                         decimals: partial_collateral.decimals,

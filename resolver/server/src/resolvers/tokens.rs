@@ -5,11 +5,15 @@ use std::{
 };
 
 use alloy::primitives::U256;
-use anyhow::Context;
-use metrom_commons::types::{address::Address, chain_type::ChainType};
+use metrom_commons::{
+    types::{address::Address, chain_type::ChainType},
+    unwrap_or_api_error,
+};
 use metrom_data_sources::{humanize_u256, registry::DataSourcesRegistry};
 use metrom_resolver_commons::{PricedToken, PricedTokenWithTotalSupply, Token};
 use moka::future::Cache;
+use reqwest::StatusCode;
+use warp::reject::Rejection;
 
 use crate::resolvers::{
     coingecko::CoingeckoResolver, defillama::DefiLlamaResolver, prices::PricesResolver,
@@ -49,7 +53,7 @@ impl TokensResolver {
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<HashMap<Address, PricedToken>> {
+    ) -> Result<HashMap<Address, PricedToken>, Rejection> {
         let mut resolved = HashMap::new();
 
         let resolved_prices = prices_resolver
@@ -58,11 +62,17 @@ impl TokensResolver {
                 coingecko_resolver,
                 defillama_resolver,
             )
-            .await
-            .context("Could not resolve prices")?;
+            .await?;
 
-        for (address, usd_price) in resolved_prices.into_iter() {
-            let token_metadata = tokens.remove(&address).with_context(|| format!("Could not find metadata for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
+        for (address, usd_price) in resolved_prices {
+            let token_metadata = unwrap_or_api_error!(
+                tokens.remove(&address),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not find metadata for token with address {} in chain with type {} and id {}",
+                address,
+                self.chain_type,
+                self.chain_id
+            );
 
             resolved.insert(
                 address,
@@ -84,7 +94,7 @@ impl TokensResolver {
         coingecko_resolver: &CoingeckoResolver,
         defillama_resolver: &DefiLlamaResolver,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<HashMap<Address, PricedTokenWithTotalSupply>> {
+    ) -> Result<HashMap<Address, PricedTokenWithTotalSupply>, Rejection> {
         let mut resolved = HashMap::new();
 
         let addresses: Vec<Address> = tokens.keys().copied().collect();
@@ -95,10 +105,23 @@ impl TokensResolver {
         let mut unresolved_addresses = HashSet::new();
         for address in addresses.iter() {
             if let Some(cached) = self.usd_price_and_total_supply_cache.get(address).await {
-                let token_metadata = tokens.remove(address).with_context(|| format!("Could not find metadata for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
+                let token_metadata = unwrap_or_api_error!(
+                    tokens.remove(address),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not find metadata for token with address {} in chain with type {} and id {}",
+                    address,
+                    self.chain_type,
+                    self.chain_id
+                );
 
-                let humanized_total_supply =
-                    humanize_u256(cached.total_supply, token_metadata.decimals as u8)?;
+                let humanized_total_supply = unwrap_or_api_error!(
+                    humanize_u256(cached.total_supply, token_metadata.decimals as u8),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not humanize total supply for token with address {} on chain with type {} and id {}",
+                    address,
+                    self.chain_type,
+                    self.chain_id
+                );
 
                 resolved.insert(
                     *address,
@@ -122,20 +145,22 @@ impl TokensResolver {
 
         let unresolved_addresses: Vec<Address> = unresolved_addresses.into_iter().collect();
 
-        let data_source = self
-            .data_sources
-            .try_get_fungible_asset(self.chain_type, self.chain_id)
-            .with_context(|| {
-                format!(
-                    "No fungible asset data source for chain with type {} and id {}",
-                    self.chain_type, self.chain_id
-                )
-            })?;
+        let data_source = unwrap_or_api_error!(
+            self.data_sources
+                .try_get_fungible_asset(self.chain_type, self.chain_id),
+            StatusCode::BAD_REQUEST,
+            "No fungible asset data source for chain with type {} and id {}",
+            self.chain_type,
+            self.chain_id
+        );
 
-        let total_supplies = data_source
-            .fetch_total_supplies(unresolved_addresses.clone())
-            .await
-            .context("Could not fetch total supplies from data source")?;
+        let total_supplies = unwrap_or_api_error!(
+            data_source
+                .fetch_total_supplies(unresolved_addresses.clone())
+                .await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not fetch total supplies from data source"
+        );
 
         let resolved_prices = prices_resolver
             .resolve(
@@ -143,21 +168,35 @@ impl TokensResolver {
                 coingecko_resolver,
                 defillama_resolver,
             )
-            .await
-            .context("Could not resolve prices")?;
+            .await?;
 
         for (address, total_supply) in total_supplies.into_iter() {
-            let token_metadata = tokens.remove(&address).with_context(|| format!("Could not find metadata for token with address {} in chain with type {} and id {}", address, self.chain_type, self.chain_id))?;
+            let token_metadata = unwrap_or_api_error!(
+                tokens.remove(&address),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not find metadata for token with address {} in chain with type {} and id {}",
+                address,
+                self.chain_type,
+                self.chain_id
+            );
 
-            let resolved_price = *resolved_prices.get(&address).with_context(|| {
-                format!(
-                    "No resolved price for address {} in chain with type {} and id {}",
-                    address, self.chain_type, self.chain_id
-                )
-            })?;
+            let resolved_price = *unwrap_or_api_error!(
+                resolved_prices.get(&address),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "No resolved price for address {} in chain with type {} and id {}",
+                address,
+                self.chain_type,
+                self.chain_id
+            );
 
-            let humanized_total_supply =
-                humanize_u256(total_supply, token_metadata.decimals as u8)?;
+            let humanized_total_supply = unwrap_or_api_error!(
+                humanize_u256(total_supply, token_metadata.decimals as u8),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not humanize total supply for token with address {} on chain with type {} and id {}",
+                address,
+                self.chain_type,
+                self.chain_id
+            );
             let usd_total_supply = humanized_total_supply * resolved_price;
 
             resolved.insert(

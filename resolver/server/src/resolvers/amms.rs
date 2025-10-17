@@ -5,15 +5,20 @@ use std::{
 };
 
 use alloy::primitives::U256;
-use anyhow::Context;
 use futures::{StreamExt, TryFutureExt, stream::FuturesUnordered};
-use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType};
+use metrom_commons::{
+    api_error,
+    types::{address::Address, amm_pool_id::AmmPoolId, chain_type::ChainType},
+    unwrap_or_api_error,
+};
 use metrom_data_sources::{
     registry::DataSourcesRegistry,
     traits::amm::ticks::{ActiveTick, ActiveTickAndLiquidityInRange, Tick},
 };
 use metrom_resolver_commons::{AmmPool, TickRange, TokenWithAddress};
 use moka::future::Cache;
+use reqwest::StatusCode;
+use warp::reject::Rejection;
 
 use crate::{
     db::Db,
@@ -79,16 +84,18 @@ impl AmmResolver {
         prices_resolver: &PricesResolver,
         with_tvl: bool,
         with_liquidity: bool,
-    ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
+    ) -> Result<HashMap<AmmPoolId, AmmPool>, Rejection> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
 
-        let mut resolved = self
-            .db
-            .read_amm_pools(self.chain_type, self.chain_id, &ids)
-            .await
-            .context("Could not read AMM pools from the database")?;
+        let mut resolved = unwrap_or_api_error!(
+            self.db
+                .read_amm_pools(self.chain_type, self.chain_id, &ids)
+                .await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not read AMM pools from the database"
+        );
 
         let mut unresolved_ids = vec![];
         for id in ids.into_iter() {
@@ -141,42 +148,30 @@ impl AmmResolver {
 
         let mut priceable_pools = HashMap::new();
         while let Some(result) = priceable_futures.next().await {
-            priceable_pools.extend(
-                result
-                    .with_context(|| {
-                        format!(
-                            "Could not fetch priceable pools from data source on chain with id {}",
-                            self.chain_id
-                        )
-                    })?
-                    .into_iter(),
-            );
+            priceable_pools.extend(unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch priceable pools from data source on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            ));
         }
 
         let mut base_token_pools = HashMap::new();
         while let Some(result) = base_token_futures.next().await {
-            base_token_pools.extend(
-                result
-                    .with_context(|| {
-                        format!(
-                            "Could not fetch base token pools from data source on chain with id {}",
-                            self.chain_id
-                        )
-                    })?
-                    .into_iter(),
-            );
+            base_token_pools.extend(unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch base token pools from data source on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            ));
         }
 
         let mut resolved_usd_tvls = if with_tvl {
             let base_token_usd_prices = prices_resolver
                 .resolve_base_token_usd_prices(coingecko_resolver)
-                .await
-                .with_context(|| {
-                    format!(
-                        "Could not resolve prices on chain with id {}",
-                        self.chain_id
-                    )
-                })?;
+                .await?;
 
             Some(resolve_priceable_pools_tvl(
                 &priceable_pools,
@@ -278,45 +273,38 @@ impl AmmResolver {
         dex: String,
         coingecko_resolver: &CoingeckoResolver,
         prices_resolver: &PricesResolver,
-    ) -> anyhow::Result<HashMap<AmmPoolId, AmmPool>> {
+    ) -> Result<HashMap<AmmPoolId, AmmPool>, Rejection> {
         if let Some(cached) = self.all_pools_with_tvl_cache.get(&dex).await {
             return Ok(cached.clone());
         }
 
-        let base_token_usd_prices = prices_resolver
-            .resolve_base_token_usd_prices(coingecko_resolver)
-            .await
-            .context("Could not resolve base token USD prices")?;
-
-        let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
-        let mut futures: FuturesUnordered<_> = self
+        let data_source = self
             .data_sources
             .priceable_dexes(self.chain_type, self.chain_id)
-            .filter(|(data_source_dex, data_source)| {
+            .find(|(data_source_dex, data_source)| {
                 data_source.supports_get_all_pools_with_tvl() && **data_source_dex == dex.clone()
             })
-            .map(|(_, data_source)| {
-                data_source.fetch_priceable_pools_containing_tokens(base_token_addresses.clone())
-            })
-            .collect();
+            .map(|item| item.1.as_ref());
+        let data_source = if let Some(data_source) = data_source {
+            data_source
+        } else {
+            return api_error!(StatusCode::BAD_REQUEST, "Unsupported dex {dex}");
+        };
 
-        if futures.is_empty() {
-            anyhow::bail!("Unsupported dex {dex}");
-        }
+        let base_token_usd_prices = prices_resolver
+            .resolve_base_token_usd_prices(coingecko_resolver)
+            .await?;
 
-        let mut pools = HashMap::new();
-        while let Some(result) = futures.next().await {
-            pools.extend(
-                result
-                    .with_context(|| {
-                        format!(
-                            "Could not fetch pools from data source on chain with id {}",
-                            self.chain_id
-                        )
-                    })?
-                    .into_iter(),
-            );
-        }
+        let base_token_addresses: Vec<Address> = base_token_usd_prices.keys().copied().collect();
+        let pools = unwrap_or_api_error!(
+            data_source
+                .fetch_priceable_pools_containing_tokens(base_token_addresses.clone())
+                .await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not fetch priceable pools containing base tokens for chain with type {} and id {}",
+            self.chain_type,
+            self.chain_id
+        );
 
         let usd_tvls = resolve_priceable_pools_tvl(
             &pools,
@@ -365,7 +353,7 @@ impl AmmResolver {
     pub async fn resolve_liquidities_by_addresses(
         &self,
         addresses_by_pool: HashMap<AmmPoolId, HashSet<Address>>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<Address, U256>>> {
+    ) -> Result<HashMap<AmmPoolId, HashMap<Address, U256>>, Rejection> {
         if addresses_by_pool.is_empty() {
             return Ok(HashMap::new());
         }
@@ -411,12 +399,13 @@ impl AmmResolver {
 
         let mut resolved = HashMap::new();
         while let Some(result) = futures.next().await {
-            let (pool_id, liquidities_by_owner) = result.with_context(|| {
-                format!(
-                    "Could not fetch liquidities by owners from data source on chain with id {}",
-                    self.chain_id
-                )
-            })?;
+            let (pool_id, liquidities_by_owner) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch liquidities by owners from data source on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            );
 
             for (address, liquidity) in &liquidities_by_owner {
                 self.liquidities_by_addresses_cache
@@ -433,7 +422,8 @@ impl AmmResolver {
     pub async fn resolve_active_ticks_and_liquidities_in_ranges(
         &self,
         ranges_by_pool: HashMap<AmmPoolId, HashSet<TickRange>>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>>> {
+    ) -> Result<HashMap<AmmPoolId, HashMap<TickRange, ActiveTickAndLiquidityInRange>>, Rejection>
+    {
         if ranges_by_pool.is_empty() {
             return Ok(HashMap::new());
         }
@@ -482,12 +472,13 @@ impl AmmResolver {
         }
 
         while let Some(result) = futures.next().await {
-            let (pool_id, active_tick_and_liquidity_in_range) = result.with_context(|| {
-                format!(
-                    "Could not fetch liquidities by ranges from data source on chain with id {}",
-                    self.chain_id
-                )
-            })?;
+            let (pool_id, active_tick_and_liquidity_in_range) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch liquidities by ranges from data source on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            );
 
             self.active_ticks_cache
                 .insert(pool_id, active_tick_and_liquidity_in_range.active_tick)
@@ -517,7 +508,7 @@ impl AmmResolver {
     pub async fn resolve_active_ticks(
         &self,
         pools: HashSet<AmmPoolId>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, ActiveTick>> {
+    ) -> Result<HashMap<AmmPoolId, ActiveTick>, Rejection> {
         if pools.is_empty() {
             return Ok(HashMap::new());
         }
@@ -552,12 +543,13 @@ impl AmmResolver {
         }
 
         while let Some(result) = futures.next().await {
-            let (pool_id, active_tick) = result.with_context(|| {
-                format!(
-                    "Could not fetch active tick from data source on chain with id {}",
-                    self.chain_id
-                )
-            })?;
+            let (pool_id, active_tick) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch active tick from data source on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            );
 
             self.active_ticks_cache.insert(pool_id, active_tick).await;
             resolved.insert(pool_id, active_tick);
@@ -569,7 +561,7 @@ impl AmmResolver {
     pub async fn resolve_ticks_in_ranges(
         &self,
         ranges_by_pool: HashMap<AmmPoolId, HashSet<TickRange>>,
-    ) -> anyhow::Result<HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>> {
+    ) -> Result<HashMap<AmmPoolId, HashMap<TickRange, Vec<Tick>>>, Rejection> {
         if ranges_by_pool.is_empty() {
             return Ok(HashMap::new());
         }
@@ -612,12 +604,13 @@ impl AmmResolver {
         }
 
         while let Some(result) = futures.next().await {
-            let (pool_id, lower_tick, upper_tick, ticks) = result.with_context(|| {
-                format!(
-                    "Could not fetch ticks in ranges from data source on chain with id {}",
-                    self.chain_id
-                )
-            })?;
+            let (pool_id, lower_tick, upper_tick, ticks) = unwrap_or_api_error!(
+                result,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not fetch ticks in ranges from data source on chain with type {} and id {}",
+                self.chain_type,
+                self.chain_id
+            );
 
             self.ticks_in_ranges_cache
                 .insert((pool_id, lower_tick, upper_tick), ticks.clone())
