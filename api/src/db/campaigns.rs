@@ -1,8 +1,4 @@
-use std::{
-    collections::{HashMap, hash_map::Entry},
-    fmt::Write,
-    str::FromStr,
-};
+use std::{fmt::Write, str::FromStr};
 
 use alloy::primitives::{B256, U256};
 use anyhow::Context;
@@ -258,12 +254,12 @@ impl Db {
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
                 "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
-                COALESCE(a.apr, 0) {order_direction} NULLS LAST,
+                a.apr {order_direction} NULLS LAST,
                 c.from {order_direction}"
             ),
             CampaignOrderBy::UsdTvl => format!(
                 "CASE WHEN c.to < NOW() THEN 1 ELSE 0 END ASC,
-                COALESCE(a.usd_tvl, 0) {order_direction} NULLS LAST,
+                a.usd_tvl {order_direction} NULLS LAST,
                 c.from {order_direction}"
             ),
             CampaignOrderBy::From => format!("c.from {order_direction}"),
@@ -283,7 +279,7 @@ impl Db {
         data_params.push((&offset, Type::INT4));
 
         let rows = connection.query_typed(&data_query, &data_params).await?;
-        let campaigns = campaigns_from_rows(rows)?;
+        let campaigns = sorted_campaigns_from_rows(rows)?;
 
         Ok(PaginatedCampaigns {
             total_items,
@@ -346,6 +342,7 @@ impl Db {
                     ) a ON c.chain_type = a.chain_type
                         AND c.chain_id = a.chain_id
                         AND c.id = a.campaign_id
+                        AND c.to >= NOW()
                     LEFT JOIN (
                         SELECT DISTINCT ON (distributable_id)
                             distributable_id,
@@ -368,15 +365,16 @@ impl Db {
             )
             .await?;
 
-        campaigns_from_rows(rows)?
+        sorted_campaigns_from_rows(rows)?
             .into_iter()
             .next()
             .with_context(|| format!("Campaign with id {id} in chain with type {chain_type} and id {chain_id} not found"))
     }
 }
 
-pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
-    let mut campaigns: HashMap<(ChainType, i32, B256), Campaign> = HashMap::new();
+pub fn sorted_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
+    let mut campaigns: Vec<Campaign> = vec![];
+
     for row in rows.into_iter() {
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
@@ -388,65 +386,69 @@ pub fn campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign>> {
             usd_price: row.try_get("distributable_usd_price")?,
         };
 
-        match campaigns.entry((chain_type, chain_id, id)) {
-            Entry::Vacant(entry) => {
-                let target: CampaignTarget = row.try_get("target")?;
+        let is_new = campaigns
+            .last()
+            .map(|last| last.chain_type != chain_type || last.chain_id != chain_id || last.id != id)
+            .unwrap_or(true);
 
-                let specification: Option<metrom_commons::types::specification::Specification> =
-                    row.try_get("specification")?;
+        if is_new {
+            let target: CampaignTarget = row.try_get("target")?;
 
-                let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
+            let specification: Option<metrom_commons::types::specification::Specification> =
+                row.try_get("specification")?;
 
-                let apr: Option<f64> = row.try_get("apr")?;
+            let kpi_measurement: Option<f64> = row.try_get("kpi_measurement")?;
 
-                entry.insert(Campaign {
-                    chain_type,
-                    chain_id,
-                    id,
-                    from: row.try_get("from")?,
-                    to: row.try_get("to")?,
-                    created_at: row.try_get("created_at")?,
-                    updated_at: row.try_get("updated_at")?,
-                    snapshotted_at: row.try_get("snapshotted_at")?,
-                    target,
-                    distributables: vec![priced_distributable],
-                    apr: if let Some(apr) = apr {
-                        if apr == 0.0 { None } else { Some(apr) }
-                    } else {
-                        None
-                    },
-                    usd_tvl: row.try_get("usd_tvl")?,
-                    specification: specification.map(|specification| {
-                        SpecificationWithKpiMeasurement {
-                            blacklist: specification.blacklist,
-                            whitelist: specification.whitelist,
-                            price_range: specification.price_range,
-                            weighting: specification.weighting,
-                            kpi: specification
-                                .kpi
-                                .map(|kpi| KpiSpecificationWithMeasurement {
-                                    minimum_payout_percentage: kpi.minimum_payout_percentage,
-                                    goal: kpi.goal,
-                                    measurement: kpi_measurement,
-                                }),
-                        }
-                    }),
-                });
-            }
-            Entry::Occupied(entry) => {
-                // The points table is in a 1:1 relationship with the campaigns table,
-                // so if we arrive here it must be that we're dealing with a rewards
-                // campaign, as it means that multiple rows for a single campaign id were
-                // returned from the database (due to the join with the distributables table).
-                // That's why we throw if an address is present in the distributable, as that
-                // indicates a rewards distributable, which we don't expect here.
-                priced_distributable.asset.with_context(|| {
-                    format!("Multiple rows returned for points campaign with id {id}")
-                })?;
-                entry.into_mut().distributables.push(priced_distributable);
-            }
-        };
+            let apr: Option<f64> = row.try_get("apr")?;
+
+            campaigns.push(Campaign {
+                chain_type,
+                chain_id,
+                id,
+                from: row.try_get("from")?,
+                to: row.try_get("to")?,
+                created_at: row.try_get("created_at")?,
+                updated_at: row.try_get("updated_at")?,
+                snapshotted_at: row.try_get("snapshotted_at")?,
+                target,
+                distributables: vec![priced_distributable],
+                apr: if let Some(apr) = apr {
+                    if apr == 0.0 { None } else { Some(apr) }
+                } else {
+                    None
+                },
+                usd_tvl: row.try_get("usd_tvl")?,
+                specification: specification.map(|specification| SpecificationWithKpiMeasurement {
+                    blacklist: specification.blacklist,
+                    whitelist: specification.whitelist,
+                    price_range: specification.price_range,
+                    weighting: specification.weighting,
+                    kpi: specification
+                        .kpi
+                        .map(|kpi| KpiSpecificationWithMeasurement {
+                            minimum_payout_percentage: kpi.minimum_payout_percentage,
+                            goal: kpi.goal,
+                            measurement: kpi_measurement,
+                        }),
+                }),
+            });
+        } else {
+            // The points table is in a 1:1 relationship with the campaigns table,
+            // so if we arrive here it must be that we're dealing with a rewards
+            // campaign, as it means that multiple rows for a single campaign id were
+            // returned from the database (due to the join with the distributables table).
+            // That's why we throw if an address is present in the distributable, as that
+            // indicates a rewards distributable, which we don't expect here.
+            priced_distributable.asset.with_context(|| {
+                format!("Multiple rows returned for points campaign with id {id}")
+            })?;
+            campaigns
+                .last_mut()
+                .unwrap()
+                .distributables
+                .push(priced_distributable);
+        }
     }
 
-    Ok(campaigns.into_values().collect())
+    Ok(campaigns)
 }
