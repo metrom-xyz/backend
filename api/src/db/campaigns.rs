@@ -211,12 +211,12 @@ impl Db {
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
-                "CASE WHEN c.\"to\" < NOW() THEN 1 ELSE 0 END ASC,
+                "(c.\"to\" < NOW()) ASC,
                 a.apr {order_direction} NULLS LAST,
                 c.\"from\" {order_direction}"
             ),
             CampaignOrderBy::UsdTvl => format!(
-                "CASE WHEN c.\"to\" < NOW() THEN 1 ELSE 0 END ASC,
+                "(c.\"to\" < NOW()) ASC,
                 a.usd_tvl {order_direction} NULLS LAST,
                 c.\"from\" {order_direction}"
             ),
