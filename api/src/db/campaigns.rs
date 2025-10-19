@@ -188,27 +188,47 @@ impl Db {
             params.push((&tvl_range.1, Type::FLOAT8));
         }
 
+        const COMPLEX_ORDER_BY_TEMPLATE: &str = "{status_rank} ASC,
+            CASE WHEN {status_rank} = 1 THEN {order_column} END {order_direction} NULLS LAST,
+            CASE WHEN {status_rank} = 2 THEN c.\"from\" END ASC,
+            CASE WHEN {status_rank} = 3 THEN c.\"to\" END DESC";
+
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
-        let order_clause = match order_by {
-            CampaignOrderBy::Apr => format!(
-                "status_rank ASC,
-                CASE WHEN status_rank = 1 THEN lad.apr END {order_direction} NULLS LAST,
-                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
+        let (inner_order_clause, outer_order_clause) = match order_by {
+            CampaignOrderBy::Apr => (
+                COMPLEX_ORDER_BY_TEMPLATE
+                    .replace("{status_rank}", "status_rank")
+                    .replace("{order_column}", "lad.apr")
+                    .replace("order_direction", order_direction),
+                COMPLEX_ORDER_BY_TEMPLATE
+                    .replace("{status_rank}", "p.status_rank")
+                    .replace("{order_column}", "lad.apr")
+                    .replace("order_direction", order_direction),
             ),
-            CampaignOrderBy::UsdTvl => format!(
-                "status_rank ASC,
-                CASE WHEN status_rank = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
+            CampaignOrderBy::UsdTvl => (
+                COMPLEX_ORDER_BY_TEMPLATE
+                    .replace("{status_rank}", "status_rank")
+                    .replace("{order_column}", "lad.usd_tvl")
+                    .replace("order_direction", order_direction),
+                COMPLEX_ORDER_BY_TEMPLATE
+                    .replace("{status_rank}", "p.status_rank")
+                    .replace("{order_column}", "lad.usd_tvl")
+                    .replace("order_direction", order_direction),
             ),
-            CampaignOrderBy::DailyUsdRewards => format!(
-                "status_rank ASC,
-                CASE WHEN status_rank = 1 THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
-                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
+            CampaignOrderBy::DailyUsdRewards => (
+                COMPLEX_ORDER_BY_TEMPLATE
+                    .replace("{status_rank}", "status_rank")
+                    .replace("{order_column}", "lad.daily_usd_rewards")
+                    .replace("order_direction", order_direction),
+                COMPLEX_ORDER_BY_TEMPLATE
+                    .replace("{status_rank}", "p.status_rank")
+                    .replace("{order_column}", "lad.daily_usd_rewards")
+                    .replace("order_direction", order_direction),
             ),
-            CampaignOrderBy::From => format!("c.\"from\" {order_direction}"),
+            CampaignOrderBy::From => {
+                let shared = format!("c.\"from\" {order_direction}");
+                (shared.clone(), shared)
+            }
         };
 
         let limit = page_size;
@@ -271,7 +291,7 @@ impl Db {
                     lad.apr,
                     lad.usd_tvl,
                     lad.daily_usd_rewards
-                ORDER BY {order_clause}
+                ORDER BY {inner_order_clause}
                 LIMIT ${} OFFSET ${}
             )
             SELECT
@@ -292,8 +312,7 @@ impl Db {
                 lad.usd_tvl,
                 lad.daily_usd_rewards,
                 s.body AS specification,
-                NULL::DOUBLE PRECISION AS kpi_measurement,
-                p.status_rank
+                NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns_page p
                 JOIN campaigns c ON c.chain_type = p.chain_type
                     AND c.chain_id = p.chain_id
@@ -311,7 +330,7 @@ impl Db {
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
                     AND c.id = s.campaign_id
-            ORDER BY {order_clause}",
+            ORDER BY {outer_order_clause}",
             params.len() - 1,
             params.len(),
         );
