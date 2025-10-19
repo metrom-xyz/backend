@@ -262,7 +262,7 @@ impl Db {
                     AND c.chain_id = lad.chain_id
                     AND c.id = lad.campaign_id
                 WHERE {where_clause}
-                ORDER BY c.chain_type, c.chain_id, c.campaign_id, {order_clause}
+                ORDER BY c.chain_type, c.chain_id, c.id, {order_clause}
                 LIMIT ${} OFFSET ${}
             )
             SELECT
