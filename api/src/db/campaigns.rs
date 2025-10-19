@@ -191,22 +191,22 @@ impl Db {
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
-                "status_rank ASC,
-                CASE WHEN status_rank = 1 THEN lad.apr END {order_direction} NULLS LAST,
-                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
+                "cs.status ASC,
+                CASE WHEN cs.status = 1 THEN lad.apr END {order_direction} NULLS LAST,
+                CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
+                CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
             ),
             CampaignOrderBy::UsdTvl => format!(
-                "status_rank ASC,
-                CASE WHEN status_rank = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
+                "cs.status ASC,
+                CASE WHEN cs.status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
+                CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
+                CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
             ),
             CampaignOrderBy::DailyUsdRewards => format!(
-                "status_rank ASC,
-                CASE WHEN status_rank = 1 THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
-                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
+                "cs.status ASC,
+                CASE WHEN cs.status = 1 THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
+                CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
+                CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
             ),
             CampaignOrderBy::From => format!("c.\"from\" {order_direction}")
         };
@@ -235,6 +235,18 @@ impl Db {
                 FROM api_data
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
             ),
+            campaigns_statuses AS (
+                SELECT
+                    chain_type,
+                    chain_id,
+                    id,
+                    CASE
+                        WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
+                        WHEN \"from\" > NOW() THEN 2
+                        ELSE 3
+                    END AS status
+                FROM campaigns
+            ),
             campaigns_page AS (
                 SELECT
                     c.chain_type,
@@ -245,23 +257,22 @@ impl Db {
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                    CASE
-                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
-                        WHEN c.\"from\" > NOW() THEN 2
-                        ELSE 3
-                    END AS status_rank,
+                    cs.status,
                     ROW_NUMBER() OVER(ORDER BY {order_clause}) AS row_index,
                     COUNT(*) OVER() AS total_items
                 FROM campaigns c
-                JOIN campaign_targets t ON c.chain_type = t.chain_type
-                    AND c.chain_id = t.chain_id
-                    AND c.id = t.campaign_id
-                JOIN distributables d ON c.chain_type = d.chain_type
-                    AND c.chain_id = d.chain_id
-                    AND c.id = d.campaign_id
-                LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
-                    AND c.chain_id = lad.chain_id
-                    AND c.id = lad.campaign_id
+                    JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
+                        AND c.chain_id = cs.chain_id
+                        AND c.id = cs.id
+                    JOIN campaign_targets t ON c.chain_type = t.chain_type
+                        AND c.chain_id = t.chain_id
+                        AND c.id = t.campaign_id
+                    JOIN distributables d ON c.chain_type = d.chain_type
+                        AND c.chain_id = d.chain_id
+                        AND c.id = d.campaign_id
+                    LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
+                        AND c.chain_id = lad.chain_id
+                        AND c.id = lad.campaign_id
                 WHERE {where_clause}
                 GROUP BY
                     c.chain_type,
@@ -271,7 +282,8 @@ impl Db {
                     c.\"to\",
                     lad.apr,
                     lad.usd_tvl,
-                    lad.daily_usd_rewards
+                    lad.daily_usd_rewards,
+                    cs.status
                 ORDER BY {order_clause}
                 LIMIT ${} OFFSET ${}
             )
@@ -293,8 +305,7 @@ impl Db {
                 lad.usd_tvl,
                 lad.daily_usd_rewards,
                 s.body AS specification,
-                NULL::DOUBLE PRECISION AS kpi_measurement,
-                p.status_rank
+                NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns_page p
                 JOIN campaigns c ON c.chain_type = p.chain_type
                     AND c.chain_id = p.chain_id
