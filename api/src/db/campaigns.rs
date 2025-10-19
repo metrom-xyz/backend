@@ -45,6 +45,7 @@ pub enum CampaignOrderBy {
     Apr,
     UsdTvl,
     From,
+    DailyUsdRewards,
 }
 
 #[derive(Serialize, Deserialize, Debug, ToSchema)]
@@ -187,34 +188,31 @@ impl Db {
             params.push((&tvl_range.1, Type::FLOAT8));
         }
 
-        let connection = self.0.get().await?;
-
-        let count_query = format!(
-            "SELECT COUNT(DISTINCT(c.chain_type, c.chain_id, c.id)) AS total_items
-            FROM campaigns c
-            JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
-            JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
-            LEFT JOIN (
-                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                    chain_type, chain_id, campaign_id, usd_tvl
-                FROM api_data
-                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
-            WHERE {where_clause}"
-        );
-
-        let rows = connection.query_typed(&count_query, &params).await?;
-        let total_items: i64 = rows
-            .first()
-            .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
-
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
-                "expired ASC, a.apr {order_direction} NULLS LAST, c.\"from\" {order_direction}"
+                "status_rank ASC,
+                CASE
+                    WHEN p.status_rank = 1 THEN lad.apr {order_direction} NULLS LAST
+                    WHEN p.status_rank = 2 THEN c.\"from\" ASC
+                    ELSE c.\"to\" DESC
+                END"
             ),
             CampaignOrderBy::UsdTvl => format!(
-                "expired ASC, a.usd_tvl {order_direction} NULLS LAST, c.\"from\" {order_direction}"
+                "status_rank ASC,
+                CASE
+                    WHEN p.status_rank = 1 THEN lad.usd_tvl {order_direction} NULLS LAST
+                    WHEN p.status_rank = 2 THEN c.\"from\" ASC
+                    ELSE c.\"to\" DESC
+                END"
+            ),
+            CampaignOrderBy::DailyUsdRewards => format!(
+                "status_rank ASC,
+                CASE
+                    WHEN p.status_rank = 1 THEN lad.daily_usd_rewards {order_direction} NULLS LAST
+                    WHEN p.status_rank = 2 THEN c.\"from\" ASC
+                    ELSE c.\"to\" DESC
+                END"
             ),
             CampaignOrderBy::From => format!("c.\"from\" {order_direction}"),
         };
@@ -225,30 +223,56 @@ impl Db {
         params.push((&offset, Type::INT4));
 
         let data_query = format!(
-            "WITH campaign_page AS (
+            "WITH latest_distributable_usd_prices AS (
+                SELECT DISTINCT ON (distributable_id)
+                    distributable_id,
+                    usd_price
+                FROM distributable_usd_prices
+                ORDER BY distributable_id, inserted_at DESC
+            ),
+            latest_api_datas AS (
+                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                    chain_type,
+                    chain_id,
+                    campaign_id,
+                    apr,
+                    usd_tvl,
+                    daily_usd_rewards
+                FROM api_data
+                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+            ),
+            campaigns_page AS (
                 SELECT DISTINCT
                     c.chain_type,
                     c.chain_id,
                     c.id,
                     c.\"from\",
                     c.\"to\",
-                    a.apr,
-                    a.usd_tvl,
-                    (c.\"to\" < NOW()) AS expired
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
+                    CASE
+                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                        WHEN c.\"from\" > NOW() THEN 2
+                        ELSE 3
+                    END AS status_rank,
+                    COUNT(*) OVER() AS total_items
                 FROM campaigns c
-                JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
-                JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
-                LEFT JOIN (
-                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                        chain_type, chain_id, campaign_id, apr, usd_tvl
-                    FROM api_data
-                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-                ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
+                    AND c.chain_id = lad.chain_id
+                    AND c.id = lad.campaign_id
                 WHERE {where_clause}
                 ORDER BY {order_clause}
                 LIMIT ${} OFFSET ${}
             )
             SELECT
+                p.total_items,
                 c.chain_type,
                 c.chain_id,
                 c.id,
@@ -260,34 +284,45 @@ impl Db {
                 t.body AS target,
                 d.asset AS distributable_asset,
                 d.amount AS distributable_amount,
-                dp.usd_price AS distributable_usd_price,
-                a.apr,
-                a.usd_tvl,
+                ldup.usd_price AS distributable_usd_price,
+                lad.apr,
+                lad.usd_tvl,
+                lad.daily_usd_rewards,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
-            FROM campaign_page p
-            JOIN campaigns c ON c.chain_type = p.chain_type AND c.chain_id = p.chain_id AND c.id = p.id
-            JOIN campaign_targets t ON c.chain_type = t.chain_type AND c.chain_id = t.chain_id AND c.id = t.campaign_id
-            JOIN distributables d ON c.chain_type = d.chain_type AND c.chain_id = d.chain_id AND c.id = d.campaign_id
-            LEFT JOIN (
-                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                    chain_type, chain_id, campaign_id, apr, usd_tvl
-                FROM api_data
-                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            ) a ON c.chain_type = a.chain_type AND c.chain_id = a.chain_id AND c.id = a.campaign_id
-            LEFT JOIN (
-                SELECT DISTINCT ON (distributable_id)
-                    distributable_id, usd_price
-                FROM distributable_usd_prices
-                ORDER BY distributable_id, inserted_at DESC
-            ) dp ON dp.distributable_id = d.id
-            LEFT JOIN specifications s ON c.chain_type = s.chain_type AND c.chain_id = s.chain_id AND c.id = s.campaign_id
+            FROM campaigns_page p
+                JOIN campaigns c ON c.chain_type = p.chain_type
+                    AND c.chain_id = p.chain_id
+                    AND c.id = p.id
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                JOIN distributables d ON c.chain_type = d.chain_type
+                    AND c.chain_id = d.chain_id
+                    AND c.id = d.campaign_id
+                LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
+                    AND c.chain_id = lad.chain_id
+                    AND c.id = lad.campaign_id
+                LEFT JOIN latest_distributable_usd_prices ldup ON d.id = ldup.distributable_id
+                LEFT JOIN specifications s ON c.chain_type = s.chain_type
+                    AND c.chain_id = s.chain_id
+                    AND c.id = s.campaign_id
             ORDER BY {order_clause}",
             params.len() - 1,
             params.len(),
         );
 
-        let rows = connection.query_typed(&data_query, &params).await?;
+        let rows = self
+            .0
+            .get()
+            .await?
+            .query_typed(&data_query, &params)
+            .await?;
+
+        let total_items: i64 = rows
+            .first()
+            .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
+
         let campaigns = sorted_campaigns_from_rows(rows)?;
 
         Ok(PaginatedCampaigns {
@@ -313,22 +348,47 @@ impl Db {
                     WHERE chain_type = $1
                         AND chain_id = $2
                         AND campaign_id = $3
+                ),
+                latest_distributable_usd_prices AS (
+                    SELECT DISTINCT ON (distributable_id)
+                        distributable_id,
+                        usd_price
+                    FROM distributable_usd_prices
+                    WHERE chain_type = $1
+                        AND chain_id = $2
+                        AND campaign_id = $3
+                    ORDER BY distributable_id, inserted_at DESC
+                ),
+                latest_api_datas AS (
+                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                        chain_type,
+                        chain_id,
+                        campaign_id,
+                        apr,
+                        usd_tvl,
+                        daily_usd_rewards
+                    FROM api_data
+                    WHERE chain_type = $1
+                        AND chain_id = $2
+                        AND campaign_id = $3
+                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
                 )
                 SELECT 
                     c.chain_type,
                     c.chain_id,
                     c.id,
-                    c.from,
-                    c.to,
+                    c.\"from\",
+                    c.\"to\",
                     c.created_at,
                     c.updated_at,
                     c.snapshotted_at,
                     t.body AS target,
                     d.asset AS distributable_asset,
                     d.amount AS distributable_amount,
-                    dp.usd_price AS distributable_usd_price,
-                    a.apr,
-                    a.usd_tvl,
+                    ldup.usd_price AS distributable_usd_price,
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
                     s.body AS specification,
                     kpi.percentage AS kpi_measurement
                 FROM campaigns c
@@ -339,26 +399,11 @@ impl Db {
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
                     JOIN average_kpi_measurement kpi ON TRUE
-                    LEFT JOIN (
-                        SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                            chain_type,
-                            chain_id,
-                            campaign_id,
-                            apr,
-                            usd_tvl
-                        FROM api_data
-                        ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-                    ) a ON c.chain_type = a.chain_type
-                        AND c.chain_id = a.chain_id
-                        AND c.id = a.campaign_id
-                        AND c.to >= NOW()
-                    LEFT JOIN (
-                        SELECT DISTINCT ON (distributable_id)
-                            distributable_id,
-                            usd_price
-                        FROM distributable_usd_prices
-                        ORDER BY distributable_id, inserted_at DESC
-                    ) dp ON dp.distributable_id = d.id
+                    LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
+                        AND c.chain_id = lad.chain_id
+                        AND c.id = lad.campaign_id
+                    LEFT JOIN latest_distributable_usd_prices ldup ON TRUE
+                    LEFT JOIN latest_api_datas lad ON TRUE
                     LEFT JOIN specifications s ON c.chain_type = s.chain_type
                         AND c.chain_id = s.chain_id
                         AND c.id = s.campaign_id

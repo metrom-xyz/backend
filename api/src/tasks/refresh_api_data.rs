@@ -16,7 +16,7 @@ use metrom_commons::{
 use metrom_resolver_client::{ResolverClient, TickRange};
 
 use crate::{
-    constants::{F64_100, MAX_APR, SECONDS_IN_YEAR},
+    constants::{F64_100, F64_SECONDS_IN_DAY, F64_SECONDS_IN_YEAR, MAX_APR},
     db::{Db, api_data::ApiDataBundle},
     get_nested, nested_entry_or_default,
 };
@@ -437,6 +437,10 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
             }
         };
 
+        let full_duration_seconds: f64 = (campaign.to - campaign.from).as_seconds_f64().abs();
+        let full_duration_days = full_duration_seconds / F64_SECONDS_IN_DAY;
+        let daily_usd_rewards = rewards_usd_value / full_duration_days;
+
         let apr = if apr_adjusted_usd_tvl == 0.0 {
             MAX_APR
         } else {
@@ -467,8 +471,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
 
             let rewards_tvl_ratio = rewards_usd_value / apr_adjusted_usd_tvl;
 
-            let full_duration: f64 = (campaign.to - campaign.from).as_seconds_f64().abs();
-            let year_multiplier = SECONDS_IN_YEAR / full_duration;
+            let year_multiplier = F64_SECONDS_IN_YEAR / full_duration_seconds;
 
             rewards_tvl_ratio * year_multiplier * F64_100
         };
@@ -479,6 +482,7 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
             id: campaign.id,
             apr,
             usd_tvl: total_usd_tvl,
+            daily_usd_rewards,
             distributable_usd_prices,
         });
     }

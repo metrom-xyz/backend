@@ -27,6 +27,7 @@ pub struct ApiDataBundle {
     pub id: B256,
     pub apr: f64,
     pub usd_tvl: f64,
+    pub daily_usd_rewards: f64,
     pub distributable_usd_prices: HashMap<i32, f64>,
 }
 
@@ -119,8 +120,9 @@ impl Db {
             chain_types: Vec<ChainType>,
             chain_ids: Vec<i32>,
             ids: Vec<B256>,
-            usd_tvls: Vec<f64>,
             aprs: Vec<f64>,
+            usd_tvls: Vec<f64>,
+            daily_usd_rewards: Vec<f64>,
         }
 
         #[derive(Default)]
@@ -138,8 +140,11 @@ impl Db {
             api_data_params.chain_types.push(bundle.chain_type);
             api_data_params.chain_ids.push(bundle.chain_id);
             api_data_params.ids.push(bundle.id);
-            api_data_params.usd_tvls.push(bundle.usd_tvl);
             api_data_params.aprs.push(bundle.apr);
+            api_data_params.usd_tvls.push(bundle.usd_tvl);
+            api_data_params
+                .daily_usd_rewards
+                .push(bundle.daily_usd_rewards);
 
             for (id, usd_price) in bundle.distributable_usd_prices {
                 distributable_usd_prices_params
@@ -159,11 +164,25 @@ impl Db {
 
         transaction
             .execute(
-                "INSERT INTO api_data(chain_type, chain_id, campaign_id, usd_tvl, apr)
-                SELECT chain_type, chain_id, campaign_id, usd_tvl, apr
-                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::DOUBLE PRECISION[], $5::DOUBLE PRECISION[])
-                AS t(chain_type, chain_id, campaign_id, usd_tvl, apr)",
-                &[&api_data_params.chain_types, &api_data_params.chain_ids, &api_data_params.ids, &api_data_params.usd_tvls, &api_data_params.aprs],
+                "INSERT INTO api_data(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards)
+                SELECT chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards
+                FROM UNNEST (
+                    $1::VARCHAR[],
+                    $2::INTEGER[],
+                    $3::BYTEA[],
+                    $4::DOUBLE PRECISION[],
+                    $5::DOUBLE PRECISION[],
+                    $6::DOUBLE PRECISION[]
+                )
+                AS t(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards)",
+                &[
+                    &api_data_params.chain_types,
+                    &api_data_params.chain_ids,
+                    &api_data_params.ids,
+                    &api_data_params.aprs,
+                    &api_data_params.usd_tvls,
+                    &api_data_params.daily_usd_rewards
+                ],
             )
             .await?;
 
