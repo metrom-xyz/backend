@@ -236,7 +236,7 @@ impl Db {
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
             ),
             campaigns_page AS (
-                SELECT DISTINCT
+                SELECT DISTINCT ON (c.chain_type, c.chain_id, c.id)
                     c.chain_type,
                     c.chain_id,
                     c.id,
