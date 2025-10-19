@@ -199,31 +199,31 @@ impl Db {
                 COMPLEX_ORDER_BY_TEMPLATE
                     .replace("{status_rank}", "status_rank")
                     .replace("{order_column}", "lad.apr")
-                    .replace("order_direction", order_direction),
+                    .replace("{order_direction}", order_direction),
                 COMPLEX_ORDER_BY_TEMPLATE
                     .replace("{status_rank}", "p.status_rank")
                     .replace("{order_column}", "lad.apr")
-                    .replace("order_direction", order_direction),
+                    .replace("{order_direction}", order_direction),
             ),
             CampaignOrderBy::UsdTvl => (
                 COMPLEX_ORDER_BY_TEMPLATE
                     .replace("{status_rank}", "status_rank")
                     .replace("{order_column}", "lad.usd_tvl")
-                    .replace("order_direction", order_direction),
+                    .replace("{order_direction}", order_direction),
                 COMPLEX_ORDER_BY_TEMPLATE
                     .replace("{status_rank}", "p.status_rank")
                     .replace("{order_column}", "lad.usd_tvl")
-                    .replace("order_direction", order_direction),
+                    .replace("{order_direction}", order_direction),
             ),
             CampaignOrderBy::DailyUsdRewards => (
                 COMPLEX_ORDER_BY_TEMPLATE
                     .replace("{status_rank}", "status_rank")
                     .replace("{order_column}", "lad.daily_usd_rewards")
-                    .replace("order_direction", order_direction),
+                    .replace("{order_direction}", order_direction),
                 COMPLEX_ORDER_BY_TEMPLATE
                     .replace("{status_rank}", "p.status_rank")
                     .replace("{order_column}", "lad.daily_usd_rewards")
-                    .replace("order_direction", order_direction),
+                    .replace("{order_direction}", order_direction),
             ),
             CampaignOrderBy::From => {
                 let shared = format!("c.\"from\" {order_direction}");
