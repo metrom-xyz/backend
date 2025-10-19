@@ -192,21 +192,21 @@ impl Db {
         let order_clause = match order_by {
             CampaignOrderBy::Apr => format!(
                 "status_rank ASC,
-                lad.apr {order_direction} NULLS LAST,
-                c.\"from\" ASC,
-                c.\"to\" DESC"
+                CASE WHEN status_rank = 1 THEN lad.apr END {order_direction} NULLS LAST,
+                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
+                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
             ),
             CampaignOrderBy::UsdTvl => format!(
                 "status_rank ASC,
-                lad.usd_tvl {order_direction} NULLS LAST,
-                c.\"from\" ASC,
-                c.\"to\" DESC"
+                CASE WHEN status_rank = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
+                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
+                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
             ),
             CampaignOrderBy::DailyUsdRewards => format!(
                 "status_rank ASC,
-                lad.daily_usd_rewards {order_direction} NULLS LAST,
-                c.\"from\" ASC,
-                c.\"to\" DESC"
+                CASE WHEN status_rank = 1 THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
+                CASE WHEN status_rank = 2 THEN c.\"from\" END ASC,
+                CASE WHEN status_rank = 3 THEN c.\"to\" END DESC"
             ),
             CampaignOrderBy::From => format!("c.\"from\" {order_direction}"),
         };
