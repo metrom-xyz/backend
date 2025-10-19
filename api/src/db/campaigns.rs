@@ -312,7 +312,8 @@ impl Db {
                 lad.usd_tvl,
                 lad.daily_usd_rewards,
                 s.body AS specification,
-                NULL::DOUBLE PRECISION AS kpi_measurement
+                NULL::DOUBLE PRECISION AS kpi_measurement,
+                p.status_rank
             FROM campaigns_page p
                 JOIN campaigns c ON c.chain_type = p.chain_type
                     AND c.chain_id = p.chain_id
