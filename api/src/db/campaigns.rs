@@ -236,7 +236,7 @@ impl Db {
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
             ),
             campaigns_page AS (
-                SELECT DISTINCT ON (c.chain_type, c.chain_id, c.id)
+                SELECT
                     c.chain_type,
                     c.chain_id,
                     c.id,
@@ -262,7 +262,16 @@ impl Db {
                     AND c.chain_id = lad.chain_id
                     AND c.id = lad.campaign_id
                 WHERE {where_clause}
-                ORDER BY c.chain_type, c.chain_id, c.id, {order_clause}
+                GROUP BY
+                    c.chain_type,
+                    c.chain_id,
+                    c.id,
+                    c.\"from\",
+                    c.\"to\",
+                    lad.apr,
+                    lad.usd_tvl,
+                    lad.daily_usd_rewards
+                ORDER BY {order_clause}
                 LIMIT ${} OFFSET ${}
             )
             SELECT
