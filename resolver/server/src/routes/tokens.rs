@@ -93,11 +93,11 @@ pub async fn resolve(
 
     let mut out: ByChainTypeAndId<ResolvedTokens> = HashMap::new();
     while let Some(result) = futures.next().await {
-        let (chain_type, chain_id, resolved_tokens) = result?;
+        let (chain_type, chain_id, tokens) = result?;
         out.entry(chain_type)
             .or_default()
             .entry(chain_id)
-            .insert_entry(resolved_tokens);
+            .insert_entry(tokens);
     }
 
     Ok(warp::reply::json(&out))

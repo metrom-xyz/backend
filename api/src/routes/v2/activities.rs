@@ -86,7 +86,7 @@ pub struct Activity {
 pub struct Response {
     #[schema(value_type = HashMap<String, Token>)]
     /// The resolved tokens
-    pub resolved_tokens: HashMap<Address, Token>,
+    pub tokens: HashMap<Address, Token>,
     /// The activities
     pub activities: Vec<Activity>,
 }
@@ -174,7 +174,7 @@ pub async fn get_activities(
 
     if raw_activities.is_empty() {
         return Ok(warp::reply::json(&Response {
-            resolved_tokens: HashMap::new(),
+            tokens: HashMap::new(),
             activities: vec![],
         }));
     }
@@ -194,7 +194,7 @@ pub async fn get_activities(
         },
     );
 
-    let mut resolved_tokens = unwrap_or_api_error!(
+    let mut tokens = unwrap_or_api_error!(
         call_context
             .resolver
             .resolve_unpriced_tokens(selector)
@@ -203,20 +203,20 @@ pub async fn get_activities(
         "Could not resolve unpriced tokens in chain with type {chain_type} and id {chain_id}"
     );
 
-    if resolved_tokens.is_empty() {
+    if tokens.is_empty() {
         return Ok(warp::reply::json(&Response {
-            resolved_tokens: HashMap::new(),
+            tokens: HashMap::new(),
             activities: vec![],
         }));
     }
 
-    let mut resolved_tokens = unwrap_or_api_error!(
-        resolved_tokens.remove(&chain_type),
+    let mut tokens = unwrap_or_api_error!(
+        tokens.remove(&chain_type),
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not find any resolved token in chain with type {chain_type}"
     );
-    let resolved_tokens = unwrap_or_api_error!(
-        resolved_tokens.remove(&chain_id),
+    let tokens = unwrap_or_api_error!(
+        tokens.remove(&chain_id),
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not find any resolved token in chain with type {chain_type} and id {chain_id}"
     );
@@ -237,7 +237,7 @@ pub async fn get_activities(
             },
             payload: match raw_activity.payload {
                 DataSourceActivitiesPayload::ClaimReward(claim_reward) => {
-                    if !resolved_tokens.contains_key(&claim_reward.token_address) {
+                    if !tokens.contains_key(&claim_reward.token_address) {
                         api_error!(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "Could not find resolved unpriced tokens in chain with type {} and id {} with address {}",
@@ -262,8 +262,5 @@ pub async fn get_activities(
         })
     }
 
-    Ok(warp::reply::json(&Response {
-        resolved_tokens,
-        activities,
-    }))
+    Ok(warp::reply::json(&Response { tokens, activities }))
 }

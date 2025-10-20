@@ -105,25 +105,24 @@ pub async fn get_fee_tokens(
             acc
         },
     );
-    let mut resolved_tokens = unwrap_or_api_error!(
+    let mut tokens = unwrap_or_api_error!(
         call_context.resolver.resolve_priced_tokens(selector).await,
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not resolve priced tokens in chain with type {chain_type} and id {chain_id}"
     );
-
-    let mut resolved_tokens = unwrap_or_api_error!(
-        resolved_tokens.remove(&chain_type),
+    let mut tokens = unwrap_or_api_error!(
+        tokens.remove(&chain_type),
         StatusCode::INTERNAL_SERVER_ERROR,
         "Missing resolved priced tokens in chain with type {chain_type}"
     );
-    let resolved_tokens = unwrap_or_api_error!(
-        resolved_tokens.remove(&chain_id),
+    let tokens = unwrap_or_api_error!(
+        tokens.remove(&chain_id),
         StatusCode::INTERNAL_SERVER_ERROR,
         "Missing resolved priced tokens in chain with type {chain_type} and id {chain_id}"
     );
 
     let mut fee_tokens = vec![];
-    for (address, token) in resolved_tokens.into_iter() {
+    for (address, token) in tokens.into_iter() {
         let minimum_rate = unwrap_or_api_error!(
             fee_token_minimum_rates.remove(&address),
             StatusCode::INTERNAL_SERVER_ERROR,

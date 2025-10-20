@@ -38,7 +38,7 @@ impl Db {
             return Ok(());
         }
 
-        let resolved_tokens = chain_adapter_client
+        let tokens = chain_adapter_client
             .fetch_tokens_metadata(non_existing_addresses.clone())
             .in_current_span()
             .await
@@ -60,7 +60,7 @@ impl Db {
             symbols,
             names,
             decimals,
-        } = resolved_tokens.into_iter().fold(
+        } = tokens.into_iter().fold(
             InsertTokensParams {
                 ids: vec![],
                 symbols: vec![],

@@ -21,7 +21,7 @@ use crate::types::{call_context::CallContext, utoipa::AmmPoolWithTvlAndLiquidity
 pub struct GetPoolsResponse {
     #[schema(value_type = HashMap<String, Token>)]
     /// The resolved tokens
-    resolved_tokens: HashMap<Address, Token>,
+    tokens: HashMap<Address, Token>,
     /// The AMM pools
     amm_pools: Vec<AmmPoolWithTvlAndLiquidityAndId>,
 }
@@ -79,7 +79,7 @@ pub async fn get_amm_pools(
     );
 
     Ok(warp::reply::json(&GetPoolsResponse {
-        resolved_tokens: processed_pools.resolved_tokens,
+        tokens: processed_pools.tokens,
         amm_pools: processed_pools.amm_pools,
     }))
 }
@@ -89,7 +89,7 @@ pub async fn get_amm_pools(
 pub struct GetPoolResponse {
     #[schema(value_type = HashMap<String, Token>)]
     /// The resolved tokens
-    resolved_tokens: HashMap<Address, Token>,
+    tokens: HashMap<Address, Token>,
     /// The AMM pools
     amm_pool: AmmPoolWithTvlAndLiquidityAndId,
 }
@@ -162,7 +162,7 @@ pub async fn get_amm_pool(
     }
 
     Ok(warp::reply::json(&GetPoolResponse {
-        resolved_tokens: processed_pools.resolved_tokens,
+        tokens: processed_pools.tokens,
         amm_pool: processed_pools.amm_pools.pop().unwrap(),
     }))
 }
@@ -247,7 +247,7 @@ pub async fn get_amm_pool_liquidities_by_addresses(
 }
 
 struct ProcessedPools {
-    resolved_tokens: HashMap<Address, Token>,
+    tokens: HashMap<Address, Token>,
     amm_pools: Vec<AmmPoolWithTvlAndLiquidityAndId>,
 }
 
@@ -255,7 +255,7 @@ fn process_pools(
     pools: HashMap<AmmPoolId, metrom_resolver_client::AmmPoolWithTvlAndLiquidity>,
     minimum_usd_tvl: f64,
 ) -> ProcessedPools {
-    let mut resolved_tokens: HashMap<Address, Token> = HashMap::new();
+    let mut tokens: HashMap<Address, Token> = HashMap::new();
     let mut amm_pools = Vec::with_capacity(pools.len());
     for (id, pool) in pools.into_iter() {
         if pool.usd_tvl < minimum_usd_tvl {
@@ -271,7 +271,7 @@ fn process_pools(
                 .tokens
                 .into_iter()
                 .map(|token| {
-                    resolved_tokens.insert(
+                    tokens.insert(
                         token.address,
                         Token {
                             decimals: token.decimals,
@@ -288,8 +288,5 @@ fn process_pools(
         });
     }
 
-    ProcessedPools {
-        amm_pools,
-        resolved_tokens,
-    }
+    ProcessedPools { amm_pools, tokens }
 }
