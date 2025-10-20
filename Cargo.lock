@@ -4432,7 +4432,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-api"
-version = "2.42.0-rc.47"
+version = "2.42.0-rc.48"
 dependencies = [
  "alloy",
  "anyhow",
@@ -4671,7 +4671,7 @@ dependencies = [
 
 [[package]]
 name = "metrom-metronome"
-version = "1.69.0"
+version = "1.70.0"
 dependencies = [
  "alloy",
  "anyhow",
