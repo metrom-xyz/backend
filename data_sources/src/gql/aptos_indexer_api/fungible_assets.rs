@@ -39,8 +39,6 @@ pub static DEFAULT_BLACKLISTED_ADDRESSES: [Address; 2] = [
     graphql_type = "current_fungible_asset_balances"
 )]
 struct CurrentFungibleAssetBalance {
-    #[cynic(rename = "storage_id")]
-    storage_id: String,
     #[cynic(rename = "owner_address")]
     owner_address: String,
     amount: u64,
@@ -49,9 +47,8 @@ struct CurrentFungibleAssetBalance {
 #[derive(QueryVariables, Debug)]
 struct CurrentFungibleAssetBalancesVariables {
     limit: i32,
+    offset: i32,
     asset_type_v2s: Option<Vec<String>>,
-    blacklisted_addresses: Option<Vec<String>>,
-    last_storage_id: String,
 }
 
 #[derive(QueryFragment, Debug)]
@@ -63,13 +60,9 @@ struct CurrentFungibleAssetBalancesVariables {
 struct CurrentFungibleAssetBalancesQuery {
     #[arguments(
         limit: $limit,
+        offset: $offset,
         order_by: { storage_id: asc },
-        where: {
-            storage_id: { _gt: $last_storage_id },
-            asset_type_v2: { _in: $asset_type_v2s },
-            owner_address: { _nin: $blacklisted_addresses },
-            amount: { _gt: 0 }
-        }
+        where: { asset_type_v2: { _in: $asset_type_v2s }, amount: { _gt: 0 } }
     )]
     #[cynic(rename = "current_fungible_asset_balances")]
     current_fungible_asset_balances: Vec<CurrentFungibleAssetBalance>,
@@ -180,41 +173,29 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
             return Ok(vec![]);
         }
 
-        let mut last_storage_id: String = "".into();
-
         let asset_type_v2s: Vec<String> = asset_addresses
             .clone()
-            .into_iter()
-            .map(|address| address.encode_hex_with_prefix())
-            .collect();
-        let mut blacklisted_addresses = asset_addresses.clone();
-        blacklisted_addresses.extend(DEFAULT_BLACKLISTED_ADDRESSES.into_iter());
-        let blacklisted_addresses: Vec<String> = blacklisted_addresses
             .into_iter()
             .map(|address| address.encode_hex_with_prefix())
             .collect();
 
         let mut balances: HashMap<Address, U256> = HashMap::new();
 
+        let mut page_index = 0;
         loop {
             let fetched_balances = self
                 .client
                 .query(CurrentFungibleAssetBalancesQuery::build(
                     CurrentFungibleAssetBalancesVariables {
                         limit: PAGE_SIZE as i32,
-                        last_storage_id,
+                        offset: page_index * PAGE_SIZE as i32,
                         asset_type_v2s: Some(asset_type_v2s.clone()),
-                        blacklisted_addresses: Some(blacklisted_addresses.clone()),
                     },
                 ))
                 .await?
                 .current_fungible_asset_balances;
 
-            last_storage_id = if fetched_balances.len() < PAGE_SIZE {
-                "".into()
-            } else {
-                fetched_balances.last().unwrap().storage_id.clone()
-            };
+            let should_break = fetched_balances.len() < PAGE_SIZE;
 
             for fetched_balance in fetched_balances.into_iter() {
                 let owner_address: Address = fetched_balance
@@ -224,7 +205,9 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
 
                 // we ignore balances held by one of the fungible assets themselves as
                 // those are most likely staking
-                if asset_addresses.contains(&owner_address) {
+                if DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner_address)
+                    || asset_addresses.contains(&owner_address)
+                {
                     continue;
                 }
 
@@ -236,9 +219,11 @@ impl FungibleAssetsDataSource for AptosIndexerApiFungibleAssetsClient {
                 *balances.entry(owner_address).or_default() += amount;
             }
 
-            if last_storage_id.is_empty() {
+            if should_break {
                 break;
             }
+
+            page_index += 1;
         }
 
         let mut positions = vec![];
