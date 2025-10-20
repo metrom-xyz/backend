@@ -163,9 +163,18 @@ pub struct ProcessedReward {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedRewards {
+    /// The daily USD amount distributed
+    pub daily_usd: f64,
+    /// The distributed tokens
+    pub tokens: Vec<ProcessedReward>,
+}
+
+#[derive(Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessedCampaignDistributables {
-    Rewards(Vec<ProcessedReward>),
+    Rewards(ProcessedRewards),
     #[schema(value_type = String, example = "50000000")]
     Points(SerdeU256),
 }
@@ -644,7 +653,10 @@ fn process_distributables(
             }
 
             (
-                ProcessedCampaignDistributables::Rewards(processed_rewards),
+                ProcessedCampaignDistributables::Rewards(ProcessedRewards {
+                    daily_usd: campaign.daily_usd_rewards.unwrap(),
+                    tokens: processed_rewards,
+                }),
                 campaign.snapshotted_at,
             )
         },

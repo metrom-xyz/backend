@@ -110,6 +110,7 @@ pub struct Campaign {
     pub distributables: Vec<PricedDistributable>,
     pub apr: Option<f64>,
     pub usd_tvl: Option<f64>,
+    pub daily_usd_rewards: Option<f64>,
     pub specification: Option<SpecificationWithKpiMeasurement>,
 }
 
@@ -208,7 +209,7 @@ impl Db {
                 CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
                 CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
             ),
-            CampaignOrderBy::From => format!("c.\"from\" {order_direction}")
+            CampaignOrderBy::From => format!("c.\"from\" {order_direction}"),
         };
 
         let limit = page_size;
@@ -488,6 +489,7 @@ pub fn sorted_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Vec<Campaign
                     None
                 },
                 usd_tvl: row.try_get("usd_tvl")?,
+                daily_usd_rewards: row.try_get("daily_usd_rewards")?,
                 specification: specification.map(|specification| SpecificationWithKpiMeasurement {
                     blacklist: specification.blacklist,
                     whitelist: specification.whitelist,
