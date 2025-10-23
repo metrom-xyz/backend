@@ -334,7 +334,10 @@ pub async fn get_campaigns(
                 query.page - 1,
                 query.page_size,
                 query.r#type,
-                query.order_by.unwrap_or(CampaignOrderBy::Apr),
+                query.order_by.unwrap_or_else(|| match query.r#type {
+                    CampaignType::Rewards => CampaignOrderBy::Apr,
+                    CampaignType::Points => CampaignOrderBy::DailyPointsPer1k,
+                }),
                 query.asc.unwrap_or_default(),
                 CampaignFilters {
                     chain_types,
