@@ -537,7 +537,7 @@ impl Db {
                         WHEN \"from\" > NOW() THEN 2
                         ELSE 3
                     END AS status,
-                    (multiplier * (1000.0 / interval_seconds)) AS daily_points_per_1k
+                    (86400.0 / interval_seconds * multiplier * 1000.0) AS daily_points_per_1k
                 FROM campaigns
             )
             SELECT
@@ -742,8 +742,9 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                     }],
                 })
             } else if let Some(amount) = row.try_get("distributable_amount")? {
+                let daily_per_1k: Option<f64> = row.try_get("daily_points_per_1k")?;
                 Distributables::FixedPoints(FixedPoints {
-                    daily_per_1k: row.try_get("daily_points_per_1k")?,
+                    daily_per_1k: daily_per_1k.map(|value| (value * 100.0).round() / 100.0), // round to 2 decimals
                     amount,
                 })
             } else {
@@ -905,6 +906,8 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             )
         };
 
+        let daily_per_1k: Option<f64> = row.try_get("daily_points_per_1k")?;
+
         campaigns.push(Campaign {
             chain_type,
             chain_id,
@@ -916,7 +919,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             snapshotted_at: None,
             target,
             distributables: Distributables::DynamicPoints(DynamicPoints {
-                daily_per_1k: row.try_get("daily_points_per_1k")?,
+                daily_per_1k: daily_per_1k.map(|value| (value * 100.0).round() / 100.0), // round to 2 decimals
                 distribution_interval_seconds: row.try_get("interval_seconds")?,
                 multiplier: row.try_get("multiplier")?,
             }),
