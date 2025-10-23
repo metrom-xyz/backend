@@ -28,7 +28,7 @@ use crate::{
     constants::MAX_APR,
     db::campaigns::{
         Campaign, CampaignFilters, CampaignOrderBy, CampaignStatus, CampaignType, Distributables,
-        PaginatedCampaigns, SpecificationWithKpiMeasurement,
+        ExtendedCampaignTarget, PaginatedCampaigns, SpecificationWithKpiMeasurement,
     },
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
@@ -133,6 +133,13 @@ pub enum ProcessedCampaignTargetPayload {
         asset: TokenWithAddress,
         /// A list of asset addresses that can represent a staking position for the tracked asset
         staking_assets: Vec<TokenWithAddress>,
+    },
+    #[serde(rename_all = "camelCase")]
+    AmmPoolNetSwapVolume {
+        /// The targeted AMM pool
+        amm_pool: AmmPoolWithId,
+        /// The targeted token
+        target_token: TokenWithAddress,
     },
 }
 
@@ -438,34 +445,44 @@ pub async fn process_campaigns(
         };
 
         match campaign.target {
-            CampaignTarget::AmmPoolLiquidity(ref target)
-            | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(ref target) => {
-                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
-                    .insert(target.pool);
-            }
-            CampaignTarget::LiquityV2Debt(ref target)
-            | CampaignTarget::LiquityV2StabilityPool(ref target) => {
+            ExtendedCampaignTarget::Base(ref target) => match target {
+                CampaignTarget::AmmPoolLiquidity(target)
+                | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+                    nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id)
+                        .insert(target.pool);
+                }
+                CampaignTarget::LiquityV2Debt(target)
+                | CampaignTarget::LiquityV2StabilityPool(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                }
+                CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
+                    // do nothing
+                }
+                CampaignTarget::AaveV3Supply(target)
+                | CampaignTarget::AaveV3Borrow(target)
+                | CampaignTarget::AaveV3NetSupply(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.collateral);
+                }
+                CampaignTarget::AaveV3BridgeAndSupply(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.aave_v3_collateral);
+                }
+                CampaignTarget::HoldFungibleAsset(target) => {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(target.asset);
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .extend(target.staking_assets.iter().copied());
+                }
+            },
+            ExtendedCampaignTarget::AmmPoolNetSwapVolume {
+                ref pool_id,
+                ref token_address,
+            } => {
+                nested_entry_or_default!(selectors.amm_pools, chain_type, chain_id).insert(*pool_id);
                 nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.collateral);
-            }
-            CampaignTarget::GmxV1Liquidity(_) | CampaignTarget::Empty(_) => {
-                // do nothing
-            }
-            CampaignTarget::AaveV3Supply(ref target)
-            | CampaignTarget::AaveV3Borrow(ref target)
-            | CampaignTarget::AaveV3NetSupply(ref target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.collateral);
-            }
-            CampaignTarget::AaveV3BridgeAndSupply(ref target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.aave_v3_collateral);
-            }
-            CampaignTarget::HoldFungibleAsset(ref target) => {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .insert(target.asset);
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
-                    .extend(target.staking_assets.iter().copied());
+                    .insert(*token_address);
             }
         };
     }
@@ -513,112 +530,135 @@ pub async fn process_campaigns(
 fn process_target(
     chain_type: ChainType,
     chain_id: i32,
-    target: CampaignTarget,
+    target: ExtendedCampaignTarget,
     tokens: &ByChainTypeAndId<HashMap<Address, Token>>,
     amm_pools: &ByChainTypeAndId<HashMap<AmmPoolId, AmmPool>>,
 ) -> anyhow::Result<ProcessedCampaignTarget> {
     let payload = match target {
-        CampaignTarget::AmmPoolLiquidity(target)
-        | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
-            let pool = target.pool;
-            let base = get_nested!(
-                amm_pools,
-                chain_type,
-                chain_id,
-                pool
-            ).with_context(||
-                format!("Could not find resolved AMM pool with id {pool} in chain with type {chain_type} and id {chain_id}"
-            ))?.clone();
-            ProcessedCampaignTargetPayload::AmmPoolLiquidity(AmmPoolWithId { base, id: pool })
-        }
-        CampaignTarget::LiquityV2Debt(target) => {
-            ProcessedCampaignTargetPayload::LiquityV2Debt(LiquityV2Target {
-                brand: target.brand,
-                collateral: resolve_token_with_address(
-                    tokens,
+        ExtendedCampaignTarget::Base(target) => match target {
+            CampaignTarget::AmmPoolLiquidity(target)
+            | CampaignTarget::JumperWhitelistedAmmPoolLiquidity(target) => {
+                let pool = target.pool;
+                let base = get_nested!(
+                    amm_pools,
                     chain_type,
                     chain_id,
-                    target.collateral,
-                )?,
-            })
-        }
-        CampaignTarget::LiquityV2StabilityPool(target) => {
-            ProcessedCampaignTargetPayload::LiquityV2StabilityPool(LiquityV2Target {
-                brand: target.brand,
-                collateral: resolve_token_with_address(
-                    tokens,
-                    chain_type,
-                    chain_id,
-                    target.collateral,
-                )?,
-            })
-        }
-        CampaignTarget::GmxV1Liquidity(target) => ProcessedCampaignTargetPayload::GmxV1Liquidity {
-            brand: target.brand.clone(),
-        },
-        CampaignTarget::Empty(_) => ProcessedCampaignTargetPayload::Empty,
-        CampaignTarget::AaveV3Supply(target) => {
-            ProcessedCampaignTargetPayload::AaveV3Supply(AaveV3Target {
-                brand: target.brand,
-                market: target.market,
-                collateral: resolve_token_with_address(
-                    tokens,
-                    chain_type,
-                    chain_id,
-                    target.collateral,
-                )?,
-            })
-        }
-        CampaignTarget::AaveV3Borrow(target) => {
-            ProcessedCampaignTargetPayload::AaveV3Borrow(AaveV3Target {
-                brand: target.brand,
-                market: target.market,
-                collateral: resolve_token_with_address(
-                    tokens,
-                    chain_type,
-                    chain_id,
-                    target.collateral,
-                )?,
-            })
-        }
-        CampaignTarget::AaveV3NetSupply(target) => {
-            ProcessedCampaignTargetPayload::AaveV3NetSupply(AaveV3Target {
-                brand: target.brand,
-                market: target.market,
-                collateral: resolve_token_with_address(
-                    tokens,
-                    chain_type,
-                    chain_id,
-                    target.collateral,
-                )?,
-            })
-        }
-        CampaignTarget::AaveV3BridgeAndSupply(target) => {
-            ProcessedCampaignTargetPayload::AaveV3BridgeAndSupply {
-                bridge_brand: target.bridge_brand,
-                aave_v3_brand: target.aave_v3_brand,
-                aave_v3_market: target.aave_v3_market,
-                aave_v3_collateral: resolve_token_with_address(
-                    tokens,
-                    chain_type,
-                    chain_id,
-                    target.aave_v3_collateral,
-                )?,
-                boosting_factor: target.boosting_factor.into(),
+                    pool
+                ).with_context(||
+                    format!("Could not find resolved AMM pool with id {pool} in chain with type {chain_type} and id {chain_id}"
+                ))?.clone();
+                ProcessedCampaignTargetPayload::AmmPoolLiquidity(AmmPoolWithId { base, id: pool })
             }
-        }
-        CampaignTarget::HoldFungibleAsset(target) => {
-            let asset = resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?;
-            let mut staking_assets = vec![];
-            for asset in target.staking_assets {
-                staking_assets.push(resolve_token_with_address(
-                    tokens, chain_type, chain_id, asset,
-                )?);
+            CampaignTarget::LiquityV2Debt(target) => {
+                ProcessedCampaignTargetPayload::LiquityV2Debt(LiquityV2Target {
+                    brand: target.brand,
+                    collateral: resolve_token_with_address(
+                        tokens,
+                        chain_type,
+                        chain_id,
+                        target.collateral,
+                    )?,
+                })
             }
+            CampaignTarget::LiquityV2StabilityPool(target) => {
+                ProcessedCampaignTargetPayload::LiquityV2StabilityPool(LiquityV2Target {
+                    brand: target.brand,
+                    collateral: resolve_token_with_address(
+                        tokens,
+                        chain_type,
+                        chain_id,
+                        target.collateral,
+                    )?,
+                })
+            }
+            CampaignTarget::GmxV1Liquidity(target) => {
+                ProcessedCampaignTargetPayload::GmxV1Liquidity {
+                    brand: target.brand.clone(),
+                }
+            }
+            CampaignTarget::Empty(_) => ProcessedCampaignTargetPayload::Empty,
+            CampaignTarget::AaveV3Supply(target) => {
+                ProcessedCampaignTargetPayload::AaveV3Supply(AaveV3Target {
+                    brand: target.brand,
+                    market: target.market,
+                    collateral: resolve_token_with_address(
+                        tokens,
+                        chain_type,
+                        chain_id,
+                        target.collateral,
+                    )?,
+                })
+            }
+            CampaignTarget::AaveV3Borrow(target) => {
+                ProcessedCampaignTargetPayload::AaveV3Borrow(AaveV3Target {
+                    brand: target.brand,
+                    market: target.market,
+                    collateral: resolve_token_with_address(
+                        tokens,
+                        chain_type,
+                        chain_id,
+                        target.collateral,
+                    )?,
+                })
+            }
+            CampaignTarget::AaveV3NetSupply(target) => {
+                ProcessedCampaignTargetPayload::AaveV3NetSupply(AaveV3Target {
+                    brand: target.brand,
+                    market: target.market,
+                    collateral: resolve_token_with_address(
+                        tokens,
+                        chain_type,
+                        chain_id,
+                        target.collateral,
+                    )?,
+                })
+            }
+            CampaignTarget::AaveV3BridgeAndSupply(target) => {
+                ProcessedCampaignTargetPayload::AaveV3BridgeAndSupply {
+                    bridge_brand: target.bridge_brand,
+                    aave_v3_brand: target.aave_v3_brand,
+                    aave_v3_market: target.aave_v3_market,
+                    aave_v3_collateral: resolve_token_with_address(
+                        tokens,
+                        chain_type,
+                        chain_id,
+                        target.aave_v3_collateral,
+                    )?,
+                    boosting_factor: target.boosting_factor.into(),
+                }
+            }
+            CampaignTarget::HoldFungibleAsset(target) => {
+                let asset = resolve_token_with_address(tokens, chain_type, chain_id, target.asset)?;
+                let mut staking_assets = vec![];
+                for asset in target.staking_assets {
+                    staking_assets.push(resolve_token_with_address(
+                        tokens, chain_type, chain_id, asset,
+                    )?);
+                }
 
-            ProcessedCampaignTargetPayload::HoldFungibleAsset {
-                asset,
-                staking_assets,
+                ProcessedCampaignTargetPayload::HoldFungibleAsset {
+                    asset,
+                    staking_assets,
+                }
+            }
+        },
+        ExtendedCampaignTarget::AmmPoolNetSwapVolume {
+            pool_id,
+            token_address,
+        } => {
+            ProcessedCampaignTargetPayload::AmmPoolNetSwapVolume {
+                amm_pool: AmmPoolWithId { 
+                    id: pool_id,
+                    base: get_nested!(
+                        amm_pools,
+                        chain_type,
+                        chain_id,
+                        pool_id
+                    ).with_context(||
+                        format!("Could not find resolved AMM pool with id {pool_id} in chain with type {chain_type} and id {chain_id}"
+                    ))?.clone()
+                },
+                target_token: resolve_token_with_address(tokens, chain_type, chain_id, token_address)?,
             }
         }
     };

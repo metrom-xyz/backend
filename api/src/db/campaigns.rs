@@ -6,6 +6,7 @@ use chrono::NaiveDateTime;
 use metrom_commons::types::{
     address::Address,
     amm::Amm,
+    amm_pool_id::AmmPoolId,
     campaign_target::{AmmPoolLiquidityTarget, CampaignTarget, GmxV1Target, LiquityV2Target},
     chain_type::ChainType,
     specification::{KpiGoal, PriceRange, Weighting},
@@ -104,6 +105,14 @@ pub enum Distributables {
     DynamicPoints(DynamicPoints),
 }
 
+pub enum ExtendedCampaignTarget {
+    Base(CampaignTarget),
+    AmmPoolNetSwapVolume {
+        pool_id: AmmPoolId,
+        token_address: Address,
+    },
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SpecificationWithKpiMeasurement {
@@ -130,7 +139,7 @@ pub struct Campaign {
     pub created_at: NaiveDateTime,
     pub updated_at: Option<NaiveDateTime>,
     pub snapshotted_at: Option<NaiveDateTime>,
-    pub target: CampaignTarget,
+    pub target: ExtendedCampaignTarget,
     pub distributables: Distributables,
     pub apr: Option<f64>,
     pub usd_tvl: Option<f64>,
@@ -761,7 +770,7 @@ pub fn sorted_metronome_campaigns_from_rows(rows: Vec<Row>) -> anyhow::Result<Ve
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,
                 snapshotted_at: row.try_get("snapshotted_at")?,
-                target,
+                target: ExtendedCampaignTarget::Base(target),
                 distributables,
                 apr: if let Some(apr) = apr {
                     if apr == 0.0 { None } else { Some(apr) }
@@ -822,7 +831,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
 
         // TODO: AMM pool net swap volume target decoding is missing from here, address
         let (target, specification): (
-            CampaignTarget,
+            ExtendedCampaignTarget,
             Option<metrom_commons::types::specification::Specification>,
         ) = if let Some(amm) = row.try_get::<_, Option<Amm>>("alt_amm")? {
             let price_from: Option<i32> = row.try_get("alt_price_from")?;
@@ -839,13 +848,15 @@ pub fn sorted_points_distributor_campaigns_from_rows(
             });
 
             (
-                CampaignTarget::AmmPoolLiquidity(AmmPoolLiquidityTarget {
-                    amm,
-                    dex: row.try_get("alt_dex")?,
-                    pool: row.try_get("alt_pool_id")?,
-                    sqrt_price_x96: None,
-                    tick: None,
-                }),
+                ExtendedCampaignTarget::Base(CampaignTarget::AmmPoolLiquidity(
+                    AmmPoolLiquidityTarget {
+                        amm,
+                        dex: row.try_get("alt_dex")?,
+                        pool: row.try_get("alt_pool_id")?,
+                        sqrt_price_x96: None,
+                        tick: None,
+                    },
+                )),
                 if price_range.is_some() || weighting.is_some() {
                     Some(metrom_commons::types::specification::Specification {
                         price_range,
@@ -857,19 +868,35 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                 },
             )
         } else if let Some(brand) = row.try_get::<_, Option<String>>("gv1lt_brand")? {
-            (CampaignTarget::GmxV1Liquidity(GmxV1Target { brand }), None)
+            (
+                ExtendedCampaignTarget::Base(CampaignTarget::GmxV1Liquidity(GmxV1Target { brand })),
+                None,
+            )
         } else if let Some(collateral) =
             row.try_get::<_, Option<Address>>("lv2dt_collateral_address")?
         {
             (
-                CampaignTarget::LiquityV2Debt(LiquityV2Target { brand, collateral }),
+                ExtendedCampaignTarget::Base(CampaignTarget::LiquityV2Debt(LiquityV2Target {
+                    brand,
+                    collateral,
+                })),
                 None,
             )
         } else if let Some(collateral) =
             row.try_get::<_, Option<Address>>("lv2st_collateral_address")?
         {
             (
-                CampaignTarget::LiquityV2StabilityPool(LiquityV2Target { brand, collateral }),
+                ExtendedCampaignTarget::Base(CampaignTarget::LiquityV2StabilityPool(
+                    LiquityV2Target { brand, collateral },
+                )),
+                None,
+            )
+        } else if let Some(pool_id) = row.try_get("ansvt_pool_id")? {
+            (
+                ExtendedCampaignTarget::AmmPoolNetSwapVolume {
+                    pool_id,
+                    token_address: row.try_get("ansvt_token_address")?,
+                },
                 None,
             )
         } else {
