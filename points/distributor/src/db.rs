@@ -397,6 +397,7 @@ impl Queryable for Db {
                     pool_id,
                     invert_tokens,
                     weight_target_token,
+                    weight_target_token0,
                     price_range_from,
                     price_range_to
                 )
