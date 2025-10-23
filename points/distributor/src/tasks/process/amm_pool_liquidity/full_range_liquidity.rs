@@ -8,6 +8,7 @@ use metrom_data_sources::traits::{
     BaseUpdateEvent, alm::TokenizedVaultUpdateEvent,
     amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
 };
+use metrom_resolver_client::ResolverClient;
 use tokio::try_join;
 use tracing::Instrument;
 
@@ -31,6 +32,7 @@ use crate::{
 #[allow(clippy::too_many_arguments)]
 pub async fn process_full_range_amm_pool_liquidity_campaign(
     db: Arc<dyn Queryable>,
+    resolver_client: Arc<ResolverClient>,
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
@@ -115,6 +117,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 
     process_initialized_full_range_amm_pool_liquidity_campaign(
         data_source,
+        resolver_client,
         campaign,
         from,
         to,
@@ -129,6 +132,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
 #[allow(clippy::too_many_arguments)]
 pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     data_source: &dyn FullRangeLiquidityProcessableAmmDataSource,
+    resolver_client: Arc<ResolverClient>,
     campaign: &Campaign,
     from: NaiveDateTime,
     to: NaiveDateTime,
@@ -136,6 +140,21 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
     data: FullRangeAmmPoolPositionWeightData,
     positions: FullRangeLiquidityAmmPoolPositions,
 ) -> anyhow::Result<ProcessedCampaign> {
+    let usd_tvl = resolver_client
+        .resolve_amm_pool_with_tvl(
+            campaign.chain_type,
+            campaign.chain_id,
+            pool_id
+        )
+        .await
+        .with_context(|| format!(
+            "Could not resolve AMM pool with TVL for address {} in chain with type {} and id {}",
+            pool_id,
+            campaign.chain_type,
+            campaign.chain_id
+        ))?
+        .usd_tvl;
+
     let mut distributor =
         Distributor::from_full_range_liquidity_amm_pool_positions(campaign, data, positions);
 
@@ -321,5 +340,6 @@ pub async fn process_initialized_full_range_amm_pool_liquidity_campaign(
         full_range_liquidity_amm_pool_positions: finalized_bundle.positions,
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
+        usd_tvl,
     })
 }

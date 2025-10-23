@@ -9,6 +9,7 @@ use metrom_data_sources::{
     registry::DataSourcesRegistry,
     traits::{BaseUpdateEvent, alm::TokenizedVaultUpdateEvent},
 };
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
@@ -29,6 +30,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
     db: Arc<dyn Queryable>,
     chain_type: ChainType,
     chain_id: i32,
+    resolver: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
     campaign: &Campaign,
     activation_block: Option<BlockNumberAndTimestamp>,
@@ -41,6 +43,22 @@ pub async fn process_gmx_v1_liquidity_campaign(
         .with_context(|| format!("No GMX v1 subgraph client for brand {brand}"))?;
 
     enforce_data_source_ready(data_source, to, "GMX v1", brand).await?;
+
+    let usd_tvl = resolver
+        .resolve_all_gmx_v1_collaterals_in_chain_for_brand(
+            chain_type,
+            chain_id,
+            campaign.brand.clone(),
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "Could not resolve GMX v1 collaterals for brand {}",
+                campaign.brand
+            )
+        })?
+        .into_values()
+        .fold(0.0, |acc, collateral| acc + collateral.usd_tvl);
 
     let mut positions = if let Some(activation_block) = activation_block {
         let raw_positions = data_source
@@ -256,5 +274,6 @@ pub async fn process_gmx_v1_liquidity_campaign(
         full_range_liquidity_amm_pool_positions: FullRangeLiquidityAmmPoolPositions::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
+        usd_tvl,
     })
 }

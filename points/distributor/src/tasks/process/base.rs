@@ -8,6 +8,7 @@ use metrom_data_sources::{
     registry::DataSourcesRegistry,
     traits::liquity_v2::{LiquityV2DataSource, LiquityV2MintedDebtUpdateEvent},
 };
+use metrom_resolver_client::ResolverClient;
 
 use crate::{
     db::Queryable,
@@ -28,6 +29,7 @@ pub async fn process_base_campaign(
     db: Arc<dyn Queryable>,
     chain_type: ChainType,
     chain_id: i32,
+    resolver: Arc<ResolverClient>,
     data_sources_registry: Arc<DataSourcesRegistry>,
     liquidity_land_boosters: Arc<HashMap<String, Booster>>,
     campaign: &Campaign,
@@ -40,6 +42,28 @@ pub async fn process_base_campaign(
         data_sources_registry.try_get_liquity_v2(chain_type, chain_id, &campaign.brand)?;
 
     enforce_data_source_ready(data_source, to, "Liquity v2", &campaign.brand).await?;
+
+    let collateral = resolver
+        .resolve_liquity_v2_collaterals_in_chain_for_brand(
+            chain_type,
+            chain_id,
+            campaign.brand.clone(),
+            vec![target.collateral].into_iter().collect(),
+        )
+        .await
+        .with_context(|| {
+            format!(
+                "Could not resolve Liquity v2 collateral for brand {} and address {}",
+                campaign.brand, target.collateral
+            )
+        })?
+        .remove(&target.collateral)
+        .with_context(|| {
+            format!(
+                "Could not resolve Liquity v2 collateral for brand {} and address {}",
+                campaign.brand, target.collateral
+            )
+        })?;
 
     let positions = if let Some(activation_block) = activation_block {
         let positions = if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
@@ -113,10 +137,12 @@ pub async fn process_base_campaign(
         false,
     );
 
-    if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
+    let usd_tvl = if let CampaignTarget::LiquityV2Debt(_) = campaign.target {
         fetch_and_process_debt_updates(data_source, from, to, target.collateral, &mut distributor)
             .await
             .context("Could not fetch and process the campaign's debt updates")?;
+
+        collateral.minted_debt
     } else {
         fetch_and_process_stability_pool_updates(
             data_source,
@@ -127,7 +153,9 @@ pub async fn process_base_campaign(
         )
         .await
         .context("Could not fetch and process the campaign's stability pool updates")?;
-    }
+
+        collateral.stability_pool_debt
+    };
 
     let finalized_bundle = distributor.finalize(to)?;
 
@@ -145,6 +173,7 @@ pub async fn process_base_campaign(
         >::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
+        usd_tvl,
     })
 }
 
@@ -281,11 +310,17 @@ async fn fetch_and_process_stability_pool_updates(
 
 #[cfg(test)]
 mod test {
-    use alloy::primitives::{bytes, utils::parse_units};
+    use alloy::{
+        hex::ToHexExt,
+        primitives::{U256, bytes, utils::parse_units},
+    };
     use metrom_data_sources::traits::{
         Update,
         liquity_v2::{LiquityV2StabilityPoolUpdateEvent, MockLiquityV2},
     };
+    use metrom_resolver_client::LiquityV2Collateral;
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     use crate::timestamp;
 
@@ -352,8 +387,36 @@ mod test {
                 })
                 .return_once(move |_, _, _| Ok(positions));
 
-
+            let collateral = Address::ZERO_B160;
             let brand: String = "foo".into();
+
+            let brand_key = brand.clone();
+            let collateral_key = collateral.encode_hex_with_prefix();
+            let mock_server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&json!({
+                    "evm": {
+                        "1": {
+                            brand_key: {
+                                collateral_key: LiquityV2Collateral {
+                                    decimals: 18,
+                                    symbol: "FOO".into(),
+                                    name: "Foo".into(),
+                                    tvl: U256::ONE,
+                                    usd_tvl: 1.0,
+                                    usd_price: 1.0,
+                                    minted_debt: 1.0,
+                                    stability_pool_debt: 1.0,
+                                }
+                            }
+                        }
+                    }
+                })))
+                .mount(&mock_server)
+                .await;
+
+            let mocked_resolver = ResolverClient::new(mock_server.uri(), std::time::Duration::from_secs(0)).unwrap();
+
             let mut liquity_v2_data_source = MockLiquityV2::default();
             liquity_v2_data_source.expect_ready()
                 .times(1)
@@ -414,6 +477,7 @@ mod test {
                 Arc::new(db),
                 chain_type,
                 chain_id,
+                Arc::new(mocked_resolver),
                 Arc::new(data_sources_registry),
                 Arc::new(liquidity_land_boosters),
                 &Campaign {
@@ -434,7 +498,7 @@ mod test {
                 None,
                 from,
                 to,
-                &LiquityCollateralTarget { collateral: Address::ZERO_B160 /* $campaign_target */ }
+                &LiquityCollateralTarget { collateral }
             )
             .await
             .unwrap();
@@ -449,7 +513,6 @@ mod test {
                     assert_eq!(processed.point_distributions.remove(&account).unwrap(), amount);
                 }
             }
-
         };
     }
 

@@ -86,4 +86,5 @@ pub struct ProcessedCampaign {
     pub full_range_liquidity_amm_pool_positions: FullRangeLiquidityAmmPoolPositions,
     pub point_distributions: HashMap<Address, f64>,
     pub point_distribution_snapshots: Vec<DistributionSnapshot>,
+    pub usd_tvl: f64,
 }

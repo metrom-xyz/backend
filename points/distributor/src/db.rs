@@ -1631,6 +1631,23 @@ impl Queryable for Db {
 
         transaction
             .execute(
+                "INSERT INTO api_datas(chain_type, chain_id, campaign_id, usd_tvl)
+                SELECT chain_type, chain_id, campaign_id, usd_tvl
+                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::BYTEA[], $4::DOUBLE PRECISION[])
+                AS t(chain_type, chain_id, campaign_id, usd_tvl)",
+                &[
+                    &updated_campaign.chain_type,
+                    &updated_campaign.chain_id,
+                    &updated_campaign.id,
+                    &processed_campaign.usd_tvl,
+                ],
+            )
+            .in_current_span()
+            .await
+            .context("Could not insert new API data")?;
+
+        transaction
+            .execute(
                 "UPDATE campaigns SET updated_at = $1 WHERE chain_type = $2 AND chain_id = $3 AND id = $4",
                 &[
                     &updated_campaign.updated_at,

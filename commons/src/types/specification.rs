@@ -39,7 +39,7 @@ pub struct Weighting {
     pub liquidity: u32,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Specification {
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -4,6 +4,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{address::Address, amm_pool_id::AmmPoolId};
 use metrom_data_sources::registry::DataSourcesRegistry;
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
@@ -24,6 +25,7 @@ use crate::{
 pub async fn process_amm_pool_net_swap_volume_campaign(
     db: Arc<dyn Queryable>,
     data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
@@ -32,6 +34,21 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     target_token_address: Address,
     target_token_decimals: i32,
 ) -> anyhow::Result<ProcessedCampaign> {
+    let usd_tvl = resolver_client
+        .resolve_amm_pool_with_tvl(
+            campaign.chain_type,
+            campaign.chain_id,
+            target_pool_id
+        )
+        .await
+        .with_context(|| format!(
+            "Could not resolve AMM pool with TVL for address {} in chain with type {} and id {}",
+            target_pool_id,
+            campaign.chain_type,
+            campaign.chain_id
+        ))?
+        .usd_tvl;
+
     let target_token_usd_price = resolved_token_prices
         .get(&target_token_address)
         .with_context(|| {
@@ -104,6 +121,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         >::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
+        usd_tvl,
     })
 }
 
@@ -116,6 +134,8 @@ mod test {
         types::campaign::{AmmPoolNetSwapVolumeTarget, CampaignTarget},
     };
 
+    use alloy::hex::ToHexExt;
+    use metrom_commons::types::{amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType};
     use metrom_data_sources::{
         registry::DexesDataSourcesRegistry,
         traits::{
@@ -123,6 +143,9 @@ mod test {
             amm::{AmmPoolSwap, MockSwapsAmm},
         },
     };
+    use metrom_resolver_client::{AmmPoolWithTvl, TokenWithAddress};
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     macro_rules! test_scenario {
         ({
@@ -203,6 +226,33 @@ mod test {
                 HashMap::new(),
             );
 
+            let pool_id_key = pool_id.encode_hex_with_prefix();
+            let mock_server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&json!({
+                    "evm": {
+                        "1": {
+                            pool_id_key: AmmPoolWithTvl {
+                                dex: "foo".into(),
+                                amm: Amm::UniswapV3,
+                                liquidity_type: AmmPoolLiquidityType::Concentrated,
+                                tokens: vec![TokenWithAddress {
+                                    address: Address::ZERO_B160,
+                                    symbol: "BAR".into(),
+                                    name: "Bar".into(),
+                                    decimals: 18,
+                                }],
+                                usd_tvl: 10.0,
+                                fee: None,
+                            }
+                        }
+                    }
+                })))
+                .mount(&mock_server)
+                .await;
+
+            let mocked_resolver = ResolverClient::new(mock_server.uri(), std::time::Duration::from_secs(0)).unwrap();
+
             let mut resolved_token_prices = HashMap::new();
             resolved_token_prices.insert($campaign_target_token_address, 1.0);
 
@@ -210,6 +260,7 @@ mod test {
             let mut _processed_campaign = process_amm_pool_net_swap_volume_campaign(
                 Arc::new(db),
                 Arc::new(data_sources_registry),
+                Arc::new(mocked_resolver),
                 &Campaign {
                     chain_type,
                     chain_id,

@@ -6,6 +6,7 @@ use metrom_data_sources::traits::amm::mixed_liquidity::{
     MixedLiquidityAmmPool, MixedLiquidityProcessableAmmDataSource,
 };
 use metrom_points_commons::SupportedAmm;
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
@@ -30,6 +31,7 @@ use crate::{
 #[allow(clippy::too_many_arguments)]
 pub async fn process_mixed_amm_pool_liquidity_campaign(
     db: Arc<dyn Queryable>,
+    resolver_client: Arc<ResolverClient>,
     data_source: &dyn MixedLiquidityProcessableAmmDataSource,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
@@ -241,6 +243,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         AmmPoolAndPositions::Concentrated((data, positions)) => {
             process_initialized_concentrated_amm_pool_liquidity_campaign(
                 data_source.as_concentrated_liquidity(),
+                resolver_client,
                 campaign,
                 from,
                 to,
@@ -254,6 +257,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         AmmPoolAndPositions::FullRange((data, positions)) => {
             process_initialized_full_range_amm_pool_liquidity_campaign(
                 data_source.as_full_range_liquidity(),
+                resolver_client,
                 campaign,
                 from,
                 to,

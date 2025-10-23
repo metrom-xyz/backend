@@ -173,6 +173,7 @@ async fn update_campaign(
             db.clone(),
             chain_type,
             chain_id,
+            resolver.clone(),
             data_sources_registry.clone(),
             liquidity_land_boosters.clone(),
             &campaign,
@@ -187,6 +188,7 @@ async fn update_campaign(
         CampaignTarget::AmmPoolLiquidity(ref target) => process_amm_pool_liquidity_campaign(
             db.clone(),
             data_sources_registry.clone(),
+            resolver.clone(),
             curves_registry.clone(),
             &campaign,
             resolved_token_prices,
@@ -212,6 +214,7 @@ async fn update_campaign(
             process_amm_pool_net_swap_volume_campaign(
                 db.clone(),
                 data_sources_registry.clone(),
+                resolver.clone(),
                 &campaign,
                 resolved_token_prices,
                 from,
@@ -233,6 +236,7 @@ async fn update_campaign(
             db.clone(),
             chain_type,
             chain_id,
+            resolver.clone(),
             data_sources_registry.clone(),
             &campaign,
             activation_block,

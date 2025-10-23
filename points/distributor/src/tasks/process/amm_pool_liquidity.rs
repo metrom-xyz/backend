@@ -12,6 +12,7 @@ use metrom_data_sources::{
     traits::amm::full_range_liquidity::FullRangeLiquidityProcessableAmmDataSource,
 };
 use metrom_points_commons::SupportedAmm;
+use metrom_resolver_client::ResolverClient;
 use tracing::Instrument;
 
 use crate::{
@@ -28,6 +29,7 @@ use crate::{
 pub async fn process_amm_pool_liquidity_campaign(
     db: Arc<dyn Queryable>,
     data_sources_registry: Arc<DataSourcesRegistry>,
+    resolver_client: Arc<ResolverClient>,
     curves_registry: Arc<HashMap<String, Box<dyn FullRangeLiquidityProcessableAmmDataSource>>>,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
@@ -45,6 +47,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         SupportedAmm::Croc | SupportedAmm::UniswapV3 => {
             process_concentrated_amm_pool_liquidity_campaign(
                 db.clone(),
+                resolver_client,
                 data_sources_registry
                     .try_get_concentrated_liquidity_processable_dex(
                         campaign.chain_type,
@@ -70,6 +73,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         SupportedAmm::Curve => {
             process_full_range_amm_pool_liquidity_campaign(
                 db.clone(),
+                resolver_client,
                 curves_registry
                     .get(dex)
                     .with_context(|| format!("No Curve subgraph client for dex {dex}"))?
@@ -89,6 +93,7 @@ pub async fn process_amm_pool_liquidity_campaign(
         SupportedAmm::Nuri | SupportedAmm::Velodrome => {
             process_mixed_amm_pool_liquidity_campaign(
                 db.clone(),
+                resolver_client,
                 data_sources_registry
                     .try_get_mixed_liquidity_processable_dex(
                         campaign.chain_type,
@@ -116,7 +121,14 @@ pub async fn process_amm_pool_liquidity_campaign(
 
 #[cfg(test)]
 mod test {
-    use alloy::primitives::{Bytes, U256};
+    use alloy::{
+        hex::ToHexExt,
+        primitives::{Bytes, U256},
+    };
+    use metrom_commons::types::{amm::Amm, amm_pool_liquidity_type::AmmPoolLiquidityType};
+    use metrom_resolver_client::{AmmPoolWithTvl, TokenWithAddress};
+    use serde_json::json;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     use super::*;
 
@@ -281,6 +293,33 @@ mod test {
             let mut dexes: HashMap<metrom_commons::types::chain_type::ChainType, HashMap<i32, DexesDataSourcesRegistry>> = HashMap::new();
             dexes.entry(chain_type).or_default().insert(chain_id, dexes_in_chain);
 
+            let pool_id_key = pool_id.encode_hex_with_prefix();
+            let mock_server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&json!({
+                    "evm": {
+                        "1": {
+                            pool_id_key: AmmPoolWithTvl {
+                                dex: "foo".into(),
+                                amm: Amm::UniswapV3,
+                                liquidity_type: AmmPoolLiquidityType::Concentrated,
+                                tokens: vec![TokenWithAddress {
+                                    address: Address::ZERO_B160,
+                                    symbol: "BAR".into(),
+                                    name: "Bar".into(),
+                                    decimals: 18,
+                                }],
+                                usd_tvl: 10.0,
+                                fee: None,
+                            }
+                        }
+                    }
+                })))
+                .mount(&mock_server)
+                .await;
+
+            let mocked_resolver = ResolverClient::new(mock_server.uri(), std::time::Duration::from_secs(0)).unwrap();
+
             let data_sources_registry = DataSourcesRegistry::new(
                 HashMap::new(),
                 dexes,
@@ -294,6 +333,7 @@ mod test {
             let mut processed = process_amm_pool_liquidity_campaign(
                 Arc::new(db),
                 Arc::new(data_sources_registry),
+                Arc::new(mocked_resolver),
                 Arc::new(HashMap::new()),
                 &Campaign {
                     chain_type,
