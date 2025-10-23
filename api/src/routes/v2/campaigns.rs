@@ -178,7 +178,7 @@ pub struct ProcessedFixedPoints {
     pub daily_per_1k: Option<f64>,
     #[schema(value_type = String, example = "50000000")]
     /// The total amount of distributed points
-    pub amount: U256,
+    pub amount: SerdeU256,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -679,7 +679,7 @@ fn process_distributables(
         Distributables::FixedPoints(ref points) => (
             ProcessedCampaignDistributables::FixedPoints(ProcessedFixedPoints {
                 daily_per_1k: points.daily_per_1k,
-                amount: points.amount,
+                amount: points.amount.into(),
             }),
             campaign.updated_at,
         ),
