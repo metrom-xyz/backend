@@ -8,17 +8,21 @@ use anyhow::Context;
 use futures::{TryFutureExt, try_join};
 use metrom_commons::{
     constants::U256_1_000_000,
+    get_nested, nested_entry_or_default,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
         campaign_target::CampaignTarget, specification::KpiGoal,
     },
 };
+use metrom_data_sources::humanize_u256;
 use metrom_resolver_client::{ResolverClient, TickRange};
 
 use crate::{
     constants::{F64_100, F64_SECONDS_IN_DAY, F64_SECONDS_IN_YEAR, MAX_APR},
-    db::{Db, api_data::ApiDataBundle},
-    get_nested, nested_entry_or_default,
+    db::{
+        Db,
+        api_data::{ApiDataBundle, MeasurableDistributables},
+    },
 };
 
 pub struct RefreshApiDataParams {
@@ -52,11 +56,14 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 
-        for distributable in campaign.distributables.values() {
-            if let Some(asset) = distributable.asset {
-                nested_entry_or_default!(selectors.priced_tokens, chain_type, chain_id)
-                    .insert(asset);
+        match campaign.distributables {
+            MeasurableDistributables::Rewards(ref rewards) => {
+                for reward in rewards {
+                    nested_entry_or_default!(selectors.priced_tokens, chain_type, chain_id)
+                        .insert(reward.asset);
+                }
             }
+            MeasurableDistributables::FixedPoints(_) => {}
         }
 
         match campaign.target {
@@ -198,30 +205,9 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
 
     let mut bundles = vec![];
     for campaign in campaigns {
+        let id = campaign.id;
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
-
-        let mut distributable_usd_prices = HashMap::new();
-        let mut rewards_usd_value = 0.0;
-        for (id, distributable) in campaign.distributables {
-            let asset = if let Some(asset) = distributable.asset {
-                asset
-            } else {
-                // dealing with a points campaign
-                break;
-            };
-
-            let resolved_reward = get_nested!(priced_tokens, chain_type, chain_id, asset).with_context(|| {
-                format!(
-                    "Missing resolved reward in chain with type {chain_type} and id {chain_id} with address {asset}"
-                )
-            })?;
-            let humanized_amount: f64 =
-                format_units(distributable.amount, resolved_reward.decimals as u8)?.parse()?;
-
-            distributable_usd_prices.insert(id, resolved_reward.usd_price);
-            rewards_usd_value += humanized_amount * resolved_reward.usd_price;
-        }
 
         let (total_usd_tvl, apr_adjusted_usd_tvl) = match campaign.target {
             CampaignTarget::AmmPoolLiquidity(ref target)
@@ -439,52 +425,93 @@ pub async fn refresh_api_data(params: Arc<RefreshApiDataParams>) -> anyhow::Resu
 
         let full_duration_seconds: f64 = (campaign.to - campaign.from).as_seconds_f64().abs();
         let full_duration_days = full_duration_seconds / F64_SECONDS_IN_DAY;
-        let daily_usd_rewards = rewards_usd_value / full_duration_days;
 
-        let apr = if apr_adjusted_usd_tvl == 0.0 {
-            MAX_APR
-        } else {
-            if let Some(kpi) = &campaign
-                .specification
-                .as_ref()
-                .and_then(|specification| specification.kpi.as_ref())
-            {
-                match kpi.goal {
-                    KpiGoal::RangePoolTvl {
-                        lower_usd_target,
-                        upper_usd_target,
-                    } => {
-                        let total_range = upper_usd_target - lower_usd_target;
-                        let reached_range = apr_adjusted_usd_tvl - lower_usd_target;
-                        let goal_reached_percentage = reached_range / total_range;
-                        let minimum_payout_percentage =
-                            kpi.minimum_payout_percentage.unwrap_or(0.0);
-                        let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
-                        let kpi_reached_percentage =
-                            kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
-                        let distributable_percentage =
-                            minimum_payout_percentage + kpi_reached_percentage;
-                        rewards_usd_value *= distributable_percentage;
+        let bundle = match campaign.distributables {
+            MeasurableDistributables::Rewards(rewards) => {
+                let mut distributable_usd_prices = HashMap::new();
+                let mut rewards_usd_value = 0.0;
+
+                for reward in rewards {
+                    let asset = reward.asset;
+                    let resolved_reward = get_nested!(priced_tokens, chain_type, chain_id, asset).with_context(|| {
+                        format!(
+                            "Missing resolved reward in chain with type {chain_type} and id {chain_id} with address {asset}"
+                        )
+                    })?;
+                    let humanized_amount: f64 =
+                        format_units(reward.amount, resolved_reward.decimals as u8)?.parse()?;
+
+                    distributable_usd_prices.insert(reward.id, resolved_reward.usd_price);
+                    rewards_usd_value += humanized_amount * resolved_reward.usd_price;
+                }
+
+                let daily_usd_rewards = rewards_usd_value / full_duration_days;
+
+                let apr = if apr_adjusted_usd_tvl == 0.0 {
+                    MAX_APR
+                } else {
+                    if let Some(kpi) = &campaign
+                        .specification
+                        .as_ref()
+                        .and_then(|specification| specification.kpi.as_ref())
+                    {
+                        match kpi.goal {
+                            KpiGoal::RangePoolTvl {
+                                lower_usd_target,
+                                upper_usd_target,
+                            } => {
+                                let total_range = upper_usd_target - lower_usd_target;
+                                let reached_range = apr_adjusted_usd_tvl - lower_usd_target;
+                                let goal_reached_percentage = reached_range / total_range;
+                                let minimum_payout_percentage =
+                                    kpi.minimum_payout_percentage.unwrap_or(0.0);
+                                let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
+                                let kpi_reached_percentage =
+                                    kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
+                                let distributable_percentage =
+                                    minimum_payout_percentage + kpi_reached_percentage;
+                                rewards_usd_value *= distributable_percentage;
+                            }
+                        }
                     }
+
+                    let rewards_tvl_ratio = rewards_usd_value / apr_adjusted_usd_tvl;
+
+                    let year_multiplier = F64_SECONDS_IN_YEAR / full_duration_seconds;
+
+                    rewards_tvl_ratio * year_multiplier * F64_100
+                };
+
+                ApiDataBundle {
+                    chain_type,
+                    chain_id,
+                    id,
+                    apr: Some(apr),
+                    usd_tvl: total_usd_tvl,
+                    daily_usd_rewards: Some(daily_usd_rewards),
+                    daily_points_per_1k: None,
+                    distributable_usd_prices,
                 }
             }
+            MeasurableDistributables::FixedPoints(amount) => {
+                let humanized_points = humanize_u256(amount, 18).with_context(|| format!("Could not humanize points for campaign with id {id} in chain with type {chain_type} and id {chain_id}"))?;
 
-            let rewards_tvl_ratio = rewards_usd_value / apr_adjusted_usd_tvl;
-
-            let year_multiplier = F64_SECONDS_IN_YEAR / full_duration_seconds;
-
-            rewards_tvl_ratio * year_multiplier * F64_100
+                ApiDataBundle {
+                    chain_type,
+                    chain_id,
+                    id,
+                    apr: None,
+                    usd_tvl: total_usd_tvl,
+                    daily_usd_rewards: None,
+                    daily_points_per_1k: Some(
+                        (humanized_points * 1000.0) / (full_duration_days * apr_adjusted_usd_tvl),
+                    ),
+                    distributable_usd_prices: HashMap::new(),
+                }
+            }
         };
 
-        bundles.push(ApiDataBundle {
-            chain_type,
-            chain_id,
-            id: campaign.id,
-            apr,
-            usd_tvl: total_usd_tvl,
-            daily_usd_rewards,
-            distributable_usd_prices,
-        });
+        bundles.push(bundle);
     }
 
     let bundles_len = bundles.len();

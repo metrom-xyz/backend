@@ -78,7 +78,7 @@ impl Db {
         account: Option<Address>,
     ) -> anyhow::Result<Leaderboard> {
         let row = self
-            .0
+            .metronome
             .get()
             .await?
             .query_one(
@@ -115,7 +115,7 @@ impl Db {
             // dealing with a tokens campaign
 
             let rows = self
-                .0
+                .metronome
                 .get()
                 .await?
                 .query_typed(
@@ -207,7 +207,7 @@ impl Db {
             // dealing with a points campaign
 
             let rows = self
-                .0
+                .metronome
                 .get()
                 .await?
                 .query_typed(

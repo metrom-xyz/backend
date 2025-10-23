@@ -21,7 +21,7 @@ impl Db {
         to: NaiveDateTime,
     ) -> anyhow::Result<Vec<KpiMeasurement>> {
         let rows = self
-            .0
+            .metronome
             .get()
             .await?
             .query_typed(

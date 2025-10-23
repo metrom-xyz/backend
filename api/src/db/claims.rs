@@ -81,7 +81,7 @@ impl Db {
             query.push_str(&format!(" AND p.id = ${}", params.len()));
         }
 
-        let connection = self.0.get().await?;
+        let connection = self.metronome.get().await?;
         let rows = connection.query_typed(&query, &params).await?;
 
         self.build_full_claims(Some(user), connection, rows).await
@@ -106,7 +106,7 @@ impl Db {
                 },
             );
 
-        let connection = self.0.get().await?;
+        let connection = self.metronome.get().await?;
         let rows = connection
             .query_typed(
                 "SELECT

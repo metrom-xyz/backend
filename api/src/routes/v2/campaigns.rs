@@ -9,7 +9,7 @@ use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use futures::TryFutureExt;
 use metrom_commons::{
-    api_error,
+    api_error, get_nested, nested_entry_or_default,
     types::{
         ByChainTypeAndId, address::Address, amm_pool_id::AmmPoolId,
         campaign_target::CampaignTarget, chain_type::ChainType, serde::SerdeU256,
@@ -27,10 +27,9 @@ use warp::{Rejection, Reply};
 use crate::{
     constants::MAX_APR,
     db::campaigns::{
-        Campaign, CampaignFilters, CampaignOrderBy, CampaignStatus, CampaignType,
+        Campaign, CampaignFilters, CampaignOrderBy, CampaignStatus, CampaignType, Distributables,
         PaginatedCampaigns, SpecificationWithKpiMeasurement,
     },
-    get_nested, nested_entry_or_default,
     types::{call_context::CallContext, utoipa::AmmPoolWithId},
 };
 
@@ -166,17 +165,41 @@ pub struct ProcessedReward {
 #[serde(rename_all = "camelCase")]
 pub struct ProcessedRewards {
     /// The daily USD amount distributed
-    pub daily_usd: f64,
+    pub daily_usd: Option<f64>,
     /// The distributed tokens
-    pub tokens: Vec<ProcessedReward>,
+    pub assets: Vec<ProcessedReward>,
 }
 
 #[derive(Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedFixedPoints {
+    #[schema(value_type = String, example = "50000000")]
+    /// The daily points amount distributed per 1k of capital provided
+    pub daily_per_1k: Option<f64>,
+    #[schema(value_type = String, example = "50000000")]
+    /// The total amount of distributed points
+    pub amount: U256,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessedDynamicPoints {
+    #[schema(value_type = String, example = "50000000")]
+    /// The daily points amount distributed per 1k of capital provided
+    pub daily_per_1k: Option<f64>,
+    #[schema(value_type = String, example = "50000000")]
+    /// How often points are distributed (in seconds)
+    pub distribution_interval_seconds: i32,
+    /// The multiplier applied to the base position weight
+    pub multiplier: f64,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub enum ProcessedCampaignDistributables {
     Rewards(ProcessedRewards),
-    #[schema(value_type = String, example = "50000000")]
-    Points(SerdeU256),
+    FixedPoints(ProcessedFixedPoints),
+    DynamicPoints(ProcessedDynamicPoints),
 }
 
 #[derive(Serialize, ToSchema)]
@@ -404,11 +427,15 @@ pub async fn process_campaigns(
         let chain_type = campaign.chain_type;
         let chain_id = campaign.chain_id;
 
-        for distributable in &campaign.distributables {
-            if let Some(asset) = distributable.asset {
-                nested_entry_or_default!(selectors.tokens, chain_type, chain_id).insert(asset);
+        match campaign.distributables {
+            Distributables::Rewards(ref rewards) => {
+                for reward in &rewards.assets {
+                    nested_entry_or_default!(selectors.tokens, chain_type, chain_id)
+                        .insert(reward.asset);
+                }
             }
-        }
+            Distributables::FixedPoints(_) | Distributables::DynamicPoints(_) => {}
+        };
 
         match campaign.target {
             CampaignTarget::AmmPoolLiquidity(ref target)
@@ -624,27 +651,16 @@ fn process_distributables(
     .try_into()
     .context("Could not convert remaining duration")?;
 
-    Ok(
-        if campaign
-            .distributables
-            .first()
-            .is_some_and(|distributable| distributable.asset.is_none())
-        {
-            (
-                ProcessedCampaignDistributables::Points(
-                    campaign.distributables.first().unwrap().amount.into(),
-                ),
-                campaign.updated_at,
-            )
-        } else {
-            let mut processed_rewards = vec![];
-            for reward in &campaign.distributables {
-                processed_rewards.push(ProcessedReward {
+    Ok(match campaign.distributables {
+        Distributables::Rewards(ref rewards) => {
+            let mut assets = vec![];
+            for reward in &rewards.assets {
+                assets.push(ProcessedReward {
                     asset: resolve_token_with_address(
                         tokens,
                         campaign.chain_type,
                         campaign.chain_id,
-                        reward.asset.unwrap(),
+                        reward.asset,
                     )?,
                     amount: reward.amount.into(),
                     usd_price: reward.usd_price,
@@ -654,13 +670,28 @@ fn process_distributables(
 
             (
                 ProcessedCampaignDistributables::Rewards(ProcessedRewards {
-                    daily_usd: campaign.daily_usd_rewards.unwrap(),
-                    tokens: processed_rewards,
+                    daily_usd: rewards.daily_usd,
+                    assets,
                 }),
                 campaign.snapshotted_at,
             )
-        },
-    )
+        }
+        Distributables::FixedPoints(ref points) => (
+            ProcessedCampaignDistributables::FixedPoints(ProcessedFixedPoints {
+                daily_per_1k: points.daily_per_1k,
+                amount: points.amount,
+            }),
+            campaign.updated_at,
+        ),
+        Distributables::DynamicPoints(ref points) => (
+            ProcessedCampaignDistributables::DynamicPoints(ProcessedDynamicPoints {
+                daily_per_1k: points.daily_per_1k,
+                distribution_interval_seconds: points.distribution_interval_seconds,
+                multiplier: points.multiplier,
+            }),
+            campaign.updated_at,
+        ),
+    })
 }
 
 fn resolve_token_with_address(

@@ -1,6 +1,5 @@
 mod constants;
 mod db;
-mod macros;
 mod routes;
 mod tasks;
 mod types;
@@ -42,10 +41,10 @@ pub async fn start() {
     metrom_commons::tracing::setup().expect("Could not setup tracing");
     let config: Config = metrom_commons::config::get().expect("Could not get service config");
 
-    let db = Db::connect(config.db.connection_string, config.db.ca_certificate_path)
+    let db = Db::connect(config.dbs.metronome, config.dbs.points_distributor)
         .await
         .map(Arc::new)
-        .expect("Could not get database connection pool");
+        .expect("Could not get database");
 
     let resolver = ResolverClient::new(config.resolver_endpoint, RESOLVER_TIMEOUT)
         .map(Arc::new)

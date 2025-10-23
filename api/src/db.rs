@@ -6,15 +6,31 @@ pub mod kpi_measurements;
 
 use metrom_commons::db::{self, DbConnectError};
 
-pub struct Db(deadpool_postgres::Pool);
+use crate::types::config::DbConfig;
+
+pub struct Db {
+    metronome: deadpool_postgres::Pool,
+    points_distributor: deadpool_postgres::Pool,
+}
 
 impl Db {
     pub async fn connect(
-        connection_string: String,
-        ca_certificate_path: Option<String>,
+        metronome: DbConfig,
+        points_distributor: DbConfig,
     ) -> Result<Self, DbConnectError> {
-        Ok(Self(
-            db::connect(connection_string, ca_certificate_path, 5).await?,
-        ))
+        Ok(Self {
+            metronome: db::connect(
+                metronome.connection_string,
+                metronome.ca_certificate_path,
+                2,
+            )
+            .await?,
+            points_distributor: db::connect(
+                points_distributor.connection_string,
+                points_distributor.ca_certificate_path,
+                2,
+            )
+            .await?,
+        })
     }
 }

@@ -1,14 +1,24 @@
 use std::collections::{HashMap, hash_map::Entry};
 
-use alloy::primitives::B256;
-use anyhow::Context;
+use alloy::primitives::{B256, U256};
 use chrono::NaiveDateTime;
 use metrom_commons::types::{
-    campaign_target::CampaignTarget, chain_type::ChainType, distributable::Distributable,
+    address::Address, campaign_target::CampaignTarget, chain_type::ChainType,
     specification::Specification,
 };
 
 use super::Db;
+
+pub struct MeasurableReward {
+    pub id: i32,
+    pub asset: Address,
+    pub amount: U256,
+}
+
+pub enum MeasurableDistributables {
+    Rewards(Vec<MeasurableReward>),
+    FixedPoints(U256),
+}
 
 pub struct ApiMeasurableCampaign {
     pub chain_type: ChainType,
@@ -16,7 +26,7 @@ pub struct ApiMeasurableCampaign {
     pub id: B256,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub distributables: HashMap<i32, Distributable>,
+    pub distributables: MeasurableDistributables,
     pub target: CampaignTarget,
     pub specification: Option<Specification>,
 }
@@ -25,16 +35,17 @@ pub struct ApiDataBundle {
     pub chain_type: ChainType,
     pub chain_id: i32,
     pub id: B256,
-    pub apr: f64,
+    pub apr: Option<f64>,
     pub usd_tvl: f64,
-    pub daily_usd_rewards: f64,
+    pub daily_usd_rewards: Option<f64>,
+    pub daily_points_per_1k: Option<f64>,
     pub distributable_usd_prices: HashMap<i32, f64>,
 }
 
 impl Db {
     pub async fn get_api_measurable_campaigns(&self) -> anyhow::Result<Vec<ApiMeasurableCampaign>> {
         let rows = self
-            .0
+            .metronome
             .get()
             .await?
             .query_typed(
@@ -53,7 +64,7 @@ impl Db {
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
-                    JOIN distributables d ON c.chain_type = d.chain_type
+                    LEFT JOIN distributables d ON c.chain_type = d.chain_type
                         AND c.chain_id = d.chain_id
                         AND c.id = d.campaign_id
                     LEFT JOIN specifications s ON c.chain_type = s.chain_type
@@ -72,16 +83,9 @@ impl Db {
             let id = row.try_get("id")?;
 
             let distributable_id: i32 = row.try_get("distributable_id")?;
-            let distributable = Distributable {
-                amount: row.try_get("distributable_amount")?,
-                asset: row.try_get("distributable_asset")?,
-            };
 
             match campaigns.entry((chain_type, chain_id, id)) {
                 Entry::Vacant(entry) => {
-                    let mut distributables = HashMap::new();
-                    distributables.insert(distributable_id, distributable);
-
                     entry.insert(ApiMeasurableCampaign {
                         chain_type,
                         chain_id,
@@ -89,7 +93,15 @@ impl Db {
                         from: row.try_get("from")?,
                         to: row.try_get("to")?,
                         target: row.try_get("target")?,
-                        distributables,
+                        distributables: if let Some(asset) = row.try_get("distributable_asset")? {
+                            MeasurableDistributables::Rewards(vec![MeasurableReward {
+                                id: distributable_id,
+                                asset,
+                                amount: row.try_get("distributable_amount")?,
+                            }])
+                        } else {
+                            MeasurableDistributables::FixedPoints(row.try_get("distributable_amount")?)
+                        },
                         specification: row.try_get("specification")?,
                     });
                 }
@@ -100,13 +112,17 @@ impl Db {
                     // returned from the database (due to the join with the distributables table).
                     // That's why we throw if an address is present in the distributable, as that
                     // indicates a rewards distributable, which we don't expect here.
-                    distributable.asset.with_context(|| {
-                        format!("Multiple rows returned for points campaign with id {id}")
-                    })?;
-                    entry
-                        .into_mut()
-                        .distributables
-                        .insert(distributable_id, distributable);
+                    if let MeasurableDistributables::Rewards(ref mut rewards) =
+                        entry.into_mut().distributables
+                    {
+                        rewards.push(MeasurableReward {
+                            id: distributable_id,
+                            asset: row.try_get("distributable_asset")?,
+                            amount: row.try_get("distributable_amount")?,
+                        })
+                    } else {
+                        anyhow::bail!("Multiple rows returned for points campaign with id {id}")
+                    }
                 }
             };
         }
@@ -120,9 +136,10 @@ impl Db {
             chain_types: Vec<ChainType>,
             chain_ids: Vec<i32>,
             ids: Vec<B256>,
-            aprs: Vec<f64>,
+            aprs: Vec<Option<f64>>,
             usd_tvls: Vec<f64>,
-            daily_usd_rewards: Vec<f64>,
+            daily_usd_rewards: Vec<Option<f64>>,
+            daily_points_per_1ks: Vec<Option<f64>>,
         }
 
         #[derive(Default)]
@@ -145,6 +162,9 @@ impl Db {
             api_data_params
                 .daily_usd_rewards
                 .push(bundle.daily_usd_rewards);
+            api_data_params
+                .daily_points_per_1ks
+                .push(bundle.daily_points_per_1k);
 
             for (id, usd_price) in bundle.distributable_usd_prices {
                 distributable_usd_prices_params
@@ -159,29 +179,31 @@ impl Db {
             }
         }
 
-        let mut connection = self.0.get().await?;
+        let mut connection = self.metronome.get().await?;
         let transaction = connection.transaction().await?;
 
         transaction
             .execute(
-                "INSERT INTO api_data(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards)
-                SELECT chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards
+                "INSERT INTO api_data(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards, daily_points_per_1k)
+                SELECT chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards, daily_points_per_1k
                 FROM UNNEST (
                     $1::VARCHAR[],
                     $2::INTEGER[],
                     $3::BYTEA[],
                     $4::DOUBLE PRECISION[],
                     $5::DOUBLE PRECISION[],
-                    $6::DOUBLE PRECISION[]
+                    $6::DOUBLE PRECISION[],
+                    $7::DOUBLE PRECISION[]
                 )
-                AS t(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards)",
+                AS t(chain_type, chain_id, campaign_id, apr, usd_tvl, daily_usd_rewards, daily_points_per_1k)",
                 &[
                     &api_data_params.chain_types,
                     &api_data_params.chain_ids,
                     &api_data_params.ids,
                     &api_data_params.aprs,
                     &api_data_params.usd_tvls,
-                    &api_data_params.daily_usd_rewards
+                    &api_data_params.daily_usd_rewards,
+                    &api_data_params.daily_points_per_1ks
                 ],
             )
             .await?;

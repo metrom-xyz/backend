@@ -11,6 +11,12 @@ pub struct DbConfig {
 }
 
 #[derive(Deserialize)]
+pub struct DbConfigs {
+    pub metronome: DbConfig,
+    pub points_distributor: DbConfig,
+}
+
+#[derive(Deserialize)]
 pub struct ApiConfig {
     pub host: IpAddr,
     pub port: u16,
@@ -34,7 +40,7 @@ pub struct ChainConfig {
 
 #[derive(Deserialize)]
 pub struct Config {
-    pub db: DbConfig,
+    pub dbs: DbConfigs,
     pub resolver_endpoint: String,
     pub api: ApiConfig,
     pub schedules: SchedulesConfig,
