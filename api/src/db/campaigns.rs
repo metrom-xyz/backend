@@ -831,7 +831,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
                 .zip(price_to)
                 .map(|(from, to)| PriceRange { from, to });
 
-            let weight_target_token_0: Option<bool> = row.try_get("alt_weight_target_token_0")?;
+            let weight_target_token_0: Option<bool> = row.try_get("alt_weight_target_token0")?;
             let weighting = weight_target_token_0.map(|token_0| Weighting {
                 token0: if token_0 { 1_000_000 } else { 0 },
                 token1: if token_0 { 0 } else { 1_000_000 },
