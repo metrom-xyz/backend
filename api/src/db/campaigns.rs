@@ -621,10 +621,16 @@ impl Db {
         chain_id: i32,
         id: B256,
     ) -> anyhow::Result<Campaign> {
-        self.get_metronome_campaign_by_id(chain_type, chain_id, id)
+        if let Some(campaign) = self.get_metronome_campaign_by_id(chain_type, chain_id, id)
             .await
-            .with_context(|| format!("Could not fetch campaign with id {id} in chain with type {chain_type} and id {chain_id}, looking in the metronome database"))?
-            .with_context(|| format!("Campaign with id {id} in chain with type {chain_type} and id {chain_id} not found"))
+            .with_context(|| format!("Could not fetch campaign with id {id} in chain with type {chain_type} and id {chain_id}, looking in the metronome database"))? {
+            Ok(campaign)
+        } else {
+            self.get_points_distributor_campaign_by_id(chain_type, chain_id, id)
+                .await
+                .with_context(|| format!("Could not fetch campaign with id {id} in chain with type {chain_type} and id {chain_id}, looking in the points distributor database"))?
+                .with_context(|| format!("Campaign with id {id} in chain with type {chain_type} and id {chain_id} not found"))
+        }
     }
 
     async fn get_metronome_campaign_by_id(
@@ -713,6 +719,95 @@ impl Db {
             .await?;
 
         Ok(sorted_metronome_campaigns_from_rows(rows)?
+            .into_iter()
+            .next())
+    }
+
+    async fn get_points_distributor_campaign_by_id(
+        &self,
+        chain_type: ChainType,
+        chain_id: i32,
+        id: B256,
+    ) -> anyhow::Result<Option<Campaign>> {
+        let id: U256 = id
+            .try_into()
+            .with_context(|| format!("Could not convert bytes {} to U256", id))?;
+        let id: i32 = id
+            .try_into()
+            .with_context(|| format!("Could not convert U256 {} to i32", id))?;
+
+        let rows = self
+            .metronome
+            .get()
+            .await?
+            .query_typed(
+                "WITH latest_api_datas AS (
+                    SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
+                        chain_type,
+                        chain_id,
+                        campaign_id,
+                        usd_tvl
+                    FROM api_datas
+                    ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+                ),
+                SELECT
+                    c.chain_type,
+                    c.chain_id,
+                    c.id,
+                    c.brand,
+                    c.\"from\",
+                    c.\"to\",
+                    c.updated_at,
+                    c.interval_seconds,
+                    c.multiplier,
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
+                    CASE
+                        WHEN c.\"to\" < NOW() THEN NULL
+                        ELSE (86400.0 / interval_seconds * multiplier * 1000.0) AS daily_points_per_1k
+                    END AS daily_points_per_1k,
+                    alt.dex AS alt_dex,
+                    alt.amm AS alt_amm,
+                    alt.pool_id AS alt_pool_id,
+                    alt.weight_target_token AS alt_weight_target_token,
+                    alt.weight_target_token0 AS alt_weight_target_token0,
+                    alt.price_range_from AS alt_price_from,
+                    alt.price_range_to AS alt_price_to,
+                    ansvt.pool_id AS ansvt_pool_id,
+                    ansvt.token_address AS ansvt_token_address,
+                    gv1lt.brand AS gv1lt_brand,
+                    lv2dt.collateral_address AS lv2dt_collateral_address,
+                    lv2st.collateral_address AS lv2st_collateral_address
+                FROM campaigns c
+                    LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_type = alt.chain_type
+                        AND c.chain_id = alt.chain_id
+                        AND c.id = alt.campaign_id
+                    LEFT JOIN amm_pool_net_swap_volume_targets ansvt ON c.chain_type = ansvt.chain_type
+                        AND c.chain_id = ansvt.chain_id
+                        AND c.id = ansvt.campaign_id
+                    LEFT JOIN gmx_v1_liquidity_targets gv1lt ON c.chain_type = gv1lt.chain_type
+                        AND c.chain_id = gv1lt.chain_id
+                        AND c.id = gv1lt.campaign_id
+                    LEFT JOIN liquity_v2_debt_targets lv2dt ON c.chain_type = lv2dt.chain_type
+                        AND c.chain_id = lv2dt.chain_id
+                        AND c.id = lv2dt.campaign_id
+                    LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.chain_type = lv2st.chain_type
+                        AND c.chain_id = lv2st.chain_id
+                        AND c.id = lv2st.campaign_id
+                    LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
+                        AND c.chain_id = lad.chain_id
+                        AND c.id = lad.campaign_id
+                WHERE c.chain_type = $1
+                    AND c.chain_id = $2
+                    AND c.id = $3",
+                &[
+                    (&chain_type, Type::VARCHAR),
+                    (&chain_id, Type::INT4),
+                    (&id, Type::INT4),
+                ],
+            )
+            .await?;
+
+        Ok(sorted_points_distributor_campaigns_from_rows(rows)?
             .into_iter()
             .next())
     }
