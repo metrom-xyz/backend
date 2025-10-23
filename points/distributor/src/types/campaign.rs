@@ -31,6 +31,7 @@ pub struct AmmPoolLiquidityTarget {
     pub pool_id: AmmPoolId,
     pub invert_tokens: bool,
     pub weight_target_token: Option<Address>,
+    pub weight_target_token0: Option<bool>,
     pub price_range: Option<PriceRange>,
 }
 

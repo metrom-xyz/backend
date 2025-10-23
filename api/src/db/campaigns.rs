@@ -548,6 +548,7 @@ impl Db {
                 alt.amm AS alt_amm,
                 alt.pool_id AS alt_pool_id,
                 alt.weight_target_token AS alt_weight_target_token,
+                alt.weight_target_token0 AS alt_weight_target_token0,
                 alt.price_range_from AS alt_price_from,
                 alt.price_range_to AS alt_price_to,
                 ansvt.pool_id AS ansvt_pool_id,

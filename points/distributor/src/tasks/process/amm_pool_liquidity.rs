@@ -349,6 +349,7 @@ mod test {
                         pool_id,
                         invert_tokens,
                         weight_target_token,
+                        weight_target_token0: None,
                         price_range: $campaign_price_range
                     }),
                     interval_seconds: $campaign_interval_seconds,

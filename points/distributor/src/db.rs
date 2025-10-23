@@ -134,6 +134,7 @@ impl Queryable for Db {
             pool_ids: Vec<AmmPoolId>,
             invert_tokens: Vec<bool>,
             weight_target_tokens: Vec<Option<Address>>,
+            weight_target_token0s: Vec<Option<bool>>,
             price_range_from: Vec<Option<i32>>,
             price_range_to: Vec<Option<i32>>,
         }
@@ -189,6 +190,7 @@ impl Queryable for Db {
                 pool_ids: vec![],
                 invert_tokens: vec![],
                 weight_target_tokens: vec![],
+                weight_target_token0s: vec![],
                 price_range_from: vec![],
                 price_range_to: vec![],
             },
@@ -271,6 +273,10 @@ impl Queryable for Db {
                         .amm_pool_liquidity_targets
                         .weight_target_tokens
                         .push(target.weight_target_token);
+                    params
+                        .amm_pool_liquidity_targets
+                        .weight_target_token0s
+                        .push(target.weight_target_token0);
                     if let Some(range) = target.price_range {
                         params
                             .amm_pool_liquidity_targets
@@ -403,6 +409,7 @@ impl Queryable for Db {
                     pool_id,
                     invert_tokens,
                     weight_target_token,
+                    weight_target_token0,
                     price_range_from,
                     price_range_to
                 FROM UNNEST(
@@ -412,8 +419,9 @@ impl Queryable for Db {
                     $6::BYTEA[],
                     $7::BOOLEAN[],
                     $8::BYTEA[],
-                    $9::INTEGER[],
-                    $10::INTEGER[]
+                    $9::BOOLEAN[],
+                    $10::INTEGER[],
+                    $11::INTEGER[]
                 )
                 AS t(
                     id,
@@ -422,6 +430,7 @@ impl Queryable for Db {
                     pool_id,
                     invert_tokens,
                     weight_target_token,
+                    weight_target_token0,
                     price_range_from,
                     price_range_to
                 )
@@ -435,6 +444,7 @@ impl Queryable for Db {
                     &params.amm_pool_liquidity_targets.pool_ids,
                     &params.amm_pool_liquidity_targets.invert_tokens,
                     &params.amm_pool_liquidity_targets.weight_target_tokens,
+                    &params.amm_pool_liquidity_targets.weight_target_token0s,
                     &params.amm_pool_liquidity_targets.price_range_from,
                     &params.amm_pool_liquidity_targets.price_range_to,
                 ],
@@ -611,6 +621,7 @@ impl Queryable for Db {
                     weight_target_token: row.try_get::<_, Option<Address>>(
                         "amm_liquidity_target_weight_target_token",
                     )?,
+                    weight_target_token0: None,
                     price_range,
                 })
             } else if let Some(target_token_address) =
