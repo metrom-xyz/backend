@@ -178,7 +178,7 @@ async fn validate_amm_pool_liquidity_campaign(
             Amm::Velodrome | Amm::Nuri => {
                 resolved_pool.liquidity_type == AmmPoolLiquidityType::Concentrated
             }
-            Amm::Carbon => false,
+            Amm::Carbon | Amm::Curve => false,
         };
 
         if !supports_weighting {

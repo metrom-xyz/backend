@@ -340,6 +340,7 @@ impl DataSourcesRegistryBuilder {
                     );
                 }
             }
+            Amm::Curve => Err(DataSourcesRegistryBuilderError::Unsupported)?,
         };
 
         Ok(())

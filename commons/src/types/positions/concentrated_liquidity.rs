@@ -54,7 +54,7 @@ impl ConcentratedAmmPoolLiquidityPosition {
                 Some(uniswap_v3_concentrated_liquidity_token_tvls(self.lower_tick, self.upper_tick, self.liquidity, current_pool_tick, current_pool_sqrt_price_x * U256_Q32)
                     .context("Could not get concentrated position's token TVLs using the Uniswap v3 algorithm for Croc")?)
             },
-            Amm::Nuri | Amm::Carbon  => None
+            Amm::Nuri | Amm::Carbon | Amm::Curve  => None
         })
     }
 }

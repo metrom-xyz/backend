@@ -585,8 +585,6 @@ impl Db {
             params.len(),
         );
 
-        println!("{data_query}");
-
         let rows = self
             .points_distributor
             .get()
