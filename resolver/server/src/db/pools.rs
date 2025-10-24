@@ -9,6 +9,8 @@ use tokio_postgres::types::Type;
 
 use super::Db;
 
+const MAX_VARCHAR_LEN: usize = 64;
+
 impl Db {
     pub async fn read_amm_pools(
         &self,
@@ -113,26 +115,30 @@ impl Db {
             tokens: InsertTokensParams,
         }
 
-        let insert_params = pools
-            .iter()
-            .fold(InsertParams::default(), |mut acc, (id, pool)| {
-                acc.pools.ids.push(*id);
-                acc.pools.dexes.push(pool.dex.clone());
-                acc.pools.amms.push(pool.amm);
-                acc.pools.liquidity_types.push(pool.liquidity_type);
-                acc.pools.fees.push(pool.fee);
+        let insert_params =
+            pools
+                .into_iter()
+                .fold(InsertParams::default(), |mut acc, (id, pool)| {
+                    acc.pools.ids.push(id);
+                    acc.pools.dexes.push(pool.dex.clone());
+                    acc.pools.amms.push(pool.amm);
+                    acc.pools.liquidity_types.push(pool.liquidity_type);
+                    acc.pools.fees.push(pool.fee);
 
-                for token in pool.tokens.iter() {
-                    acc.pool_tokens.pool_ids.push(*id);
-                    acc.pool_tokens.token_addresses.push(token.address);
+                    for mut token in pool.tokens {
+                        acc.pool_tokens.pool_ids.push(id);
+                        acc.pool_tokens.token_addresses.push(token.address);
 
-                    acc.tokens.addresses.push(token.address);
-                    acc.tokens.name.push(token.name.clone());
-                    acc.tokens.symbols.push(token.symbol.clone());
-                    acc.tokens.decimals.push(token.decimals);
-                }
-                acc
-            });
+                        token.name.truncate(MAX_VARCHAR_LEN);
+                        token.symbol.truncate(MAX_VARCHAR_LEN);
+
+                        acc.tokens.addresses.push(token.address);
+                        acc.tokens.name.push(token.name);
+                        acc.tokens.symbols.push(token.symbol);
+                        acc.tokens.decimals.push(token.decimals);
+                    }
+                    acc
+                });
 
         let mut client = self.0.get().await?;
         let transaction = client.transaction().await?;
