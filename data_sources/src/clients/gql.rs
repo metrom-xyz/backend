@@ -1,4 +1,4 @@
-use std::{fmt::Debug, num::NonZeroU32, time::Duration};
+use std::{fmt::Debug, num::NonZeroU32, str::Utf8Error, time::Duration};
 
 use backoff::{ExponentialBackoff, ExponentialBackoffBuilder};
 use cynic::{GraphQlError, GraphQlResponse, Operation, QueryFragment, QueryVariables};
@@ -26,8 +26,14 @@ pub enum GqlClientError {
 pub enum GqlQueryError {
     #[error("Network error")]
     Network(#[source] reqwest::Error),
+    #[error("Failed to deserialize response to bytes")]
+    DeserializeBytes(#[source] reqwest::Error),
+    #[error("Failed to deserialize response to text")]
+    DeserializeText(#[source] Utf8Error),
     #[error("Failed to deserialize response")]
     Deserialize(#[source] reqwest::Error),
+    #[error("The call failed, not a valid GQL response: {0}")]
+    NoGQL(String),
     #[error("Errors in GraphQL response: {0:?}")]
     Errors(Vec<GraphQlError>),
     #[error("No data in GraphQL response")]
@@ -84,25 +90,43 @@ impl GqlClient {
                 .map_err(|err| backoff::Error::Transient {
                     err: GqlQueryError::Network(err),
                     retry_after: None,
-                })?
-                .json::<GraphQlResponse<Q>>()
+                })?;
+
+            let bytes = response
+                .bytes()
                 .await
                 .map_err(|err| backoff::Error::Transient {
-                    err: GqlQueryError::Deserialize(err),
+                    err: GqlQueryError::DeserializeBytes(err),
                     retry_after: None,
                 })?;
 
-            if let Some(errors) = response.errors {
-                Err(backoff::Error::Transient {
-                    err: GqlQueryError::Errors(errors),
-                    retry_after: None,
-                })?
-            }
+            match serde_json::from_slice::<GraphQlResponse<Q>>(&bytes) {
+                Ok(response) => {
+                    if let Some(errors) = response.errors {
+                        Err(backoff::Error::Transient {
+                            err: GqlQueryError::Errors(errors),
+                            retry_after: None,
+                        })?
+                    }
 
-            response.data.ok_or(backoff::Error::Transient {
-                err: GqlQueryError::NoData,
-                retry_after: None,
-            })
+                    response.data.ok_or(backoff::Error::Transient {
+                        err: GqlQueryError::NoData,
+                        retry_after: None,
+                    })
+                }
+                Err(err) => {
+                    let text =
+                        std::str::from_utf8(&bytes).map_err(|err| backoff::Error::Transient {
+                            err: GqlQueryError::DeserializeText(err),
+                            retry_after: None,
+                        })?;
+
+                    Err(backoff::Error::Transient {
+                        err: GqlQueryError::NoGQL(text.into()),
+                        retry_after: None,
+                    })
+                }
+            }
         })
         .await
     }
