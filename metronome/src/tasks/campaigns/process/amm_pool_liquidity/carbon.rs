@@ -1,11 +1,8 @@
 use alloy::primitives::U256;
 use anyhow::Context;
-use metrom_commons::{
-    constants::U256_1_000_000,
-    types::{
-        campaign_target::AmmPoolLiquidityTarget, positions::ConcentratedAmmPoolLiquidityPosition,
-    },
-};
+use metrom_commons::{constants::U256_WAD, types::{
+    campaign_target::AmmPoolLiquidityTarget, positions::ConcentratedAmmPoolLiquidityPosition,
+}};
 use metrom_data_sources::{
     encode_carbon_order_id,
     traits::{Update, amm::carbon_liquidity::CarbonAmmPoolUpdateEvent},
@@ -219,7 +216,7 @@ impl CampaignProcessor<CarbonAmmPoolLiquidityMarker> for AmmPoolLiquidityTarget 
             self,
             distribution_period,
             // Carbon only supports liquidity weighting
-            [U256::ZERO, U256::ZERO, U256_1_000_000],
+            [U256::ZERO, U256::ZERO, U256_WAD],
             positions,
             Some(processed_kpi),
             whitelist,

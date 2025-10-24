@@ -1,7 +1,7 @@
 use alloy::primitives::{Bytes, I256, U256};
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_1_000_000,
+    constants::U256_WAD,
     types::{
         campaign_target::{AaveV3BridgeAndSupplyTarget, CampaignTarget},
         positions::{BridgedWeightedPosition, BridgedWeightedPositions},
@@ -200,7 +200,7 @@ impl CampaignProcessor<()> for AaveV3BridgeAndSupplyTarget {
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
-            [U256_1_000_000],
+            [U256_WAD],
             positions,
             None,
             whitelist,

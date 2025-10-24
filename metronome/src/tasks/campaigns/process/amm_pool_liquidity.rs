@@ -6,7 +6,7 @@ mod mixed;
 use std::sync::Arc;
 
 use metrom_commons::{
-    constants::U256_1_000_000,
+    constants::U256_WAD,
     types::{
         amm::Amm,
         amm_pool_id::AmmPoolId,
@@ -28,7 +28,7 @@ use crate::{
         CampaignProcessor, KpiMeasurement, ProcessCampaignContext, ProcessedBundle,
         StoreableCampaignTarget,
     },
-    utils::f64_to_scaled_u256,
+    utils::f64_to_wad,
 };
 
 use super::distributor::ProcessedKpi;
@@ -84,7 +84,7 @@ pub async fn process_kpi(
         let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
         let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
         let distributable_percentage =
-            f64_to_scaled_u256(minimum_payout_percentage + kpi_reached_percentage);
+            f64_to_wad(minimum_payout_percentage + kpi_reached_percentage);
 
         Ok(ProcessedKpi {
             measurement: Some(KpiMeasurement {
@@ -97,7 +97,7 @@ pub async fn process_kpi(
     } else {
         Ok(ProcessedKpi {
             measurement: None,
-            distributable_percentage: U256_1_000_000,
+            distributable_percentage: U256_WAD,
         })
     }
 }
@@ -480,7 +480,7 @@ mod test {
                 campaign,
                 target,
                 distribution_period,
-                [metrom_commons::constants::U256_1_000_000],
+                [metrom_commons::constants::U256_WAD],
                 positions,
                 Some(processed_kpi),
                 processed_whitelist_and_blacklist.whitelist,

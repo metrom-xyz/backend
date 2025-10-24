@@ -24,7 +24,7 @@ pub struct DistributionPeriod {
     pub needs_initialization: bool,
     pub from: NaiveDateTime,
     pub to: NaiveDateTime,
-    pub duration: f64,
+    pub duration: U256,
     pub distributable_percentage: U256,
 }
 

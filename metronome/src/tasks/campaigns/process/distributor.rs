@@ -6,7 +6,7 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    constants::U256_1_000_000,
+    constants::U256_WAD,
     types::{
         address::Address,
         chain_type::ChainType,
@@ -24,7 +24,7 @@ use crate::{
         Campaign, DistributablePosition, DistributionPeriod, KpiMeasurement, ProcessedBundle,
         StoreableCampaignTarget, StoreablePositions, UpdatedPositions,
     },
-    utils::{f64_to_scaled_u256, get_elapsed_seconds},
+    utils::{checked_mul_div, get_elapsed_seconds},
 };
 
 impl StoreablePositions for BaseWeightedPositions {
@@ -83,7 +83,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
         let total_partitions_weight = partition_weights
             .iter()
             .fold(U256::ZERO, |acc, partition_weight| acc + partition_weight);
-        if total_partitions_weight > U256_1_000_000 {
+        if total_partitions_weight > U256_WAD {
             anyhow::bail!(
                 "Total partitions weight is {} for campaigns with id {}, expected a maximum of a million",
                 total_partitions_weight,
@@ -94,7 +94,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
         let kpi_multiplier = processed_kpi
             .as_ref()
             .map(|kpi| kpi.distributable_percentage)
-            .unwrap_or(U256_1_000_000);
+            .unwrap_or(U256_WAD);
         let kpi_measurement = processed_kpi.and_then(|kpi| kpi.measurement);
 
         let assigner = Assigner::new(
@@ -102,7 +102,8 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
             distribution_period,
             campaign.distributables.clone(),
             kpi_multiplier,
-        );
+        )
+        .context("Could not instantiate assigned")?;
 
         Ok(Self {
             chain_type,
@@ -147,8 +148,12 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
             .with_context(|| format!(
                 "Could not get elapsed seconds from last updated at {last_updated_at} and update timestamp {timestamp}"
             ))?;
-        let period_distributables_percentage =
-            f64_to_scaled_u256(update_period_duration / self.distribution_period.duration);
+        let distribution_period_percentage = checked_mul_div(
+            update_period_duration,
+            U256_WAD,
+            self.distribution_period.duration,
+        )
+        .context("Could not calculate distribution period percentage")?;
 
         let mut partitioned_total_weights = [U256::ZERO; PARTITIONS];
         let mut active_positions: HashMap<Address, [U256; PARTITIONS]> = HashMap::new();
@@ -204,21 +209,21 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
         }
 
         if active_positions.is_empty() {
-            self.assigner.recover(
-                self.chain_type,
-                period_distributables_percentage,
-                U256_1_000_000,
-            );
+            self.assigner
+                .recover(self.chain_type, distribution_period_percentage)
+                .context("Could not recover rewards")?;
         } else {
             for (owner, partitioned_weights) in active_positions {
                 for i in 0..PARTITIONS {
-                    self.assigner.distribute(
-                        owner,
-                        period_distributables_percentage,
-                        self.partition_weights[i],
-                        partitioned_weights[i],
-                        partitioned_total_weights[i],
-                    );
+                    self.assigner
+                        .distribute(
+                            owner,
+                            distribution_period_percentage,
+                            self.partition_weights[i],
+                            partitioned_weights[i],
+                            partitioned_total_weights[i],
+                        )
+                        .context("Could not distribute rewards or points")?;
                 }
             }
         }

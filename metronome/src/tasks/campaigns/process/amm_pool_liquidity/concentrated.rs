@@ -3,7 +3,7 @@ use std::sync::Arc;
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_1_000_000,
+    constants::U256_WAD,
     types::{
         address::Address,
         campaign_target::AmmPoolLiquidityTarget,
@@ -28,6 +28,7 @@ use crate::{
         Campaign, CampaignProcessor, DistributablePosition, DistributionPeriod,
         ProcessCampaignContext, ProcessedBundle, UpdatesProcessor,
     },
+    utils::{checked_div, checked_mul, checked_mul_div},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -82,7 +83,7 @@ impl DistributablePosition<AmmPoolLiquidityTarget, 3> for ConcentratedAmmPoolLiq
 
                 if self.lower_tick >= price_range.from && self.upper_tick <= price_range.to {
                     // the position is fully in the incentivized range, return its full weight
-                    U256_1_000_000
+                    U256_WAD
                 } else if self.upper_tick <= price_range.from
                     || self.lower_tick >= price_range.to
                     || lower_bound > upper_bound
@@ -93,7 +94,9 @@ impl DistributablePosition<AmmPoolLiquidityTarget, 3> for ConcentratedAmmPoolLiq
                     // the position is only partially in the incentivized range, its weight multiplier will have
                     // to be < 1, and its weight reduced
                     let intersecting_range: U256 =
-                    (upper_bound - lower_bound).try_into().with_context(|| format!("Could not compute intersecting tick range ({lower_bound} -> {upper_bound})"))?;
+                        (upper_bound - lower_bound)
+                        .try_into()
+                        .with_context(|| format!("Could not compute intersecting tick range ({lower_bound} -> {upper_bound})"))?;
 
                     let full_range: U256 = (self.upper_tick - self.lower_tick)
                         .try_into()
@@ -104,13 +107,19 @@ impl DistributablePosition<AmmPoolLiquidityTarget, 3> for ConcentratedAmmPoolLiq
                             )
                         })?;
 
-                    intersecting_range * U256_1_000_000 / full_range
+                    checked_mul_div(intersecting_range, U256_WAD, full_range).context(
+                        "Could not calculate intersecting range percentage over the full range",
+                    )?
                 }
             } else {
-                U256_1_000_000
+                U256_WAD
             };
 
-            weights[2] = self.liquidity * price_range_liquidity_multiplier / U256_1_000_000;
+            let numerator = checked_mul([self.liquidity, price_range_liquidity_multiplier])
+                .context("Could not multiply liquidity by multiplier")?;
+
+            weights[2] =
+                checked_div(numerator, U256_WAD).context("Could not calculate liquidity weight")?;
         }
 
         Ok(weights)
@@ -358,7 +367,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             weighting.liquidity.try_into()?,
         ]
     } else {
-        [U256::ZERO, U256::ZERO, U256_1_000_000]
+        [U256::ZERO, U256::ZERO, U256_WAD]
     };
 
     let mut distributor = Distributor::new(

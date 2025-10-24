@@ -5,7 +5,7 @@ use anyhow::Context;
 use chrono::NaiveDateTime;
 use deadpool_postgres::Pool;
 use metrom_commons::{
-    constants::U256_AAVE_V3_RAY,
+    constants::U256_RAY,
     db::DbConnectError,
     types::{
         address::Address,
@@ -435,9 +435,9 @@ impl AaveV3DataSource for AaveV3AptosIndexerClient {
             let debt: U256 = row.try_get("debt")?;
             let net_supply: U256 = row.try_get("net_supply")?;
 
-            let supply = supply * liquidity_index / U256_AAVE_V3_RAY;
-            let debt = debt * borrow_index / U256_AAVE_V3_RAY;
-            let net_supply = net_supply * liquidity_index / U256_AAVE_V3_RAY;
+            let supply = supply * liquidity_index / U256_RAY;
+            let debt = debt * borrow_index / U256_RAY;
+            let net_supply = net_supply * liquidity_index / U256_RAY;
 
             collaterals.insert(
                 address,

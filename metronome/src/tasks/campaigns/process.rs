@@ -11,9 +11,12 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use chrono::NaiveDateTime;
-use metrom_commons::types::{
-    address::Address, campaign_target::CampaignTarget, chain_type::ChainType,
-    specification::Specification,
+use metrom_commons::{
+    constants::U256_WAD,
+    types::{
+        address::Address, campaign_target::CampaignTarget, chain_type::ChainType,
+        specification::Specification,
+    },
 };
 use metrom_data_sources::{registry::DataSourcesRegistry, traits::DataSource};
 use metrom_resolver_client::ResolverClient;
@@ -28,7 +31,7 @@ use crate::{
     types::campaigns::{
         CampaignProcessor, DistributionPeriod, ProcessCampaignContext, ProcessableBundle,
     },
-    utils::{f64_to_scaled_u256, get_elapsed_seconds},
+    utils::{checked_mul_div, get_elapsed_seconds},
 };
 
 #[cfg_attr(test, mockall_double::double)]
@@ -108,7 +111,7 @@ pub async fn process_bundle(
         to_timestamp,
     )?;
 
-    if distribution_period.duration == 0.0 {
+    if distribution_period.duration.is_zero() {
         tracing::warn!(
             "Empty distribution range for campaign with id {}, skipping processing cycle",
             campaign.id
@@ -182,7 +185,12 @@ pub fn process_distribution_period(
         from,
         to: updating_to,
         duration: update_period_duration,
-        distributable_percentage: f64_to_scaled_u256(update_period_duration / campaign_duration),
+        distributable_percentage: checked_mul_div(
+            update_period_duration,
+            U256_WAD,
+            campaign_duration,
+        )
+        .context("Could not calculate distributable percentage in period")?,
     })
 }
 

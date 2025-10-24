@@ -1,7 +1,7 @@
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_1_000_000,
+    constants::U256_WAD,
     types::{
         campaign_target::LiquityV2Target,
         positions::{BaseWeightedPosition, Positions},
@@ -143,7 +143,7 @@ impl CampaignProcessor<StabilityPoolLiquityV2Marker> for LiquityV2Target {
             self,
             distribution_period,
             // only 1 partition supported for this campaign type
-            [U256_1_000_000],
+            [U256_WAD],
             positions,
             Some(processed_kpi),
             whitelist,

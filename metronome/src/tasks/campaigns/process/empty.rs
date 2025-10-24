@@ -1,6 +1,6 @@
 use alloy::primitives::U256;
 use metrom_commons::{
-    constants::U256_1_000_000,
+    constants::U256_WAD,
     types::{
         campaign_target::{CampaignTarget, EmptyTarget},
         positions::{BaseWeightedPosition, BaseWeightedPositions},
@@ -54,7 +54,7 @@ impl CampaignProcessor<()> for EmptyTarget {
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
-            [U256_1_000_000],
+            [U256_WAD],
             positions,
             None,
             None,

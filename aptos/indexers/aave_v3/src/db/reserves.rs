@@ -4,7 +4,7 @@ use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use metrom_aptos_indexer_sdk::{types::ProcessableTransaction, utils::native_u64_to_wrapped_u64};
 use metrom_chain_adapter_client::ChainAdapterClient;
-use metrom_commons::{constants::U256_AAVE_V3_RAY, types::address::Address};
+use metrom_commons::{constants::U256_RAY, types::address::Address};
 use tracing::Instrument;
 
 use super::Db;
@@ -72,8 +72,8 @@ impl Db {
                     &pool,
                     &token,
                     &native_u64_to_wrapped_u64(transaction.block_number)?,
-                    &U256_AAVE_V3_RAY,
-                    &U256_AAVE_V3_RAY,
+                    &U256_RAY,
+                    &U256_RAY,
                 ],
             )
             .in_current_span()
