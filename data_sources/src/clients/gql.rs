@@ -114,7 +114,7 @@ impl GqlClient {
                         retry_after: None,
                     })
                 }
-                Err(err) => {
+                Err(_) => {
                     let text =
                         std::str::from_utf8(&bytes).map_err(|err| backoff::Error::Transient {
                             err: GqlQueryError::DeserializeText(err),
