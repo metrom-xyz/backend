@@ -1643,10 +1643,7 @@ impl Queryable for Db {
 
         transaction
             .execute(
-                "INSERT INTO api_datas(chain_type, chain_id, campaign_id, usd_tvl)
-                SELECT chain_type, chain_id, campaign_id, usd_tvl
-                FROM UNNEST ($1::VARCHAR[], $2::INTEGER[], $3::INTEGER[], $4::DOUBLE PRECISION[])
-                AS t(chain_type, chain_id, campaign_id, usd_tvl)",
+                "INSERT INTO api_datas(chain_type, chain_id, campaign_id, usd_tvl) VALUES ($1, $2, $3, $4)",
                 &[
                     &updated_campaign.chain_type,
                     &updated_campaign.chain_id,
