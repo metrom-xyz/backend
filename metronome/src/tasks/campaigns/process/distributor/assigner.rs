@@ -30,7 +30,11 @@ impl Assigner {
             let period_reward_amount = distributable.amount
                 * distribution_period.distributable_percentage
                 / U256_1_000_000;
-            let distributable_amount = period_reward_amount * kpi_multiplier / U256_1_000_000;
+            // here we don't reuse the period reward amount above due to possible precision issues
+            let distributable_amount = (distributable.amount
+                * distribution_period.distributable_percentage
+                * kpi_multiplier)
+                / (U256_1_000_000 * U256_1_000_000);
             let recoverable_amount = period_reward_amount - distributable_amount;
             let mut allocated = HashMap::new();
             if !recoverable_amount.is_zero() {
@@ -54,12 +58,18 @@ impl Assigner {
         partitioned_position_weight: U256,
         partitioned_total_weight: U256,
     ) {
+        if partitioned_total_weight.is_zero() {
+            return;
+        }
+
         let numerator = period_percentage * partition_weight * partitioned_position_weight;
-        let denominator = U256_1_000_000 * U256_1_000_000 * partitioned_total_weight.max(U256::ONE);
+        let denominator = U256_1_000_000 * U256_1_000_000 * partitioned_total_weight;
 
         for assignable in &mut self.0 {
-            *assignable.allocated.entry(to).or_default() +=
-                assignable.amount * numerator / denominator;
+            let amount = assignable.amount * numerator / denominator;
+            if !amount.is_zero() {
+                *assignable.allocated.entry(to).or_default() += amount;
+            }
         }
     }
 
@@ -75,10 +85,13 @@ impl Assigner {
         for assignable in &mut self.0 {
             // let's ignore points here, as recovering those just does not make sense
             if assignable.asset.is_some() {
-                *assignable
-                    .allocated
-                    .entry(chain_type.zero_address())
-                    .or_default() += assignable.amount * numerator / denominator;
+                let amount = assignable.amount * numerator / denominator;
+                if !amount.is_zero() {
+                    *assignable
+                        .allocated
+                        .entry(chain_type.zero_address())
+                        .or_default() += amount;
+                }
             }
         }
     }
