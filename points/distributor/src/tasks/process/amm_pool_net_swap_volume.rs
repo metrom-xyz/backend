@@ -25,7 +25,7 @@ use crate::{
 pub async fn process_amm_pool_net_swap_volume_campaign(
     db: Arc<dyn Queryable>,
     data_sources_registry: Arc<DataSourcesRegistry>,
-    resolver_client: Arc<ResolverClient>,
+    _resolver_client: Arc<ResolverClient>,
     campaign: &Campaign,
     resolved_token_prices: Arc<HashMap<Address, f64>>,
     from: NaiveDateTime,
@@ -34,20 +34,21 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
     target_token_address: Address,
     target_token_decimals: i32,
 ) -> anyhow::Result<ProcessedCampaign> {
-    let usd_tvl = resolver_client
-        .resolve_amm_pool_with_tvl(
-            campaign.chain_type,
-            campaign.chain_id,
-            target_pool_id
-        )
-        .await
-        .with_context(|| format!(
-            "Could not resolve AMM pool with TVL for address {} in chain with type {} and id {}",
-            target_pool_id,
-            campaign.chain_type,
-            campaign.chain_id
-        ))?
-        .usd_tvl;
+    // TODO: reenable this one
+    // let usd_tvl = resolver_client
+    //     .resolve_amm_pool_with_tvl(
+    //         campaign.chain_type,
+    //         campaign.chain_id,
+    //         target_pool_id
+    //     )
+    //     .await
+    //     .with_context(|| format!(
+    //         "Could not resolve AMM pool with TVL for address {} in chain with type {} and id {}",
+    //         target_pool_id,
+    //         campaign.chain_type,
+    //         campaign.chain_id
+    //     ))?
+    //     .usd_tvl;
 
     let target_token_usd_price = resolved_token_prices
         .get(&target_token_address)
@@ -121,7 +122,7 @@ pub async fn process_amm_pool_net_swap_volume_campaign(
         >::default(),
         point_distributions: finalized_bundle.distributions,
         point_distribution_snapshots: finalized_bundle.distribution_snapshots,
-        usd_tvl,
+        usd_tvl: 0.0,
     })
 }
 
