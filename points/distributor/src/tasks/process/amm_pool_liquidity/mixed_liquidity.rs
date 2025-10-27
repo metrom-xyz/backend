@@ -257,7 +257,6 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
         AmmPoolAndPositions::FullRange((data, positions)) => {
             process_initialized_full_range_amm_pool_liquidity_campaign(
                 data_source.as_full_range_liquidity(),
-                resolver_client,
                 campaign,
                 from,
                 to,

@@ -73,7 +73,6 @@ pub async fn process_amm_pool_liquidity_campaign(
         SupportedAmm::Curve => {
             process_full_range_amm_pool_liquidity_campaign(
                 db.clone(),
-                resolver_client,
                 curves_registry
                     .get(dex)
                     .with_context(|| format!("No Curve subgraph client for dex {dex}"))?
