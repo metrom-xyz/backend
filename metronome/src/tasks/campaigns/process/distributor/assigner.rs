@@ -39,9 +39,16 @@ impl Assigner {
             )
             .context("Could not calculate period total reward amount")?;
 
-            let distributable_amount =
-                checked_mul_div(period_reward_amount, kpi_multiplier, U256_WAD)
-                    .context("Could not calculate period distributable amount")?;
+            let distributable_amount = checked_div(
+                checked_mul([
+                    distributable.amount,
+                    distribution_period.distributable_percentage,
+                    kpi_multiplier,
+                ])
+                .context("Could not calculate period distributable amount")?,
+                U256_WAD * U256_WAD,
+            )
+            .context("Could not calculate period distributable amount")?;
 
             let recoverable_amount = period_reward_amount - distributable_amount;
             let mut allocated = HashMap::new();
