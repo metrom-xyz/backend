@@ -263,6 +263,8 @@ async fn fetch_and_process_stability_pool_updates(
         })?;
 
     for update in updates.into_iter() {
+        distributor.distribute_points(update.timestamp)?;
+
         let delta = humanize_i256(update.event.delta, 18)
             .context("Could not humanize debt update event's delta")?;
 
