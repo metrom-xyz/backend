@@ -69,11 +69,13 @@ impl<D, P: TokenizedVaultUnderlyingPosition<D>> Distributor<'_, D, P> {
                     accrued_in_interval *= booster.multiplier;
                 }
 
-                self.distribution_snapshots.push(DistributionSnapshot {
-                    timestamp: new_accrual_time,
-                    account: position.owner(),
-                    amount: accrued_in_interval,
-                });
+                if accrued_in_interval >= MIN_POINTS_DISTRIBUTION {
+                    self.distribution_snapshots.push(DistributionSnapshot {
+                        timestamp: new_accrual_time,
+                        account: position.owner(),
+                        amount: accrued_in_interval,
+                    });
+                }
 
                 accrued_points += accrued_in_interval;
 
