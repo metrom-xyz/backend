@@ -223,13 +223,16 @@ mod test {
                 ).unwrap();
             )*
 
+            let token0_address = $amm_pool_token0_address;
+            let token1_address = $amm_pool_token1_address;
+
             let amm_pool = ConcentratedLiquidityAmmPool {
                 token0: TokenAddressWithDecimals {
-                    address: $amm_pool_token0_address,
+                    address: token0_address,
                     decimals: $amm_pool_token0_decimals,
                 },
                 token1: TokenAddressWithDecimals {
-                    address: $amm_pool_token1_address,
+                    address: token1_address,
                     decimals: $amm_pool_token1_decimals,
                 },
                 tick: $amm_pool_tick,
@@ -240,8 +243,8 @@ mod test {
             let weight_target_token = None;
 
             let mut resolved_token_prices = HashMap::new();
-            resolved_token_prices.insert($amm_pool_token0_address, 1.0);
-            resolved_token_prices.insert($amm_pool_token1_address, 1.0);
+            resolved_token_prices.insert(token0_address, 1.0);
+            resolved_token_prices.insert(token1_address, 1.0);
             let resolved_token_prices = Arc::new(resolved_token_prices);
 
             let data = crate::utils::ConcentratedAmmPoolPositionWeightData {

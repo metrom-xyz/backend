@@ -146,3 +146,60 @@ pub fn full_range_amm_pool_position_weight(
 pub fn scale_points(amount: f64) -> f64 {
     (amount * POINTS_SCALE).round() / POINTS_SCALE
 }
+
+#[cfg(test)]
+mod test {
+    use chrono::Utc;
+    use metrom_data_sources::traits::amm::concentrated_liquidity::TokenAddressWithDecimals;
+
+    use crate::types::positions::BasePosition;
+
+    use super::*;
+
+    #[test]
+    fn concentrated_amm_pool_position_weight_scenario_1() {
+        let token0_address = Address::random();
+        let token1_address = Address::random();
+        let mut prices = HashMap::new();
+        prices.insert(token0_address, 1.0);
+        prices.insert(token1_address, 1.0);
+
+        let weight = concentrated_amm_pool_position_weight(
+            &ConcentratedLiquidityAmmPoolPosition {
+                base: BasePosition {
+                    id: "0x10".parse().unwrap(),
+                    owner: Address::random(),
+                    last_accrued_at: Utc::now().naive_utc(),
+                    weight: 0.0,
+                    minimum_weight: 0.0,
+                    tokenized_vault_id: None,
+                },
+                lower_tick: -276250,
+                upper_tick: -276050,
+                liquidity: "135292531282135864".parse().unwrap(),
+            },
+            &ConcentratedAmmPoolPositionWeightData {
+                amm: SupportedAmm::Velodrome,
+                amm_pool: ConcentratedLiquidityAmmPool {
+                    token0: TokenAddressWithDecimals {
+                        address: token0_address,
+                        decimals: 18,
+                    },
+                    token1: TokenAddressWithDecimals {
+                        address: token1_address,
+                        decimals: 6,
+                    },
+                    tick: -276241,
+                    sqrt_price_x96: "79560720874020762117318".parse().unwrap(),
+                },
+                invert_tokens: false,
+                weight_target_token: Some(token0_address),
+                resolved_token_prices: Arc::new(prices),
+                price_range: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(weight, 1275.440429877346);
+    }
+}

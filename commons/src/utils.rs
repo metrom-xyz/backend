@@ -190,6 +190,21 @@ mod test {
     }
 
     #[test]
+    pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_velodrome_scenario_3() {
+        let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
+            -276250,
+            -276050,
+            "135292531282135864".parse().unwrap(),
+            -276241,
+            "79560720874020762117318".parse().unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(tvls.0, "1275440429877346052304".parse::<U256>().unwrap());
+        assert_eq!(tvls.1, "66223262".parse::<U256>().unwrap());
+    }
+
+    #[test]
     pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_ambient() {
         let current_pool_price_x64: U256 = "18447220528609".parse().unwrap();
         let tvls = uniswap_v3_concentrated_liquidity_token_tvls(

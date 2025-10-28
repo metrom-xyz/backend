@@ -114,7 +114,7 @@ pub async fn process_gmx_v1_liquidity_campaign(
             .await?
     };
 
-    positions.update_weights(campaign.from, &())?;
+    positions.update_weights(None, campaign.from, &())?;
 
     let mut distributor = Distributor::from_base_positions(campaign, positions, None, false);
 

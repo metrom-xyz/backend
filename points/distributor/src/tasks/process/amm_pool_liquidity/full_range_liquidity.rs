@@ -97,7 +97,7 @@ pub async fn process_full_range_amm_pool_liquidity_campaign(
             }
         }
 
-        positions.update_weights(campaign.from, &data)?;
+        positions.update_weights(None, campaign.from, &data)?;
 
         (data, positions)
     } else {

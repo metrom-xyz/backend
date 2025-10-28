@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use alloy::primitives::U256;
+use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::types::{BlockNumberAndTimestamp, address::Address, amm_pool_id::AmmPoolId};
@@ -116,7 +116,7 @@ pub async fn process_concentrated_amm_pool_liquidity_campaign(
             }
         }
 
-        positions.update_weights(campaign.from, &data)?;
+        positions.update_weights(None, campaign.from, &data)?;
 
         (data, positions)
     } else {
@@ -246,8 +246,11 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             } => {
                 data.amm_pool.tick = tick;
                 data.amm_pool.sqrt_price_x96 = sqrt_price_x96;
+
+                // The Some(I256::ZERO) is necessary to recalculate the actual weight for all positions,
+                // instead of simply adjusting the minimum weight etc
                 positions
-                    .update_weights(update.timestamp, data)
+                    .update_weights(Some(I256::ZERO), update.timestamp, data)
                     .context("Could not update weights for positions while pool state changed")?;
             }
             ConcentratedAmmPoolUpdateEvent::TokenizedVault(event) => match event {
@@ -323,7 +326,7 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             },
         }
 
-        positions.update_weights(update.timestamp, data)?;
+        positions.update_weights(None, update.timestamp, data)?;
     }
 
     let finalized_bundle = distributor.finalize(to)?;

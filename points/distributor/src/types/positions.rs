@@ -32,7 +32,7 @@ pub trait Position<D>: Debug {
 }
 
 pub trait TokenizedVaultUnderlyingPosition<D>: Position<D> {
-    type Delta;
+    type Delta: Copy;
 
     fn id(&self) -> &Bytes;
 
@@ -327,16 +327,21 @@ impl<D, U: TokenizedVaultUnderlyingPosition<D>> Positions<D, U> {
 }
 
 impl<D, U: TokenizedVaultUnderlyingPosition<D>> Positions<D, U> {
-    pub fn update_weights(&mut self, timestamp: NaiveDateTime, data: &D) -> anyhow::Result<()> {
+    pub fn update_weights(
+        &mut self,
+        delta: Option<U::Delta>,
+        timestamp: NaiveDateTime,
+        data: &D,
+    ) -> anyhow::Result<()> {
         // update standalone positions
         for position in self.standalone.values_mut() {
-            position.update_weight(None, timestamp, data)?;
+            position.update_weight(delta, timestamp, data)?;
         }
 
         // update underlying alm positions
         for tokenized_vault in self.tokenized_vaults.values_mut() {
             for position in tokenized_vault.underlying_positions.values_mut() {
-                position.update_weight(None, timestamp, data)?;
+                position.update_weight(delta, timestamp, data)?;
             }
         }
 
@@ -394,7 +399,7 @@ impl<D, U: TokenizedVaultUnderlyingPosition<D>> Positions<D, U> {
         timestamp: NaiveDateTime,
         data: &D,
     ) -> anyhow::Result<Vec<&mut dyn Position<D>>> {
-        self.update_weights(timestamp, data)?;
+        self.update_weights(None, timestamp, data)?;
 
         let mut resolved_positions: Vec<&mut dyn Position<D>> = self
             .standalone

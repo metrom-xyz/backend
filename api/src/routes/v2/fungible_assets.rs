@@ -68,19 +68,16 @@ pub async fn get_fungible_asset_data(
         .await
     {
         Ok(resolved) => resolved,
-        Err(err) => {
-            println!("{err:?}");
-            match err {
-                ResolveError::Missing => api_error!(
-                    StatusCode::NOT_FOUND,
-                    "No fungible asset with address {address} found for chain with type {chain_type} and id {chain_id}"
-                ),
-                _ => api_error!(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Could not resolve unpriced token with TVL for chain with type {chain_type}, id {chain_id} and address {address}"
-                ),
-            }
-        }
+        Err(err) => match err {
+            ResolveError::Missing => api_error!(
+                StatusCode::NOT_FOUND,
+                "No fungible asset with address {address} found for chain with type {chain_type} and id {chain_id}"
+            ),
+            _ => api_error!(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not resolve unpriced token with TVL for chain with type {chain_type}, id {chain_id} and address {address}"
+            ),
+        },
     };
 
     Ok(warp::reply::json(&GetFungibleAssetDataResponse {

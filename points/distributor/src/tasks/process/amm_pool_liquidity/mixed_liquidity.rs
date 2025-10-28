@@ -133,7 +133,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     }
                 }
 
-                positions.update_weights(campaign.from, &data)?;
+                positions.update_weights(None, campaign.from, &data)?;
 
                 AmmPoolAndPositions::Concentrated((data, positions))
             }
@@ -191,7 +191,7 @@ pub async fn process_mixed_amm_pool_liquidity_campaign(
                     }
                 }
 
-                positions.update_weights(campaign.from, &data)?;
+                positions.update_weights(None, campaign.from, &data)?;
 
                 AmmPoolAndPositions::FullRange((data, positions))
             }
