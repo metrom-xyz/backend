@@ -125,8 +125,8 @@ mod test {
         )
         .unwrap();
 
-        assert_eq!(tvls.0, "3459949831134217999".parse().unwrap());
-        assert_eq!(tvls.1, "21625878601".parse().unwrap());
+        assert_eq!(tvls.0, "3459949831134217999".parse::<U256>().unwrap());
+        assert_eq!(tvls.1, "21625878601".parse::<U256>().unwrap());
     }
 
     #[test]
@@ -141,7 +141,7 @@ mod test {
         .unwrap();
 
         assert_eq!(tvls.0, U256::ZERO);
-        assert_eq!(tvls.1, "303991464".parse().unwrap());
+        assert_eq!(tvls.1, "303991464".parse::<U256>().unwrap());
     }
 
     #[test]
@@ -155,23 +155,23 @@ mod test {
         )
         .unwrap();
 
-        assert_eq!(tvls.0, "471298621140292789".parse().unwrap());
+        assert_eq!(tvls.0, "471298621140292789".parse::<U256>().unwrap());
         assert_eq!(tvls.1, U256::ZERO);
     }
 
     #[test]
     pub fn test_uniswap_v3_concentrated_liquidity_token_tvls_velodrome_scenario_1() {
         let tvls = uniswap_v3_concentrated_liquidity_token_tvls(
-            -276450,
-            -276200,
-            "1964799596295725".parse().unwrap(),
+            -276250,
+            -276050,
+            "135292531282135864".parse().unwrap(),
             -276241,
-            "79558028405896336695394".parse().unwrap(),
+            "79560720874020762117318".parse().unwrap(),
         )
         .unwrap();
 
-        assert_eq!(tvls.0, "3999536714982757194".parse().unwrap());
-        assert_eq!(tvls.1, "20516560".parse().unwrap());
+        assert_eq!(tvls.0, "1275440429877346052304".parse::<U256>().unwrap());
+        assert_eq!(tvls.1, "66223262".parse::<U256>().unwrap());
     }
 
     #[test]
@@ -185,8 +185,8 @@ mod test {
         )
         .unwrap();
 
-        assert_eq!(tvls.0, "97731867953783642865".parse().unwrap());
-        assert_eq!(tvls.1, "119784340989815051628".parse().unwrap());
+        assert_eq!(tvls.0, "97731867953783642865".parse::<U256>().unwrap());
+        assert_eq!(tvls.1, "119784340989815051628".parse::<U256>().unwrap());
     }
 
     #[test]
@@ -201,8 +201,8 @@ mod test {
         )
         .unwrap();
 
-        assert_eq!(tvls.0, "870796653158133952".parse().unwrap());
-        assert_eq!(tvls.1, "1114041".parse().unwrap());
+        assert_eq!(tvls.0, "870796653158133952".parse::<U256>().unwrap());
+        assert_eq!(tvls.1, "1114041".parse::<U256>().unwrap());
     }
 
     #[test]

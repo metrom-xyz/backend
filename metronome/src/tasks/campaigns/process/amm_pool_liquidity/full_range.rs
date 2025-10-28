@@ -463,7 +463,10 @@ mod test {
         let assignment = assignments.first().unwrap();
         assert_eq!(assignment.account, owner);
         assert!(assignment.asset.is_none());
-        assert_eq!(assignment.amount, "5000000000000000000".parse().unwrap());
+        assert_eq!(
+            assignment.amount,
+            "5000000000000000000".parse::<U256>().unwrap()
+        );
     }
 
     #[tokio::test]
@@ -580,7 +583,7 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = assignments.last().unwrap();
@@ -591,7 +594,7 @@ mod test {
         );
         assert_eq!(
             second_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
     }
 
@@ -705,7 +708,7 @@ mod test {
         assert_eq!(first_reward_assignment.account, first_owner);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = assignments.last().unwrap();
@@ -713,7 +716,7 @@ mod test {
         assert_eq!(second_reward_assignment.account, second_owner);
         assert_eq!(
             second_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
     }
 
@@ -851,26 +854,32 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1500000".parse::<U256>().unwrap()
+        );
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
+        assert_eq!(
+            fourth_reward_assignment.amount,
+            "500000".parse::<U256>().unwrap()
+        );
     }
 
     #[tokio::test]
@@ -1010,7 +1019,7 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -1018,7 +1027,7 @@ mod test {
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             second_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
@@ -1162,7 +1171,7 @@ mod test {
         assert_eq!(recoverable_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
-            "5000000000000000000".parse().unwrap()
+            "5000000000000000000".parse::<U256>().unwrap()
         );
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -1170,7 +1179,7 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             first_reward_assignment.amount,
-            "3750000000000000000".parse().unwrap()
+            "3750000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -1178,7 +1187,7 @@ mod test {
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             second_reward_assignment.amount,
-            "1250000000000000000".parse().unwrap()
+            "1250000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
@@ -1312,7 +1321,7 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -1320,7 +1329,7 @@ mod test {
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             second_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
@@ -1465,7 +1474,7 @@ mod test {
         assert_eq!(recoverable_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -1473,7 +1482,7 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             first_reward_assignment.amount,
-            "5625000000000000000".parse().unwrap()
+            "5625000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -1481,7 +1490,7 @@ mod test {
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             second_reward_assignment.amount,
-            "1875000000000000000".parse().unwrap()
+            "1875000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
@@ -1627,7 +1636,7 @@ mod test {
         assert_eq!(recoverable_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
-            "10000000000000000000".parse().unwrap()
+            "10000000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, -0.5);
@@ -1773,7 +1782,7 @@ mod test {
         assert_eq!(recoverable_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             recoverable_reward_assignment.amount,
-            "10000000000000000000".parse().unwrap()
+            "10000000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.0);
@@ -1917,7 +1926,7 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = assignments.last().unwrap();
@@ -1925,7 +1934,7 @@ mod test {
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             second_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
@@ -2069,7 +2078,7 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.5);
@@ -2224,26 +2233,29 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+        assert_eq!(
+            second_reward_assignment.amount,
+            "1500000".parse::<U256>().unwrap()
+        );
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
+        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
@@ -2409,7 +2421,7 @@ mod test {
         );
         assert_eq!(
             recoverable_reward_assignment_1.amount,
-            "5000000000000000000".parse().unwrap()
+            "5000000000000000000".parse::<U256>().unwrap()
         );
 
         let recoverable_reward_assignment_2 = reward_assignments_iter.next().unwrap();
@@ -2420,7 +2432,7 @@ mod test {
         );
         assert_eq!(
             recoverable_reward_assignment_2.amount,
-            "1000000".parse().unwrap()
+            "1000000".parse::<U256>().unwrap()
         );
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -2428,26 +2440,26 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
-            "3750000000000000000".parse().unwrap()
+            "3750000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "750000".parse().unwrap());
+        assert_eq!(second_reward_assignment.amount, "750000".parse::<U256>().unwrap());
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
-            "1250000000000000000".parse().unwrap()
+            "1250000000000000000".parse::<U256>().unwrap()
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "250000".parse().unwrap());
+        assert_eq!(fourth_reward_assignment.amount, "250000".parse::<U256>().unwrap());
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
@@ -2465,7 +2477,7 @@ mod test {
         let reward_token_1 = "0x1000000000000000000000000000000000000000"
             .parse::<Address>()
             .unwrap();
-        let reward_amount_1 = "10000000000000000000".parse().unwrap(); // 1 ether
+        let reward_amount_1 = "10000000000000000000".parse::<U256>().unwrap(); // 1 ether
         let reward_1 = Distributable {
             asset: Some(reward_token_1),
             amount: reward_amount_1,
@@ -2474,7 +2486,7 @@ mod test {
         let reward_token_2 = "0x2000000000000000000000000000000000000000"
             .parse::<Address>()
             .unwrap();
-        let reward_amount_2 = "2000000".parse().unwrap(); // 1 ether
+        let reward_amount_2 = "2000000".parse::<U256>().unwrap(); // 1 ether
         let reward_2 = Distributable {
             asset: Some(reward_token_2),
             amount: reward_amount_2,
@@ -2601,26 +2613,26 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+        assert_eq!(second_reward_assignment.amount, "1500000".parse::<U256>().unwrap());
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
+        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
@@ -2789,7 +2801,7 @@ mod test {
         );
         assert_eq!(
             first_recoverable_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -2803,7 +2815,7 @@ mod test {
         );
         assert_eq!(
             second_recoverable_reward_assignment.amount,
-            "500000".parse().unwrap()
+            "500000".parse::<U256>().unwrap()
         );
 
         let first_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -2811,26 +2823,26 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
-            "5625000000000000000".parse().unwrap()
+            "5625000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1125000".parse().unwrap());
+        assert_eq!(second_reward_assignment.amount, "1125000".parse::<U256>().unwrap());
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
-            "1875000000000000000".parse().unwrap()
+            "1875000000000000000".parse::<U256>().unwrap()
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "375000".parse().unwrap());
+        assert_eq!(fourth_reward_assignment.amount, "375000".parse::<U256>().unwrap());
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.5);
     }
@@ -3000,7 +3012,7 @@ mod test {
         );
         assert_eq!(
             first_recoverable_reward_assignment.amount,
-            "10000000000000000000".parse().unwrap()
+            "10000000000000000000".parse::<U256>().unwrap()
         );
 
         let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -3014,7 +3026,7 @@ mod test {
         );
         assert_eq!(
             second_recoverable_reward_assignment.amount,
-            "2000000".parse().unwrap()
+            "2000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, -0.5);
@@ -3184,7 +3196,7 @@ mod test {
         );
         assert_eq!(
             first_recoverable_reward_assignment.amount,
-            "10000000000000000000".parse().unwrap()
+            "10000000000000000000".parse::<U256>().unwrap()
         );
 
         let second_recoverable_reward_assignment = reward_assignments_iter.next().unwrap();
@@ -3198,7 +3210,7 @@ mod test {
         );
         assert_eq!(
             second_recoverable_reward_assignment.amount,
-            "2000000".parse().unwrap()
+            "2000000".parse::<U256>().unwrap()
         );
 
         assert_eq!(kpi_measurement.unwrap().percentage, 0.0);
@@ -3362,26 +3374,26 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+        assert_eq!(second_reward_assignment.amount, "1500000".parse::<U256>().unwrap());
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
+        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.0);
     }
@@ -3545,26 +3557,26 @@ mod test {
         assert_eq!(first_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             first_reward_assignment.amount,
-            "7500000000000000000".parse().unwrap()
+            "7500000000000000000".parse::<U256>().unwrap()
         );
 
         let second_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(second_reward_assignment.account, first_owner);
         assert_eq!(second_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(second_reward_assignment.amount, "1500000".parse().unwrap());
+        assert_eq!(second_reward_assignment.amount, "1500000".parse::<U256>().unwrap());
 
         let third_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(third_reward_assignment.account, second_owner);
         assert_eq!(third_reward_assignment.asset.unwrap(), reward_token_1);
         assert_eq!(
             third_reward_assignment.amount,
-            "2500000000000000000".parse().unwrap()
+            "2500000000000000000".parse::<U256>().unwrap()
         );
 
         let fourth_reward_assignment = reward_assignments_iter.next().unwrap();
         assert_eq!(fourth_reward_assignment.account, second_owner);
         assert_eq!(fourth_reward_assignment.asset.unwrap(), reward_token_2);
-        assert_eq!(fourth_reward_assignment.amount, "500000".parse().unwrap());
+        assert_eq!(fourth_reward_assignment.amount, "500000".parse::<U256>().unwrap());
 
         assert_eq!(kpi_measurement.unwrap().percentage, 1.5);
     }

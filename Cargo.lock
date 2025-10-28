@@ -8030,9 +8030,9 @@ dependencies = [
 
 [[package]]
 name = "uniswap-v3-sdk"
-version = "5.0.0"
+version = "5.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04da80bf02080f16066a13530b03c519387ca765966f001b5a36d9b35463a2fd"
+checksum = "3d926addd9659b9eb8a8a882d9fd3a6c4102fd1463c4166a18c8aa8efe52f687"
 dependencies = [
  "alloy-primitives",
  "alloy-sol-types",
