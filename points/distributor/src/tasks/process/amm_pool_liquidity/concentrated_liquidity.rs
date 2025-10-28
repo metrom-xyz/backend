@@ -246,6 +246,9 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
             } => {
                 data.amm_pool.tick = tick;
                 data.amm_pool.sqrt_price_x96 = sqrt_price_x96;
+                positions
+                    .update_weights(update.timestamp, data)
+                    .context("Could not update weights for positions while pool state changed")?;
             }
             ConcentratedAmmPoolUpdateEvent::TokenizedVault(event) => match event {
                 TokenizedVaultUpdateEvent::LiquidityChange {
