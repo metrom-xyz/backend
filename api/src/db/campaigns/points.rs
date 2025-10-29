@@ -184,6 +184,7 @@ impl Db {
                 d.amount AS distributable_amount,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
+                NULL::DOUBLE PRECISION AS apr,
                 cs.status,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
