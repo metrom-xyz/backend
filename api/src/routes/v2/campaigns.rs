@@ -258,7 +258,7 @@ pub struct GetRewardCampaignsQuery {
 #[utoipa::path(
     get,
     operation_id = "get-reward-campaigns-v2",
-    path = "/campaigns",
+    path = "/campaigns/rewards",
     tag = "Campaigns",
     params(GetRewardCampaignsQuery),
     responses(
