@@ -58,14 +58,14 @@ pub fn get_routes(
     let get_reward_campaigns = v2_filter
         .clone()
         .and(warp::query::<campaigns::GetRewardCampaignsQuery>())
-        .and(warp::path!("campaigns"))
+        .and(warp::path!("campaigns" / "rewards"))
         .and_then(campaigns::get_reward_campaigns)
         .with(trace_route_success("/v2/campaigns/rewards"));
 
     let get_point_campaigns = v2_filter
         .clone()
         .and(warp::query::<campaigns::GetPointCampaignsQuery>())
-        .and(warp::path!("campaigns"))
+        .and(warp::path!("campaigns" / "points"))
         .and_then(campaigns::get_point_campaigns)
         .with(trace_route_success("/v2/campaigns/points"));
 
