@@ -179,9 +179,6 @@ impl Db {
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
-                JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
-                    AND c.chain_id = cs.chain_id
-                    AND c.id = cs.id
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
                     AND c.id = t.campaign_id
