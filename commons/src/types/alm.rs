@@ -9,6 +9,7 @@ use thiserror::Error;
 #[serde(rename_all = "kebab-case")]
 pub enum Alm {
     Steer,
+    Ichi,
 }
 
 #[derive(Error, Debug)]
@@ -23,6 +24,7 @@ impl FromStr for Alm {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "steer" => Ok(Self::Steer),
+            "ichi" => Ok(Self::Ichi),
             _ => Err(AlmFromStringError::Invalid(value.to_string())),
         }
     }
@@ -32,6 +34,7 @@ impl Display for Alm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Alm::Steer => write!(f, "steer"),
+            Alm::Ichi => write!(f, "ichi"),
         }
     }
 }

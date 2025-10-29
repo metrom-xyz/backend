@@ -52,6 +52,9 @@ pub mod swaps_subgraph_schema {}
 #[cynic::schema("aptos-indexer-api")]
 pub mod aptos_indexer_api_schema {}
 
+#[cynic::schema("ichi-alm-subgraph")]
+pub mod ichi_subgraph_schema {}
+
 #[macro_export]
 macro_rules! impl_subgraph_scalars {
     ($($mod:ident),*) => {
@@ -79,6 +82,7 @@ impl_subgraph_scalars!(metrom_subgraph_schema);
 impl_subgraph_scalars!(gmx_v1_subgraph_schema);
 impl_subgraph_scalars!(steer_subgraph_schema);
 impl_subgraph_scalars!(swaps_subgraph_schema);
+impl_subgraph_scalars!(ichi_subgraph_schema);
 
 cynic::impl_scalar!(u64, aptos_indexer_api_schema::numeric);
 cynic::impl_scalar!(u128, aptos_indexer_api_schema::bigint);

@@ -17,6 +17,7 @@ use crate::{
     },
     clients::gql::GqlClientError,
     gql::{
+        alm::ichi::IchiSubgraphClient,
         alm::steer::SteerSubgraphClient,
         amms::{
             algebra_integral::{
@@ -193,6 +194,7 @@ impl DataSourcesRegistryBuilder {
 
                 alms.push(match alm {
                     Alm::Steer => Box::new(SteerSubgraphClient::new(url)?),
+                    Alm::Ichi => Box::new(IchiSubgraphClient::new(url)?),
                 });
             }
         }
