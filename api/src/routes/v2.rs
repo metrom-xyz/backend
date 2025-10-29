@@ -27,7 +27,8 @@ use crate::types::call_context::CallContext;
 
 #[derive(OpenApi)]
 #[openapi(paths(
-    campaigns::get_campaigns,
+    campaigns::get_reward_campaigns,
+    campaigns::get_point_campaigns,
     campaigns::get_campaign,
     amm_pools::get_amm_pools,
     amm_pools::get_amm_pool,
@@ -54,12 +55,19 @@ pub fn get_routes(
 ) -> impl Filter<Extract = impl warp::Reply, Error = warp::Rejection> + Clone {
     let v2_filter = global_filter.and(warp::get()).and(warp::path("v2"));
 
-    let get_campaigns = v2_filter
+    let get_reward_campaigns = v2_filter
         .clone()
-        .and(warp::query::<campaigns::GetCampaignsQuery>())
+        .and(warp::query::<campaigns::GetRewardCampaignsQuery>())
         .and(warp::path!("campaigns"))
-        .and_then(campaigns::get_campaigns)
-        .with(trace_route_success("/v2/campaigns"));
+        .and_then(campaigns::get_reward_campaigns)
+        .with(trace_route_success("/v2/campaigns/rewards"));
+
+    let get_point_campaigns = v2_filter
+        .clone()
+        .and(warp::query::<campaigns::GetPointCampaignsQuery>())
+        .and(warp::path!("campaigns"))
+        .and_then(campaigns::get_point_campaigns)
+        .with(trace_route_success("/v2/campaigns/points"));
 
     let get_campaign = v2_filter
         .clone()
@@ -229,7 +237,8 @@ pub fn get_routes(
             "/v2/fungible-assets/$chainType/$chainId/$address",
         ));
 
-    get_campaigns
+    get_reward_campaigns
+        .or(get_point_campaigns)
         .or(get_campaign)
         .or(get_amm_pools)
         .or(get_amm_pool)
