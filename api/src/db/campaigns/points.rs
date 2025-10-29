@@ -175,7 +175,7 @@ impl Db {
                     WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
                     WHEN \"from\" > NOW() THEN 2
                     ELSE 3
-                END AS status
+                END AS status,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
@@ -282,7 +282,12 @@ impl Db {
         };
 
         if let Some(ref protocols) = filters.protocols {
-            write!(where_clause, " AND COALESCE(alt.dex, gv1lt.brand, c.brand) = ANY(${})", params.len() + 1).unwrap();
+            write!(
+                where_clause,
+                " AND COALESCE(alt.dex, gv1lt.brand, c.brand) = ANY(${})",
+                params.len() + 1
+            )
+            .unwrap();
             params.push((protocols, Type::VARCHAR_ARRAY));
         }
 
