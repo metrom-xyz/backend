@@ -156,7 +156,19 @@ impl Db {
                     daily_points_per_1k
                 FROM api_data
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            )
+            ),
+            campaigns_statuses AS (
+                SELECT
+                    chain_type,
+                    chain_id,
+                    id,
+                    CASE
+                        WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
+                        WHEN \"from\" > NOW() THEN 2
+                        ELSE 3
+                    END AS status
+                FROM campaigns
+            ),
             SELECT
                 COUNT(*) OVER() AS total_items,
                 c.chain_type,
@@ -171,14 +183,13 @@ impl Db {
                 d.amount AS distributable_amount,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
-                CASE
-                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
-                    WHEN \"from\" > NOW() THEN 2
-                    ELSE 3
-                END AS status,
+                cs.status,
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns c
+                JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
+                    AND c.chain_id = cs.chain_id
+                    AND c.id = cs.id
                 JOIN campaign_targets t ON c.chain_type = t.chain_type
                     AND c.chain_id = t.chain_id
                     AND c.id = t.campaign_id
@@ -314,6 +325,18 @@ impl Db {
                     usd_tvl
                 FROM api_datas
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
+            ),
+            campaigns_statuses AS (
+                SELECT
+                    chain_type,
+                    chain_id,
+                    id,
+                    CASE
+                        WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
+                        WHEN \"from\" > NOW() THEN 2
+                        ELSE 3
+                    END AS status
+                FROM campaigns
             )
             SELECT
                 c.chain_type,
@@ -330,11 +353,7 @@ impl Db {
                     WHEN c.\"to\" < NOW() THEN NULL
                     ELSE (86400.0 / interval_seconds * multiplier * 1000.0)
                 END AS daily_points_per_1k,
-                CASE
-                    WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
-                    WHEN \"from\" > NOW() THEN 2
-                    ELSE 3
-                END AS status,
+                cs.status,
                 alt.dex AS alt_dex,
                 alt.amm AS alt_amm,
                 alt.pool_id AS alt_pool_id,
@@ -352,6 +371,9 @@ impl Db {
                 JOIN campaigns_data cd ON c.chain_type = cd.chain_type
                     AND c.chain_id = cd.chain_id
                     AND c.id = cd.id
+                JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
+                    AND c.chain_id = cs.chain_id
+                    AND c.id = cs.id
                 LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_type = alt.chain_type
                     AND c.chain_id = alt.chain_id
                     AND c.id = alt.campaign_id
