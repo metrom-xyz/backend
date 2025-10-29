@@ -180,6 +180,7 @@ impl Db {
                 c.updated_at,
                 c.snapshotted_at,
                 t.body AS target,
+                NULL::BYTEA AS distributable_asset,
                 d.amount AS distributable_amount,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_points_per_1k END AS daily_points_per_1k,
