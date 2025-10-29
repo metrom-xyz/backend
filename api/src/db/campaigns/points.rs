@@ -168,7 +168,7 @@ impl Db {
                         ELSE 3
                     END AS status
                 FROM campaigns
-            ),
+            )
             SELECT
                 COUNT(*) OVER() AS total_items,
                 c.chain_type,
