@@ -1,7 +1,6 @@
 use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::{NaiveDateTime, TimeDelta};
-use metrom_commons::constants::F64_WAD;
 
 pub fn checked_mul<I>(factors: I) -> anyhow::Result<U256>
 where
@@ -35,8 +34,8 @@ pub fn checked_mul_div(factor1: U256, factor2: U256, divisor: U256) -> anyhow::R
     ))
 }
 
-pub fn f64_to_wad(value: f64) -> U256 {
-    U256::from((value * F64_WAD).trunc() as u128)
+pub fn f64_to_ppm(value: f64) -> U256 {
+    U256::from((value * 1_000_000.0).trunc() as u128)
 }
 
 pub fn get_elapsed_seconds(from: NaiveDateTime, to: NaiveDateTime) -> anyhow::Result<U256> {

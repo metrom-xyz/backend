@@ -3,7 +3,7 @@ use std::sync::Arc;
 use alloy::primitives::{Bytes, U256};
 use anyhow::Context;
 use metrom_commons::{
-    constants::{U256_1_000_000, U256_WAD},
+    constants::U256_1_000_000,
     types::{
         address::Address,
         campaign_target::{AaveV3Target, CampaignTarget},
@@ -27,7 +27,7 @@ use crate::{
         Campaign, CampaignProcessor, DistributablePosition, KpiMeasurement, ProcessCampaignContext,
         ProcessedBundle, StoreableCampaignTarget, UpdatesProcessor,
     },
-    utils::{f64_to_wad},
+    utils::f64_to_ppm,
 };
 
 #[derive(Clone, Copy)]
@@ -69,7 +69,7 @@ pub async fn process_kpi(
         let kpi_bound_percentage = 1.0 - minimum_payout_percentage;
         let kpi_reached_percentage = kpi_bound_percentage * goal_reached_percentage.clamp(0.0, 1.0);
         let distributable_percentage =
-            f64_to_wad(minimum_payout_percentage + kpi_reached_percentage);
+            f64_to_ppm(minimum_payout_percentage + kpi_reached_percentage);
 
         Ok(ProcessedKpi {
             measurement: Some(KpiMeasurement {
@@ -82,7 +82,7 @@ pub async fn process_kpi(
     } else {
         Ok(ProcessedKpi {
             measurement: None,
-            distributable_percentage: U256_WAD,
+            distributable_percentage: U256_1_000_000,
         })
     }
 }

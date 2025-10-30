@@ -1,7 +1,7 @@
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_WAD,
+    constants::U256_1_000_000,
     types::{
         campaign_target::LiquityV2Target,
         positions::{BaseWeightedPosition, Positions},
@@ -150,7 +150,7 @@ impl CampaignProcessor<DebtLiquityV2Marker> for LiquityV2Target {
             self,
             distribution_period,
             // only 1 partition supported for this campaign type
-            [U256_WAD],
+            [U256_1_000_000],
             positions,
             Some(processed_kpi),
             whitelist,

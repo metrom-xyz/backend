@@ -12,7 +12,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    constants::U256_WAD,
+    constants::U256_1_000_000,
     types::{
         address::Address, campaign_target::CampaignTarget, chain_type::ChainType,
         specification::Specification,
@@ -187,7 +187,7 @@ pub fn process_distribution_period(
         duration: update_period_duration,
         distributable_percentage: checked_mul_div(
             update_period_duration,
-            U256_WAD,
+            U256_1_000_000,
             campaign_duration,
         )
         .context("Could not calculate distributable percentage in period")?,

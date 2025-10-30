@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::{U256_1_000_000, U256_WAD},
+    constants::U256_1_000_000,
     types::{address::Address, chain_type::ChainType, distributable::Distributable},
 };
 
@@ -35,7 +35,7 @@ impl Assigner {
             let period_reward_amount = checked_mul_div(
                 distributable.amount,
                 distribution_period.distributable_percentage,
-                U256_WAD,
+                U256_1_000_000,
             )
             .context("Could not calculate period total reward amount")?;
 
@@ -46,7 +46,7 @@ impl Assigner {
                     kpi_multiplier,
                 ])
                 .context("Could not calculate period distributable amount")?,
-                U256_WAD * U256_WAD,
+                U256_1_000_000 * U256_1_000_000,
             )
             .context("Could not calculate period distributable amount")?;
 
@@ -85,8 +85,9 @@ impl Assigner {
         ])
         .context("Could not calculate numerator while distributing: overflow")?;
 
-        let denominator = checked_mul([U256_WAD, U256_1_000_000, partitioned_total_weight])
-            .context("Could not calculate denominator while distributing: overflow")?;
+        let denominator =
+            checked_mul([U256_1_000_000, U256_1_000_000, partitioned_total_weight])
+                .context("Could not calculate denominator while distributing: overflow")?;
 
         for assignable in &mut self.0 {
             let numerator = checked_mul([assignable.amount, numerator])
@@ -115,7 +116,7 @@ impl Assigner {
                     .allocated
                     .entry(chain_type.zero_address())
                     .or_default() +=
-                    checked_mul_div(assignable.amount, period_percentage, U256_WAD)
+                    checked_mul_div(assignable.amount, period_percentage, U256_1_000_000)
                         .context("Could not calculate recoverable amount")?;
             }
         }

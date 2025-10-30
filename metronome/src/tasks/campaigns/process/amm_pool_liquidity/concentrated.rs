@@ -3,7 +3,7 @@ use std::sync::Arc;
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::{U256_1_000_000, U256_WAD},
+    constants::U256_1_000_000,
     types::{
         address::Address,
         campaign_target::AmmPoolLiquidityTarget,
@@ -58,7 +58,8 @@ impl DistributablePosition<AmmPoolLiquidityTarget, 3> for ConcentratedAmmPoolLiq
         let mut weights = [U256::ZERO; 3];
 
         let (token0_balance, token1_balance) = self
-            .token_tvls(target.amm, current_pool_tick, current_pool_sqrt_price_x96)?
+            .token_tvls(target.amm, current_pool_tick, current_pool_sqrt_price_x96)
+            .unwrap_or(Some((U256::ZERO, U256::ZERO)))
             .unwrap_or((U256::ZERO, U256::ZERO));
 
         // token0 balance
@@ -83,7 +84,7 @@ impl DistributablePosition<AmmPoolLiquidityTarget, 3> for ConcentratedAmmPoolLiq
 
                 if self.lower_tick >= price_range.from && self.upper_tick <= price_range.to {
                     // the position is fully in the incentivized range, return its full weight
-                    U256_WAD
+                    U256_1_000_000
                 } else if self.upper_tick <= price_range.from
                     || self.lower_tick >= price_range.to
                     || lower_bound > upper_bound
@@ -107,19 +108,19 @@ impl DistributablePosition<AmmPoolLiquidityTarget, 3> for ConcentratedAmmPoolLiq
                             )
                         })?;
 
-                    checked_mul_div(intersecting_range, U256_WAD, full_range).context(
+                    checked_mul_div(intersecting_range, U256_1_000_000, full_range).context(
                         "Could not calculate intersecting range percentage over the full range",
                     )?
                 }
             } else {
-                U256_WAD
+                U256_1_000_000
             };
 
             let numerator = checked_mul([self.liquidity, price_range_liquidity_multiplier])
                 .context("Could not multiply liquidity by multiplier")?;
 
-            weights[2] =
-                checked_div(numerator, U256_WAD).context("Could not calculate liquidity weight")?;
+            weights[2] = checked_div(numerator, U256_1_000_000)
+                .context("Could not calculate liquidity weight")?;
         }
 
         Ok(weights)
@@ -404,4 +405,2902 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
     }
 
     distributor.finalize()
+}
+
+#[cfg(test)]
+mod test {
+    use std::sync::Arc;
+
+    use alloy::primitives::{B256, Bytes};
+    use chrono::DateTime;
+    use metrom_commons::types::{
+        amm::Amm,
+        positions::TokenizedVaultPosition,
+        specification::{KpiGoal, KpiSpecification, PriceRange, Specification, Weighting},
+    };
+
+    use crate::{
+        tasks::campaigns::process::amm_pool_liquidity::process_kpi,
+        test_concentrated_liquidity_updates_processor_scenario,
+    };
+
+    #[mockall_double::double]
+    use crate::db::Db;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_success_no_liquidity() {
+        let reward_token_address = Address::random();
+        let owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token_address),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None
+                    }
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(reward_token_address),
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: owner,
+                            token_address: Some(reward_token_address),
+                            amount: "5000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_no_liquidity_points() {
+        let owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: Some("10000000000000000000".parse::<U256>().unwrap()),
+            rewards: [],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 0,
+                    matches: []
+                },
+                points_distributions: {
+                    length: 1,
+                    matches: [{
+                        account: owner,
+                        amount: "5000000000000000000".parse().unwrap()
+                    }]
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_points() {
+        let reward_token = Address::random();
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: Some("10000000000000000000".parse::<U256>().unwrap()),
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 0,
+                    matches: []
+                },
+                points_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            amount: "2500000000000000000".parse().unwrap()
+                        }
+                    ]
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_rewards() {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: None,
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 4,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "1500000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "500000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_no_measurements() {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(None),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements() {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(0.5),
+                rewards_distributions: {
+                    length: 3,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(reward_token),
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "3750000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "1250000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_no_measurements() {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(None),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_with_measurements() {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(0.5),
+                rewards_distributions: {
+                    length: 3,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "5625000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "1875000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound()
+     {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(-0.5),
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(reward_token),
+                            amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound()
+     {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification:  Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(200.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound()
+     {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(200.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound()
+     {
+        let reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(250.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.5),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_no_measurements_multiple_rewards()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(None),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 4,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "1500000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "500000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_multiple_rewards()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(0.5),
+                rewards_distributions: {
+                    length: 6,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(first_reward_token),
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(second_reward_token),
+                            amount: "1000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "3750000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "750000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "1250000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "250000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_no_measurements_multiple_rewards()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(None),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 4,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "1500000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "500000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_with_minimum_payout_with_measurements_multiple_review()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 0.0,
+                            upper_usd_target: 100.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: Bytes::new(),
+                        owner: first_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event: ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                        position_id: "0x02".parse().unwrap(),
+                        owner: second_owner,
+                        delta: "5000000000000000000".parse().unwrap(),
+                        lower_tick: -1,
+                        upper_tick: 1,
+                        tokenized_vault_id: None,
+                    },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(0.5),
+                rewards_distributions: {
+                    length: 6,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(first_reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(second_reward_token),
+                            amount: "500000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "5625000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "1125000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "1875000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "375000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_below_lower_bound_multiple_rewards()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(50.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(-0.5),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(first_reward_token),
+                            amount: "10000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(second_reward_token),
+                            amount: "2000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_lower_bound_multiple_rewards()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: None,
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(100.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(0.0),
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(first_reward_token),
+                            amount: "10000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(second_reward_token),
+                            amount: "2000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_at_upper_bound_multiple_rewards()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(200.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.0),
+                rewards_distributions: {
+                    length: 4,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "1500000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "500000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_with_range_tvl_kpi_no_minimum_payout_with_measurements_above_upper_bound_multiple_rewards()
+     {
+        let first_reward_token = Address::random();
+        let second_reward_token = Address::random();
+
+        let first_owner = Address::random();
+        let second_owner = Address::random();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: Some(KpiSpecification {
+                        minimum_payout_percentage: Some(0.5),
+                        goal: KpiGoal::RangePoolTvl {
+                            lower_usd_target: 100.0,
+                            upper_usd_target: 200.0,
+                        },
+                    }),
+                    price_range: None,
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [
+                {
+                    token_address: Some(first_reward_token),
+                    amount: "10000000000000000000".parse().unwrap()
+                },
+                {
+                    token_address: Some(second_reward_token),
+                    amount: "2000000".parse().unwrap()
+                }
+            ],
+            mocked_average_tvl: Some(Some(250.0)),
+            updates: [
+                // simulate a position creation at second 0 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: Bytes::new(),
+                            owner: first_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                },
+                // simulate a position creation at second 5 with 5 liquidity units
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: "0x02".parse().unwrap(),
+                            owner: second_owner,
+                            delta: "5000000000000000000".parse().unwrap(),
+                            lower_tick: -1,
+                            upper_tick: 1,
+                            tokenized_vault_id: None,
+                        },
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: Some(1.5),
+                rewards_distributions: {
+                    length: 4,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "7500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: first_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "1500000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(first_reward_token),
+                            amount: "2500000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(second_reward_token),
+                            amount: "500000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_price_range_rewards() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: -1,
+                        to: 1
+                    }),
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                // this one should have full weight as the range matches with
+                // the incentivized subrange
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -1,
+                    upper_tick: 1,
+                    tokenized_vault_id: None,
+                },
+                // this one should have reduced weight due to the wide range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -10,
+                    upper_tick: 10,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "9090909090909090909".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "909090909090909090".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_price_range_rewards_not_fully_contained_range() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    }),
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(25),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                // this position is only 50% into the range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -25,
+                    upper_tick: 25,
+                    tokenized_vault_id: None,
+                },
+                // this position is only 75% into the range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: 25,
+                    upper_tick: 125,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "4000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "6000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_multiple_price_range_rewards_not_fully_contained_range_remove_event() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    }),
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(25),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                // this position is only 50% into the range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -25,
+                    upper_tick: 25,
+                    tokenized_vault_id: None,
+                },
+                // this position is only 75% into the range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: 25,
+                    upper_tick: 125,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [
+                // simulate a full liq removal at second 5 for the second position
+                Update {
+                    timestamp: DateTime::from_timestamp(5, 0).unwrap().naive_utc(),
+                    event:
+                        ConcentratedAmmPoolUpdateEvent::LiquidityChange {
+                            position_id: Bytes::from_static(&[1u8]),
+                            owner: second_owner,
+                            delta: "-5000000000000000000".parse().unwrap(),
+                            lower_tick: 25,
+                            upper_tick: 125,
+                            tokenized_vault_id: None,
+                        }
+                }
+            ],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "7000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "3000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_non_overlapping_price_range() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    }),
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                // this position is entirely below the range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -25,
+                    upper_tick: -10,
+                    tokenized_vault_id: None,
+                },
+                // this position is entirely above the range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: 125,
+                    upper_tick: 150,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: Address::ZERO_B160,
+                            token_address: Some(reward_token),
+                            amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_fully_contained_price_range() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    }),
+                    weighting: None
+                }),
+
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(25),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                // these positions are both fully contained in the range
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: 25,
+                    upper_tick: 50,
+                    tokenized_vault_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: 0,
+                    upper_tick: 100,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "5000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_generic_conditions_alm_strategy() {
+        let reward_token = Address::random();
+        let tokenized_vault_id = Bytes::from_static(&[0u8, 1u8, 2u8, 3u8]);
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+        let third_owner = "0x0000000000000000000000000000000000000003"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: None,
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -100,
+                    upper_tick: 100,
+                    tokenized_vault_id: None,
+                },
+                // The ALM strategy's underlying position
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: -1000,
+                    upper_tick: 2000,
+                    tokenized_vault_id: Some(tokenized_vault_id.clone())
+                }
+            ],
+            tokenized_vault_positions: [
+                TokenizedVaultPosition {
+                    owner: second_owner,
+                    shares: "800000".parse().unwrap(),
+                    vault_id: tokenized_vault_id.clone()
+                },
+                TokenizedVaultPosition {
+                    owner: third_owner,
+                    shares: "200000".parse().unwrap(),
+                    vault_id: tokenized_vault_id
+                }
+            ],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 3,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "5000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "4000000000000000000".parse().unwrap()
+                        },
+                        {
+                            account: third_owner,
+                            token_address: Some(reward_token),
+                            amount: "1000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_position_on_one_tick() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: Some(PriceRange {
+                        from: 0,
+                        to: 100
+                    }),
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some("0".parse().unwrap()),
+                    sqrt_price_x96: Some(U256::ZERO)
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "5000000000000000000".parse().unwrap(),
+                    lower_tick: 0,
+                    upper_tick: 0,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_position_with_mixed_weighting() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+        let third_owner = "0x0000000000000000000000000000000000000003"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: None,
+                    weighting: Some(Weighting {
+                        token0: 400_000,
+                        token1: 400_000,
+                        liquidity: 200_000
+                    })
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(0),
+                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
+                }
+            },
+            additional_whitelist_items: [],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "1343424997544".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    tokenized_vault_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "59303995694557".parse().unwrap(),
+                    lower_tick: 0,
+                    upper_tick: 10,
+                    tokenized_vault_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[2u8]),
+                    owner: third_owner,
+                    liquidity: "100000000000000".parse().unwrap(),
+                    lower_tick: -100,
+                    upper_tick: -50,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 2,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "5655805558234687825".parse().unwrap()
+                        },
+                        {
+                            account: second_owner,
+                            token_address: Some(reward_token),
+                            amount: "4344194441765312173".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn test_success_single_reward_position_with_additional_whitelist_item() {
+        let reward_token = Address::random();
+        let first_owner = "0x0000000000000000000000000000000000000001"
+            .parse::<Address>()
+            .unwrap();
+        let second_owner = "0x0000000000000000000000000000000000000002"
+            .parse::<Address>()
+            .unwrap();
+        let third_owner = "0x0000000000000000000000000000000000000003"
+            .parse::<Address>()
+            .unwrap();
+
+        test_concentrated_liquidity_updates_processor_scenario!({
+            position_type: ConcentratedAmmPoolLiquidityPosition,
+            update_type: ConcentratedAmmPoolUpdateEvent,
+            campaign: {
+                from: DateTime::from_timestamp(0, 0).unwrap().naive_utc(),
+                to: DateTime::from_timestamp(10, 0).unwrap().naive_utc(),
+                specification: Some(Specification {
+                    whitelist: None,
+                    blacklist: None,
+                    kpi: None,
+                    price_range: None,
+                    weighting: None
+                }),
+                pool: {
+                    amm: Amm::UniswapV3,
+                    tick: Some(0),
+                    sqrt_price_x96: Some("79228162514264337593543950336".parse().unwrap())
+                }
+            },
+            additional_whitelist_items: [first_owner],
+            additional_blacklist_items: [],
+            positions: [
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[0u8]),
+                    owner: first_owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -300,
+                    upper_tick: 300,
+                    tokenized_vault_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[1u8]),
+                    owner: second_owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: 0,
+                    upper_tick: 10,
+                    tokenized_vault_id: None,
+                },
+                ConcentratedAmmPoolLiquidityPosition {
+                    id: Bytes::from_static(&[2u8]),
+                    owner: third_owner,
+                    liquidity: "1000".parse().unwrap(),
+                    lower_tick: -100,
+                    upper_tick: 50,
+                    tokenized_vault_id: None,
+                }
+            ],
+            tokenized_vault_positions: [],
+            points: None::<U256>,
+            rewards: [{
+                token_address: Some(reward_token),
+                amount: "10000000000000000000".parse().unwrap()
+            }],
+            mocked_average_tvl: None,
+            updates: [],
+            assertions: {
+                kpi_measurement_percentage: None::<f64>,
+                rewards_distributions: {
+                    length: 1,
+                    matches: [
+                        {
+                            account: first_owner,
+                            token_address: Some(reward_token),
+                            amount: "10000000000000000000".parse().unwrap()
+                        }
+                    ]
+                },
+                points_distributions: {
+                    length: 0,
+                    matches: []
+                }
+            }
+        });
+    }
 }

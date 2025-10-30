@@ -6,7 +6,7 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    constants::{U256_1_000_000, U256_WAD},
+    constants::U256_1_000_000,
     types::{
         address::Address,
         chain_type::ChainType,
@@ -94,7 +94,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
         let kpi_multiplier = processed_kpi
             .as_ref()
             .map(|kpi| kpi.distributable_percentage)
-            .unwrap_or(U256_WAD);
+            .unwrap_or(U256_1_000_000);
         let kpi_measurement = processed_kpi.and_then(|kpi| kpi.measurement);
 
         let assigner = Assigner::new(
@@ -150,7 +150,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
             ))?;
         let distribution_period_percentage = checked_mul_div(
             update_period_duration,
-            U256_WAD,
+            U256_1_000_000,
             self.distribution_period.duration,
         )
         .context("Could not calculate distribution period percentage")?;
