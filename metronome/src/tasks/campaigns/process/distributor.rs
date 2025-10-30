@@ -191,8 +191,8 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
                     })?
                 {
                     for i in 0..PARTITIONS {
-                        total_vault_partitioned_weights[i] += partitioned_weights[i];
                         partitioned_total_weights[i] += partitioned_weights[i];
+                        total_vault_partitioned_weights[i] += partitioned_weights[i];
                     }
                 }
             }
@@ -202,11 +202,19 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
                     .entry(position.owner)
                     .or_insert_with(|| [U256::ZERO; PARTITIONS]);
                 for i in 0..PARTITIONS {
-                    active_position_weight[i] +=
-                        total_vault_partitioned_weights[i] * position.shares / vault.total_shares();
+                    active_position_weight[i] += checked_mul_div(
+                        total_vault_partitioned_weights[i],
+                        position.shares,
+                        vault.total_shares(),
+                    )
+                    .context(
+                        "Could not calculate active position weight for tokenized vault position",
+                    )?;
                 }
             }
         }
+
+        println!("ACTIVE POSITIONS AMOUNT: {}", active_positions.len());
 
         if active_positions.is_empty() {
             self.assigner

@@ -89,6 +89,9 @@ impl Assigner {
         partitioned_position_weight: U256,
         partitioned_total_weight: U256,
     ) -> anyhow::Result<()> {
+        println!(
+            "DISTRIBUTING WEIGHT: {period_percentage} {partition_weight} {partitioned_position_weight} {partitioned_position_weight}"
+        );
         if partitioned_total_weight.is_zero() {
             return Ok(());
         }
@@ -119,6 +122,7 @@ impl Assigner {
         chain_type: ChainType,
         period_percentage: U256,
     ) -> anyhow::Result<()> {
+        println!("RECOVERING: {period_percentage}");
         if period_percentage.is_zero() {
             return Ok(());
         }
