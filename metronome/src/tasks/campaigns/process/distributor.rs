@@ -236,6 +236,19 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
     fn process_position(&self, position: &P) -> anyhow::Result<Option<[U256; PARTITIONS]>> {
         let owner = position.owner();
 
+        if DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner)
+            || self
+                .blacklist
+                .as_ref()
+                .is_some_and(|blacklist| blacklist.contains(&owner))
+            || self
+                .whitelist
+                .as_ref()
+                .is_some_and(|whitelist| !whitelist.contains(&owner))
+        {
+            return Ok(None);
+        };
+
         let weights = position
             .weights(&self.campaign, &self.target, self.partition_weights)
             .with_context(|| {
@@ -245,23 +258,11 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
                 )
             })?;
 
-        Ok(
-            if weights.iter().any(|weight| !weight.is_zero())
-                && !DEFAULT_BLACKLISTED_ADDRESSES.contains(&owner)
-                && self
-                    .blacklist
-                    .as_ref()
-                    .is_none_or(|blacklist| !blacklist.contains(&owner))
-                || self
-                    .whitelist
-                    .as_ref()
-                    .is_none_or(|whitelist| whitelist.contains(&owner))
-            {
-                Some(weights)
-            } else {
-                None
-            },
-        )
+        Ok(if weights.iter().any(|weight| !weight.is_zero()) {
+            Some(weights)
+        } else {
+            None
+        })
     }
 
     pub fn finalize(mut self) -> anyhow::Result<ProcessedBundle>
