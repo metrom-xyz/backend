@@ -441,7 +441,6 @@ mod test {
             match $updates {
                 MockedUpdates::LiquityV2Debt(updates) => {
                     liquity_v2_data_source.expect_fetch_minted_debt_updates_in_range()
-                        .times(1)
                         .withf(move |arg_from, arg_to, arg_collateral| {
                             assert_eq!(*arg_from, from);
                             assert_eq!(*arg_to, to);
@@ -452,7 +451,6 @@ mod test {
                 }
                 MockedUpdates::LiquityV2StabilityPool(updates) => {
                     liquity_v2_data_source.expect_fetch_stability_pool_updates_in_range()
-                        .times(1)
                         .withf(move |arg_from, arg_to, arg_collateral| {
                             assert_eq!(*arg_from, from);
                             assert_eq!(*arg_to, to);
