@@ -3,7 +3,7 @@ use std::sync::Arc;
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_WAD,
+    constants::{U256_PPM_TO_WAD_MULTIPLIER, U256_WAD},
     types::{
         address::Address,
         campaign_target::AmmPoolLiquidityTarget,
@@ -362,9 +362,12 @@ pub async fn process_initialized_concentrated_amm_pool_liquidity_campaign(
         .and_then(|specification| specification.weighting.as_ref())
     {
         [
-            weighting.token0.try_into()?,
-            weighting.token1.try_into()?,
-            weighting.liquidity.try_into()?,
+            checked_mul([weighting.token0.try_into()?, U256_PPM_TO_WAD_MULTIPLIER])
+                .context("Could not scale token 0 weighting factor to wad")?,
+            checked_mul([weighting.token1.try_into()?, U256_PPM_TO_WAD_MULTIPLIER])
+                .context("Could not scale token 1 weighting factor to wad")?,
+            checked_mul([weighting.liquidity.try_into()?, U256_PPM_TO_WAD_MULTIPLIER])
+                .context("Could not scale liquidity weighting factor to wad")?,
         ]
     } else {
         [U256::ZERO, U256::ZERO, U256_WAD]

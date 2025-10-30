@@ -8,6 +8,7 @@ pub const U256_Q32: U256 = ruint::uint!(4_294_967_296_U256);
 pub const U32_1_000_000: u32 = 1_000_000;
 pub const U256_RAY: U256 = ruint::uint!(1_000_000_000_000_000_000_000_000_000_U256);
 pub const U256_WAD: U256 = ruint::uint!(1_000_000_000_000_000_000_U256);
+pub const U256_PPM_TO_WAD_MULTIPLIER: U256 = ruint::uint!(1_000_000_000_000_U256);
 pub const F64_WAD: f64 = 1_000_000_000_000_000_000.0;
 
 // retry related
