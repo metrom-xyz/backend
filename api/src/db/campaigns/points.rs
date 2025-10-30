@@ -339,7 +339,7 @@ impl Db {
                         ELSE 3
                     END AS status,
                     CASE
-                        WHEN c.\"to\" < NOW() THEN NULL
+                        WHEN \"to\" < NOW() THEN NULL
                         ELSE (86400.0 / interval_seconds * multiplier * 1000.0)
                     END AS daily_points_per_1k
                 FROM campaigns
