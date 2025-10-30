@@ -1,7 +1,7 @@
 use alloy::{hex::ToHexExt, primitives::U256};
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_WAD,
+    constants::U256_1_000_000,
     types::{
         campaign_target::{CampaignTarget, HoldFungibleAssetTarget},
         positions::{BaseWeightedPosition, BaseWeightedPositions},
@@ -95,7 +95,7 @@ impl CampaignProcessor<()> for HoldFungibleAssetTarget {
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
-            [U256_WAD],
+            [U256_1_000_000],
             positions,
             None,
             whitelist,

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use alloy::primitives::U256;
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_WAD,
+    constants::{U256_1_000_000, U256_WAD},
     types::{address::Address, chain_type::ChainType, distributable::Distributable},
 };
 
@@ -39,13 +39,6 @@ impl Assigner {
             )
             .context("Could not calculate period total reward amount")?;
 
-            println!(
-                "distributable amount: {}, distributable percentage: {}, period reward amount: {}",
-                distributable.amount,
-                distribution_period.distributable_percentage,
-                period_reward_amount
-            );
-
             let distributable_amount = checked_div(
                 checked_mul([
                     distributable.amount,
@@ -56,14 +49,6 @@ impl Assigner {
                 U256_WAD * U256_WAD,
             )
             .context("Could not calculate period distributable amount")?;
-
-            println!(
-                "distributable amount: {}, distributable percentage: {}, kpi multiplier: {}, distributable amount: {}",
-                distributable.amount,
-                distribution_period.distributable_percentage,
-                kpi_multiplier,
-                distributable_amount
-            );
 
             let recoverable_amount = period_reward_amount - distributable_amount;
             let mut allocated = HashMap::new();
@@ -89,9 +74,6 @@ impl Assigner {
         partitioned_position_weight: U256,
         partitioned_total_weight: U256,
     ) -> anyhow::Result<()> {
-        println!(
-            "DISTRIBUTING WEIGHT: {period_percentage} {partition_weight} {partitioned_position_weight} {partitioned_position_weight}"
-        );
         if partitioned_total_weight.is_zero() {
             return Ok(());
         }
@@ -103,7 +85,7 @@ impl Assigner {
         ])
         .context("Could not calculate numerator while distributing: overflow")?;
 
-        let denominator = checked_mul([U256_WAD, U256_WAD, partitioned_total_weight])
+        let denominator = checked_mul([U256_WAD, U256_1_000_000, partitioned_total_weight])
             .context("Could not calculate denominator while distributing: overflow")?;
 
         for assignable in &mut self.0 {
@@ -122,7 +104,6 @@ impl Assigner {
         chain_type: ChainType,
         period_percentage: U256,
     ) -> anyhow::Result<()> {
-        println!("RECOVERING: {period_percentage}");
         if period_percentage.is_zero() {
             return Ok(());
         }

@@ -480,7 +480,7 @@ mod test {
                 campaign,
                 target,
                 distribution_period,
-                [metrom_commons::constants::U256_WAD],
+                [metrom_commons::constants::U256_1_000_000],
                 positions,
                 Some(processed_kpi),
                 processed_whitelist_and_blacklist.whitelist,

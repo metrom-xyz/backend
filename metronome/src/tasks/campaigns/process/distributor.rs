@@ -6,7 +6,7 @@ use alloy::primitives::U256;
 use anyhow::Context;
 use chrono::NaiveDateTime;
 use metrom_commons::{
-    constants::U256_WAD,
+    constants::{U256_1_000_000, U256_WAD},
     types::{
         address::Address,
         chain_type::ChainType,
@@ -83,7 +83,7 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
         let total_partitions_weight = partition_weights
             .iter()
             .fold(U256::ZERO, |acc, partition_weight| acc + partition_weight);
-        if total_partitions_weight > U256_WAD {
+        if total_partitions_weight > U256_1_000_000 {
             anyhow::bail!(
                 "Total partitions weight is {} for campaigns with id {}, expected a maximum of a million",
                 total_partitions_weight,
@@ -213,8 +213,6 @@ impl<T: StoreableCampaignTarget, const PARTITIONS: usize, P: DistributablePositi
                 }
             }
         }
-
-        println!("ACTIVE POSITIONS AMOUNT: {}", active_positions.len());
 
         if active_positions.is_empty() {
             self.assigner

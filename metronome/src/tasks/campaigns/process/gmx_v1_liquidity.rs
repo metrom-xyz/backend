@@ -1,7 +1,7 @@
 use alloy::primitives::{I256, U256};
 use anyhow::Context;
 use metrom_commons::{
-    constants::U256_WAD,
+    constants::U256_1_000_000,
     types::{
         campaign_target::{CampaignTarget, GmxV1Target},
         positions::{BaseWeightedPosition, Positions},
@@ -193,7 +193,7 @@ impl CampaignProcessor<()> for GmxV1Target {
             self,
             distribution_period,
             // just one partition, i.e. no partitioning supported for this campaign type
-            [U256_WAD],
+            [U256_1_000_000],
             positions,
             // No KPI is supported for GMX v1 campaigns
             None,
