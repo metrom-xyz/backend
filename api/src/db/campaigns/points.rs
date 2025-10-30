@@ -55,6 +55,7 @@ impl Db {
         Ok(merge_point_campaigns(
             metronome_campaigns,
             points_distributor_campaigns,
+            page_index,
             page_size,
             order_by,
             order_direction_asc,
@@ -140,10 +141,8 @@ impl Db {
             ),
         };
 
-        let limit = page_size;
-        let offset = page_index * page_size;
+        let limit = (page_index + 1) * page_size;
         params.push((&limit, Type::INT4));
-        params.push((&offset, Type::INT4));
 
         let data_query = format!(
             "WITH latest_api_datas AS (
@@ -206,8 +205,7 @@ impl Db {
                     AND c.id = s.campaign_id
             WHERE {where_clause}
             ORDER BY {order_clause}
-            LIMIT ${} OFFSET ${}",
-            params.len() - 1,
+            LIMIT ${}",
             params.len(),
         );
 
@@ -313,10 +311,8 @@ impl Db {
             params.push((&tvl_range.1, Type::FLOAT8));
         }
 
-        let limit = page_size;
-        let offset = page_index * page_size;
+        let limit = (page_index + 1) * page_size;
         params.push((&limit, Type::INT4));
-        params.push((&offset, Type::INT4));
 
         let data_query = format!(
             "WITH latest_api_datas AS (
@@ -394,8 +390,7 @@ impl Db {
                     AND c.id = lad.campaign_id
             WHERE {where_clause}
             ORDER BY {order_clause}
-            LIMIT ${} OFFSET ${}",
-            params.len() - 1,
+            LIMIT ${}",
             params.len(),
         );
 
@@ -423,6 +418,7 @@ impl Db {
 fn merge_point_campaigns(
     a: PaginatedCampaigns,
     b: PaginatedCampaigns,
+    page_index: i32,
     page_size: i32,
     order_by: PointCampaignsOrderBy,
     order_direction_asc: bool,
@@ -464,7 +460,11 @@ fn merge_point_campaigns(
     });
 
     let total_items = (a.total_items + b.total_items) as i64;
-    let campaigns = campaigns.into_iter().take(page_size as usize).collect();
+    let campaigns = campaigns
+        .into_iter()
+        .skip((page_index * page_size) as usize)
+        .take(page_size as usize)
+        .collect();
 
     PaginatedCampaigns {
         total_items,
