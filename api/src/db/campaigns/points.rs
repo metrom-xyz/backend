@@ -370,9 +370,6 @@ impl Db {
                 lv2st.collateral_address AS lv2st_collateral_address,
                 COUNT(*) OVER() AS total_items
             FROM campaigns c
-                JOIN campaigns_data cd ON c.chain_type = cd.chain_type
-                    AND c.chain_id = cd.chain_id
-                    AND c.id = cd.id
                 JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
                     AND c.chain_id = cs.chain_id
                     AND c.id = cs.id
