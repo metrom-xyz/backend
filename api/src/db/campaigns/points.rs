@@ -126,17 +126,17 @@ impl Db {
             PointCampaignsOrderBy::Base(order_by) => match order_by {
                 BaseCampaignsOrderBy::From => format!("c.\"from\" {order_direction}"),
                 BaseCampaignsOrderBy::UsdTvl => format!(
-                    "status ASC,
-                    CASE WHEN status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                    CASE WHEN status = 2 THEN c.\"from\" END ASC,
-                    CASE WHEN status = 3 THEN c.\"to\" END DESC"
+                    "cs.status ASC,
+                    CASE WHEN cs.status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
+                    CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
+                    CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
                 ),
             },
             PointCampaignsOrderBy::DailyPointsPer1k => format!(
-                "status ASC,
-                CASE WHEN status = 1 THEN lad.daily_points_per_1k END {order_direction} NULLS LAST,
-                CASE WHEN status = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status = 3 THEN c.\"to\" END DESC"
+                "cs.status ASC,
+                CASE WHEN cs.status = 1 THEN lad.daily_points_per_1k END {order_direction} NULLS LAST,
+                CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
+                CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
             ),
         };
 
@@ -277,17 +277,17 @@ impl Db {
             PointCampaignsOrderBy::Base(order_by) => match order_by {
                 BaseCampaignsOrderBy::From => format!("c.\"from\" {order_direction}"),
                 BaseCampaignsOrderBy::UsdTvl => format!(
-                    "status ASC,
-                    CASE WHEN status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                    CASE WHEN status = 2 THEN c.\"from\" END ASC,
-                    CASE WHEN status = 3 THEN c.\"to\" END DESC"
+                    "cd.status ASC,
+                    CASE WHEN cd.status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
+                    CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
+                    CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
                 ),
             },
             PointCampaignsOrderBy::DailyPointsPer1k => format!(
-                "status ASC,
-                CASE WHEN status = 1 THEN daily_points_per_1k END {order_direction} NULLS LAST,
-                CASE WHEN status = 2 THEN c.\"from\" END ASC,
-                CASE WHEN status = 3 THEN c.\"to\" END DESC"
+                "cd.status ASC,
+                CASE WHEN cd.status = 1 THEN daily_points_per_1k END {order_direction} NULLS LAST,
+                CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
+                CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
             ),
         };
 
@@ -328,7 +328,7 @@ impl Db {
                 FROM api_datas
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
             ),
-            campaigns_statuses AS (
+            campaigns_data AS (
                 SELECT
                     chain_type,
                     chain_id,
@@ -337,7 +337,11 @@ impl Db {
                         WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
                         WHEN \"from\" > NOW() THEN 2
                         ELSE 3
-                    END AS status
+                    END AS status,
+                    CASE
+                        WHEN c.\"to\" < NOW() THEN NULL
+                        ELSE (86400.0 / interval_seconds * multiplier * 1000.0)
+                    END AS daily_points_per_1k
                 FROM campaigns
             )
             SELECT
@@ -351,11 +355,8 @@ impl Db {
                 c.interval_seconds,
                 c.multiplier,
                 CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
-                CASE
-                    WHEN c.\"to\" < NOW() THEN NULL
-                    ELSE (86400.0 / interval_seconds * multiplier * 1000.0)
-                END AS daily_points_per_1k,
-                cs.status,
+                cd.status,
+                cd.daily_points_per_1k,
                 alt.dex AS alt_dex,
                 alt.amm AS alt_amm,
                 alt.pool_id AS alt_pool_id,
@@ -370,9 +371,9 @@ impl Db {
                 lv2st.collateral_address AS lv2st_collateral_address,
                 COUNT(*) OVER() AS total_items
             FROM campaigns c
-                JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
-                    AND c.chain_id = cs.chain_id
-                    AND c.id = cs.id
+                JOIN campaigns_data cd ON c.chain_type = cd.chain_type
+                    AND c.chain_id = cd.chain_id
+                    AND c.id = cd.id
                 LEFT JOIN amm_pool_liquidity_targets alt ON c.chain_type = alt.chain_type
                     AND c.chain_id = alt.chain_id
                     AND c.id = alt.campaign_id
