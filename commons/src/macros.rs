@@ -46,3 +46,10 @@ macro_rules! get_nested {
         $map.get(&$a)$(.and_then(|item| item.get(&$b)))*
     };
 }
+
+#[macro_export]
+macro_rules! remove_nested {
+    ($map:expr, $a:expr, $($b:expr),+) => {
+        $map.remove(&$a)$(.and_then(|mut item| item.remove(&$b)))*
+    };
+}

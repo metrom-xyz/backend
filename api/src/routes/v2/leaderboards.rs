@@ -5,7 +5,7 @@ use std::{
 
 use alloy::primitives::B256;
 use metrom_commons::{
-    api_error,
+    api_error, remove_nested,
     types::{ByChainTypeAndId, address::Address, chain_type::ChainType},
     unwrap_or_api_error,
 };
@@ -28,7 +28,7 @@ pub struct Query {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Response {
-    /// The resolved priced tokens
+    /// The resolved tokens
     pub resolved_priced_tokens: HashMap<Address, PricedToken>,
     #[serde(skip_serializing_if = "Option::is_none")]
     /// When the leaderboard was last updated
@@ -99,27 +99,34 @@ pub async fn get_leaderboards(
                     .collect(),
             );
 
-            let mut resolved_priced_tokens = unwrap_or_api_error!(
-                call_context.resolver.resolve_priced_tokens(selector).await,
+            let mut resolved_tokens = unwrap_or_api_error!(
+                call_context
+                    .resolver
+                    .resolve_unpriced_tokens(selector)
+                    .await,
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not resolve priced tokens"
+                "Could not resolve tokens"
             );
-
-            let mut resolved_priced_tokens = unwrap_or_api_error!(
-                resolved_priced_tokens.remove(&chain_type),
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "No resolved tokens in chain with type {chain_type}"
-            );
-            let resolved_priced_tokens = unwrap_or_api_error!(
-                resolved_priced_tokens.remove(&chain_id),
+            let resolved_tokens = unwrap_or_api_error!(
+                remove_nested!(resolved_tokens, chain_type, chain_id),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "No resolved tokens in chain with type {chain_type} and id {chain_id}"
             );
 
-            // check that all required prices were indeed fetched
+            let mut resolved_priced_tokens: HashMap<Address, PricedToken> = HashMap::new();
             for rank in ranks.iter() {
                 for distro in rank.distributed.iter() {
-                    if !resolved_priced_tokens.contains_key(&distro.address) {
+                    if let Some(token) = resolved_tokens.get(&distro.address) {
+                        resolved_priced_tokens.insert(
+                            distro.address,
+                            PricedToken {
+                                decimals: token.decimals,
+                                name: token.name.clone(),
+                                symbol: token.symbol.clone(),
+                                usd_price: distro.usd_price,
+                            },
+                        );
+                    } else {
                         api_error!(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "Missing resolved token {}",
