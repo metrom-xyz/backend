@@ -123,10 +123,13 @@ impl Db {
                         WHEN c.\"from\" > NOW() THEN 2
                         ELSE 3
                     END ASC,
-                    CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                    CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
-                    c.\"to\" DESC NULLS LAST"
-                ),
+                    CASE
+                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.usd_tvl, 0)
+                        WHEN c.\"from\" > NOW() THEN (c.\"from\" - NOW())
+                        ELSE (NOW() - c.\"to\")
+                    END {order_direction},
+                    c.id DESC"
+                )
             },
             RewardCampaignsOrderBy::Apr => format!(
                 "CASE
@@ -134,9 +137,12 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr END {order_direction} NULLS LAST,
-                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
-                c.\"to\" DESC NULLS LAST"
+                CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.apr, 0)
+                    WHEN c.\"from\" > NOW() THEN (c.\"from\" - NOW())
+                    ELSE (NOW() - c.\"to\")
+                END {order_direction},
+                c.id DESC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
@@ -144,9 +150,12 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
-                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
-                c.\"to\" DESC NULLS LAST"
+                CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.daily_usd_rewards, 0)
+                    WHEN c.\"from\" > NOW() THEN (c.\"from\" - NOW())
+                    ELSE (NOW() - c.\"to\")
+                END {order_direction},
+                c.id DESC"
             ),
         };
 
