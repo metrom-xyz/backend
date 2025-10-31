@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
+use tokio::try_join;
 use tokio_postgres::types::{ToSql, Type};
 use utoipa::ToSchema;
 
@@ -30,32 +31,37 @@ impl Db {
         order_direction_asc: bool,
         filters: CampaignFilters,
     ) -> anyhow::Result<PaginatedCampaigns> {
-        let mut where_clause: String = "c.valid = TRUE AND cd.is_points IS FALSE".into();
+        let mut where_clause: String = "c.valid = TRUE AND c.points IS FALSE".into();
 
-        let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
+        let mut count_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
         if let Some(ref chain_types) = filters.chain_types {
             write!(
                 where_clause,
                 " AND c.chain_type = ANY(${})",
-                params.len() + 1
+                count_params.len() + 1
             )
             .unwrap();
-            params.push((chain_types, Type::VARCHAR_ARRAY));
+            count_params.push((chain_types, Type::VARCHAR_ARRAY));
         }
 
         if let Some(ref chain_ids) = filters.chain_ids {
-            write!(where_clause, " AND c.chain_id = ANY(${})", params.len() + 1).unwrap();
-            params.push((chain_ids, Type::INT4_ARRAY));
+            write!(
+                where_clause,
+                " AND c.chain_id = ANY(${})",
+                count_params.len() + 1
+            )
+            .unwrap();
+            count_params.push((chain_ids, Type::INT4_ARRAY));
         }
 
         if let Some(ref protocols) = filters.protocols {
             write!(
                 where_clause,
                 " AND COALESCE(t.body->>'dex', t.body->>'brand', t.body->>'bridge_brand') = ANY(${})",
-                params.len() + 1
+                count_params.len() + 1
             ).unwrap();
-            params.push((protocols, Type::VARCHAR_ARRAY));
+            count_params.push((protocols, Type::VARCHAR_ARRAY));
         }
 
         if let Some(ref statuses) = filters.statuses {
@@ -76,13 +82,34 @@ impl Db {
             write!(
                 where_clause,
                 " AND lad.usd_tvl BETWEEN ${} AND ${}",
-                params.len() + 1,
-                params.len() + 2
+                count_params.len() + 1,
+                count_params.len() + 2
             )
             .unwrap();
-            params.push((&tvl_range.0, Type::FLOAT8));
-            params.push((&tvl_range.1, Type::FLOAT8));
+            count_params.push((&tvl_range.0, Type::FLOAT8));
+            count_params.push((&tvl_range.1, Type::FLOAT8));
         }
+
+        let count_query = format!(
+            "SELECT
+                COUNT(*) as total_items
+            FROM campaigns c
+                JOIN campaign_targets t ON c.chain_type = t.chain_type
+                    AND c.chain_id = t.chain_id
+                    AND c.id = t.campaign_id
+                LEFT JOIN LATERAL (
+                    SELECT apr, usd_tvl, daily_usd_rewards
+                    FROM api_data
+                    WHERE chain_type = c.chain_type
+                        AND chain_id = c.chain_id
+                        AND campaign_id = c.id
+                    ORDER BY inserted_at DESC
+                    LIMIT 1
+                ) lad ON TRUE
+            WHERE {where_clause}"
+        );
+
+        let mut data_params = count_params.clone();
 
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
@@ -91,70 +118,45 @@ impl Db {
                     format!("c.\"from\" {order_direction}")
                 }
                 BaseCampaignsOrderBy::UsdTvl => format!(
-                    "cd.status ASC,
-                    CASE WHEN cd.status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                    CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
-                    CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
+                    "CASE
+                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                        WHEN c.\"from\" > NOW() THEN 2
+                        ELSE 3
+                    END ASC,
+                    CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.usd_tvl END {order_direction} NULLS LAST,
+                    CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
+                    c.\"to\" DESC"
                 ),
             },
             RewardCampaignsOrderBy::Apr => format!(
-                "cd.status ASC,
-                CASE WHEN cd.status = 1 THEN lad.apr END {order_direction} NULLS LAST,
-                CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
-                CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
+                "CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                    WHEN c.\"from\" > NOW() THEN 2
+                    ELSE 3
+                END ASC,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
+                c.\"to\" DESC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
-                "cd.status ASC,
-                CASE WHEN cd.status = 1 THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
-                CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
-                CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
+                "CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                    WHEN c.\"from\" > NOW() THEN 2
+                    ELSE 3
+                END ASC,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
+                c.\"to\" DESC"
             ),
         };
 
         let limit = page_size;
         let offset = page_index * page_size;
-        params.push((&limit, Type::INT4));
-        params.push((&offset, Type::INT4));
+        data_params.push((&limit, Type::INT4));
+        data_params.push((&offset, Type::INT4));
 
         let data_query = format!(
-            "WITH latest_distributable_usd_prices AS (
-                SELECT DISTINCT ON (distributable_id)
-                    distributable_id,
-                    usd_price
-                FROM distributable_usd_prices
-                ORDER BY distributable_id, inserted_at DESC
-            ),
-            latest_api_datas AS (
-                SELECT DISTINCT ON (chain_type, chain_id, campaign_id)
-                    chain_type,
-                    chain_id,
-                    campaign_id,
-                    apr,
-                    usd_tvl,
-                    daily_usd_rewards
-                FROM api_data
-                ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
-            ),
-            campaigns_data AS (
-                SELECT
-                    c.chain_type,
-                    c.chain_id,
-                    c.id,
-                    CASE
-                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
-                        WHEN c.\"from\" > NOW() THEN 2
-                        ELSE 3
-                    END AS status,
-                    (
-                        SELECT (COUNT(*) = 1 AND COUNT(asset) = 0)
-                        FROM distributables d
-                        WHERE d.chain_type = c.chain_type
-                            AND d.chain_id = c.chain_id
-                            AND d.campaign_id = c.id
-                    ) AS is_points
-                FROM campaigns c
-            ),
-            campaigns_page AS (
+            "WITH campaigns_page AS (
                 SELECT
                     c.chain_type,
                     c.chain_id,
@@ -167,26 +169,25 @@ impl Db {
                     t.body AS target,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
-                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                    cd.status,
-                    ROW_NUMBER() OVER (ORDER BY {order_clause}) AS index,
-                    COUNT(*) OVER() AS total_items
+                    CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards
                 FROM campaigns c
-                    JOIN campaigns_data cd ON c.chain_type = cd.chain_type
-                        AND c.chain_id = cd.chain_id
-                        AND c.id = cd.id
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
-                    LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
-                        AND c.chain_id = lad.chain_id
-                        AND c.id = lad.campaign_id
+                    LEFT JOIN LATERAL (
+                        SELECT apr, usd_tvl, daily_usd_rewards
+                        FROM api_data
+                        WHERE chain_type = c.chain_type
+                            AND chain_id = c.chain_id
+                            AND campaign_id = c.id
+                        ORDER BY inserted_at DESC
+                        LIMIT 1
+                    ) lad ON TRUE
                 WHERE {where_clause}
                 ORDER BY {order_clause}
                 LIMIT ${} OFFSET ${}
             )
             SELECT
-                c.total_items,
                 c.chain_type,
                 c.chain_id,
                 c.id,
@@ -208,32 +209,35 @@ impl Db {
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
-                LEFT JOIN latest_distributable_usd_prices ldup ON d.id = ldup.distributable_id
+                LEFT JOIN LATERAL (
+                    SELECT usd_price
+                    FROM distributable_usd_prices
+                    WHERE distributable_id = d.id
+                    ORDER BY inserted_at DESC
+                    LIMIT 1
+                ) ldup ON TRUE
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
-                    AND c.id = s.campaign_id
-            ORDER BY c.index",
-            params.len() - 1,
-            params.len(),
+                    AND c.id = s.campaign_id",
+            data_params.len() - 1,
+            data_params.len(),
         );
 
-        let rows = self
-            .metronome
-            .get()
-            .await?
-            .query_typed(&data_query, &params)
-            .await
-            .context("Could not fetch paginated Metronome reward campaigns")?;
+        let connection = self.metronome.get().await?;
 
-        let total_items: i64 = rows
+        let (count_rows, data_rows) = try_join!(
+            connection.query_typed(&count_query, &count_params),
+            connection.query_typed(&data_query, &data_params)
+        )
+        .context("Could not fetch count/data for Metronome reward campaigns")?;
+
+        let total_items: i64 = count_rows
             .first()
             .map_or(0, |r| r.try_get("total_items").unwrap_or(0));
 
-        let campaigns = sorted_metronome_campaigns_from_rows(rows)?;
-
         Ok(PaginatedCampaigns {
             total_items,
-            campaigns,
+            campaigns: sorted_metronome_campaigns_from_rows(data_rows)?,
         })
     }
 }
