@@ -266,7 +266,7 @@ impl Db {
             .with_context(|| format!("Could not convert U256 {} to i32", id))?;
 
         let rows = self
-            .metronome
+            .points_distributor
             .get()
             .await?
             .query_typed(
