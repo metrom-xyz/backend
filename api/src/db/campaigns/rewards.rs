@@ -122,10 +122,10 @@ impl Db {
                         WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
                         WHEN c.\"from\" > NOW() THEN 2
                         ELSE 3
-                    END,
+                    END ASC,
                     CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                    CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
-                    c.\"to\" DESC"
+                    CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                    c.\"to\" DESC NULLS LAST"
                 ),
             },
             RewardCampaignsOrderBy::Apr => format!(
@@ -133,20 +133,20 @@ impl Db {
                     WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
-                END,
+                END ASC,
                 CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr END {order_direction} NULLS LAST,
-                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
-                c.\"to\" DESC"
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                c.\"to\" DESC NULLS LAST"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
                     WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
-                END,
+                END ASC,
                 CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
-                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
-                c.\"to\" DESC"
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                c.\"to\" DESC NULLS LAST"
             ),
         };
 
