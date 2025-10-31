@@ -30,7 +30,7 @@ impl Db {
         order_direction_asc: bool,
         filters: CampaignFilters,
     ) -> anyhow::Result<PaginatedCampaigns> {
-        let mut where_clause: String = "c.valid = TRUE AND d.asset IS NOT NULL".into();
+        let mut where_clause: String = "c.valid = TRUE AND cd.is_points IS FALSE".into();
 
         let mut params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
@@ -135,17 +135,24 @@ impl Db {
                 FROM api_data
                 ORDER BY chain_type, chain_id, campaign_id, inserted_at DESC
             ),
-            campaigns_statuses AS (
+            campaigns_data AS (
                 SELECT
-                    chain_type,
-                    chain_id,
-                    id,
+                    c.chain_type,
+                    c.chain_id,
+                    c.id,
                     CASE
-                        WHEN \"from\" <= NOW() AND \"to\" >= NOW() THEN 1
-                        WHEN \"from\" > NOW() THEN 2
+                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                        WHEN c.\"from\" > NOW() THEN 2
                         ELSE 3
-                    END AS status
-                FROM campaigns
+                    END AS status,
+                    (
+                        SELECT (COUNT(*) = 1 AND COUNT(asset) = 0)
+                        FROM distributables d
+                        WHERE d.chain_type = c.chain_type
+                            AND d.chain_id = c.chain_id
+                            AND d.campaign_id = c.id
+                    ) AS is_points
+                FROM campaigns c
             ),
             campaigns_page AS (
                 SELECT
@@ -161,12 +168,12 @@ impl Db {
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
-                    cs.status,
+                    cd.status,
                     COUNT(*) OVER() AS total_items
                 FROM campaigns c
-                    JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
-                        AND c.chain_id = cs.chain_id
-                        AND c.id = cs.id
+                    JOIN campaigns_data cd ON c.chain_type = cd.chain_type
+                        AND c.chain_id = cd.chain_id
+                        AND c.id = cd.id
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
