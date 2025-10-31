@@ -157,11 +157,11 @@ impl Db {
                     c.created_at,
                     c.updated_at,
                     c.snapshotted_at,
+                    t.body AS target,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.apr END AS apr,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
                     cs.status,
-                    ROW_NUMBER() OVER(ORDER BY {order_clause}) AS row_index,
                     COUNT(*) OVER() AS total_items
                 FROM campaigns c
                     JOIN campaigns_statuses cs ON c.chain_type = cs.chain_type
@@ -170,23 +170,10 @@ impl Db {
                     JOIN campaign_targets t ON c.chain_type = t.chain_type
                         AND c.chain_id = t.chain_id
                         AND c.id = t.campaign_id
-                    JOIN distributables d ON c.chain_type = d.chain_type
-                        AND c.chain_id = d.chain_id
-                        AND c.id = d.campaign_id
                     LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
                         AND c.chain_id = lad.chain_id
                         AND c.id = lad.campaign_id
                 WHERE {where_clause}
-                GROUP BY
-                    c.chain_type,
-                    c.chain_id,
-                    c.id,
-                    c.\"from\",
-                    c.\"to\",
-                    lad.apr,
-                    lad.usd_tvl,
-                    lad.daily_usd_rewards,
-                    cs.status
                 ORDER BY {order_clause}
                 LIMIT ${} OFFSET ${}
             )
@@ -200,7 +187,7 @@ impl Db {
                 c.created_at,
                 c.updated_at,
                 c.snapshotted_at,
-                t.body AS target,
+                c.target,
                 d.asset AS distributable_asset,
                 d.amount AS distributable_amount,
                 ldup.usd_price AS distributable_usd_price,
@@ -210,17 +197,13 @@ impl Db {
                 s.body AS specification,
                 NULL::DOUBLE PRECISION AS kpi_measurement
             FROM campaigns_page c
-                JOIN campaign_targets t ON c.chain_type = t.chain_type
-                    AND c.chain_id = t.chain_id
-                    AND c.id = t.campaign_id
                 JOIN distributables d ON c.chain_type = d.chain_type
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
                 LEFT JOIN latest_distributable_usd_prices ldup ON d.id = ldup.distributable_id
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
-                    AND c.id = s.campaign_id
-            ORDER BY c.row_index",
+                    AND c.id = s.campaign_id",
             params.len() - 1,
             params.len(),
         );
