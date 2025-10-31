@@ -113,48 +113,30 @@ impl Db {
 
         let order_direction = if order_direction_asc { "ASC" } else { "DESC" };
         let order_clause = match order_by {
-            RewardCampaignsOrderBy::Base(order_by) => match order_by {
-                BaseCampaignsOrderBy::From => {
-                    format!("c.\"from\" {order_direction}")
-                }
-                BaseCampaignsOrderBy::UsdTvl => format!(
-                    "CASE
-                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
-                        WHEN c.\"from\" > NOW() THEN 2
-                        ELSE 3
-                    END ASC,
-                    CASE
-                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.usd_tvl
-                        ELSE NULL
-                    END {order_direction} NULLS LAST,
-                    CASE
-                        WHEN c.\"from\" > NOW() THEN c.\"from\"
-                        ELSE NULL
-                    END ASC NULLS LAST,
-                    CASE
-                        WHEN c.\"to\" < NOW() THEN c.\"to\"
-                        ELSE NULL
-                    END DESC NULLS LAST"
-                )
-            },
+            RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::From) => {
+                format!("c.\"from\" {order_direction}")
+            }
+            RewardCampaignsOrderBy::Base(BaseCampaignsOrderBy::UsdTvl) => format!(
+                "CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
+                    WHEN c.\"from\" > NOW() THEN 2
+                    ELSE 3
+                END ASC,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.usd_tvl, -1e30) END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
+                c.id DESC"
+            ),
             RewardCampaignsOrderBy::Apr => format!(
                 "CASE
                     WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE
-                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr
-                    ELSE NULL
-                END {order_direction} NULLS LAST,
-                CASE
-                    WHEN c.\"from\" > NOW() THEN c.\"from\"
-                    ELSE NULL
-                END ASC NULLS LAST,
-                CASE
-                    WHEN c.\"to\" < NOW() THEN c.\"to\"
-                    ELSE NULL
-                END DESC NULLS LAST"
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.apr, -1e30) END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
+                c.id DESC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
@@ -162,18 +144,10 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE
-                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.daily_usd_rewards
-                    ELSE NULL
-                END {order_direction} NULLS LAST,
-                CASE
-                    WHEN c.\"from\" > NOW() THEN c.\"from\"
-                    ELSE NULL
-                END ASC NULLS LAST,
-                CASE
-                    WHEN c.\"to\" < NOW() THEN c.\"to\"
-                    ELSE NULL
-                END DESC NULLS LAST"
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.daily_usd_rewards, -1e30) END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
+                CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
+                c.id DESC"
             ),
         };
 
