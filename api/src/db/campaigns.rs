@@ -292,7 +292,7 @@ impl Db {
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE
                         WHEN c.\"to\" < NOW() THEN NULL
-                        ELSE (86400.0 / interval_seconds * multiplier * 1000.0) AS daily_points_per_1k
+                        ELSE (86400.0 / interval_seconds * multiplier * 1000.0)
                     END AS daily_points_per_1k,
                     alt.dex AS alt_dex,
                     alt.amm AS alt_amm,
