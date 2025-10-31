@@ -91,23 +91,23 @@ impl Db {
                     format!("c.\"from\" {order_direction}")
                 }
                 BaseCampaignsOrderBy::UsdTvl => format!(
-                    "cs.status ASC,
-                    CASE WHEN cs.status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
-                    CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
-                    CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
+                    "cd.status ASC,
+                    CASE WHEN cd.status = 1 THEN lad.usd_tvl END {order_direction} NULLS LAST,
+                    CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
+                    CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
                 ),
             },
             RewardCampaignsOrderBy::Apr => format!(
-                "cs.status ASC,
-                CASE WHEN cs.status = 1 THEN lad.apr END {order_direction} NULLS LAST,
-                CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
-                CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
+                "cd.status ASC,
+                CASE WHEN cd.status = 1 THEN lad.apr END {order_direction} NULLS LAST,
+                CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
+                CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
-                "cs.status ASC,
-                CASE WHEN cs.status = 1 THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
-                CASE WHEN cs.status = 2 THEN c.\"from\" END ASC,
-                CASE WHEN cs.status = 3 THEN c.\"to\" END DESC"
+                "cd.status ASC,
+                CASE WHEN cd.status = 1 THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
+                CASE WHEN cd.status = 2 THEN c.\"from\" END ASC,
+                CASE WHEN cd.status = 3 THEN c.\"to\" END DESC"
             ),
         };
 
