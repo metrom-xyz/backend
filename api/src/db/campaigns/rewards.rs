@@ -130,11 +130,8 @@ impl Db {
                     CASE
                         WHEN c.\"from\" > NOW() THEN c.\"from\"
                         ELSE NULL
-                    END ASC,
-                    CASE
-                        WHEN c.\"to\" < NOW() THEN c.\"to\"
-                        ELSE NULL
-                    END ASC"
+                    END ASC NULLS LAST,
+                    c.\"to\" ASC"
                 )
             },
             RewardCampaignsOrderBy::Apr => format!(
@@ -150,11 +147,8 @@ impl Db {
                 CASE
                     WHEN c.\"from\" > NOW() THEN c.\"from\"
                     ELSE NULL
-                END ASC,
-                CASE
-                    WHEN c.\"to\" < NOW() THEN c.\"to\"
-                    ELSE NULL
-                END ASC"
+                END ASC NULLS LAST,
+                c.\"to\" ASC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
@@ -169,11 +163,8 @@ impl Db {
                 CASE
                     WHEN c.\"from\" > NOW() THEN c.\"from\"
                     ELSE NULL
-                END ASC,
-                CASE
-                    WHEN c.\"to\" < NOW() THEN c.\"to\"
-                    ELSE NULL
-                END ASC"
+                END ASC NULLS LAST,
+                c.\"to\" ASC"
             ),
         };
 
