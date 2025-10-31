@@ -368,7 +368,7 @@ impl Db {
                     SELECT
                         d.account,
                         d.amount,
-                        ROUND((d.amount / tp.total_amount), 4)::DOUBLE PRECISION AS weight,
+                        ROUND((d.amount / tp.total_amount)::NUMERIC, 4)::DOUBLE PRECISION AS weight,
                         ROW_NUMBER() OVER (ORDER BY d.amount DESC) AS rank
                     FROM distributions d, total_points tp
                     WHERE d.chain_type = $1
