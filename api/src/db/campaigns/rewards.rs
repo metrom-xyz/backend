@@ -123,10 +123,18 @@ impl Db {
                         WHEN c.\"from\" > NOW() THEN 2
                         ELSE 3
                     END ASC,
-                    CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.usd_tvl, 0) END {order_direction},
-                    CASE WHEN c.\"from\" > NOW() THEN (c.\"from\" - NOW()) END ASC,
-                    CASE WHEN c.\"to\" < NOW() THEN (NOW() - c.\"to\") END ASC,
-                    c.id DESC"
+                    CASE
+                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.usd_tvl, 0)
+                        ELSE NULL
+                    END {order_direction} NULLS LAST,
+                    CASE
+                        WHEN c.\"from\" > NOW() THEN c.\"from\"
+                        ELSE NULL
+                    END ASC,
+                    CASE
+                        WHEN c.\"to\" < NOW() THEN c.\"to\"
+                        ELSE NULL
+                    END ASC"
                 )
             },
             RewardCampaignsOrderBy::Apr => format!(
@@ -135,10 +143,18 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.apr, 0) END {order_direction},
-                CASE WHEN c.\"from\" > NOW() THEN (c.\"from\" - NOW()) END ASC,
-                CASE WHEN c.\"to\" < NOW() THEN (NOW() - c.\"to\") END ASC,
-                c.id DESC"
+                CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.apr, 0)
+                    ELSE NULL
+                END {order_direction} NULLS LAST,
+                CASE
+                    WHEN c.\"from\" > NOW() THEN c.\"from\"
+                    ELSE NULL
+                END ASC,
+                CASE
+                    WHEN c.\"to\" < NOW() THEN c.\"to\"
+                    ELSE NULL
+                END ASC"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
@@ -146,10 +162,18 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.daily_usd_rewards, 0) END {order_direction},
-                CASE WHEN c.\"from\" > NOW() THEN (c.\"from\" - NOW()) END ASC,
-                CASE WHEN c.\"to\" < NOW() THEN (NOW() - c.\"to\") END ASC,
-                c.id DESC"
+                CASE
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.daily_usd_rewards, 0)
+                    ELSE NULL
+                END {order_direction} NULLS LAST,
+                CASE
+                    WHEN c.\"from\" > NOW() THEN c.\"from\"
+                    ELSE NULL
+                END ASC,
+                CASE
+                    WHEN c.\"to\" < NOW() THEN c.\"to\"
+                    ELSE NULL
+                END ASC"
             ),
         };
 
