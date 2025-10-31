@@ -178,7 +178,7 @@ impl Db {
                         FROM claims c
                             JOIN distributables d ON c.chain_type = d.chain_type
                                 AND c.chain_id = d.chain_id
-                                AND c.id = d.campaign_id
+                                AND c.campaign_id = d.campaign_id
                             JOIN total_rewards tr
                                 ON c.chain_type = tr.chain_type
                                 AND c.chain_id = tr.chain_id
