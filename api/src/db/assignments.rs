@@ -329,7 +329,7 @@ impl Db {
         })?;
 
         let row = self
-            .metronome
+            .points_distributor
             .get()
             .await?
             .query_opt(
