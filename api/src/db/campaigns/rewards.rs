@@ -169,6 +169,7 @@ impl Db {
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.usd_tvl END AS usd_tvl,
                     CASE WHEN c.\"to\" < NOW() THEN NULL ELSE lad.daily_usd_rewards END AS daily_usd_rewards,
                     cd.status,
+                    ROW_NUMBER() OVER (ORDER BY {order_clause}) AS index,
                     COUNT(*) OVER() AS total_items
                 FROM campaigns c
                     JOIN campaigns_data cd ON c.chain_type = cd.chain_type
@@ -210,7 +211,8 @@ impl Db {
                 LEFT JOIN latest_distributable_usd_prices ldup ON d.id = ldup.distributable_id
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
-                    AND c.id = s.campaign_id",
+                    AND c.id = s.campaign_id
+            ORDER BY c.index",
             params.len() - 1,
             params.len(),
         );
