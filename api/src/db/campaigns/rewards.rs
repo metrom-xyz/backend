@@ -122,7 +122,7 @@ impl Db {
                         WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
                         WHEN c.\"from\" > NOW() THEN 2
                         ELSE 3
-                    END ASC,
+                    END,
                     CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.usd_tvl END {order_direction} NULLS LAST,
                     CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
                     c.\"to\" DESC"
@@ -133,7 +133,7 @@ impl Db {
                     WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
-                END ASC,
+                END,
                 CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr END {order_direction} NULLS LAST,
                 CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
                 c.\"to\" DESC"
@@ -143,7 +143,7 @@ impl Db {
                     WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN 1
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
-                END ASC,
+                END,
                 CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.daily_usd_rewards END {order_direction} NULLS LAST,
                 CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC,
                 c.\"to\" DESC"
