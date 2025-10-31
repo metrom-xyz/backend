@@ -397,7 +397,8 @@ impl Db {
         // dealing with a points campaign
         let mut point_ranks = vec![];
         for row in rows.into_iter() {
-            let distributed: U256 = row.try_get("amount")?;
+            let distributed: f64 = row.try_get("amount")?;
+            let distributed = U256::from((distributed * 1.0e18).trunc());
 
             point_ranks.push(PointsRank {
                 account: row.try_get("account")?,
