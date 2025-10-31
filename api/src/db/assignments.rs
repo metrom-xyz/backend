@@ -109,7 +109,7 @@ impl Db {
                 "SELECT
                     c.updated_at,
                     c.snapshotted_at,
-                    d.asset
+                    BOOL_OR(d.asset IS NULL) AS points
                 FROM campaigns c
                     JOIN distributables d
                         ON c.chain_type = d.chain_type
@@ -118,7 +118,7 @@ impl Db {
                 WHERE c.chain_type = $1
                     AND c.chain_id = $2
                     AND c.id = $3
-                GROUP BY c.updated_at, c.snapshotted_at;",
+                GROUP BY c.updated_at, c.snapshotted_at",
                 &[&chain_type, &chain_id, &campaign_id],
             )
             .await?;
@@ -136,7 +136,7 @@ impl Db {
             return Ok(None);
         }
 
-        let points = row.try_get::<_, Option<Address>>("asset")?.is_none();
+        let points: bool = row.try_get("points")?;
 
         let leaderboard = if !points {
             // dealing with a tokens campaign
