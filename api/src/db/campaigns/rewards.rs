@@ -124,14 +124,17 @@ impl Db {
                         ELSE 3
                     END ASC,
                     CASE
-                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.usd_tvl, 0)
+                        WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.usd_tvl
                         ELSE NULL
                     END {order_direction} NULLS LAST,
                     CASE
                         WHEN c.\"from\" > NOW() THEN c.\"from\"
                         ELSE NULL
                     END ASC NULLS LAST,
-                    c.\"to\" ASC"
+                    CASE
+                        WHEN c.\"to\" < NOW() THEN c.\"to\"
+                        ELSE NULL
+                    END DESC NULLS LAST"
                 )
             },
             RewardCampaignsOrderBy::Apr => format!(
@@ -141,14 +144,17 @@ impl Db {
                     ELSE 3
                 END ASC,
                 CASE
-                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.apr, 0)
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.apr
                     ELSE NULL
                 END {order_direction} NULLS LAST,
                 CASE
                     WHEN c.\"from\" > NOW() THEN c.\"from\"
                     ELSE NULL
                 END ASC NULLS LAST,
-                c.\"to\" ASC"
+                CASE
+                    WHEN c.\"to\" < NOW() THEN c.\"to\"
+                    ELSE NULL
+                END DESC NULLS LAST"
             ),
             RewardCampaignsOrderBy::DailyUsdRewards => format!(
                 "CASE
@@ -157,14 +163,17 @@ impl Db {
                     ELSE 3
                 END ASC,
                 CASE
-                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.daily_usd_rewards, 0)
+                    WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN lad.daily_usd_rewards
                     ELSE NULL
                 END {order_direction} NULLS LAST,
                 CASE
                     WHEN c.\"from\" > NOW() THEN c.\"from\"
                     ELSE NULL
                 END ASC NULLS LAST,
-                c.\"to\" ASC"
+                CASE
+                    WHEN c.\"to\" < NOW() THEN c.\"to\"
+                    ELSE NULL
+                END DESC NULLS LAST"
             ),
         };
 
