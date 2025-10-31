@@ -122,7 +122,7 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.usd_tvl, -1e30) END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN usd_tvl END {order_direction} NULLS LAST,
                 CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
                 CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
                 c.id DESC"
@@ -133,7 +133,7 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.apr, -1e30) END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN apr END {order_direction} NULLS LAST,
                 CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
                 CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
                 c.id DESC"
@@ -144,7 +144,7 @@ impl Db {
                     WHEN c.\"from\" > NOW() THEN 2
                     ELSE 3
                 END ASC,
-                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN COALESCE(lad.daily_usd_rewards, -1e30) END {order_direction} NULLS LAST,
+                CASE WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW() THEN daily_usd_rewards END {order_direction} NULLS LAST,
                 CASE WHEN c.\"from\" > NOW() THEN c.\"from\" END ASC NULLS LAST,
                 CASE WHEN c.\"to\" < NOW() THEN c.\"to\" END DESC NULLS LAST,
                 c.id DESC"
@@ -219,7 +219,8 @@ impl Db {
                 ) ldup ON TRUE
                 LEFT JOIN specifications s ON c.chain_type = s.chain_type
                     AND c.chain_id = s.chain_id
-                    AND c.id = s.campaign_id",
+                    AND c.id = s.campaign_id
+            ORDER BY {order_clause}",
             data_params.len() - 1,
             data_params.len(),
         );
