@@ -338,9 +338,6 @@ impl Db {
                 LEFT JOIN liquity_v2_stability_pool_targets lv2st ON c.chain_type = lv2st.chain_type
                     AND c.chain_id = lv2st.chain_id
                     AND c.id = lv2st.campaign_id
-                LEFT JOIN latest_api_datas lad ON c.chain_type = lad.chain_type
-                    AND c.chain_id = lad.chain_id
-                    AND c.id = lad.campaign_id
             WHERE {where_clause}"
         );
 
