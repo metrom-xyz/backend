@@ -71,7 +71,7 @@ impl Db {
         order_direction_asc: bool,
         filters: CampaignFilters,
     ) -> anyhow::Result<PaginatedCampaigns> {
-        let mut where_clause: String = "c.valid = TRUE AND d.asset IS NULL".into();
+        let mut where_clause: String = "c.valid = TRUE AND c.points IS TRUE".into();
 
         let mut count_params: Vec<(&(dyn ToSql + Sync), Type)> = vec![];
 
@@ -108,9 +108,11 @@ impl Db {
             let mut or_chain = vec![];
             for status in statuses {
                 match status {
-                    CampaignStatus::Active => or_chain.push("status = 1"),
-                    CampaignStatus::Upcoming => or_chain.push("status = 2"),
-                    CampaignStatus::Expired => or_chain.push("status = 3"),
+                    CampaignStatus::Active => {
+                        or_chain.push("c.\"from\" <= NOW() AND c.\"to\" >= NOW()")
+                    }
+                    CampaignStatus::Upcoming => or_chain.push("c.\"from\" > NOW()"),
+                    CampaignStatus::Expired => or_chain.push("c.\"to\" < NOW()"),
                 }
             }
             write!(where_clause, " AND ({})", or_chain.join(" OR ")).unwrap();
