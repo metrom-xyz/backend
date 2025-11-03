@@ -443,7 +443,7 @@ impl Db {
             data_params.len(),
         );
 
-        let connection = self.metronome.get().await?;
+        let connection = self.points_distributor.get().await?;
 
         let (count_rows, data_rows) = try_join!(
             connection.query_typed(&count_query, &count_params),
