@@ -3,6 +3,7 @@ mod db;
 mod routes;
 mod tasks;
 mod types;
+mod utils;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 

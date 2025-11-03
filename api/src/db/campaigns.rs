@@ -18,7 +18,10 @@ use serde::{Deserialize, Serialize};
 use tokio_postgres::{Row, types::Type};
 use utoipa::ToSchema;
 
-use crate::db::Db;
+use crate::{
+    db::Db,
+    utils::{decode_points_distributor_campaign_id, encode_points_distributor_campaign_id},
+};
 
 pub use points::PointCampaignsOrderBy;
 pub use rewards::RewardCampaignsOrderBy;
@@ -258,12 +261,9 @@ impl Db {
         chain_id: i32,
         id: B256,
     ) -> anyhow::Result<Option<Campaign>> {
-        let id: U256 = id
-            .try_into()
-            .with_context(|| format!("Could not convert bytes {} to U256", id))?;
-        let id: i32 = id
-            .try_into()
-            .with_context(|| format!("Could not convert U256 {} to i32", id))?;
+        let id = decode_points_distributor_campaign_id(id).with_context(|| {
+            format!("Could not decode {id} to a points distributor campaign id")
+        })?;
 
         let rows = self
             .points_distributor
@@ -450,8 +450,7 @@ pub fn sorted_points_distributor_campaigns_from_rows(
         let chain_type: ChainType = row.try_get("chain_type")?;
         let chain_id: i32 = row.try_get("chain_id")?;
         let id: i32 = row.try_get("id")?;
-        let id: U256 = id.try_into().unwrap();
-        let id: B256 = id.try_into().unwrap();
+        let id = encode_points_distributor_campaign_id(chain_id, id);
         let brand: String = row.try_get("brand")?;
 
         // TODO: AMM pool net swap volume target decoding is missing from here, address
