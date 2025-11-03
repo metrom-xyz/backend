@@ -393,7 +393,7 @@ impl Db {
                 CASE
                     WHEN c.\"from\" <= NOW() AND c.\"to\" >= NOW()
                     THEN (86400.0 / c.interval_seconds * c.multiplier * 1000.0)
-                END AS usd_tvl,
+                END AS daily_points_per_1k,
                 alt.dex AS alt_dex,
                 alt.amm AS alt_amm,
                 alt.pool_id AS alt_pool_id,
