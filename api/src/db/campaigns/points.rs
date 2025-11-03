@@ -138,7 +138,7 @@ impl Db {
                     AND c.chain_id = t.chain_id
                     AND c.id = t.campaign_id
                 LEFT JOIN LATERAL (
-                    SELECT apr, usd_tvl, daily_points_per_1k
+                    SELECT usd_tvl, daily_points_per_1k
                     FROM api_data
                     WHERE chain_type = c.chain_type
                         AND chain_id = c.chain_id
@@ -207,7 +207,7 @@ impl Db {
                     AND c.chain_id = d.chain_id
                     AND c.id = d.campaign_id
                 LEFT JOIN LATERAL (
-                    SELECT apr, usd_tvl, daily_points_per_1k
+                    SELECT usd_tvl, daily_points_per_1k
                     FROM api_data
                     WHERE chain_type = c.chain_type
                         AND chain_id = c.chain_id
@@ -408,7 +408,7 @@ impl Db {
                 ansvt.token_address AS ansvt_token_address,
                 gv1lt.brand AS gv1lt_brand,
                 lv2dt.collateral_address AS lv2dt_collateral_address,
-                lv2st.collateral_address AS lv2st_collateral_address,
+                lv2st.collateral_address AS lv2st_collateral_address
             FROM campaigns c
                 LEFT JOIN LATERAL (
                     SELECT usd_tvl
