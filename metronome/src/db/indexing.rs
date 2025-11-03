@@ -17,6 +17,7 @@ pub struct IndexedCampaign {
     pub to: NaiveDateTime,
     pub valid: bool,
     pub created_at: NaiveDateTime,
+    pub points: bool,
 }
 
 pub struct IndexingBundle {
@@ -32,6 +33,7 @@ struct InsertCampaignsParams {
     pub tos: Vec<NaiveDateTime>,
     pub valids: Vec<bool>,
     pub created_ats: Vec<NaiveDateTime>,
+    pub points: Vec<bool>,
 }
 
 struct InsertTargetsParams {
@@ -105,6 +107,7 @@ impl Db {
                     tos: vec![],
                     valids: vec![],
                     created_ats: vec![],
+                    points: vec![],
                 },
                 targets: InsertTargetsParams {
                     campaign_ids: vec![],
@@ -134,6 +137,7 @@ impl Db {
                 acc.campaigns.tos.push(bundle.campaign.to);
                 acc.campaigns.valids.push(bundle.campaign.valid);
                 acc.campaigns.created_ats.push(bundle.campaign.created_at);
+                acc.campaigns.points.push(bundle.campaign.points);
 
                 if let Some(target) = bundle.target {
                     acc.targets.campaign_ids.push(bundle.campaign.id);
@@ -170,7 +174,8 @@ impl Db {
                         \"from\",
                         \"to\",
                         valid,
-                        created_at
+                        created_at,
+                        points
                     )
                     SELECT 
                         $1,
@@ -179,19 +184,22 @@ impl Db {
                         \"from\",
                         \"to\",
                         valid,
-                        created_at
+                        created_at,
+                        points
                     FROM UNNEST(
                         $3::BYTEA[],
                         $4::TIMESTAMP[],
                         $5::TIMESTAMP[],
                         $6::BOOLEAN[],
-                        $7::TIMESTAMP[]
+                        $7::TIMESTAMP[],
+                        $8::BOOL[]
                     ) AS t(
                         id,
                         \"from\",
                         \"to\",
                         valid,
-                        created_at
+                        created_at,
+                        points
                     )
                     ON CONFLICT (chain_type, chain_id, id) DO NOTHING",
                     &[
@@ -202,6 +210,7 @@ impl Db {
                         &params.campaigns.tos,
                         &params.campaigns.valids,
                         &params.campaigns.created_ats,
+                        &params.campaigns.points,
                     ],
                 )
                 .await

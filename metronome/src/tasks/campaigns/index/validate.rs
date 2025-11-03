@@ -99,6 +99,10 @@ pub async fn validate(
             to: indexed_campaign.to,
             valid: true,
             created_at: indexed_campaign.created_at,
+            points: indexed_campaign
+                .distributables
+                .first()
+                .is_some_and(|distributable| distributable.asset.is_none()),
         },
         target: Some(target),
         distributables: indexed_campaign.distributables,
@@ -118,6 +122,10 @@ fn mark_indexed_campaign_invalid(campaign: RawIndexedCampaign) -> IndexingBundle
             to: campaign.to,
             valid: false,
             created_at: campaign.created_at,
+            points: campaign
+                .distributables
+                .first()
+                .is_some_and(|distributable| distributable.asset.is_none()),
         },
         target: None,
         distributables: campaign.distributables,
